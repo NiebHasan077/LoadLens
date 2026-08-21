@@ -1,0 +1,25 @@
+# Dependencies and builds
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+.pnpm-store/
+.vinext/
+.wrangler/
+
+# Local configuration and secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Local data and logs
+*.log
+*.sqlite
+*.sqlite3
+
+# Editor and operating-system files
+.DS_Store
+.idea/
+.vscode/

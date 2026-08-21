@@ -1,0 +1,261 @@
+# User experience
+
+## Design principle
+
+The heatmap is evidence for a decision, not the product's entire output. Each view should answer what fits, what does not, and why.
+
+## Focused UI/UX improvement plan
+
+The MVP should feel like a capacity decision tool, not another calendar. The
+interface will stay intentionally small and improve in this order.
+
+### 1. Make the two decisions unmistakable
+
+- **Course planner:** “Can this semester schedule fit?” before registration.
+- **Weekly planner:** “Can this week’s work fit?” during the semester.
+- Keep these as the only primary navigation choices. Do not add a generic
+  dashboard, settings hub, or extra routes until student tests reveal a need.
+- Keep the two navigation controls in a fixed center column so their position
+  does not shift when status actions differ between planners.
+
+### 2. Put the verdict before the detail
+
+- Lead each view with one plain-language feasibility verdict and its reason.
+- Follow it with no more than four decision metrics.
+- Translate internal metrics into student language: **Weekly breathing room** is
+  available time intentionally left unscheduled for delays, and **Workload
+  balance gap** is the difference between the heaviest and lightest planned
+  flexible-work days.
+- Keep the detailed calendar and task controls below that summary so a student
+  can understand the situation before editing it.
+
+### 3. Use two calendar modes for two different questions
+
+- **Schedule** answers “What happens when?” with exact events and task blocks.
+- **Workload intensity** answers “Where will this feel heavy?” with continuous
+  0–255 intensity on the same axes as the schedule: weekdays as columns and
+  30-minute intervals running vertically.
+- Prototype intensity is calculated from duration multiplied by an effort
+  weight: exams and must-do work are highest; classes, work, and meetings are
+  mid-range; travel and personal routines are lighter.
+- The scale is continuous rather than categorical. Exact scores and contributing
+  items are available on hover or keyboard focus, not printed inside every cell.
+- Before a production release, validate the default weights with students and
+  allow a simple Low / Medium / High effort override. The model must not imply
+  that commute or personal time is universally easy.
+
+### 4. Reduce controls and progressive disclosure
+
+- Keep **Add task** beside the calendar controls as the weekly view’s single
+  primary creation action.
+- Remove demo-only controls such as surprise meeting injection.
+- Load the Claude-generated schedule and its plan review together; do not require
+  a second explanation action. Explain the privacy and validation boundary in
+  the same card. Deterministic feasibility remains primary.
+- Open forms only when requested and return the student to the updated verdict
+  after confirmation.
+
+### 5. Strengthen visual identity without adding decoration
+
+- Use the LoadLens lens-plus-intensity-grid mark consistently in navigation and
+  future presentation assets.
+- Preserve the calm neutral canvas, dark green decision color, and lime focus
+  accent. Reserve orange/red for genuine risk rather than general decoration.
+- Use tighter type and spacing in controls, and generous space around verdicts
+  and schedules.
+
+### 6. Mobile and accessibility follow-through
+
+- On narrow screens, stack the verdict above metrics and keep the week grid
+  horizontally scrollable with day headings visible.
+- Preserve the schedule list as the non-visual alternative to the calendar.
+- Do not communicate feasibility or intensity through color alone; every
+  non-zero heat cell needs an exact accessible label and keyboard focus.
+- Validate 200% zoom, keyboard-only task entry, contrast, and screen-reader
+  reading order before the competition demo.
+
+### Product validation checkpoints
+
+Test the prototype with at least five students using three tasks: spot the
+busiest period, identify why it is intense, and resolve one overload. Track
+time-to-answer, incorrect interpretations, and whether students can distinguish
+the course-planning and weekly-planning jobs without coaching.
+
+## MVP screen map
+
+The MVP can be implemented as one responsive workspace with four focused regions rather than many routes.
+
+The workspace now exposes two explicit views: **Weekly planner** for the active
+semester and **Course planner** for start-of-semester section selection.
+
+### 1. Demo setup
+
+- Load Sample Semester button
+- Shows recurring classes, a work shift, protected boundaries, and mock Canvas items
+- Every imported item carries a visible source label
+
+### 2. Estimate Needed inbox
+
+- Lists imported deadlines that lack confirmed duration
+- Opens a compact confirmation form:
+  - Duration
+  - Must/Should/Could
+  - Splittable yes/no
+  - Minimum block when splittable
+- An optional Claude input converts natural language into the same editable fields
+- Nothing enters scheduling until the student confirms
+
+### 3. Weekly planning workspace
+
+- Monday-to-Sunday time heatmap
+- Schedule/workload toggle: exact event blocks or continuous 30-minute effort intensity
+- Fixed events and scheduled task blocks use distinct visual treatments
+- Reserve remains visually unfilled rather than appearing as unexplained empty space
+- Unscheduled work appears in a persistent side panel
+- Add Fixed Event and Add Flexible Task actions
+- Replan button after input changes
+- “Try another plan” action for a student who wants a different valid placement
+- Work Rhythm control with Early Bird, Flexible, and Night Owl choices
+- A compact saved/saving/error indicator and explicit reset-to-sample-data action
+
+Short events use a compact one-line label with the exact time retained in the
+accessible name and schedule list.
+
+Every visible calendar block is an edit target. Fixed events expose exact start,
+end, category, and location. Flexible-task blocks expose task duration,
+priority, splitting, earliest start, and deadline, then trigger replanning.
+Editing one generated routine occurrence creates a Routine Exception instead of
+changing the entire template.
+
+### Start-of-semester course planner
+
+- Common weekly tasks appear before the registration list so they remain visible
+  without scrolling through courses
+- Candidate sections are selected from a mock registration list that shows five
+  course cards before scrolling
+- Students can add a weekly task on one weekday or repeat it across several weekdays
+- Common-task shortcuts prefill the editable task form; they never silently add
+  or assume a final time
+- Empty 30-minute calendar spaces are creation targets and prefill the selected
+  weekday and a one-hour time range
+- Personal commitment blocks open an editor; course blocks open read-only section
+  and meeting details because their times come from registration data
+- Student-added tasks take part in conflict, occupied-time, lunch, and transition analysis
+- The Monday-to-Friday draft updates immediately
+- Schedule and workload-heatmap views use the same weekday-column/time-row axes
+- Conflicts appear both on the schedule and in a text explanation
+- Daily occupied-hour bars reveal the busiest day
+- Lunch pressure and tight transitions remain visible decision factors
+- Work, commute, and other fixed commitments are distinct from selected courses
+- Course selections and student-added weekly tasks persist after refresh
+- The active Weekly planner or Course planner workspace persists after refresh
+
+### LoadLens Coach interaction
+
+The shared drawer and separate temporary planner sessions are implemented. Both
+planners use live server-only interpretation with current calendar context,
+deterministic facts and impacts, explicit confirmation, stale-state rejection,
+and one-step Undo. Course details can open the Coach for explanation, but
+official meeting times remain read-only; personal weekly commitments can be
+created, moved, resized, repeated, workload-adjusted, or deleted as one
+confirmed item.
+
+- Place **Ask LoadLens** beside calendar controls in both planners
+- Open a right-side overlay drawer on desktop and a bottom sheet on mobile
+- Keep separate in-memory conversations of at most twenty messages per planner
+- Use typed text and contextual prompt chips; do not add voice, files, or web search
+- Show `Discussing: <item>` when a selected calendar block supplies context
+- Refresh that label after a rename and clear it when the current calendar no
+  longer contains the selected item; a later pronoun request must ask for
+  clarification rather than expose an internal context error
+- Render Answer, Clarification, Coach Change Proposal, Limitation, and Error as
+  distinct states
+- Require Apply, Edit, or Cancel on every change proposal and offer one-step Undo
+- Add no more than one lightweight deterministic campus-notebook message card per
+  page, outside calendar cells and hidden when space is constrained
+
+The contextual card is now implemented beside each planner summary. It uses an
+explicit **Ask LoadLens** button instead of making the whole card clickable,
+prefills a metric-specific question, clears stale selected-item context, and
+never calls Claude merely because it rendered or opened. Decorative tape,
+stickers, and notebook lines are CSS-only; secondary marks disappear below
+820px and the compact mobile card removes its sticker.
+
+### 4. Plan review
+
+- Feasible, At Risk, or Infeasible state
+- Scheduled versus available hours
+- Both planner calendars and workload heatmaps use a consistent 6:00 AM to
+  midnight timeline. This keeps early-morning and late-evening commitments
+  visible without moving the timeline when Work Rhythm changes.
+- Calendar bodies show 12 hours at a time and scroll vertically through the
+  full timeline. Weekday headings remain pinned while the body scrolls.
+- Unscheduled duration grouped by Must/Should/Could
+- Peak daily flexible load, daily load spread, and active flexible-work days
+- A “How does this plan fit your week?” review covering feasibility, load
+  distribution, honored preferences, and unavoidable tradeoffs
+- Accept Plan button
+- When an accepted plan exists, show a change summary before replacement
+
+## Essential interaction states
+
+- **Needs estimates:** Imported deadlines exist but cannot yet be scheduled.
+- **Ready to plan:** All Must-task estimates required for the demo are confirmed.
+- **Planning:** Claude is generating block placements while deterministic validation remains pending.
+- **Plan proposed:** Results await approval.
+- **Plan accepted:** Current approved arrangement is visible.
+- The plan review appears as a full-width responsive card grid beneath the
+  calendar rather than a tall right rail. Claude's review and the student's
+  decision are prominent; preference, estimates, and tradeoffs form a balanced
+  second row.
+- **Save schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
+  Future edits and replans remain separate proposals until the student chooses
+  a replacement.
+- **Inputs changed:** Accepted plan remains intact; replanning is available.
+- **Claude unavailable:** Manual entry remains functional and the deterministic fallback stays reviewable.
+
+## Example Claude interaction
+
+Student input:
+
+> Study six hours for Thursday's database exam, starting Monday, in sessions of at least 90 minutes. This is a must-do task.
+
+Editable draft:
+
+- Title: Study for database exam
+- Earliest start: Monday
+- Deadline: Thursday exam start
+- Duration: 6 hours
+- Priority: Must
+- Splittable: Yes
+- Minimum block: 90 minutes
+
+The student confirms or edits these fields before scheduling.
+
+## Accessibility requirements
+
+- Do not communicate feasibility or occupancy through color alone.
+- Heatmap blocks must have readable labels and keyboard focus.
+- Provide a list representation of the proposed plan.
+- Use text and icons for Feasible, At Risk, and Infeasible.
+- Maintain sufficient contrast and visible focus states.
+
+## Competition demo narrative
+
+1. Begin in Weekly Planner and identify the feasibility verdict, Weekly
+   Breathing Room, Workload Balance Gap, and Schedule/Workload Heatmap toggle.
+2. Use the deterministic message card to open LoadLens Coach, then send “What is
+   my busiest day?” Show that the answer cites current planner facts.
+3. Select Groceries and request one bounded change. Show the resolved task name,
+   current versus proposed fields, deterministic workload effects, and Apply,
+   Edit, and Cancel controls.
+4. Apply the change. Point out that LoadLens replans and saves only after the
+   student confirms, then use Undo to restore the sample.
+5. Switch to Course Planner, open Data Structures, and ask to move it. Show the
+   read-only Limitation for official registration data.
+6. Close with the boundary: Claude interprets language; LoadLens validates
+   feasibility, permissions, impacts, stale state, and persistence; the student
+   authorizes every write.
+
+The complete timed script, exact prompts, reset procedure, fallback path, and
+judge questions are in the [demo and operator handoff](./demo-handoff.md).

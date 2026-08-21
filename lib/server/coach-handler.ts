@@ -1,0 +1,189 @@
+import {
+  buildCourseCoachContext,
+  buildWeeklyCoachContext,
+  type CoachContext,
+} from "../loadlens/coach-context.ts";
+import {
+  COACH_MODEL_OUTPUT_SCHEMA,
+  parseCoachStructuredModelOutput,
+} from "../loadlens/coach-contracts.ts";
+import {
+  COACH_MAX_REQUEST_CHARACTERS,
+  parseCoachRequest,
+} from "../loadlens/coach-request.ts";
+import { buildCoachResponse } from "../loadlens/coach-response.ts";
+import {
+  buildCoachPayload,
+  COACH_SYSTEM_PROMPT,
+} from "./coach-prompt.ts";
+import type {
+  ClaudeEffort,
+  ClaudeStructuredCallOptions,
+} from "./anthropic.ts";
+
+export const COACH_DEFAULT_MODEL = "claude-sonnet-5";
+export const COACH_DEFAULT_EFFORT: ClaudeEffort = "medium";
+export const COACH_MAX_OUTPUT_TOKENS = 400;
+export const COACH_REQUEST_TIMEOUT_MS = 30_000;
+
+export type CoachClaudeCall = (
+  options: ClaudeStructuredCallOptions,
+) => Promise<unknown>;
+
+type CoachEnvironment = Record<string, string | undefined>;
+
+type CoachHandlerDependencies = {
+  callClaude: CoachClaudeCall;
+  env: CoachEnvironment;
+  createId?: (prefix: string) => string;
+  warn?: (message: string, details: Record<string, unknown>) => void;
+};
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+function errorResponse(
+  code: string,
+  message: string,
+  status: number,
+  retryable = false,
+) {
+  return json({ type: "error", code, message, retryable }, status);
+}
+
+function errorRecord(error: unknown) {
+  return typeof error === "object" && error !== null
+    ? error as Record<string, unknown>
+    : {};
+}
+
+function errorName(error: unknown) {
+  return error instanceof Error ? error.name : "UnknownError";
+}
+
+export function resolveCoachClaudeConfig(env: CoachEnvironment) {
+  const model = env.ANTHROPIC_COACH_MODEL?.trim() || COACH_DEFAULT_MODEL;
+  if (!/^[a-z0-9._-]{1,120}$/i.test(model)) {
+    throw new Error("Coach model configuration is invalid");
+  }
+  const requestedEffort = env.ANTHROPIC_COACH_EFFORT?.trim() || COACH_DEFAULT_EFFORT;
+  const allowedEfforts = new Set<ClaudeEffort>([
+    "disabled",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+  if (!allowedEfforts.has(requestedEffort as ClaudeEffort)) {
+    throw new Error("Coach effort configuration is invalid");
+  }
+  return { model, effort: requestedEffort as ClaudeEffort };
+}
+
+function validateSelectedTarget(context: CoachContext, selectedTarget: {
+  id: string;
+  kind: string;
+} | null) {
+  if (!selectedTarget) return;
+  const matching = context.items.filter((item) =>
+    item.id === selectedTarget.id && item.kind === selectedTarget.kind,
+  );
+  if (matching.length !== 1) throw new Error("Selected target is not in the active planner");
+}
+
+async function parseRequestBody(request: Request) {
+  const declaredLength = Number(request.headers.get("content-length") ?? 0);
+  if (declaredLength > COACH_MAX_REQUEST_CHARACTERS) {
+    throw new Error("Coach request is too large");
+  }
+  const raw = await request.text();
+  if (!raw || raw.length > COACH_MAX_REQUEST_CHARACTERS) {
+    throw new Error("Coach request is empty or too large");
+  }
+  return JSON.parse(raw) as unknown;
+}
+
+export async function handleCoachRequest(
+  request: Request,
+  dependencies: CoachHandlerDependencies,
+) {
+  let parsedRequest;
+  let context: CoachContext;
+  try {
+    if (request.method !== "POST") throw new Error("POST is required");
+    parsedRequest = parseCoachRequest(await parseRequestBody(request));
+    context = parsedRequest.planner === "weekly"
+      ? buildWeeklyCoachContext(parsedRequest.state)
+      : buildCourseCoachContext(parsedRequest.state);
+    validateSelectedTarget(context, parsedRequest.selectedTarget);
+  } catch {
+    return errorResponse(
+      "invalid_input",
+      "The Coach request or active planner context is invalid.",
+      400,
+    );
+  }
+
+  let config;
+  try {
+    config = resolveCoachClaudeConfig(dependencies.env);
+  } catch {
+    return errorResponse(
+      "coach_misconfigured",
+      "LoadLens Coach is not configured correctly.",
+      503,
+    );
+  }
+
+  try {
+    const rawOutput = await dependencies.callClaude({
+      system: COACH_SYSTEM_PROMPT,
+      payload: buildCoachPayload(parsedRequest, context),
+      schema: COACH_MODEL_OUTPUT_SCHEMA,
+      maxTokens: COACH_MAX_OUTPUT_TOKENS,
+      model: config.model,
+      effort: config.effort,
+      timeoutMs: COACH_REQUEST_TIMEOUT_MS,
+    });
+    const output = parseCoachStructuredModelOutput(rawOutput);
+    const result = buildCoachResponse(parsedRequest, context, output, {
+      createId: dependencies.createId ?? ((prefix) => `${prefix}-${crypto.randomUUID()}`),
+    });
+    return json(result);
+  } catch (error) {
+    const record = errorRecord(error);
+    if (errorName(error) === "ClaudeUnavailableError") {
+      return errorResponse(
+        "claude_unavailable",
+        "LoadLens Coach is not configured. No calendar changes were made.",
+        503,
+      );
+    }
+    if (errorName(error) === "ClaudeServiceError") {
+      dependencies.warn?.("LoadLens Coach provider request failed", {
+        status: record.status,
+        providerCode: record.providerCode,
+        retryable: record.retryable === true,
+      });
+      return errorResponse(
+        "claude_unavailable",
+        "LoadLens Coach is temporarily unavailable. No calendar changes were made.",
+        503,
+        record.retryable === true,
+      );
+    }
+    dependencies.warn?.("LoadLens Coach output failed validation", {
+      errorType: errorName(error),
+    });
+    return errorResponse(
+      "invalid_model_output",
+      "LoadLens Coach could not validate that response. No calendar changes were made.",
+      502,
+    );
+  }
+}

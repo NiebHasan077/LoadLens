@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  appendCoachSessionMessages,
+  coachTargetAfterAction,
+  clearPlannerCoachSession,
+  createCoachSessions,
+  getCoachFixtureReply,
+  reconcileCoachSelectedTarget,
+  reduceCoachSession,
+} from "../lib/loadlens/coach-session.ts";
+import type { ValidatedCoachAction } from "../lib/loadlens/coach-actions.ts";
+
+test("keeps separate nonpersistent Weekly and Course Coach sessions", () => {
+  const sessions = createCoachSessions();
+  const withWeekly = {
+    ...sessions,
+    weekly: appendCoachSessionMessages(sessions.weekly, [{
+      id: "weekly-1",
+      role: "student",
+      responseType: null,
+      text: "What is my busiest day?",
+    }]),
+  };
+  const withBoth = {
+    ...withWeekly,
+    courses: appendCoachSessionMessages(withWeekly.courses, [{
+      id: "course-1",
+      role: "student",
+      responseType: null,
+      text: "Explain this conflict.",
+    }]),
+  };
+  assert.equal(withBoth.weekly.messages.length, 1);
+  assert.equal(withBoth.courses.messages.length, 1);
+
+  const cleared = clearPlannerCoachSession(withBoth, "weekly");
+  assert.equal(cleared.weekly.messages.length, 0);
+  assert.equal(cleared.courses.messages[0].text, "Explain this conflict.");
+});
+
+test("reconciles selected targets against the authoritative current calendar", () => {
+  const selected = { id: "groceries", kind: "flexible-task" as const, name: "Groceries" };
+  assert.deepEqual(
+    reconcileCoachSelectedTarget(selected, [{
+      id: "groceries",
+      kind: "flexible-task",
+      title: "Weekly grocery run",
+    }]),
+    { ...selected, name: "Weekly grocery run" },
+  );
+  assert.equal(reconcileCoachSelectedTarget(selected, []), null);
+  assert.equal(reconcileCoachSelectedTarget(selected, [{
+    id: "groceries",
+    kind: "fixed-event",
+    title: "Different item",
+  }]), null);
+});
+
+test("derives the selected target from the result of a validated action", () => {
+  const action = {
+    planner: "courses",
+    itemKind: "weekly-commitment",
+    operation: "update",
+    targetId: "research-shift",
+    originalIndex: 0,
+    before: null,
+    after: {
+      id: "research-shift",
+      title: "Lab research",
+      meetings: [{ day: 4, startMinute: 780, endMinute: 960 }],
+      effort: "high",
+      source: "student",
+    },
+  } as ValidatedCoachAction;
+  assert.deepEqual(coachTargetAfterAction(action), {
+    id: "research-shift",
+    kind: "weekly-commitment",
+    name: "Lab research",
+  });
+  assert.equal(coachTargetAfterAction({ ...action, after: null }), null);
+});
+
+test("keeps only the newest twenty total session messages", () => {
+  const sessions = createCoachSessions();
+  const messages = Array.from({ length: 23 }, (_, index) => ({
+    id: `message-${index}`,
+    role: index % 2 ? "coach" as const : "student" as const,
+    responseType: index % 2 ? "answer" as const : null,
+    text: `Message ${index}`,
+  }));
+  const session = appendCoachSessionMessages(sessions.weekly, messages);
+  assert.equal(session.messages.length, 20);
+  assert.equal(session.messages[0].id, "message-3");
+  assert.equal(session.messages.at(-1)?.id, "message-22");
+});
+
+test("stores draft, selection, pending proposal, request state, and undo only in session state", () => {
+  const base = createCoachSessions().weekly;
+  const selected = reduceCoachSession(base, {
+    type: "select-target",
+    target: { id: "groceries", kind: "flexible-task", name: "Groceries" },
+  });
+  const drafted = reduceCoachSession(selected, { type: "set-draft", draft: "Move it later" });
+  const loading = reduceCoachSession(drafted, { type: "set-request-state", requestState: "loading" });
+  const proposed = reduceCoachSession(loading, {
+    type: "set-proposal",
+    proposal: {
+      id: "fixture-proposal",
+      requestedSummary: "Move it later",
+      targetName: "Groceries",
+      currentValue: "Tuesday afternoon",
+      proposedValue: "Thursday afternoon",
+      impact: "No new conflicts; Thursday becomes moderately busier.",
+    },
+  });
+  const applied = reduceCoachSession(proposed, {
+    type: "set-undo",
+    undo: { id: "fixture-undo", label: "Undo Grocery preview" },
+  });
+  assert.equal(applied.selectedTarget?.name, "Groceries");
+  assert.equal(applied.draft, "Move it later");
+  assert.equal(applied.requestState, "loading");
+  assert.equal(applied.pendingProposal?.targetName, "Groceries");
+  assert.equal(applied.undoOpportunity?.id, "fixture-undo");
+
+  const fresh = createCoachSessions().weekly;
+  assert.equal(fresh.messages.length, 0);
+  assert.equal(fresh.pendingProposal, null);
+  assert.equal(fresh.undoOpportunity, null);
+});
+
+test("fixture interpreter covers Answer, Clarification, Proposal, Limitation, and Error", () => {
+  assert.equal(getCoachFixtureReply("What is my busiest day?", "weekly", null).type, "answer");
+  assert.equal(getCoachFixtureReply("Move it later", "weekly", null).type, "clarification");
+  assert.equal(getCoachFixtureReply("Move groceries later", "weekly", null).type, "change_proposal");
+  assert.equal(getCoachFixtureReply("Change all my courses", "courses", null).type, "limitation");
+  assert.equal(getCoachFixtureReply("Simulate an error", "weekly", null).type, "error");
+  assert.equal(
+    getCoachFixtureReply(
+      "Move it later",
+      "weekly",
+      { id: "groceries", kind: "flexible-task", name: "Groceries" },
+    ).type,
+    "change_proposal",
+  );
+});

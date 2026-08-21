@@ -1,0 +1,147 @@
+# Scheduling engine
+
+## Objective
+
+Generate a feasibility-proven fallback, derive immutable work blocks and their
+legal starts, then let Claude place those blocks within hard constraints,
+student priorities, splitting rules, and a 20% capacity reserve.
+
+This is constraint-aware scheduling, not academic-outcome prediction.
+
+## Inputs
+
+- Planning horizon: rolling 14 days; current week is emphasized in the UI
+- Fixed events expanded into concrete intervals
+- Confirmed flexible tasks
+- Allowed and preferred availability windows
+- Fixed 20% capacity reserve
+- Default travel buffer where applicable
+- Work Rhythm: Early Bird, Flexible, or Night Owl
+
+## Deterministic fallback sequence
+
+1. **Validate input**
+   - Reject invalid time ranges, non-positive durations, deadlines before earliest start, and unconfirmed estimates.
+2. **Normalize time**
+   - Convert all intervals into the student's timezone and 15-minute planning slots.
+3. **Detect fixed conflicts**
+   - Flag overlapping fixed events as errors; do not pretend flexible scheduling can resolve them.
+4. **Build usable capacity**
+   - Intersect availability windows with the horizon.
+   - Subtract fixed events, protected boundaries, and travel buffers.
+5. **Rank tasks**
+   - Sort by Must, Should, Could; then earliest deadline; then least scheduling slack.
+6. **Place work with reserve protected**
+   - Minimize projected Daily Flexible Load first so movable work is not
+     concentrated on one or two days.
+   - Prefer preferred windows over merely allowed windows.
+   - Within similarly balanced choices, prefer starts matching the student's
+     Work Rhythm.
+   - For splittable tasks, create blocks no smaller than the confirmed minimum.
+   - For non-splittable tasks, require one contiguous segment.
+7. **Must-task reserve pass**
+   - If a Must task cannot fit, allow it to consume reserve capacity and record `capacity-reserve-consumed`.
+8. **Record unscheduled work**
+   - Never shorten a task to make the plan appear feasible.
+9. **Classify feasibility**
+   - Derive the state from issues and metrics using the rules below.
+10. **Prepare the Claude generation contract**
+   - Retain the fallback's exact task coverage and block durations, without
+     exposing its initial placements.
+   - Assign every required block a stable ID and enumerate its individually
+     legal 15-minute start times.
+   - Create a dynamic JSON schema that requires one start for every block ID.
+   - Give Claude the fallback's peak-load and load-spread upper bounds.
+
+Claude chooses every start time and returns its rationale. The server derives
+task IDs, durations, and end times from immutable block metadata, then repeats
+coverage, availability, overlap, split, capacity, and reserve checks before
+promotion. The deterministic fallback remains available on any failure.
+
+## Balanced placement heuristic
+
+Candidate slots receive deterministic penalties. Choose the lowest-penalty
+valid placement, with stable timestamp ordering as the final tie-breaker.
+Hard constraints and task deadlines are eligibility rules, not weighted goals.
+
+Suggested penalties:
+
+- Projected Daily Flexible Load on the candidate date (dominant penalty)
+- Placement outside a preferred window
+- Distance from the selected Work Rhythm's preferred time range
+- Creation of a very short unusable gap
+- Long uninterrupted occupied periods
+- Use of reserve capacity
+
+Exact weights should be constants covered by tests, not LLM-generated values.
+The displayed balance metrics are the peak Daily Flexible Load and the spread
+between the highest and lowest eligible dates. A Claude candidate is rejected
+if either measure is worse than the validated deterministic fallback.
+
+## Feasibility rules
+
+### Infeasible
+
+Any of the following is true:
+
+- Fixed events overlap
+- Any Must-task duration remains unscheduled before its deadline
+- A hard constraint would have to be violated
+
+### At Risk
+
+No Infeasible condition exists, but one or more are true:
+
+- Reserve capacity was consumed
+- Any Should-task duration remains unscheduled
+- A soft preference was violated
+
+### Feasible
+
+- All Must and Should work fits before deadlines
+- Hard constraints are respected
+- The 20% reserve remains protected
+- No soft preference is violated
+
+Could work may remain unscheduled without changing Feasible to At Risk, but it must remain visible.
+
+## Replanning
+
+- Input changes never mutate the accepted plan.
+- Generate a new proposed plan from the latest input.
+- An explicit Alternative Proposal request keeps the inputs unchanged, sends
+  the prior proposal as a comparison reference, and requires at least one moved
+  placement while preserving every hard constraint.
+- Display a diff: added, moved, removed, and newly unscheduled blocks.
+- Replace the accepted plan only after explicit student approval.
+
+## Tradeoff output
+
+The MVP does not search an unlimited solution space. It reports small, evidence-based tradeoffs derived from reason codes:
+
+- Additional minutes needed before a deadline
+- Lower-priority work that could be deferred
+- Reserve time required to fit Must work
+- Soft preference that would need relaxation
+- Load skew that deadlines or limited eligible days make unavoidable
+- Fixed conflict requiring direct student action
+
+Claude may place and explain immutable required blocks, but cannot create a
+task, change block duration or priority, choose unavailable starts, bypass
+validation, or accept a plan.
+
+## Required tests
+
+- Fixed events never overlap generated blocks
+- Must tasks are placed before lower priorities
+- Non-splittable tasks remain contiguous
+- Split blocks meet the minimum size
+- No block occurs after its task deadline
+- Reserve is protected unless required for Must work
+- Impossible Must work produces Infeasible
+- Identical input produces an identical deterministic fallback
+- Flexible work is spread across eligible dates before time-of-day preferences
+- Early Bird and Night Owl settings shift work without violating availability
+- Invalid Claude schedules never replace that fallback
+- Timezone and daylight-saving boundaries are handled consistently
+- Unconfirmed estimates are rejected

@@ -1,0 +1,139 @@
+# LoadLens Planning
+
+LoadLens models whether a student's academic and personal obligations can fit within limited time. This glossary defines the language used consistently in product documents and future code.
+
+## Schedule inputs
+
+**Fixed Event**:
+An obligation with a required start and end time, such as a class, work shift, exam, or appointment.
+_Avoid_: Task, block
+
+**Routine Template**:
+A repeated personal commitment rule, such as a weekday commute or meal, expanded into Fixed Events within the Planning Horizon.
+_Avoid_: Daily task, recurring task
+
+**Routine Instance**:
+A concrete Fixed Event generated from a Routine Template for one date or campus visit.
+_Avoid_: Routine Template, Flexible Task
+
+**Routine Exception**:
+A student-edited Routine Instance that overrides its template for that occurrence only.
+_Avoid_: Template change, task edit
+
+**Flexible Task**:
+Work with a required duration and deadline but no predetermined start time, such as studying or completing an assignment.
+_Avoid_: Event, to-do
+
+**Imported Item**:
+A fixed event or flexible-task draft received from an external source, such as Canvas or a university schedule feed.
+_Avoid_: Synced task
+
+**Task Estimate**:
+The student-confirmed duration and splitting rules required before a flexible task can be scheduled.
+_Avoid_: AI prediction
+
+**Availability Window**:
+A period during which the student permits flexible work to be scheduled.
+_Avoid_: Free time
+
+## Planning rules
+
+**Hard Constraint**:
+A boundary a valid plan may not violate, such as a fixed event, deadline, protected meal, or unavailable time.
+_Avoid_: Preference
+
+**Soft Preference**:
+A scheduling desire that may be sacrificed when necessary, with the tradeoff disclosed to the student.
+_Avoid_: Constraint
+
+**Work Rhythm**:
+A student's preferred time of day for flexible work: Early Bird, Flexible, or Night Owl. It is a Soft Preference and never expands Availability Windows or overrides deadlines.
+_Avoid_: Student type, chronotype diagnosis
+
+**Daily Flexible Load**:
+The total duration of Scheduled Task Blocks placed on one local date. Fixed Events are excluded because they cannot be redistributed by planning.
+_Avoid_: Total workload, busyness
+
+**Load Balance**:
+The distribution of Daily Flexible Load across eligible dates, described by its peak and spread after hard constraints and deadlines are satisfied.
+_Avoid_: Equal days, wellness score
+
+**Priority**:
+A student-assigned importance level: Must, Should, or Could. Priority affects placement and what may remain unscheduled.
+_Avoid_: Urgency
+
+**Capacity Reserve**:
+A protected share of otherwise available time kept open for delays, breaks, and estimation error.
+_Avoid_: Free time, slack
+
+**Planning Horizon**:
+The bounded period over which LoadLens evaluates and schedules work.
+_Avoid_: Calendar range
+
+## Plan outputs
+
+**Claude Candidate Plan**:
+An LLM-returned arrangement that is not eligible for student review until deterministic validation succeeds.
+_Avoid_: Proposed Plan, accepted schedule
+
+**Proposed Plan**:
+A deterministic fallback or Claude Candidate Plan that has passed every scheduling validator and awaits student review.
+_Avoid_: Schedule
+
+**Alternative Proposal**:
+A new Proposed Plan requested from unchanged inputs because the student prefers a different valid arrangement.
+_Avoid_: Recalculation, accepted-plan replacement
+
+**Accepted Plan**:
+The most recently student-approved arrangement of scheduled task blocks.
+_Avoid_: Final plan
+
+**Scheduled Task Block**:
+A placement of all or part of a flexible task at a specific time in a proposed or accepted plan.
+_Avoid_: Event
+
+**Unscheduled Work**:
+Flexible-task duration that the engine cannot place without breaking planning rules.
+_Avoid_: Backlog
+
+**Feasibility State**:
+An explainable classification of a plan as Feasible, At Risk, or Infeasible.
+_Avoid_: Wellness score, productivity score
+
+**Tradeoff**:
+A disclosed sacrifice or change that would improve feasibility, such as consuming reserve time or deferring lower-priority work.
+_Avoid_: Recommendation
+
+**Plan Review**:
+A concise account of how a Proposed Plan fits the student's week, including feasibility, Load Balance, honored Soft Preferences, and disclosed Tradeoffs.
+_Avoid_: Why this plan, scheduling decision, approval
+
+## Conversational planning
+
+**LoadLens Coach**:
+A bounded conversational planning interface that explains validated planner state and may prepare one student-confirmable change to an editable item.
+_Avoid_: Chatbot, general student assistant, autonomous scheduler
+
+**Coach Session**:
+A temporary conversation associated with exactly one planner and discarded when the page refreshes.
+_Avoid_: Chat history, saved conversation
+
+**Coach Context**:
+The minimized current state of the active planner supplied for one Coach request. It is authoritative over statements in the Coach Session.
+_Avoid_: Conversation memory, prompt history
+
+**Resolved Target**:
+The single existing editable item that unambiguously matches an update or delete request. A create request defines one new item instead of resolving a target.
+_Avoid_: Best guess, inferred item
+
+**Coach Change Proposal**:
+A one-item create, update, or delete operation that has passed deterministic preview validation and awaits explicit student confirmation.
+_Avoid_: AI action, automatic edit, recommendation
+
+**Coach Response**:
+One of five bounded outcomes: Answer, Clarification, Coach Change Proposal, Limitation, or Error.
+_Avoid_: Free-form response
+
+**Undo Opportunity**:
+The temporary ability to reverse the most recently confirmed Coach Change Proposal before another modification is applied.
+_Avoid_: Version history, persistent undo

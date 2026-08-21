@@ -1,0 +1,224 @@
+import {
+  COACH_MAX_MESSAGES,
+  type CoachItemKind,
+  type CoachPlanner,
+} from "./coach-contracts.ts";
+import type { CoachFact } from "./coach-context.ts";
+import type { ValidatedCoachAction } from "./coach-actions.ts";
+import type { CoachChangeProposal } from "./coach-response.ts";
+
+export type CoachSessionResponseType =
+  | "answer"
+  | "clarification"
+  | "change_proposal"
+  | "limitation"
+  | "error";
+
+export type CoachSessionMessage = {
+  id: string;
+  role: "student" | "coach";
+  responseType: CoachSessionResponseType | null;
+  text: string;
+  facts?: CoachFact[];
+};
+
+export type CoachSessionTarget = {
+  id: string;
+  kind: CoachItemKind;
+  name: string;
+};
+
+type CurrentCoachItem = {
+  id: string;
+  kind: CoachItemKind;
+  title: string;
+};
+
+export type CoachFixtureProposal = {
+  id: string;
+  requestedSummary: string;
+  targetName: string;
+  currentValue: string;
+  proposedValue: string;
+  impact: string;
+};
+
+export type CoachUndoOpportunity = {
+  id: string;
+  label: string;
+  action?: ValidatedCoachAction;
+};
+
+export type CoachRequestState = "idle" | "loading" | "error";
+
+export type CoachSession = {
+  messages: CoachSessionMessage[];
+  draft: string;
+  pendingProposal: CoachFixtureProposal | CoachChangeProposal | null;
+  selectedTarget: CoachSessionTarget | null;
+  requestState: CoachRequestState;
+  undoOpportunity: CoachUndoOpportunity | null;
+};
+
+export type CoachSessions = Record<CoachPlanner, CoachSession>;
+
+export type CoachSessionAction =
+  | { type: "append-messages"; messages: CoachSessionMessage[] }
+  | { type: "set-draft"; draft: string }
+  | { type: "set-proposal"; proposal: CoachFixtureProposal | CoachChangeProposal | null }
+  | { type: "select-target"; target: CoachSessionTarget | null }
+  | { type: "set-request-state"; requestState: CoachRequestState }
+  | { type: "set-undo"; undo: CoachUndoOpportunity | null }
+  | { type: "new-conversation" };
+
+export type CoachFixtureReply =
+  | { type: Exclude<CoachSessionResponseType, "change_proposal">; message: string }
+  | { type: "change_proposal"; message: string; proposal: CoachFixtureProposal };
+
+export function createCoachSession(): CoachSession {
+  return {
+    messages: [],
+    draft: "",
+    pendingProposal: null,
+    selectedTarget: null,
+    requestState: "idle",
+    undoOpportunity: null,
+  };
+}
+
+export function createCoachSessions(): CoachSessions {
+  return {
+    weekly: createCoachSession(),
+    courses: createCoachSession(),
+  };
+}
+
+export function reconcileCoachSelectedTarget(
+  selectedTarget: CoachSessionTarget | null,
+  currentItems: readonly CurrentCoachItem[],
+): CoachSessionTarget | null {
+  if (!selectedTarget) return null;
+  const matches = currentItems.filter((item) =>
+    item.id === selectedTarget.id && item.kind === selectedTarget.kind,
+  );
+  if (matches.length !== 1) return null;
+  return {
+    ...selectedTarget,
+    name: matches[0].title,
+  };
+}
+
+export function coachTargetAfterAction(
+  action: ValidatedCoachAction,
+): CoachSessionTarget | null {
+  if (!action.after) return null;
+  return {
+    id: action.targetId,
+    kind: action.itemKind,
+    name: action.after.title,
+  };
+}
+
+export function appendCoachSessionMessages(
+  session: CoachSession,
+  messages: readonly CoachSessionMessage[],
+): CoachSession {
+  return {
+    ...session,
+    messages: [...session.messages, ...messages].slice(-COACH_MAX_MESSAGES),
+  };
+}
+
+export function reduceCoachSession(
+  session: CoachSession,
+  action: CoachSessionAction,
+): CoachSession {
+  switch (action.type) {
+    case "append-messages":
+      return appendCoachSessionMessages(session, action.messages);
+    case "set-draft":
+      return { ...session, draft: action.draft.slice(0, 1_000) };
+    case "set-proposal":
+      return { ...session, pendingProposal: action.proposal };
+    case "select-target":
+      return { ...session, selectedTarget: action.target };
+    case "set-request-state":
+      return { ...session, requestState: action.requestState };
+    case "set-undo":
+      return { ...session, undoOpportunity: action.undo };
+    case "new-conversation":
+      return createCoachSession();
+  }
+}
+
+export function clearPlannerCoachSession(
+  sessions: CoachSessions,
+  planner: CoachPlanner,
+): CoachSessions {
+  return { ...sessions, [planner]: createCoachSession() };
+}
+
+function proposalFor(
+  message: string,
+  planner: CoachPlanner,
+  selectedTarget: CoachSessionTarget | null,
+): CoachFixtureReply {
+  const targetName = selectedTarget?.name ?? (planner === "weekly" ? "Groceries" : "Afternoon sports");
+  return {
+    type: "change_proposal",
+    message: `I prepared a one-item preview for ${targetName}.`,
+    proposal: {
+      id: `fixture-${planner}-proposal`,
+      requestedSummary: message,
+      targetName,
+      currentValue: planner === "weekly" ? "Tuesday · 3:00–4:30 PM" : "Tuesday and Thursday · 4:00–5:30 PM",
+      proposedValue: planner === "weekly" ? "Thursday · 4:30–6:00 PM" : "Monday and Wednesday · 4:00–5:30 PM",
+      impact: planner === "weekly"
+        ? "No new conflict in this interface preview; the real planner will recalculate workload before Apply."
+        : "No course overlap in this interface preview; the real course analyzer will verify it before Apply.",
+    },
+  };
+}
+
+export function getCoachFixtureReply(
+  message: string,
+  planner: CoachPlanner,
+  selectedTarget: CoachSessionTarget | null,
+): CoachFixtureReply {
+  const normalized = message.trim().toLocaleLowerCase();
+  if (normalized.includes("simulate an error") || normalized === "error") {
+    return {
+      type: "error",
+      message: "This is the Phase 3 error-state preview. No calendar changes were made.",
+    };
+  }
+  if (
+    normalized.includes("all my") ||
+    normalized.includes("everything") ||
+    normalized.includes("change all") ||
+    (planner === "courses" && /\b(move|change|delete)\b/.test(normalized) && normalized.includes("course"))
+  ) {
+    return {
+      type: "limitation",
+      message: "I can preview one personal calendar item at a time. Official courses and broad replanning stay outside this Coach action.",
+    };
+  }
+  const refersByPronoun = /\b(it|this|that)\b/.test(normalized);
+  const asksForChange = /\b(move|rename|change|resize|delete|later|earlier)\b/.test(normalized);
+  const namesFixtureTarget = normalized.includes("grocer") || normalized.includes("sport");
+  if (asksForChange && refersByPronoun && !selectedTarget) {
+    return {
+      type: "clarification",
+      message: "Which personal task or event do you mean? Select a calendar block or name one item.",
+    };
+  }
+  if (asksForChange && (selectedTarget || namesFixtureTarget)) {
+    return proposalFor(message, planner, selectedTarget);
+  }
+  return {
+    type: "answer",
+    message: planner === "weekly"
+      ? "The Weekly Planner answer state is ready. In the connected phase, validated capacity facts will appear with this explanation."
+      : "The Course Planner answer state is ready. In the connected phase, validated conflict and daily-load facts will appear here.",
+  };
+}

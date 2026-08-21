@@ -1,0 +1,242 @@
+# Data model
+
+The scheduling domain uses TypeScript objects. D1 stores versioned JSON snapshots
+of those objects so planner changes survive refreshes without coupling the
+scheduling engine to database queries.
+
+## Core identifiers and time
+
+- All timestamps use ISO 8601 with an explicit timezone offset.
+- Planning calculations use one user-selected IANA timezone.
+- Durations are stored as integer minutes.
+- IDs are opaque strings and never derived from display names.
+
+## Source reference
+
+```ts
+type SourceReference = {
+  kind: "mock-university" | "mock-canvas" | "manual";
+  externalId?: string;
+  label: string;
+  importedAt?: string;
+};
+```
+
+Future adapter kinds can be added without changing schedule-item semantics.
+
+## Fixed event
+
+```ts
+type FixedEvent = {
+  id: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  location?: "campus" | "home" | "off-campus" | "online";
+  category: "class" | "work" | "exam" | "meeting" | "personal" | "travel";
+  source: SourceReference;
+};
+```
+
+Recurring sample classes and Routine Templates are expanded into concrete
+`FixedEvent` instances within the planning horizon before scheduling. Campus-day
+routines expand only on configured campus-open weekdays; everyday routines may
+also expand on weekends.
+
+Commute Routine Instances are derived around actual campus sessions rather than
+fixed morning and afternoon times. Campus commitments separated by at least two
+hours form separate visits, each with an inbound and outbound commute. Lunch is
+a required thirty-minute Routine Instance placed deterministically within its
+midday window. A student edit creates a Routine Exception for that occurrence;
+the other instances continue to follow the template.
+
+## Flexible task
+
+```ts
+type FlexibleTask = {
+  id: string;
+  title: string;
+  earliestStartAt: string;
+  deadlineAt: string;
+  estimatedMinutes: number;
+  priority: "must" | "should" | "could";
+  splitting:
+    | { allowed: false }
+    | { allowed: true; minimumBlockMinutes: number };
+  preferredLocation?: "campus" | "home" | "off-campus" | "online";
+  source: SourceReference;
+  estimateConfirmed: boolean;
+};
+```
+
+The engine rejects tasks whose estimate has not been confirmed.
+
+## Imported task draft
+
+```ts
+type ImportedTaskDraft = {
+  id: string;
+  title: string;
+  deadlineAt?: string;
+  source: SourceReference;
+  estimatedMinutes?: number;
+  priority?: "must" | "should" | "could";
+  splitting?: FlexibleTask["splitting"];
+  confirmationState: "estimate-needed" | "ready-for-confirmation";
+};
+```
+
+Mock Canvas deadlines become drafts until the student confirms the missing scheduling fields.
+
+## Availability and preferences
+
+```ts
+type AvailabilityWindow = {
+  id: string;
+  startAt: string;
+  endAt: string;
+  preference: "allowed" | "preferred";
+};
+
+type PlanningSettings = {
+  timezone: string;
+  horizonStartAt: string;
+  horizonEndAt: string;
+  capacityReservePercent: 20;
+  defaultTravelBufferMinutes: number;
+  workRhythm: "early-bird" | "flexible" | "night-owl";
+};
+```
+
+Meals and unavailable periods are represented by absence of availability or
+explicit fixed events. `workRhythm` is a soft time-of-day preference applied
+only after hard constraints, deadlines, and load distribution.
+
+## Plan
+
+```ts
+type ScheduledTaskBlock = {
+  id: string;
+  taskId: string;
+  startAt: string;
+  endAt: string;
+};
+
+type UnscheduledWork = {
+  taskId: string;
+  remainingMinutes: number;
+  reason:
+    | "no-capacity-before-deadline"
+    | "no-contiguous-block"
+    | "hard-constraint-conflict";
+};
+
+type FeasibilityState = "feasible" | "at-risk" | "infeasible";
+
+type Plan = {
+  id: string;
+  status: "proposed" | "accepted";
+  generatedAt: string;
+  inputFingerprint: string;
+  blocks: ScheduledTaskBlock[];
+  unscheduled: UnscheduledWork[];
+  feasibility: FeasibilityState;
+  metrics: PlanMetrics;
+  issues: PlanIssue[];
+};
+```
+
+## Metrics and issues
+
+```ts
+type PlanMetrics = {
+  availableMinutes: number;
+  reservedMinutes: number;
+  scheduledMinutes: number;
+  unscheduledMustMinutes: number;
+  unscheduledShouldMinutes: number;
+  unscheduledCouldMinutes: number;
+  softPreferenceViolations: number;
+  peakDailyFlexibleMinutes: number;
+  dailyFlexibleLoadSpreadMinutes: number;
+  dailyFlexibleAverageMinutes: number;
+  activeFlexibleDays: number;
+  workRhythmViolations: number;
+};
+
+type PlanIssue = {
+  code:
+    | "fixed-event-overlap"
+    | "must-work-unscheduled"
+    | "should-work-unscheduled"
+    | "capacity-reserve-consumed"
+    | "soft-preference-violated";
+  severity: "info" | "warning" | "error";
+  relatedIds: string[];
+  minutes?: number;
+};
+```
+
+Claude receives confirmed task facts, derived free windows and limits, and a
+safe reference plan. Its returned blocks become a Proposed Plan only after
+deterministic validation; it has no authority to accept or silently alter a plan.
+
+`Daily Flexible Load` is the sum of movable scheduled-task minutes on a local
+date. It excludes fixed events because the planner cannot redistribute them.
+`dailyFlexibleLoadSpreadMinutes` is the difference between the highest and
+lowest Daily Flexible Load across eligible dates, including zero-load dates.
+
+## Planner-state persistence
+
+```ts
+type PlannerStateRecord = {
+  scope: `${anonymousOwnerId}:weekly` | `${anonymousOwnerId}:courses`;
+  schemaVersion: 1;
+  payload: string; // serialized WeeklyPlannerSnapshot or CoursePlannerSnapshot
+  updatedAt: string;
+};
+```
+
+The weekly snapshot includes student-editable planning inputs, the current
+validated proposal, and the Accepted Plan. The course snapshot includes selected
+section IDs and student-added weekly commitments. The anonymous owner ID is held
+in an HTTP-only cookie, and reset deletes only that owner's selected scope.
+
+## LoadLens Coach data boundary
+
+The Coach does not introduce a new durable record. Every request rebuilds a
+minimized context from the current active planner:
+
+```ts
+type CoachContext = {
+  planner: "weekly" | "courses";
+  stateFingerprint: string;
+  items: CoachContextItem[]; // stable id, display fields, and editability
+  facts: CoachFact[]; // deterministic metrics available for citation
+};
+
+type CoachResponse =
+  | CoachAnswer
+  | CoachClarification
+  | CoachChangeProposal
+  | CoachLimitation
+  | CoachError;
+```
+
+A `CoachChangeProposal` contains one operation on one item, the resolved item ID
+and display name, its base state fingerprint, current and proposed field lists,
+and impact metrics recomputed by LoadLens. The model cannot supply authoritative
+impact values or mark a proposal as applied.
+
+The following state is intentionally memory-only and disappears on refresh:
+
+- separate Weekly and Course transcripts, each capped at twenty messages;
+- draft composer text and selected conversational target;
+- pending Coach Change Proposal;
+- request/loading state; and
+- the most recent Undo Opportunity.
+
+Applied personal-calendar changes enter the existing Weekly or Course snapshot.
+The transcript, pending preview, selected target, and Undo Opportunity never do.
+Official Course Sections, university Fixed Events, imported Canvas items, and
+generated Scheduled Task Blocks remain non-editable through the Coach.

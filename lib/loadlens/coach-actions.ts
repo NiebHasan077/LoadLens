@@ -1,0 +1,470 @@
+import type { CourseCoachState, WeeklyCoachState } from "./coach-context.ts";
+import type {
+  CoachChanges,
+  CoachProposalIntent,
+} from "./coach-contracts.ts";
+import type {
+  WeeklyCommitment,
+  WeeklyEffort,
+  WeekdayIndex,
+} from "./course-planner.ts";
+import type { FixedEvent, FlexibleTask } from "./types.ts";
+import {
+  CALENDAR_START_MINUTE,
+  LATEST_EDITABLE_MINUTE,
+} from "./calendar-display.ts";
+
+type WeeklyFixedEventAction = {
+  planner: "weekly";
+  itemKind: "fixed-event";
+  operation: CoachProposalIntent["operation"];
+  targetId: string;
+  originalIndex: number | null;
+  before: FixedEvent | null;
+  after: FixedEvent | null;
+};
+
+type WeeklyFlexibleTaskAction = {
+  planner: "weekly";
+  itemKind: "flexible-task";
+  operation: CoachProposalIntent["operation"];
+  targetId: string;
+  originalIndex: number | null;
+  before: FlexibleTask | null;
+  after: FlexibleTask | null;
+};
+
+type CourseCommitmentAction = {
+  planner: "courses";
+  itemKind: "weekly-commitment";
+  operation: CoachProposalIntent["operation"];
+  targetId: string;
+  originalIndex: number | null;
+  before: WeeklyCommitment | null;
+  after: WeeklyCommitment | null;
+};
+
+export type WeeklyCoachAction = WeeklyFixedEventAction | WeeklyFlexibleTaskAction;
+export type CourseCoachAction = CourseCommitmentAction;
+export type ValidatedCoachAction = WeeklyCoachAction | CourseCoachAction;
+
+export type CoachTarget = {
+  id: string;
+  title: string;
+  editable: boolean;
+};
+
+export type CoachTargetQuery = {
+  targetId?: string | null;
+  selectedTargetId?: string | null;
+  requestedName?: string | null;
+};
+
+const FIXED_EVENT_FIELDS = new Set<keyof CoachChanges>([
+  "title",
+  "startAt",
+  "endAt",
+  "category",
+  "location",
+]);
+const FLEXIBLE_TASK_FIELDS = new Set<keyof CoachChanges>([
+  "title",
+  "earliestStartAt",
+  "deadlineAt",
+  "estimatedMinutes",
+  "priority",
+  "splittingAllowed",
+  "minimumBlockMinutes",
+  "preferredLocation",
+]);
+const WEEKLY_COMMITMENT_FIELDS = new Set<keyof CoachChanges>([
+  "title",
+  "days",
+  "startMinute",
+  "endMinute",
+  "effort",
+]);
+
+const MANUAL_SOURCE = {
+  kind: "manual" as const,
+  label: "Student entered through LoadLens Coach",
+};
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function changedKeys(changes: CoachChanges) {
+  return (Object.keys(changes) as (keyof CoachChanges)[]).filter(
+    (key) => changes[key] !== null,
+  );
+}
+
+function assertAllowedChanges(changes: CoachChanges, allowed: ReadonlySet<keyof CoachChanges>) {
+  const disallowed = changedKeys(changes).find((key) => !allowed.has(key));
+  if (disallowed) {
+    throw new Error(`${disallowed} is not allowed for this item`);
+  }
+}
+
+function assertIntentShape(intent: CoachProposalIntent) {
+  if (intent.operation === "create" && intent.targetId !== null) {
+    throw new Error("A create request cannot target an existing item");
+  }
+  if (intent.operation !== "create" && (typeof intent.targetId !== "string" || !intent.targetId)) {
+    throw new Error("An update or delete request must target exactly one item");
+  }
+  if (intent.operation === "delete" && changedKeys(intent.changes).length > 0) {
+    throw new Error("A delete request cannot also contain field changes");
+  }
+}
+
+function assertUpdateHasChanges(intent: CoachProposalIntent) {
+  if (intent.operation === "update" && changedKeys(intent.changes).length === 0) {
+    throw new Error("An update request must contain at least one change");
+  }
+}
+
+function requireText(value: string | null, field: string) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`${field} is required`);
+  }
+  return value.trim();
+}
+
+function requireNumber<T extends number>(value: T | null, field: string): T {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${field} is required`);
+  }
+  return value;
+}
+
+function assertUniqueId(id: string | undefined, existingIds: readonly string[]) {
+  if (!id || id.trim().length === 0) {
+    throw new Error("A new item id is required");
+  }
+  if (existingIds.includes(id)) {
+    throw new Error("The new item id is already in use");
+  }
+  return id;
+}
+
+function assertIsoRange(startAt: string, endAt: string, horizon?: { startAt: string; endAt: string }) {
+  const start = Date.parse(startAt);
+  const end = Date.parse(endAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
+    throw new Error("Start time must be before end time");
+  }
+  if (horizon) {
+    const horizonStart = Date.parse(horizon.startAt);
+    const horizonEnd = Date.parse(horizon.endAt);
+    if (start < horizonStart || end > horizonEnd) {
+      throw new Error("The proposed time is outside this planning week");
+    }
+  }
+}
+
+function assertTask(task: FlexibleTask, state: WeeklyCoachState) {
+  assertIsoRange(task.earliestStartAt, task.deadlineAt, {
+    startAt: state.settings.horizonStartAt,
+    endAt: state.settings.horizonEndAt,
+  });
+  if (!Number.isInteger(task.estimatedMinutes) || task.estimatedMinutes < 15 || task.estimatedMinutes > 1_440) {
+    throw new Error("Estimated minutes must be between 15 and 1440");
+  }
+  if (task.estimatedMinutes % 15 !== 0) {
+    throw new Error("Estimated minutes must use 15-minute increments");
+  }
+  if (task.splitting.allowed) {
+    if (
+      !Number.isInteger(task.splitting.minimumBlockMinutes) ||
+      task.splitting.minimumBlockMinutes < 15 ||
+      task.splitting.minimumBlockMinutes > task.estimatedMinutes ||
+      task.splitting.minimumBlockMinutes % 15 !== 0
+    ) {
+      throw new Error("Minimum block minutes are invalid");
+    }
+  }
+}
+
+function buildFixedEvent(
+  id: string,
+  changes: CoachChanges,
+  previous: FixedEvent | null,
+  state: WeeklyCoachState,
+): FixedEvent {
+  const next: FixedEvent = {
+    id,
+    title: changes.title === null ? requireText(previous?.title ?? null, "Title") : requireText(changes.title, "Title"),
+    startAt: changes.startAt ?? requireText(previous?.startAt ?? null, "Start time"),
+    endAt: changes.endAt ?? requireText(previous?.endAt ?? null, "End time"),
+    category: changes.category ?? previous?.category ?? (() => { throw new Error("Category is required"); })(),
+    source: previous?.source ? clone(previous.source) : MANUAL_SOURCE,
+  };
+  const location = changes.location ?? previous?.location;
+  if (location) next.location = location;
+  assertIsoRange(next.startAt, next.endAt, {
+    startAt: state.settings.horizonStartAt,
+    endAt: state.settings.horizonEndAt,
+  });
+  return next;
+}
+
+function nextSplitting(changes: CoachChanges, previous: FlexibleTask | null): FlexibleTask["splitting"] {
+  const allowed = changes.splittingAllowed ?? previous?.splitting.allowed;
+  if (allowed === undefined) throw new Error("Splitting preference is required");
+  if (!allowed) return { allowed: false };
+  const previousMinimum = previous?.splitting.allowed
+    ? previous.splitting.minimumBlockMinutes
+    : null;
+  const minimumBlockMinutes = changes.minimumBlockMinutes ?? previousMinimum;
+  if (minimumBlockMinutes === null) {
+    throw new Error("Minimum block minutes are required when splitting is allowed");
+  }
+  return { allowed: true, minimumBlockMinutes };
+}
+
+function buildFlexibleTask(
+  id: string,
+  changes: CoachChanges,
+  previous: FlexibleTask | null,
+  state: WeeklyCoachState,
+): FlexibleTask {
+  const next: FlexibleTask = {
+    id,
+    title: changes.title === null ? requireText(previous?.title ?? null, "Title") : requireText(changes.title, "Title"),
+    earliestStartAt: changes.earliestStartAt ?? requireText(previous?.earliestStartAt ?? null, "Earliest start"),
+    deadlineAt: changes.deadlineAt ?? requireText(previous?.deadlineAt ?? null, "Deadline"),
+    estimatedMinutes: changes.estimatedMinutes ?? requireNumber(previous?.estimatedMinutes ?? null, "Estimated minutes"),
+    priority: changes.priority ?? previous?.priority ?? (() => { throw new Error("Priority is required"); })(),
+    splitting: nextSplitting(changes, previous),
+    source: previous?.source ? clone(previous.source) : MANUAL_SOURCE,
+    estimateConfirmed: previous?.estimateConfirmed ?? true,
+  };
+  const preferredLocation = changes.preferredLocation ?? previous?.preferredLocation;
+  if (preferredLocation) next.preferredLocation = preferredLocation;
+  assertTask(next, state);
+  return next;
+}
+
+function buildCommitment(
+  id: string,
+  changes: CoachChanges,
+  previous: WeeklyCommitment | null,
+): WeeklyCommitment {
+  const previousFirstMeeting = previous?.meetings[0];
+  const days = changes.days ?? previous?.meetings.map((meeting) => meeting.day) ?? null;
+  if (!days || days.length === 0) throw new Error("At least one weekday is required");
+  if (new Set(days).size !== days.length || days.some((day) => !Number.isInteger(day) || day < 0 || day > 4)) {
+    throw new Error("Weekdays must be unique values from Monday through Friday");
+  }
+  const startMinute = changes.startMinute ?? previousFirstMeeting?.startMinute ?? null;
+  const endMinute = changes.endMinute ?? previousFirstMeeting?.endMinute ?? null;
+  if (
+    startMinute === null ||
+    endMinute === null ||
+    !Number.isInteger(startMinute) ||
+    !Number.isInteger(endMinute) ||
+    startMinute < CALENDAR_START_MINUTE ||
+    endMinute > LATEST_EDITABLE_MINUTE ||
+    startMinute >= endMinute
+  ) {
+    throw new Error("Commitment time must fit between 6 AM and midnight");
+  }
+  const effort = changes.effort ?? previous?.effort;
+  if (!effort) throw new Error("Workload effort is required");
+  return {
+    id,
+    title: changes.title === null ? requireText(previous?.title ?? null, "Title") : requireText(changes.title, "Title"),
+    meetings: days.map((day) => ({ day: day as WeekdayIndex, startMinute, endMinute })),
+    effort: effort as WeeklyEffort,
+    source: previous?.source ?? "student",
+  };
+}
+
+export function resolveCoachTarget<T extends CoachTarget>(
+  targets: readonly T[],
+  query: CoachTargetQuery,
+): T {
+  let matches: T[] = [];
+  if (query.targetId) {
+    matches = targets.filter((target) => target.id === query.targetId);
+  } else if (query.selectedTargetId) {
+    matches = targets.filter((target) => target.id === query.selectedTargetId);
+  } else if (query.requestedName?.trim()) {
+    const normalized = query.requestedName.trim().toLocaleLowerCase();
+    matches = targets.filter((target) => target.title.trim().toLocaleLowerCase() === normalized);
+  } else {
+    throw new Error("The requested item is ambiguous");
+  }
+  if (matches.length === 0) throw new Error("The requested item was not found");
+  if (matches.length > 1) throw new Error("The requested item is ambiguous");
+  if (!matches[0].editable) throw new Error("The requested item is read-only");
+  return matches[0];
+}
+
+export function validateWeeklyCoachIntent(
+  state: WeeklyCoachState,
+  intent: CoachProposalIntent,
+  options: { newItemId?: string } = {},
+): WeeklyCoachAction {
+  assertIntentShape(intent);
+  if (intent.itemKind !== "fixed-event" && intent.itemKind !== "flexible-task") {
+    throw new Error("That item kind is not editable in the Weekly planner");
+  }
+  const existingIds = [...state.fixedEvents, ...state.tasks].map((item) => item.id);
+  const targetId = intent.operation === "create"
+    ? assertUniqueId(options.newItemId, existingIds)
+    : intent.targetId as string;
+
+  if (intent.itemKind === "fixed-event") {
+    assertAllowedChanges(intent.changes, FIXED_EVENT_FIELDS);
+    const before = intent.operation === "create"
+      ? null
+      : state.fixedEvents.find((event) => event.id === targetId) ?? null;
+    if (intent.operation !== "create" && !before) throw new Error("The requested item was not found");
+    if (before && before.source.kind !== "manual") throw new Error("The requested item is read-only");
+    assertUpdateHasChanges(intent);
+    const after = intent.operation === "delete"
+      ? null
+      : buildFixedEvent(targetId, intent.changes, before, state);
+    return {
+      planner: "weekly",
+      itemKind: "fixed-event",
+      operation: intent.operation,
+      targetId,
+      originalIndex: before ? state.fixedEvents.findIndex((event) => event.id === targetId) : null,
+      before: clone(before),
+      after: clone(after),
+    };
+  }
+
+  assertAllowedChanges(intent.changes, FLEXIBLE_TASK_FIELDS);
+  const before = intent.operation === "create"
+    ? null
+    : state.tasks.find((task) => task.id === targetId) ?? null;
+  if (intent.operation !== "create" && !before) throw new Error("The requested item was not found");
+  if (before && before.source.kind !== "manual") throw new Error("The requested item is read-only");
+  assertUpdateHasChanges(intent);
+  const after = intent.operation === "delete"
+    ? null
+    : buildFlexibleTask(targetId, intent.changes, before, state);
+  return {
+    planner: "weekly",
+    itemKind: "flexible-task",
+    operation: intent.operation,
+    targetId,
+    originalIndex: before ? state.tasks.findIndex((task) => task.id === targetId) : null,
+    before: clone(before),
+    after: clone(after),
+  };
+}
+
+export function validateCourseCoachIntent(
+  state: CourseCoachState,
+  intent: CoachProposalIntent,
+  options: { newItemId?: string } = {},
+): CourseCoachAction {
+  assertIntentShape(intent);
+  if (intent.itemKind !== "weekly-commitment") {
+    throw new Error("Official course meetings are read-only");
+  }
+  assertAllowedChanges(intent.changes, WEEKLY_COMMITMENT_FIELDS);
+  const existingIds = [
+    ...state.selectedCourses.map((course) => course.id),
+    ...state.commitments.map((commitment) => commitment.id),
+  ];
+  const targetId = intent.operation === "create"
+    ? assertUniqueId(options.newItemId, existingIds)
+    : intent.targetId as string;
+  const before = intent.operation === "create"
+    ? null
+    : state.commitments.find((commitment) => commitment.id === targetId) ?? null;
+  if (intent.operation !== "create" && !before) throw new Error("The requested item was not found");
+  assertUpdateHasChanges(intent);
+  const after = intent.operation === "delete"
+    ? null
+    : buildCommitment(targetId, intent.changes, before);
+  return {
+    planner: "courses",
+    itemKind: "weekly-commitment",
+    operation: intent.operation,
+    targetId,
+    originalIndex: before ? state.commitments.findIndex((commitment) => commitment.id === targetId) : null,
+    before: clone(before),
+    after: clone(after),
+  };
+}
+
+function replaceOrInsert<T extends { id: string }>(
+  items: readonly T[],
+  targetId: string,
+  after: T | null,
+  originalIndex: number | null,
+) {
+  const existingIndex = items.findIndex((item) => item.id === targetId);
+  if (existingIndex >= 0) {
+    if (!after) return items.filter((item) => item.id !== targetId);
+    return items.map((item, index) => index === existingIndex ? clone(after) : item);
+  }
+  if (!after) return [...items];
+  const insertionIndex = originalIndex === null
+    ? items.length
+    : Math.max(0, Math.min(originalIndex, items.length));
+  return [
+    ...items.slice(0, insertionIndex),
+    clone(after),
+    ...items.slice(insertionIndex),
+  ];
+}
+
+export function applyWeeklyCoachAction(
+  state: WeeklyCoachState,
+  action: WeeklyCoachAction,
+): WeeklyCoachState {
+  if (action.planner !== "weekly") throw new Error("This action does not belong to the Weekly planner");
+  if (action.itemKind === "fixed-event") {
+    const fixedEvents = replaceOrInsert(
+      state.fixedEvents,
+      action.targetId,
+      action.after,
+      action.originalIndex,
+    );
+    return { ...state, fixedEvents };
+  }
+  const tasks = replaceOrInsert(
+    state.tasks,
+    action.targetId,
+    action.after,
+    action.originalIndex,
+  );
+  return { ...state, tasks };
+}
+
+export function applyCourseCoachAction(
+  state: CourseCoachState,
+  action: CourseCoachAction,
+): CourseCoachState {
+  if (action.planner !== "courses") throw new Error("This action does not belong to the Course planner");
+  const commitments = replaceOrInsert(
+    state.commitments,
+    action.targetId,
+    action.after,
+    action.originalIndex,
+  );
+  return { ...state, commitments };
+}
+
+export function invertCoachAction<T extends ValidatedCoachAction>(action: T): T {
+  const operation = action.operation === "create"
+    ? "delete"
+    : action.operation === "delete"
+      ? "create"
+      : "update";
+  return {
+    ...action,
+    operation,
+    before: clone(action.after),
+    after: clone(action.before),
+  } as T;
+}

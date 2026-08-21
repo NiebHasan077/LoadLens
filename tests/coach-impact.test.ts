@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  compareCourseCoachImpact,
+  compareWeeklyCoachImpact,
+} from "../lib/loadlens/coach-impact.ts";
+import {
+  validateCourseCoachIntent,
+  validateWeeklyCoachIntent,
+} from "../lib/loadlens/coach-actions.ts";
+import { emptyCoachChanges, type CoachProposalIntent } from "../lib/loadlens/coach-contracts.ts";
+import {
+  defaultSelectedCourseIds,
+  demoCourseSections,
+  demoWeeklyCommitments,
+} from "../lib/loadlens/course-planner.ts";
+import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
+
+function proposal(overrides: Partial<CoachProposalIntent>): CoachProposalIntent {
+  return {
+    type: "change_proposal",
+    message: "Change one item.",
+    operation: "delete",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: emptyCoachChanges(),
+    ...overrides,
+  } as CoachProposalIntent;
+}
+
+test("recomputes Weekly plan metrics after a validated one-item action", () => {
+  const scenario = createDemoScenario();
+  const state = {
+    ...scenario,
+    plan: buildPlan({
+      fixedEvents: scenario.fixedEvents,
+      tasks: scenario.tasks,
+      availability: scenario.availability,
+      settings: scenario.settings,
+    }),
+  };
+  const action = validateWeeklyCoachIntent(state, proposal({}));
+  const impact = compareWeeklyCoachImpact(state, action);
+  assert.equal(impact.afterPlan.metrics.scheduledMinutes, impact.beforePlan.metrics.scheduledMinutes - 90);
+  assert.ok(impact.metrics.some((metric) => metric.id === "weekly.scheduled-minutes"));
+  assert.ok(impact.metrics.some((metric) => metric.id === "weekly.balance-gap"));
+});
+
+test("recomputes Course conflicts and daily load after a commitment creation", () => {
+  const state = {
+    selectedCourses: demoCourseSections.filter((course) =>
+      defaultSelectedCourseIds.includes(course.id as (typeof defaultSelectedCourseIds)[number]),
+    ),
+    commitments: structuredClone(demoWeeklyCommitments),
+  };
+  const action = validateCourseCoachIntent(
+    state,
+    proposal({
+      operation: "create",
+      itemKind: "weekly-commitment",
+      targetId: null,
+      changes: {
+        ...emptyCoachChanges(),
+        title: "Morning study group",
+        days: [0],
+        startMinute: 540,
+        endMinute: 600,
+        effort: "moderate",
+      },
+    }),
+    { newItemId: "coach-commitment-1" },
+  );
+  const impact = compareCourseCoachImpact(state, action);
+  assert.equal(impact.beforeAnalysis.conflicts.length, 0);
+  assert.equal(impact.afterAnalysis.conflicts.length, 1);
+  assert.ok(impact.metrics.some((metric) => metric.id === "courses.conflict-count"));
+});

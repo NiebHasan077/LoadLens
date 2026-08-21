@@ -1,0 +1,334 @@
+import {
+  analyzeCoursePlan,
+  WEEKDAY_NAMES,
+  type CoursePlanAnalysis,
+  type CourseSection,
+  type WeeklyCommitment,
+} from "./course-planner.ts";
+import type {
+  AvailabilityWindow,
+  FixedEvent,
+  FlexibleTask,
+  Plan,
+  PlanningSettings,
+} from "./types.ts";
+import {
+  COACH_MAX_CONTEXT_ITEMS,
+  type CoachItemKind,
+  type CoachPlanner,
+} from "./coach-contracts.ts";
+
+export type WeeklyCoachState = {
+  fixedEvents: FixedEvent[];
+  tasks: FlexibleTask[];
+  availability: AvailabilityWindow[];
+  settings: PlanningSettings;
+  plan: Plan;
+};
+
+export type CourseCoachState = {
+  selectedCourses: CourseSection[];
+  commitments: WeeklyCommitment[];
+};
+
+export type CoachFact = {
+  id: string;
+  label: string;
+  value: string | number | string[] | number[];
+};
+
+type CoachItemBase = {
+  id: string;
+  title: string;
+  kind: CoachItemKind;
+  editable: boolean;
+};
+
+export type WeeklyCoachItem =
+  | (CoachItemBase & {
+      kind: "fixed-event";
+      startAt: string;
+      endAt: string;
+      category: FixedEvent["category"];
+      location: FixedEvent["location"] | null;
+      sourceKind: FixedEvent["source"]["kind"];
+    })
+  | (CoachItemBase & {
+      kind: "flexible-task";
+      earliestStartAt: string;
+      deadlineAt: string;
+      estimatedMinutes: number;
+      priority: FlexibleTask["priority"];
+      splitting: FlexibleTask["splitting"];
+      preferredLocation: FlexibleTask["preferredLocation"] | null;
+      sourceKind: FlexibleTask["source"]["kind"];
+    })
+  | (CoachItemBase & {
+      kind: "scheduled-block";
+      taskId: string;
+      startAt: string;
+      endAt: string;
+      priority: FlexibleTask["priority"] | null;
+    });
+
+export type CourseCoachItem =
+  | (CoachItemBase & {
+      kind: "course-section";
+      code: string;
+      section: string;
+      credits: number;
+      meetings: CourseSection["meetings"];
+    })
+  | (CoachItemBase & {
+      kind: "weekly-commitment";
+      meetings: WeeklyCommitment["meetings"];
+      effort: WeeklyCommitment["effort"];
+      source: WeeklyCommitment["source"] | null;
+    });
+
+export type WeeklyCoachContext = {
+  planner: "weekly";
+  stateFingerprint: string;
+  timezone: string;
+  horizonStartAt: string;
+  horizonEndAt: string;
+  items: WeeklyCoachItem[];
+  facts: CoachFact[];
+};
+
+export type CourseCoachContext = {
+  planner: "courses";
+  stateFingerprint: string;
+  items: CourseCoachItem[];
+  facts: CoachFact[];
+};
+
+export type CoachContext = WeeklyCoachContext | CourseCoachContext;
+
+function sortById<T extends { id: string }>(items: readonly T[]) {
+  return [...items].sort((left, right) => left.id.localeCompare(right.id));
+}
+
+function sortedMeetings<T extends { day: number; startMinute: number; endMinute: number }>(meetings: readonly T[]) {
+  return [...meetings].sort(
+    (left, right) =>
+      left.day - right.day ||
+      left.startMinute - right.startMinute ||
+      left.endMinute - right.endMinute,
+  );
+}
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, candidate]) => candidate !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, candidate]) => [key, canonicalize(candidate)]),
+  );
+}
+
+function stableHash(value: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+export function coachStateFingerprint(value: unknown) {
+  return stableHash(JSON.stringify(canonicalize(value)));
+}
+
+export function assertCoachStateFingerprint(expected: string, current: string) {
+  if (!expected || expected !== current) {
+    throw new Error("This proposal is stale because the planner changed");
+  }
+}
+
+function assertContextItemLimit(count: number) {
+  if (count > COACH_MAX_CONTEXT_ITEMS) {
+    throw new Error(`Coach context exceeds the ${COACH_MAX_CONTEXT_ITEMS}-item limit`);
+  }
+}
+
+function localDay(value: string, timezone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "long",
+  }).format(new Date(value));
+}
+
+function weeklyBusiestDay(
+  fixedEvents: readonly FixedEvent[],
+  plan: Plan,
+  timezone: string,
+) {
+  const minutesByDay = new Map<string, number>();
+  [...fixedEvents, ...plan.blocks].forEach((item) => {
+    const day = localDay(item.startAt, timezone);
+    const minutes = Math.max(0, (Date.parse(item.endAt) - Date.parse(item.startAt)) / 60_000);
+    minutesByDay.set(day, (minutesByDay.get(day) ?? 0) + minutes);
+  });
+  return [...minutesByDay.entries()].sort(
+    ([leftDay, leftMinutes], [rightDay, rightMinutes]) =>
+      rightMinutes - leftMinutes || leftDay.localeCompare(rightDay),
+  )[0] ?? ["None", 0];
+}
+
+export function weeklyFixedEventEditable(event: FixedEvent) {
+  return event.source.kind === "manual";
+}
+
+export function weeklyFlexibleTaskEditable(task: FlexibleTask) {
+  return task.source.kind === "manual";
+}
+
+export function buildWeeklyCoachContext(state: WeeklyCoachState): WeeklyCoachContext {
+  assertContextItemLimit(
+    state.fixedEvents.length + state.tasks.length + state.plan.blocks.length,
+  );
+  const taskById = new Map(state.tasks.map((task) => [task.id, task]));
+  const items: WeeklyCoachItem[] = [
+    ...sortById(state.fixedEvents).map((event): WeeklyCoachItem => ({
+      id: event.id,
+      title: event.title,
+      kind: "fixed-event",
+      editable: weeklyFixedEventEditable(event),
+      startAt: event.startAt,
+      endAt: event.endAt,
+      category: event.category,
+      location: event.location ?? null,
+      sourceKind: event.source.kind,
+    })),
+    ...sortById(state.tasks).map((task): WeeklyCoachItem => ({
+      id: task.id,
+      title: task.title,
+      kind: "flexible-task",
+      editable: weeklyFlexibleTaskEditable(task),
+      earliestStartAt: task.earliestStartAt,
+      deadlineAt: task.deadlineAt,
+      estimatedMinutes: task.estimatedMinutes,
+      priority: task.priority,
+      splitting: structuredClone(task.splitting),
+      preferredLocation: task.preferredLocation ?? null,
+      sourceKind: task.source.kind,
+    })),
+    ...sortById(state.plan.blocks).map((block): WeeklyCoachItem => ({
+      id: block.id,
+      title: taskById.get(block.taskId)?.title ?? "Scheduled work",
+      kind: "scheduled-block",
+      editable: false,
+      taskId: block.taskId,
+      startAt: block.startAt,
+      endAt: block.endAt,
+      priority: taskById.get(block.taskId)?.priority ?? null,
+    })),
+  ];
+  const [busiestDay, busiestMinutes] = weeklyBusiestDay(
+    state.fixedEvents,
+    state.plan,
+    state.settings.timezone,
+  );
+  const conflictCount = state.plan.issues.filter(
+    (issue) => issue.code === "fixed-event-overlap",
+  ).length;
+  const facts: CoachFact[] = [
+    { id: "weekly.feasibility", label: "Weekly feasibility", value: state.plan.feasibility },
+    { id: "weekly.breathing-room", label: "Weekly breathing room minutes", value: state.plan.metrics.reservedMinutes },
+    { id: "weekly.balance-gap", label: "Workload balance gap minutes", value: state.plan.metrics.dailyFlexibleLoadSpreadMinutes },
+    { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: state.plan.metrics.peakDailyFlexibleMinutes },
+    { id: "weekly.busiest-day", label: "Busiest planned day", value: busiestDay },
+    { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiestMinutes },
+    { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
+    { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: state.plan.metrics.scheduledMinutes },
+    { id: "weekly.unscheduled-must", label: "Unscheduled Must minutes", value: state.plan.metrics.unscheduledMustMinutes },
+    { id: "weekly.unscheduled-should", label: "Unscheduled Should minutes", value: state.plan.metrics.unscheduledShouldMinutes },
+    { id: "weekly.unscheduled-could", label: "Unscheduled Could minutes", value: state.plan.metrics.unscheduledCouldMinutes },
+    { id: "weekly.issue-codes", label: "Plan issue codes", value: state.plan.issues.map((issue) => issue.code).sort() },
+  ];
+  const fingerprintValue = {
+    planner: "weekly" as const,
+    settings: state.settings,
+    availability: sortById(state.availability),
+    items,
+    plan: {
+      id: state.plan.id,
+      inputFingerprint: state.plan.inputFingerprint,
+      blocks: sortById(state.plan.blocks),
+      unscheduled: [...state.plan.unscheduled].sort((left, right) => left.taskId.localeCompare(right.taskId)),
+      feasibility: state.plan.feasibility,
+      metrics: state.plan.metrics,
+      issues: [...state.plan.issues].sort((left, right) => left.code.localeCompare(right.code)),
+    },
+  };
+  return {
+    planner: "weekly",
+    stateFingerprint: coachStateFingerprint(fingerprintValue),
+    timezone: state.settings.timezone,
+    horizonStartAt: state.settings.horizonStartAt,
+    horizonEndAt: state.settings.horizonEndAt,
+    items,
+    facts,
+  };
+}
+
+function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
+  return [
+    { id: "courses.selected-count", label: "Selected courses", value: analysis.selectedCourseCount },
+    { id: "courses.selected-credits", label: "Selected credits", value: analysis.selectedCredits },
+    { id: "courses.conflict-count", label: "Schedule conflicts", value: analysis.conflicts.length },
+    { id: "courses.busiest-day", label: "Busiest day", value: WEEKDAY_NAMES[analysis.busiestDay.day] },
+    { id: "courses.busiest-day-minutes", label: "Busiest day occupied minutes", value: analysis.busiestDay.occupiedMinutes },
+    { id: "courses.lunch-pressure-days", label: "Lunch pressure days", value: analysis.lunchPressureDays.map((day) => WEEKDAY_NAMES[day]) },
+    { id: "courses.tight-transitions", label: "Tight transitions", value: analysis.tightTransitions },
+    { id: "courses.daily-load", label: "Daily occupied minutes", value: analysis.dailyLoad.map((day) => day.occupiedMinutes) },
+  ];
+}
+
+export function buildCourseCoachContext(state: CourseCoachState): CourseCoachContext {
+  assertContextItemLimit(state.selectedCourses.length + state.commitments.length);
+  const selectedCourses = sortById(state.selectedCourses).map((course) => ({
+    ...structuredClone(course),
+    meetings: sortedMeetings(course.meetings),
+  }));
+  const commitments = sortById(state.commitments).map((commitment) => ({
+    ...structuredClone(commitment),
+    meetings: sortedMeetings(commitment.meetings),
+  }));
+  const items: CourseCoachItem[] = [
+    ...selectedCourses.map((course): CourseCoachItem => ({
+      id: course.id,
+      title: course.title,
+      kind: "course-section",
+      editable: false,
+      code: course.code,
+      section: course.section,
+      credits: course.credits,
+      meetings: course.meetings,
+    })),
+    ...commitments.map((commitment): CourseCoachItem => ({
+      id: commitment.id,
+      title: commitment.title,
+      kind: "weekly-commitment",
+      editable: true,
+      meetings: commitment.meetings,
+      effort: commitment.effort,
+      source: commitment.source ?? null,
+    })),
+  ];
+  const analysis = analyzeCoursePlan(selectedCourses, commitments);
+  return {
+    planner: "courses",
+    stateFingerprint: coachStateFingerprint({
+      planner: "courses" satisfies CoachPlanner,
+      selectedCourses,
+      commitments,
+      analysis,
+    }),
+    items,
+    facts: courseFacts(analysis),
+  };
+}

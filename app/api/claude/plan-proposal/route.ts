@@ -1,0 +1,260 @@
+import {
+  buildClaudePlanningContext,
+  buildClaudeScheduleSchema,
+  validateClaudeSchedule,
+} from "@/lib/loadlens/claude-schedule";
+import { buildPlan } from "@/lib/loadlens/scheduler";
+import type { SchedulingInput } from "@/lib/loadlens/types";
+import {
+  callClaudeStructured,
+  ClaudeServiceError,
+  ClaudeUnavailableError,
+} from "@/lib/server/anthropic";
+import {
+  buildClaudeSchedulePayload,
+  buildClaudeScheduleSystemPrompt,
+  FINAL_CLAUDE_SCHEDULE_PROMPT_VERSION,
+} from "@/lib/server/claude-schedule-prompt";
+
+function json(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseSchedulingInput(value: unknown): SchedulingInput {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.fixedEvents) ||
+    !Array.isArray(value.tasks) ||
+    !Array.isArray(value.availability) ||
+    !isRecord(value.settings) ||
+    value.fixedEvents.length > 200 ||
+    value.tasks.length > 100 ||
+    value.availability.length > 200
+  ) {
+    throw new Error("Scheduling input is incomplete or too large");
+  }
+
+  const input = value as SchedulingInput;
+  const validPriorities = new Set(["must", "should", "could"]);
+  const validPreferences = new Set(["allowed", "preferred"]);
+  const validCategories = new Set([
+    "class",
+    "work",
+    "exam",
+    "meeting",
+    "personal",
+    "travel",
+  ]);
+  const validWorkRhythms = new Set(["early-bird", "flexible", "night-owl"]);
+  const hasRequiredStrings = (item: Record<string, unknown>, keys: string[]) =>
+    keys.every((key) => typeof item[key] === "string" && item[key].length > 0);
+
+  if (
+    !hasRequiredStrings(value.settings, ["timezone", "horizonStartAt", "horizonEndAt"]) ||
+    typeof value.settings.capacityReservePercent !== "number" ||
+    typeof value.settings.defaultTravelBufferMinutes !== "number" ||
+    (value.settings.workRhythm !== undefined &&
+      !validWorkRhythms.has(value.settings.workRhythm as string)) ||
+    !value.fixedEvents.every(
+      (item) =>
+        isRecord(item) &&
+        hasRequiredStrings(item, ["id", "title", "startAt", "endAt", "category"]) &&
+        validCategories.has(item.category as string),
+    ) ||
+    !value.availability.every(
+      (item) =>
+        isRecord(item) &&
+        hasRequiredStrings(item, ["id", "startAt", "endAt", "preference"]) &&
+        validPreferences.has(item.preference as string),
+    ) ||
+    !value.tasks.every(
+      (item) =>
+        isRecord(item) &&
+        hasRequiredStrings(item, ["id", "title", "earliestStartAt", "deadlineAt", "priority"]) &&
+        typeof item.estimatedMinutes === "number" &&
+        typeof item.estimateConfirmed === "boolean" &&
+        isRecord(item.splitting) &&
+        typeof item.splitting.allowed === "boolean" &&
+        validPriorities.has(item.priority as string),
+    )
+  ) {
+    throw new Error("Scheduling input contains invalid records");
+  }
+
+  input.settings.workRhythm ??= "flexible";
+
+  return input;
+}
+
+export async function POST(request: Request) {
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await request.json();
+    if (!isRecord(parsed)) throw new Error("Request body must be an object");
+    body = parsed;
+  } catch {
+    return json({ code: "invalid_input", message: "Scheduling input is required." }, 400);
+  }
+
+  let input: SchedulingInput;
+  let promptIteration = FINAL_CLAUDE_SCHEDULE_PROMPT_VERSION;
+  let alternativeRequest = 0;
+  let previousPlanBlocks: Array<{
+    taskId: string;
+    startAt: string;
+    endAt: string;
+  }> = [];
+  try {
+    input = parseSchedulingInput(body.input);
+    if (body.promptIteration !== undefined) {
+      if (
+        typeof body.promptIteration !== "number" ||
+        !Number.isInteger(body.promptIteration) ||
+        body.promptIteration < 1 ||
+        body.promptIteration > FINAL_CLAUDE_SCHEDULE_PROMPT_VERSION
+      ) {
+        throw new Error("Prompt iteration is invalid");
+      }
+      promptIteration = body.promptIteration;
+    }
+    if (body.alternativeRequest !== undefined) {
+      if (
+        typeof body.alternativeRequest !== "number" ||
+        !Number.isInteger(body.alternativeRequest) ||
+        body.alternativeRequest < 0 ||
+        body.alternativeRequest > 20
+      ) {
+        throw new Error("Alternative request is invalid");
+      }
+      alternativeRequest = body.alternativeRequest;
+    }
+    if (body.previousPlanBlocks !== undefined) {
+      if (
+        !Array.isArray(body.previousPlanBlocks) ||
+        body.previousPlanBlocks.length > 100 ||
+        !body.previousPlanBlocks.every(
+          (item) =>
+            isRecord(item) &&
+            typeof item.taskId === "string" &&
+            item.taskId.length > 0 &&
+            item.taskId.length <= 120 &&
+            typeof item.startAt === "string" &&
+            Number.isFinite(Date.parse(item.startAt)) &&
+            typeof item.endAt === "string" &&
+            Number.isFinite(Date.parse(item.endAt)),
+        )
+      ) {
+        throw new Error("Previous plan blocks are invalid");
+      }
+      previousPlanBlocks = body.previousPlanBlocks.map((item) => ({
+        taskId: (item as Record<string, unknown>).taskId as string,
+        startAt: (item as Record<string, unknown>).startAt as string,
+        endAt: (item as Record<string, unknown>).endAt as string,
+      }));
+    }
+  } catch {
+    return json({ code: "invalid_input", message: "Scheduling input is invalid." }, 400);
+  }
+
+  let context;
+  try {
+    const baseline = buildPlan(input);
+    if (baseline.feasibility === "infeasible") {
+      return json(
+        {
+          code: "infeasible_input",
+          message: "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
+        },
+        422,
+      );
+    }
+    context = buildClaudePlanningContext(input, {
+      previousPlanBlocks,
+    });
+  } catch {
+    return json({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
+  }
+
+  try {
+    let repair:
+      | { validationError: string; rejectedCandidate: unknown }
+      | undefined;
+    let finalValidationError = "Unknown validation failure";
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const output = await callClaudeStructured({
+        system: buildClaudeScheduleSystemPrompt(promptIteration),
+        payload: buildClaudeSchedulePayload(
+          context,
+          promptIteration,
+          alternativeRequest,
+          repair,
+        ),
+        schema: buildClaudeScheduleSchema(context),
+        maxTokens: 10_000,
+      });
+      try {
+        const validated = validateClaudeSchedule(input, output, context);
+        return json({
+          ...validated,
+          alternativeRequest,
+          generationAttempts: attempt,
+          promptIteration,
+        });
+      } catch (error) {
+        finalValidationError =
+          error instanceof Error ? error.message : "Unknown validation failure";
+        repair = {
+          validationError: finalValidationError,
+          rejectedCandidate: output,
+        };
+      }
+    }
+
+    throw new Error(finalValidationError);
+  } catch (error) {
+    if (error instanceof ClaudeUnavailableError) {
+      return json(
+        {
+          code: "claude_unavailable",
+          message: "Claude is not configured. LoadLens kept the deterministic fallback plan.",
+        },
+        503,
+      );
+    }
+    if (error instanceof ClaudeServiceError) {
+      console.warn("Claude schedule request failed", {
+        status: error.status,
+        providerCode: error.providerCode,
+        message: error.message,
+      });
+      return json(
+        {
+          code: "claude_unavailable",
+          message: "Claude is temporarily unavailable. LoadLens kept the deterministic fallback plan.",
+          retryable: error.retryable,
+        },
+        503,
+      );
+    }
+    console.warn("Claude schedule failed deterministic validation", {
+      message: error instanceof Error ? error.message : "Unknown validation failure",
+      promptIteration,
+    });
+    return json(
+      {
+        code: "invalid_claude_schedule",
+        message: "Claude's schedule did not pass deterministic validation. LoadLens kept the deterministic fallback plan.",
+        reason: error instanceof Error ? error.message : "Unknown validation failure",
+      },
+      502,
+    );
+  }
+}
