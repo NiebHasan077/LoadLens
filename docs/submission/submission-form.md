@@ -70,7 +70,7 @@ https://loadlens-student-planner.niebhasanneom0.chatgpt.site
 
 ## GitHub repository URL (optional)
 
-`[ADD PUBLIC REPOSITORY URL, OR LEAVE BLANK]`
+https://github.com/NiebHasan077/LoadLens
 
 ## Demo video link
 

@@ -1,140 +1,177 @@
 # LoadLens
 
-LoadLens is a student capacity and feasibility planner. It combines fixed academic commitments, imported deadlines, and student-entered tasks to answer one practical question:
+LoadLens is a student capacity and feasibility planner. It combines classes,
+deadlines, employment, commuting, meals, and personal commitments to answer a
+practical question:
 
 > Can my required work realistically fit into this week, and if so, when should I do it?
 
-Public prototype: <https://loadlens-student-planner.niebhasanneom0.chatgpt.site>
+[Try the public prototype](https://loadlens-student-planner.niebhasanneom0.chatgpt.site/) ·
+[Read the quickstart](QUICKSTART.md) ·
+[View the repository](https://github.com/NiebHasan077/LoadLens)
 
-The MVP is deliberately narrower than a general calendar. It spreads flexible
-work across the eligible week, adapts placements to an Early Bird, Flexible, or
-Night Owl work rhythm, protects hard constraints and a 20% capacity reserve,
-leaves impossible work visibly unscheduled, and explains how the plan fits the
-student's week.
+![LoadLens social preview](public/og.png)
 
-## Current status
+## What LoadLens does
 
-The MVP functional slices are implemented. They include normalized demo
-data, source adapters, a deterministic scheduling engine, the Estimate Needed
-flow, an interactive weekly capacity map, feasibility and tradeoff reporting,
-explicit proposed-versus-accepted plan states, and server-only Claude assistance
-for editable task drafts and validated schedule proposals with their grounded
-explanations. A small Cloudflare D1 store preserves weekly-planner edits,
-accepted plans, course selections, and student-added weekly tasks across page
-refreshes. The UI also includes a
-toggleable 30-minute workload heatmap and a start-of-semester course planner with
-student-added weekly tasks, an aligned workload heatmap, section conflicts,
-daily load, lunch-window, and tight-transition analysis.
+- Builds a start-of-semester course draft and detects meeting conflicts, lunch
+  pressure, tight transitions, and uneven daily load.
+- Combines fixed events with flexible work in a weekly capacity plan.
+- Adapts flexible work to Early Bird, Flexible, or Night Owl preferences.
+- Displays the same schedule as calendar blocks or a continuous workload
+  heatmap.
+- Preserves planner changes across refreshes with a small Cloudflare D1 store.
+- Uses **LoadLens Coach** for bounded schedule questions and one-item personal
+  calendar changes in natural language.
+- Requires Apply before any Coach change, recalculates impact deterministically,
+  and offers one-step Undo.
+- Keeps official course meetings, imported Canvas deadlines, and university
+  records read-only.
 
-The implemented **LoadLens Coach** can answer grounded questions about either
-planner and prepare one validated personal-calendar change at a time. It shows
-the resolved item, current and proposed values, and deterministic workload or
-conflict effects before the student chooses Apply, Edit, or Cancel. It cannot
-edit official university or Canvas records.
+## Safety boundary
 
-Run it locally with:
+OpenRouter models help interpret language and generate candidate placements;
+they are not the source of truth. LoadLens code owns permissions, feasible time
+windows, conflicts, deadlines, workload metrics, validation, persistence, and
+state changes.
+
+If the model is unavailable, out of credits, slow, malformed, or invalid,
+LoadLens keeps the calendar unchanged and uses the deterministic local scheduler.
+The Weekly Planner also lets the student select **Local scheduler** directly.
+
+## Quick start
+
+Requirements: Node.js 22.13 or newer and pnpm 11.
 
 ```bash
+git clone https://github.com/NiebHasan077/LoadLens.git
+cd LoadLens
 pnpm install
+cp .env.example .env.local
 pnpm dev
 ```
 
-Run the verification suite with:
+Open the local URL printed by the development server, normally
+<http://localhost:3000/>. LoadLens works without an API key in local-scheduler
+mode. To enable AI generation and Coach, replace the placeholder
+`OPENROUTER_API_KEY` in `.env.local` with your own server-side OpenRouter key.
+
+See [QUICKSTART.md](QUICKSTART.md) for complete configuration, first-use steps,
+validation commands, and troubleshooting.
+
+## Configuration
+
+Copy `.env.example` to `.env.local`. Never commit `.env.local`.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `OPENROUTER_API_KEY` | Only for AI features | Server-side OpenRouter credential. |
+| `OPENROUTER_MODEL` | No | Full-plan model. Default: `google/gemini-3.7-flash`. |
+| `OPENROUTER_EFFORT` | No | Full-plan reasoning effort. Default: `low`. |
+| `OPENROUTER_COACH_MODEL` | No | Independent Coach model. Default: `google/gemini-3.7-flash`. |
+| `OPENROUTER_COACH_EFFORT` | No | Coach reasoning effort. Default: `medium`. |
+| `OPENROUTER_SITE_URL` | No | Your localhost or deployed URL for OpenRouter attribution. |
+| `OPENROUTER_APP_NAME` | No | OpenRouter attribution name. Default: `LoadLens`. |
+
+The model must support OpenRouter structured JSON output. Direct Anthropic
+environment variables remain a legacy fallback when no OpenRouter key is set,
+but the tested and documented configuration uses OpenRouter.
+
+## Using the prototype
+
+### Weekly Planner
+
+1. Review the sample classes, deadlines, and personal commitments.
+2. Add a task from the calendar or **Add task**.
+3. Confirm its effort, priority, earliest start, and deadline.
+4. Choose **AI + validation** or **Local scheduler**.
+5. Review feasibility, workload balance, tradeoffs, and the proposed calendar.
+6. Accept the plan only when it fits; later proposals remain separate until
+   accepted.
+
+### Course Planner
+
+1. Select candidate course sections.
+2. Add recurring commitments such as work, lunch, commuting, or sports.
+3. Use the schedule and workload heatmap to inspect conflicts and daily load.
+4. Click an open calendar cell to create a commitment at that time.
+
+### LoadLens Coach
+
+Open **Ask LoadLens** from either planner. The Coach can answer grounded
+questions immediately and can propose one editable personal-calendar change at
+a time. A modification always shows the resolved item, current and proposed
+values, and validated impact before **Apply**, **Edit**, or **Cancel**.
+
+## Development commands
 
 ```bash
 pnpm test
-pnpm build
-pnpm test:rendered
-pnpm lint
+pnpm run test:rendered
+pnpm run lint
+pnpm run build
 pnpm eval:coach -- --mode=fixture
 ```
 
-The versioned [LoadLens Coach evaluation](docs/evals/loadlens-coach-eval-v1.md)
-also supports a live run against the local server with
-`pnpm eval:coach -- --mode=live --base-url=http://localhost:3001`.
+For a live Coach evaluation, start the app with an OpenRouter key and run:
 
-## Planning documents
+```bash
+pnpm eval:coach -- --mode=live --base-url=http://localhost:3000
+```
 
+The current verified baseline is 85 unit tests, 2 rendered-page tests, a clean
+lint run, and a successful production build.
+
+## Architecture
+
+- React 19 and Vinext/Vite for the application and server routes
+- TypeScript deterministic scheduling, validation, permissions, and metrics
+- OpenRouter structured-output API, with Gemini 3.7 Flash as the tested default
+- Cloudflare Worker runtime and D1-backed anonymous planner snapshots
+- In-memory, per-planner Coach conversations that disappear on refresh
+
+Some internal types and `/api/claude/*` route names retain their original
+prototype names for backward compatibility. Runtime provider selection is
+handled server-side and currently prefers OpenRouter.
+
+## Data and privacy
+
+The repository contains mock university and Canvas data only. Local development
+uses a project-local D1-compatible store and creates its planner table on first
+use. Hosted deployments must provide a D1 binding named `DB`.
+
+An anonymous HTTP-only cookie separates browser snapshots. The MVP does not
+provide accounts, cross-device sync, transcript persistence, or production
+institutional integrations.
+
+## Deployment
+
+The public demo is hosted with ChatGPT Sites. GitHub Pages alone cannot host the
+complete application because LoadLens requires server routes, server-only API
+secrets, and D1 storage. Any alternative host must provide a Cloudflare
+Workers-compatible runtime, a `DB` binding, and the environment variables above.
+
+## Documentation
+
+- [Quickstart and configuration](QUICKSTART.md)
 - [Product definition](docs/product.md)
 - [Domain language](CONTEXT.md)
 - [System architecture](docs/architecture.md)
 - [Data model](docs/data-model.md)
 - [Scheduling engine](docs/scheduling-engine.md)
 - [User experience](docs/ux.md)
-- [Claude plan-evaluation prompt](docs/claude-plan-evaluation.md)
+- [OpenRouter model evaluation](docs/evals/openrouter-model-eval-2026-08-21.md)
 - [LoadLens Coach evaluation](docs/evals/loadlens-coach-eval-v1.md)
 - [Demo and operator handoff](docs/demo-handoff.md)
 - [Pathfinders submission packet](docs/submission/README.md)
-- [Implementation plan](docs/implementation-plan.md)
 - [Architecture decisions](docs/adr/)
 
 ## MVP boundaries
 
-The MVP uses a sample university schedule and mock Canvas data. A student-provided Canvas iCalendar feed is the first planned real integration; institution-approved Canvas OAuth is a later adapter.
-
-Server-side models reached through OpenRouter parse natural-language task input
-and generate a weekly plan with its plan review. Deterministic code still owns feasibility: it fixes
-the required work blocks and legal starts, validates the complete result, and
-falls back when the model is unavailable or invalid. The model cannot choose
-priorities, invent task duration, bypass a hard constraint, or change an
-accepted plan.
-
-## Secret handling
-
-The OpenRouter API key belongs in `.env.local` as `OPENROUTER_API_KEY`. It must
-remain server-side and must never be committed, logged, or sent to the browser.
-`OPENROUTER_MODEL` and `OPENROUTER_EFFORT` configure full-plan generation. The
-tested cost-conscious defaults use `google/gemini-3.7-flash` at low effort
-for complete schedules and the same model at medium effort for the independent
-Coach route. The Coach makes one bounded call and has no automatic premium-model
-fallback. `OPENROUTER_SITE_URL` and `OPENROUTER_APP_NAME` provide optional app
-attribution. A direct `ANTHROPIC_API_KEY` remains supported only as a legacy
-fallback when no OpenRouter key is configured.
-
-The AI provider is optional. The Weekly Planner exposes a **Planning method** control:
-students can choose **AI + validation** or **Local scheduler**. The local
-scheduler works without an API call, and LoadLens switches to it automatically
-when Claude times out, returns invalid output, has no available credits, or is
-otherwise unavailable. Manual entry, editing, feasibility checks, and replanning
-therefore remain usable. With a key, Claude may:
-
-**AI + validation** is the default on each page load. If the most recently
-saved proposal used the local scheduler, LoadLens attempts a fresh validated
-Claude proposal and falls back locally again if that call cannot complete.
-
-- extract explicitly stated task details into student-editable fields;
-- generate a complete schedule and its explanation in one call;
-- interpret one bounded LoadLens Coach request through the server-only route.
-
-The Coach route is implemented as a server-only safety boundary. Both planners
-send their current saved state to that route, render grounded facts and
-deterministically validated one-item proposals, require explicit Apply, and
-offer one-step Undo. Each Apply rechecks a state fingerprint and rejects stale
-proposals. Weekly edits replan without silently replacing an accepted plan;
-Course edits can change only personal weekly commitments and then reuse the
-existing course-draft persistence. Official university meetings and imported
-Canvas items remain read-only. Conversations stay separate and memory-only.
-The selected discussion target is reconciled with the authoritative calendar
-when the drawer opens and before every request, so a manual rename or deletion
-cannot leave Claude acting on stale item context.
-
-Each planner also shows one deterministic planning-nudge card near its summary.
-The message comes from validated schedule metrics, never from a background
-model call. Its explicit **Ask LoadLens** action opens the correct temporary
-  conversation with a suggested question already entered; the AI provider is called only
-after the student sends it.
-
-For a short competition walkthrough, use the exact prompts and reset procedure
-in the [demo and operator handoff](docs/demo-handoff.md).
-
-## Saved data
-
-LoadLens stores one versioned weekly-planner snapshot and one course-planner
-snapshot per anonymous browser. The browser receives only an opaque, HTTP-only
-owner cookie; the schedule data remains in D1. Use the reset action in either
-planner to remove that planner's saved snapshot and return to sample data.
-
-For schedule generation, Claude receives confirmed task data, derived free
-windows and daily limits, immutable required blocks, and legal start choices.
-It does not receive the Anthropic key or fixed-event titles. Every schedule is
-server-validated, and only the student can accept a plan.
+- Course and Canvas records are sample data.
+- Canvas iCalendar import is the first planned integration; institution-approved
+  Canvas OAuth is a later adapter.
+- AI output may vary and can take tens of seconds for a full week, so every
+  result is validated and the local scheduler remains available.
+- LoadLens is a planning aid, not an authoritative university record or a
+  guarantee that a student can complete the proposed work.

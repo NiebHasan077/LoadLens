@@ -1,5 +1,8 @@
 # LoadLens submission packet
 
+Repository setup and configuration instructions are maintained in the root
+[quickstart](../../QUICKSTART.md).
+
 Verified against the official Pathfinders Challenge page on August 21, 2026:
 <https://www.stellic.com/pathfinders>
 
@@ -12,7 +15,7 @@ Verified against the official Pathfinders Challenge page on August 21, 2026:
 | Category | **Category 02 — Overcome Obstacles** (the category about scheduling and other friction) |
 | Problem, solution, and impact | Paste the draft in [submission-form.md](submission-form.md) |
 | Working prototype URL | **https://loadlens-student-planner.niebhasanneom0.chatgpt.site** |
-| GitHub repository | Optional; add only after the repository is public and contains no secrets |
+| GitHub repository | **https://github.com/NiebHasan077/LoadLens** |
 | Demo video | Add the public or unlisted link after recording the script in [demo-video-script.md](demo-video-script.md) |
 | Tools used | Paste and finalize [tools-used.md](tools-used.md) |
 
@@ -23,9 +26,8 @@ scaled impact, design/experience, and build quality.
 
 ## What still needs an owner decision
 
-1. Decide whether to publish the GitHub repository; the form marks it optional.
-2. Record the demo, choose a host, and paste the resulting link.
-3. Add any tools used outside this repository—for example Loom, Vimeo, YouTube,
+1. Record the demo, choose a host, and paste the resulting link.
+2. Add any tools used outside this repository—for example Loom, Vimeo, YouTube,
    Figma, or Canva—before submission.
 
 Do not submit `.env.local`, the OpenRouter API key, private calendar feeds, or

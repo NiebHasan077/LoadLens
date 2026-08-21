@@ -3,7 +3,7 @@
 ## Recommended MVP shape
 
 Use a single TypeScript web application with a pure scheduling and validation
-library plus server-only Claude endpoints. Keep external sources behind adapters
+library plus server-only structured-model endpoints. Keep external sources behind adapters
 so mock data can later be replaced without changing the planning domain.
 
 ```mermaid
@@ -13,17 +13,17 @@ flowchart LR
     C["Student input"] --> D
     D --> E["Planning state"]
     E --> F["Fallback, required blocks, and legal starts"]
-    F --> G["Server-only Claude placements plus rationale"]
+    F --> G["Server-only AI placements plus rationale"]
     G --> H["Deterministic schedule validator"]
     F --> H
     H --> I["Proposed plan, heatmap, and review"]
     E <--> L["D1 planner-state snapshots"]
-    J["Server-only Claude task parser"] --> K["Editable task draft"]
+    J["Server-only AI task parser"] --> K["Editable task draft"]
     K --> E
     E --> M["Minimized active-planner Coach context"]
     N["Temporary planner-specific Coach session"] --> O["Server-only Coach route"]
     M --> O
-    O --> P["Claude structured intent"]
+    O --> P["Schema-constrained model intent"]
     P --> Q["Local parser, permission check, and cloned-state impact"]
     Q --> R["One-item preview"]
     R -->|"Student applies"| E
@@ -36,7 +36,7 @@ flowchart LR
 - Collects and confirms student input
 - Displays source labels, heatmap, feasibility, and unscheduled work
 - Requires explicit acceptance of generated plans
-- Calls only LoadLens server routes; the Anthropic key never reaches the browser
+- Calls only LoadLens server routes; provider keys never reach the browser
 
 ### Application layer
 
@@ -52,7 +52,7 @@ flowchart LR
 - Produces a deterministic fallback plus immutable required block definitions
 - Optimizes Daily Flexible Load before applying Work Rhythm preferences
 - Enumerates legal start timestamps for every required block
-- Validates Claude blocks, metrics, reserve use, and reason codes before display
+- Validates model-generated blocks, metrics, reserve use, and reason codes before display
 - Produces an identical fallback for identical input
 
 ### Server-side AI gateway
@@ -71,7 +71,9 @@ flowchart LR
 - Validates structured output before returning it to the UI
 - Must not receive or emit an instruction that directly accepts a plan
 
-The implemented gateway uses four POST-only server routes:
+The implemented gateway uses four POST-only server routes. Their legacy
+`/api/claude/*` names are retained for prototype compatibility; model selection
+is provider-neutral and configured through the server environment:
 
 - `/api/claude/task-draft` receives student task text plus the current planning
   horizon. Structured output is validated and unsupported fields are nulled
@@ -90,9 +92,8 @@ The implemented gateway uses four POST-only server routes:
   and enriches one-item proposals with deterministic before/after impact. It
   never applies the proposal and never falls back automatically to Opus.
 
-The Coach uses a provider-compatible complete response envelope because the
-Anthropic structured-output subset does not support every JSON Schema union
-shape. The server immediately normalizes that envelope into the stricter local
+The Coach uses a provider-compatible complete response envelope. The server
+immediately normalizes that envelope into the stricter local
 Answer, Clarification, Change Proposal, or Limitation branch. Error is always
 server-generated. This provider accommodation does not relax local exact-key,
 enum, range, permission, or one-target validation.
@@ -100,7 +101,7 @@ enum, range, permission, or one-target validation.
 All routes use schema-constrained output, a bounded timeout,
 `Cache-Control: no-store`, server-side environment variables, and a manual or
 deterministic fallback when the AI provider is unavailable. The browser cannot
-invoke OpenRouter or Anthropic directly.
+invoke OpenRouter or another provider directly.
 
 ### Source adapters
 
@@ -130,17 +131,17 @@ sync remain post-MVP work.
 
 ## Security boundaries
 
-- Never prefix the Anthropic key with a browser-exposed environment convention.
-- Never place the key in fixtures, screenshots, logs, or client bundles.
+- Never prefix a provider key with a browser-exposed environment convention.
+- Never place a real key in fixtures, screenshots, logs, or client bundles.
 - Treat a future Canvas calendar-feed URL as a secret because possession may grant calendar access.
-- Send Claude only confirmed tasks and the derived scheduling context required
+- Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
 - Do not send entire Canvas descriptions by default.
 
 ## Failure behavior
 
-- Claude unavailable: allow structured manual task entry and show the deterministic fallback.
-- Malformed Claude output: reject it and keep the editable draft or fallback plan.
+- AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
+- Malformed model output: reject it and keep the editable draft or fallback plan.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.
@@ -148,7 +149,7 @@ sync remain post-MVP work.
 ## LoadLens Coach boundary
 
 The server-only, schema-constrained conversational intent route never becomes a
-direct state-mutation path. Claude returns one bounded response or one-item
+direct state-mutation path. The model returns one bounded response or one-item
 intent; deterministic code resolves permissions, previews the action against a
 cloned active-planner state, and calculates its impact. Both planners recheck
 the current state fingerprint immediately before an explicitly confirmed Apply

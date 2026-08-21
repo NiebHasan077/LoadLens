@@ -28,17 +28,18 @@ not a valid submission URL.
 
 ## Source repository option
 
-The form marks the GitHub repository as optional. The official challenge page
-also allows GitHub as a working link, but a live deployment demonstrates design
-and build quality more clearly. If publishing the repository, first create a
-commit and connect the remote, ensure `.env.local` and local database artifacts
-are ignored, and keep the repository public through finalist announcements.
+The source repository is public at
+<https://github.com/NiebHasan077/LoadLens>. The live deployment remains the
+working prototype URL because GitHub Pages cannot provide the server routes,
+server-side secrets, or D1 binding required by LoadLens. Keep `.env.local` and
+local database artifacts ignored, and keep the repository public through
+finalist announcements.
 
 ## Judge-safety checklist
 
 - Public page works in an incognito window.
 - No API key or calendar-feed secret appears in page source, logs, or Git.
 - Sample data is labeled as sample/mock data.
-- Empty or failed Claude calls do not change the schedule.
+- Empty or failed AI-provider calls do not change the schedule.
 - Reset actions restore a predictable demo.
 - The video and prototype links do not request access.

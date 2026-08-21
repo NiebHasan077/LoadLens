@@ -37,5 +37,5 @@
 
 - Entry type: `SOLO`
 - Working prototype URL: `https://loadlens-student-planner.niebhasanneom0.chatgpt.site`
-- GitHub repository URL: `[OPTIONAL URL]`
+- GitHub repository URL: `https://github.com/NiebHasan077/LoadLens`
 - Demo video URL: `[URL]`
