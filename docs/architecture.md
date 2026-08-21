@@ -55,10 +55,15 @@ flowchart LR
 - Validates Claude blocks, metrics, reserve use, and reason codes before display
 - Produces an identical fallback for identical input
 
-### Claude gateway
+### Server-side AI gateway
 
 - Runs only on the server
-- Reads `ANTHROPIC_API_KEY` from the server environment
+- Prefers `OPENROUTER_API_KEY` from the server environment and uses OpenRouter's
+  Chat Completions API
+- Uses `~anthropic/claude-sonnet-latest` by default, with independent full-plan
+  and Coach model settings
+- Retains direct Anthropic configuration only as a legacy fallback when no
+  OpenRouter key is present
 - Requests structured JSON for task parsing and schedule generation
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, and legal start choices
@@ -91,10 +96,10 @@ Answer, Clarification, Change Proposal, or Limitation branch. Error is always
 server-generated. This provider accommodation does not relax local exact-key,
 enum, range, permission, or one-target validation.
 
-All routes use schema-constrained Messages API output, a bounded timeout,
+All routes use schema-constrained output, a bounded timeout,
 `Cache-Control: no-store`, server-side environment variables, and a manual or
-deterministic fallback when Claude is unavailable. The browser cannot invoke
-the Anthropic API directly.
+deterministic fallback when the AI provider is unavailable. The browser cannot
+invoke OpenRouter or Anthropic directly.
 
 ### Source adapters
 

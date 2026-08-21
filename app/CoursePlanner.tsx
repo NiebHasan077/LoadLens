@@ -835,7 +835,7 @@ export function CoursePlanner({
     } catch {
       return {
         type: "error",
-        message: "LoadLens Coach could not reach Claude. Your calendar is unchanged, and local course-planning tools remain available.",
+        message: "LoadLens Coach could not reach the AI service. Your calendar is unchanged, and local course-planning tools remain available.",
         retryable: true,
       };
     }

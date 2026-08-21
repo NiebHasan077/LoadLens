@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       return json(
         {
           code: "claude_unavailable",
-          message: "Claude is not configured. You can still enter the task manually.",
+          message: "The AI provider is not configured. You can still enter the task manually.",
         },
         503,
       );
@@ -88,7 +88,7 @@ export async function POST(request: Request) {
       return json(
         {
           code: "claude_unavailable",
-          message: "Claude is temporarily unavailable. Your manual task form still works.",
+          message: "The AI provider is temporarily unavailable. Your manual task form still works.",
           retryable: error.retryable,
         },
         503,
@@ -97,7 +97,7 @@ export async function POST(request: Request) {
     return json(
       {
         code: "invalid_model_output",
-        message: "Claude's draft could not be validated. Enter the task manually.",
+        message: "The AI-generated draft could not be validated. Enter the task manually.",
       },
       502,
     );

@@ -33,13 +33,13 @@ test("server-renders the LoadLens planning workspace", async () => {
   assert.match(html, /Your capacity map/i);
   assert.match(html, /Estimate needed/i);
   assert.match(html, /Estimated hours/i);
-  assert.match(html, /Preparing Claude proposal/i);
+  assert.match(html, /Preparing AI proposal/i);
   assert.match(html, /How does this plan fit your week\?/i);
   assert.match(html, /Weekly breathing room/i);
   assert.match(html, /Workload balance gap/i);
   assert.match(html, /Work rhythm/i);
   assert.match(html, /Planning method/i);
-  assert.match(html, /Claude \+ validation/i);
+  assert.match(html, /AI \+ validation/i);
   assert.match(html, /Local scheduler/i);
   assert.match(html, /Local works without AI/i);
   assert.doesNotMatch(html, /weekly-sleep-target|Rhythm target/i);

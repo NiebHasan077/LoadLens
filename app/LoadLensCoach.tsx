@@ -344,8 +344,8 @@ export function LoadLensCoach({
 
         <p className="coach-boundary-note" id="coach-boundary-note">
           {planner === "weekly"
-            ? "Claude interprets your request; LoadLens rereads the current week, validates every effect, and requires Apply before changing one personal item."
-            : "Claude interprets your request; LoadLens rereads the current course draft, validates every effect, and requires Apply before changing one weekly commitment. Official course meetings stay read-only."}
+            ? "The AI service interprets your request; LoadLens rereads the current week, validates every effect, and requires Apply before changing one personal item."
+            : "The AI service interprets your request; LoadLens rereads the current course draft, validates every effect, and requires Apply before changing one weekly commitment. Official course meetings stay read-only."}
         </p>
 
         {session.selectedTarget && (

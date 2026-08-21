@@ -20,7 +20,8 @@ natural language without giving the model authority over the calendar.
 
 - Start from the LoadLens project and open the local application.
 - Keep the Anthropic key only in `.env.local`; never show that file on screen.
-- Use `claude-sonnet-5` and medium effort for the Coach. The full-plan generator
+- Use `~anthropic/claude-sonnet-latest` through OpenRouter at medium effort for
+  the Coach. The full-plan generator
   may use its separately configured model.
 - Confirm both planners display **Sample data**.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal
@@ -35,7 +36,7 @@ natural language without giving the model authority over the calendar.
 | --- | --- | --- | --- |
 | 0:00 | Open Weekly Planner. Point to the verdict and four metrics. | The student sees feasibility before calendar detail. | “A calendar can look open while the work required before deadlines still does not fit. LoadLens makes that hidden capacity visible.” |
 | 0:20 | Toggle Schedule and Workload Heatmap. | Both views use weekdays as columns and time vertically; intensity is continuous. | “Schedule answers when; the heatmap answers where the week will feel heavy.” |
-| 0:35 | Use the contextual card’s **Ask LoadLens** action and send `What is my busiest day?` | Coach answers from current validated planner facts. | “Opening this card makes no AI call. Claude is contacted only when the student sends the question.” |
+| 0:35 | Use the contextual card’s **Ask LoadLens** action and send `What is my busiest day?` | Coach answers from current validated planner facts. | “Opening this card makes no AI call. OpenRouter is contacted only when the student sends the question.” |
 | 0:55 | Select **Groceries**, open Coach, and send `Rename Groceries to Weekly grocery run and make it 90 minutes.` | One proposal identifies Groceries and shows current/proposed fields, impact, warnings, Apply, Edit, and Cancel. | “Claude interpreted one bounded request. LoadLens independently resolved the item, checked permissions, cloned the state, replanned, and calculated these effects.” |
 | 1:25 | Press **Apply**, wait for the saved indicator, then press **Undo last change**. | The planner changes only after Apply, replans, persists through the existing snapshot path, and then returns to Groceries. | “The student—not the model—authorizes the write. Undo is also deterministic and intentionally one step.” |
 | 1:50 | Switch to Course Planner, open **Data Structures**, choose **Ask LoadLens about this**, and send `Move Data Structures to 10:00 AM.` | Coach returns a read-only Limitation and makes no change. | “Official registration records can be explained, but they cannot be conversationally edited.” |
@@ -120,7 +121,7 @@ Strict structured parsing, stable item IDs, one-target validation, allowlisted
 fields, deterministic impact recomputation, and a state fingerprint rechecked
 immediately before Apply.
 
-**What happens when Claude is unavailable?**  
+**What happens when the AI provider is unavailable?**
 The Coach returns a concise Error and performs no mutation. Manual entry,
 course analysis, heatmaps, persistence, and the deterministic fallback planner
 remain available.

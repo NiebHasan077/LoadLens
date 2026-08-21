@@ -72,8 +72,8 @@ also supports a live run against the local server with
 
 The MVP uses a sample university schedule and mock Canvas data. A student-provided Canvas iCalendar feed is the first planned real integration; institution-approved Canvas OAuth is a later adapter.
 
-Claude parses natural-language task input and generates a weekly plan with its
-plan review. Deterministic code still owns feasibility: it fixes
+Claude, reached through OpenRouter, parses natural-language task input and
+generates a weekly plan with its plan review. Deterministic code still owns feasibility: it fixes
 the required work blocks and legal starts, validates the complete result, and
 falls back when Claude is unavailable or invalid. Claude cannot choose
 priorities, invent task duration, bypass a hard constraint, or change an
@@ -81,16 +81,24 @@ accepted plan.
 
 ## Secret handling
 
-The Claude API key belongs in `.env.local` as `ANTHROPIC_API_KEY`. It must remain server-side and must never be committed, logged, or sent to the browser. `ANTHROPIC_MODEL` and `ANTHROPIC_EFFORT` configure full-plan generation. The independent Coach route defaults to `ANTHROPIC_COACH_MODEL=claude-sonnet-5` and `ANTHROPIC_COACH_EFFORT=medium`, with one bounded call and no automatic Opus fallback.
+The OpenRouter API key belongs in `.env.local` as `OPENROUTER_API_KEY`. It must
+remain server-side and must never be committed, logged, or sent to the browser.
+`OPENROUTER_MODEL` and `OPENROUTER_EFFORT` configure full-plan generation. The
+independent Coach route defaults to
+`OPENROUTER_COACH_MODEL=~anthropic/claude-sonnet-latest` and
+`OPENROUTER_COACH_EFFORT=medium`, with one bounded call and no automatic Opus
+fallback. `OPENROUTER_SITE_URL` and `OPENROUTER_APP_NAME` provide optional app
+attribution. A direct `ANTHROPIC_API_KEY` remains supported only as a legacy
+fallback when no OpenRouter key is configured.
 
-Claude is optional. The Weekly Planner exposes a **Planning method** control:
-students can choose **Claude + validation** or **Local scheduler**. The local
+The AI provider is optional. The Weekly Planner exposes a **Planning method** control:
+students can choose **AI + validation** or **Local scheduler**. The local
 scheduler works without an API call, and LoadLens switches to it automatically
 when Claude times out, returns invalid output, has no available credits, or is
 otherwise unavailable. Manual entry, editing, feasibility checks, and replanning
 therefore remain usable. With a key, Claude may:
 
-**Claude + validation** is the default on each page load. If the most recently
+**AI + validation** is the default on each page load. If the most recently
 saved proposal used the local scheduler, LoadLens attempts a fresh validated
 Claude proposal and falls back locally again if that call cannot complete.
 
@@ -113,7 +121,7 @@ cannot leave Claude acting on stale item context.
 Each planner also shows one deterministic planning-nudge card near its summary.
 The message comes from validated schedule metrics, never from a background
 model call. Its explicit **Ask LoadLens** action opens the correct temporary
-conversation with a suggested question already entered; Claude is called only
+  conversation with a suggested question already entered; the AI provider is called only
 after the student sends it.
 
 For a short competition walkthrough, use the exact prompts and reset procedure

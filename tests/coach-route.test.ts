@@ -175,7 +175,7 @@ test("allows an explicit end-only fixed-event resize", async () => {
   assert.equal(result.result.type, "change_proposal");
 });
 
-test("uses independent Sonnet and medium Coach settings for exactly one call", async () => {
+test("uses independent OpenRouter Sonnet and medium Coach settings for exactly one call", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   const result = await run(body(), {
     type: "answer",
@@ -183,6 +183,7 @@ test("uses independent Sonnet and medium Coach settings for exactly one call", a
     citedFactIds: ["weekly.busiest-day"],
   }, {
     env: {
+      OPENROUTER_API_KEY: "test-openrouter-key",
       ANTHROPIC_MODEL: "claude-opus-5",
       ANTHROPIC_EFFORT: "max",
     },
@@ -192,8 +193,25 @@ test("uses independent Sonnet and medium Coach settings for exactly one call", a
   assert.equal(captured?.model, COACH_DEFAULT_MODEL);
   assert.equal(captured?.effort, COACH_DEFAULT_EFFORT);
   assert.equal(captured?.maxTokens, COACH_MAX_OUTPUT_TOKENS);
-  assert.equal(captured?.model, "claude-sonnet-5");
+  assert.equal(captured?.model, "~anthropic/claude-sonnet-latest");
   assert.equal(captured?.effort, "medium");
+});
+
+test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {
+  let captured: Parameters<CoachClaudeCall>[0] | undefined;
+  await run(body(), {
+    type: "answer",
+    message: "Monday is the busiest flexible-work day.",
+    citedFactIds: ["weekly.busiest-day"],
+  }, {
+    env: {
+      ANTHROPIC_COACH_MODEL: "claude-sonnet-5",
+      ANTHROPIC_COACH_EFFORT: "low",
+    },
+    inspectCall: (call) => { captured = call; },
+  });
+  assert.equal(captured?.model, "claude-sonnet-5");
+  assert.equal(captured?.effort, "low");
 });
 
 test("rejects malformed, oversized, wrong-planner, and mixed-state requests before Claude", async () => {

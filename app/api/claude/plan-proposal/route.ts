@@ -224,13 +224,13 @@ export async function POST(request: Request) {
       return json(
         {
           code: "claude_unavailable",
-          message: "Claude is not configured. LoadLens kept the deterministic fallback plan.",
+          message: "The AI provider is not configured. LoadLens kept the deterministic fallback plan.",
         },
         503,
       );
     }
     if (error instanceof ClaudeServiceError) {
-      console.warn("Claude schedule request failed", {
+      console.warn("AI schedule request failed", {
         status: error.status,
         providerCode: error.providerCode,
         message: error.message,
@@ -238,20 +238,20 @@ export async function POST(request: Request) {
       return json(
         {
           code: "claude_unavailable",
-          message: "Claude is temporarily unavailable. LoadLens kept the deterministic fallback plan.",
+          message: "The AI provider is temporarily unavailable. LoadLens kept the deterministic fallback plan.",
           retryable: error.retryable,
         },
         503,
       );
     }
-    console.warn("Claude schedule failed deterministic validation", {
+    console.warn("AI schedule failed deterministic validation", {
       message: error instanceof Error ? error.message : "Unknown validation failure",
       promptIteration,
     });
     return json(
       {
         code: "invalid_claude_schedule",
-        message: "Claude's schedule did not pass deterministic validation. LoadLens kept the deterministic fallback plan.",
+        message: "The AI-generated schedule did not pass deterministic validation. LoadLens kept the deterministic fallback plan.",
         reason: error instanceof Error ? error.message : "Unknown validation failure",
       },
       502,

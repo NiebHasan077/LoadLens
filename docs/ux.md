@@ -213,7 +213,7 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   a replacement.
 - **Inputs changed:** Accepted plan remains intact; replanning is available.
 - **Claude unavailable:** Manual entry remains functional and the deterministic fallback stays reviewable.
-- **Planning method:** Students can explicitly select Claude + validation or the
+- **Planning method:** Students can explicitly select AI + validation or the
   Local scheduler. Local mode works without AI; Claude failures automatically
   return the planner to local mode instead of blocking further edits or replans.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar

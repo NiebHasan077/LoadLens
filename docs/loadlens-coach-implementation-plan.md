@@ -27,8 +27,10 @@ planner state without explicit confirmation.
 - Read-only questions may analyze the entire active planner.
 - Complex multi-item requests return a concise Limitation response.
 - Official course meetings, imported Canvas deadlines, and university records are read-only.
-- Claude uses `ANTHROPIC_COACH_MODEL=claude-sonnet-5`,
-  `ANTHROPIC_COACH_EFFORT=medium`, and an approximately 400-token output ceiling.
+- Claude is accessed through OpenRouter using
+  `OPENROUTER_COACH_MODEL=~anthropic/claude-sonnet-latest`,
+  `OPENROUTER_COACH_EFFORT=medium`, and an approximately 400-token visible
+  response target.
 - The Coach never falls back to Opus. Invalid or unavailable output produces an Error and no change.
 - The interface supports exactly five response types: Answer, Clarification,
   Coach Change Proposal, Limitation, and Error.
@@ -363,7 +365,7 @@ impact, and warnings. No response mutates calendar state.
 **Route tests**
 
 - Empty, oversized, malformed, wrong-planner, and mixed-context requests return 400.
-- Missing Anthropic API key configuration returns a bounded Error/503 and no action.
+- Missing OpenRouter configuration returns a bounded Error/503 and no action.
 - Sonnet and medium effort are passed independently from the full-plan configuration.
 - Opus is never called as fallback.
 - Invalid JSON, extra properties, invalid IDs, protected IDs, unsupported fields,
@@ -511,7 +513,8 @@ motion.
 ### Phase 7 — Prompt evaluation, regression, and quality evidence
 
 **Status: complete.** The versioned 30-case set passed 30/30 against
-`claude-sonnet-5` at medium effort with prompt `loadlens-coach-v5`; the same set
+the latest Claude Sonnet model through OpenRouter at medium effort with prompt
+`loadlens-coach-v5`; the same set
 passes its deterministic fixture run. The browser pass verified grounded
 answers in both planners, independent sessions, read-only official data,
 preview/Cancel/Apply/Undo, post-Undo continuity, New conversation, and the

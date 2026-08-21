@@ -13,12 +13,13 @@ owner explicitly approves it. The release sequence is:
 1. Run the full unit, lint, and production-build checks.
 2. Create or connect the Sites project and save its project ID in the existing
    `.openai/hosting.json` file.
-3. Configure `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT`,
-   `ANTHROPIC_COACH_MODEL`, and `ANTHROPIC_COACH_EFFORT` as server-side hosted
-   environment values. Never copy the key into browser code or Git.
+3. Configure `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_EFFORT`,
+   `OPENROUTER_COACH_MODEL`, and `OPENROUTER_COACH_EFFORT` as server-side hosted
+   environment values. `OPENROUTER_SITE_URL` and `OPENROUTER_APP_NAME` are
+   optional attribution values. Never copy the key into browser code or Git.
 4. Deploy the current project as a public version and capture the returned URL.
 5. Open that URL in a private/incognito window and verify both planners, saved
-   changes after refresh, one Claude-generated plan, and one Coach interaction.
+   changes after refresh, one AI-generated plan, and one Coach interaction.
 6. Paste the verified public URL into the submission form.
 
 The judge link should open without a login, allow normal interaction, and not

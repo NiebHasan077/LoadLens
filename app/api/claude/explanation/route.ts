@@ -48,13 +48,13 @@ export async function POST(request: Request) {
       return json(
         {
           code: "claude_unavailable",
-          message: "Claude is not configured. The deterministic explanation remains available.",
+          message: "The AI provider is not configured. The deterministic explanation remains available.",
         },
         503,
       );
     }
     if (error instanceof ClaudeServiceError) {
-      console.warn("Claude explanation request failed", {
+      console.warn("AI explanation request failed", {
         status: error.status,
         providerCode: error.providerCode,
         message: error.message,
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       return json(
         {
           code: "claude_unavailable",
-          message: "Claude is temporarily unavailable. The deterministic explanation is unchanged.",
+          message: "The AI provider is temporarily unavailable. The deterministic explanation is unchanged.",
           retryable: error.retryable,
         },
         503,
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
     return json(
       {
         code: "invalid_model_output",
-        message: "Claude's explanation failed validation. The deterministic explanation is unchanged.",
+        message: "The AI-generated explanation failed validation. The deterministic explanation is unchanged.",
       },
       502,
     );

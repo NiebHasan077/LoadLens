@@ -839,13 +839,13 @@ function TaskComposer({
         body: JSON.stringify({ text: studentText, context }),
       });
       const result = (await response.json()) as ParsedTaskDraft & { message?: string };
-      if (!response.ok) throw new Error(result.message ?? "Claude could not parse this task.");
+      if (!response.ok) throw new Error(result.message ?? "The AI service could not parse this task.");
       setEditable(editableFromClaude(result.draft));
       setMissingFields(result.missingFields);
       setParseState("ready");
       setParseMessage(
         result.missingFields.length
-          ? "Claude left unsupported fields blank. Complete them before adding the task."
+          ? "The AI parser left unsupported fields blank. Complete them before adding the task."
           : "Draft extracted. Review every field before adding it to the plan.",
       );
     } catch (error) {
@@ -853,7 +853,7 @@ function TaskComposer({
       setParseMessage(
         error instanceof Error
           ? error.message
-          : "Claude is unavailable. Use the manual fields below.",
+          : "The AI service is unavailable. Use the manual fields below.",
       );
     }
   }
@@ -901,9 +901,9 @@ function TaskComposer({
     <section className="task-composer">
       <div className="claude-entry">
         <div>
-          <span className="section-kicker">Optional Claude parser</span>
+          <span className="section-kicker">Optional AI task parser</span>
           <h2>Describe the task naturally</h2>
-          <p>Claude extracts only what you say. It cannot estimate effort or choose importance.</p>
+          <p>The AI extracts only what you say. It cannot estimate effort or choose importance.</p>
         </div>
         <label>
           Task description
@@ -1343,9 +1343,9 @@ function ClaudeScheduleCard({
       <div className="claude-card-heading">
         <span className="section-kicker">
           {state === "ready"
-            ? "Claude-generated · constraints validated"
+            ? "AI-generated · constraints validated"
             : state === "loading"
-              ? "Preparing Claude proposal"
+              ? "Preparing AI proposal"
               : "Local scheduler · constraints validated"}
         </span>
         {qualityScore !== null && <span className="quality-score">Quality {qualityScore}</span>}
@@ -1373,17 +1373,17 @@ function ClaudeScheduleCard({
       ) : state === "loading" ? (
         <div className="claude-loading" role="status">
           <i aria-hidden="true" />
-          <p>Claude is generating the schedule and its plan review. LoadLens will show it only after every block passes validation.</p>
+          <p>The AI service is generating the schedule and its plan review. LoadLens will show it only after every block passes validation.</p>
         </div>
       ) : (
         <p className={`inline-message ${planningMethod === "deterministic" ? "local" : "error"}`} role="status">{message}</p>
       )}
       <small>
         {state === "ready" && generationAttempts
-          ? `Claude generated every placement. LoadLens validated the complete result${generationAttempts > 1 ? " after one guided repair" : " on the first pass"}.`
+          ? `The AI generated every placement. LoadLens validated the complete result${generationAttempts > 1 ? " after one guided repair" : " on the first pass"}.`
           : planningMethod === "deterministic"
             ? "The local scheduler works without an AI call and validates deadlines, availability, non-overlap, daily limits, and workload balance."
-            : "Claude receives confirmed tasks and derived free windows. LoadLens validates every returned placement before display."}
+            : "The AI service receives confirmed tasks and derived free windows. LoadLens validates every returned placement before display."}
       </small>
     </section>
   );
@@ -1555,7 +1555,7 @@ export function LoadLensApp() {
     } catch {
       return {
         type: "error",
-        message: "LoadLens Coach could not reach Claude. Your calendar is unchanged, and the local scheduler remains available.",
+        message: "LoadLens Coach could not reach the AI service. Your calendar is unchanged, and the local scheduler remains available.",
         retryable: true,
       };
     }
@@ -1635,7 +1635,7 @@ export function LoadLensApp() {
       proposal.feasibility === "infeasible"
         ? "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan."
         : method === "deterministic"
-          ? "Using the local scheduler. It works without Claude and keeps every placement subject to LoadLens validation."
+          ? "Using the local scheduler. It works without AI and keeps every placement subject to LoadLens validation."
           : "",
     );
     setClaudeQualityScore(null);
@@ -1769,7 +1769,7 @@ export function LoadLensApp() {
         setPlan(fallback);
         setPlanSource("deterministic");
         setClaudeMessage(
-          "Claude could not complete this request. LoadLens switched to the local scheduler, so you can keep editing and replanning without AI.",
+          "The AI service could not complete this request. LoadLens switched to the local scheduler, so you can keep editing and replanning without AI.",
         );
         setClaudeState("fallback");
         setClaudeRequestEnabled(false);
@@ -2072,7 +2072,7 @@ export function LoadLensApp() {
                     {calendarView === "heatmap"
                       ? "30-minute effort signal"
                       : planSource === "claude"
-                      ? "Claude-generated · constraints validated"
+                      ? "AI-generated · constraints validated"
                       : "Validated fallback proposal"}
                 </span>
                 <h2>{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
@@ -2108,13 +2108,13 @@ export function LoadLensApp() {
                         onChange={(event) => changePlanningMethod(event.target.value as PlanningMethod)}
                         value={planningMethod}
                       >
-                        <option value="claude">Claude + validation</option>
+                        <option value="claude">AI + validation</option>
                         <option value="deterministic">Local scheduler</option>
                       </select>
                       <small>Local works without AI</small>
                     </label>
                     <button
-                      aria-label={planningMethod === "deterministic" ? "Try Claude planning" : "Try another plan"}
+                      aria-label={planningMethod === "deterministic" ? "Try AI planning" : "Try another plan"}
                       className="ghost-button"
                       disabled={claudeState === "loading"}
                       onClick={requestAlternativePlan}
@@ -2123,7 +2123,7 @@ export function LoadLensApp() {
                       {claudeState === "loading"
                         ? "Planning…"
                         : planningMethod === "deterministic"
-                          ? "✦ Try Claude"
+                          ? "✦ Try AI"
                           : "↻ Try another plan"}
                     </button>
                     <button

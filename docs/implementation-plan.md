@@ -9,7 +9,8 @@ Build a complete vertical slice before adding polish. The deterministic schedule
 **Status: implemented for the demo slice.**
 
 - Scaffold a TypeScript full-stack web application
-- Add environment validation for `ANTHROPIC_API_KEY`
+- Add environment validation for the server-only provider key (now
+  `OPENROUTER_API_KEY`, with direct Anthropic retained as a legacy fallback)
 - Define the domain types from `docs/data-model.md`
 - Add seeded demo fixtures
 - Implement mock university and mock Canvas adapters
@@ -136,7 +137,7 @@ engineering acceptance suite.
 
 ## Known blockers and prerequisites
 
-- A real Anthropic API key is required only to exercise live Claude calls,
+- A real OpenRouter API key is required only to exercise live Claude calls,
   including full-plan generation and the implemented Coach route. Coach model
   and effort settings remain independent from full-plan generation.
 - The application stack is TypeScript, React, vinext, and Cloudflare Worker-compatible ESM.

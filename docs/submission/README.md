@@ -28,5 +28,5 @@ scaled impact, design/experience, and build quality.
 3. Add any tools used outside this repository—for example Loom, Vimeo, YouTube,
    Figma, or Canva—before submission.
 
-Do not submit `.env.local`, the Anthropic API key, private calendar feeds, or
+Do not submit `.env.local`, the OpenRouter API key, private calendar feeds, or
 student data with any public artifact.
