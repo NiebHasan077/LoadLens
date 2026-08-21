@@ -28,8 +28,8 @@ planner state without explicit confirmation.
 - Complex multi-item requests return a concise Limitation response.
 - Official course meetings, imported Canvas deadlines, and university records are read-only.
 - The model is accessed through OpenRouter using
-  `OPENROUTER_COACH_MODEL=z-ai/glm-5.2`,
-  `OPENROUTER_COACH_EFFORT=high`, and an approximately 400-token visible
+  `OPENROUTER_COACH_MODEL=google/gemini-3.7-flash`,
+  `OPENROUTER_COACH_EFFORT=medium`, and an approximately 400-token visible
   response target.
 - The Coach never falls back to Opus. Invalid or unavailable output produces an Error and no change.
 - The interface supports exactly five response types: Answer, Clarification,
@@ -524,6 +524,8 @@ An August 21, 2026 cost-focused rerun used GLM 5.2 at high effort. Prompt v6
 passed 28/30 live cases; prompt v7 added an explicit Weekly delete contract,
 and both failed cases then passed targeted live reruns. See
 [OpenRouter model evaluation](./evals/openrouter-model-eval-2026-08-21.md).
+The final deployment uses Gemini 3.7 Flash for both AI workflows, with
+independent effort and token limits.
 
 **Evaluation set**
 

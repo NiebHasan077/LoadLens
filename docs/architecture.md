@@ -61,8 +61,8 @@ flowchart LR
 - Prefers `OPENROUTER_API_KEY` from the server environment and uses OpenRouter's
   Chat Completions API
 - Uses independently configurable full-plan and Coach models. The current
-  tested defaults are Grok 4.20 at low effort for full plans and
-  GLM 5.2 at high effort for Coach requests.
+  configured defaults are Gemini 3.7 Flash at low effort for full plans and
+  Gemini 3.7 Flash at medium effort for Coach requests.
 - Retains direct Anthropic configuration only as a legacy fallback when no
   OpenRouter key is present
 - Requests structured JSON for task parsing and schedule generation

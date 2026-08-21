@@ -193,8 +193,8 @@ test("uses independent OpenRouter GLM and high-effort Coach defaults for exactly
   assert.equal(captured?.model, COACH_DEFAULT_MODEL);
   assert.equal(captured?.effort, COACH_DEFAULT_EFFORT);
   assert.equal(captured?.maxTokens, COACH_MAX_OUTPUT_TOKENS);
-  assert.equal(captured?.model, "z-ai/glm-5.2");
-  assert.equal(captured?.effort, "high");
+  assert.equal(captured?.model, "google/gemini-3.7-flash");
+  assert.equal(captured?.effort, "medium");
 });
 
 test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {

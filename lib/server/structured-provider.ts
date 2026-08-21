@@ -2,7 +2,7 @@ const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MODEL = "claude-sonnet-5";
 const OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_DEFAULT_MODEL = "x-ai/grok-4.20";
+const OPENROUTER_DEFAULT_MODEL = "google/gemini-3.7-flash";
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
 const REQUEST_TIMEOUT_MS = 120_000;

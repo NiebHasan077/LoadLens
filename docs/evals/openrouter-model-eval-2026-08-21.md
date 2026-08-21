@@ -4,8 +4,8 @@
 
 Use independent models for the two workloads:
 
-- Full schedule generation: `x-ai/grok-4.20`, effort `low`.
-- LoadLens Coach: `z-ai/glm-5.2`, effort `high`.
+- Full schedule generation: `google/gemini-3.7-flash`, effort `low`.
+- LoadLens Coach: `google/gemini-3.7-flash`, effort `medium`.
 
 The deterministic scheduler and validators remain authoritative. Any provider
 failure, malformed output, invalid schedule, or stale Coach proposal makes no
@@ -25,7 +25,10 @@ and deterministic post-generation validation.
 | Gemini 3.7 Flash, medium reasoning | Initial plan passed on attempt one: quality 96, 13 blocks, 51 seconds. |
 | Gemini 3.7 Flash, medium reasoning, alternative request | Different plan passed on attempt one: quality 95, 13 blocks, 47 seconds. |
 | Gemini 3.7 Flash, low reasoning | Passed on attempt one: quality 98, 13 blocks, 52 seconds. Selected after a medium-effort production request exhausted its 16,000-token routed response budget. |
-| Grok 4.20, low reasoning, strengthened balance audit | Passed on attempt one: quality 96, 13 blocks, 40 seconds. Selected for the deployed generator because it combines strict structured output with materially lower output pricing than Sonnet 5. |
+| Grok 4.20, low reasoning, strengthened balance audit | Passed on attempt one: quality 96, 13 blocks, 40 seconds. |
+
+The final unified Gemini selection is a product configuration decision; the
+Grok and GLM results remain recorded here as comparative evidence.
 
 The alternative plan had a different validated plan ID, so the replan path was
 not serving a static schedule.
@@ -42,6 +45,13 @@ Weekly create/update/delete permissions explicit and added a strict delete
 example. Both failed cases passed targeted live reruns. Browser E2E checks also
 passed a grounded Weekly answer, a validated move preview, Apply, Undo, and a
 grounded Course Planner answer.
+
+After selecting Gemini 3.7 Flash for all workflows, three representative
+prompt-v7 Coach cases passed live at medium effort: grounded busiest-day
+analysis, a validated one-item move proposal with no mutation before Apply,
+and an ambiguous-pronoun clarification. Their latency ranged from 3.4 to 4.8
+seconds. The strengthened full-schedule prompt also passed on its first Gemini
+attempt with quality 95 and 13 validated blocks.
 
 ## Adapter corrections
 
