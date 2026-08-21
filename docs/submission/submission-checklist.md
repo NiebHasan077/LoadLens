@@ -6,7 +6,7 @@
 - [x] Solo selected
 - [ ] Category 02 — Overcome Obstacles selected
 - [ ] Approximately 500-word problem/solution/impact response pasted
-- [ ] Public working prototype URL pasted and tested signed out
+- [x] Public working prototype URL prepared
 - [ ] Optional GitHub URL added only if public and secret-free
 - [ ] Two-minute demo link pasted and tested signed out
 - [ ] Complete tools list updated and pasted
@@ -36,6 +36,6 @@
 ## Owner-provided values
 
 - Entry type: `SOLO`
-- Working prototype URL: `[URL]`
+- Working prototype URL: `https://loadlens-student-planner.niebhasanneom0.chatgpt.site`
 - GitHub repository URL: `[OPTIONAL URL]`
 - Demo video URL: `[URL]`

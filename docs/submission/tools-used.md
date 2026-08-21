@@ -5,8 +5,9 @@ tools used after this file was prepared.
 
 ## Form-ready list
 
-OpenAI Codex/ChatGPT; Anthropic Claude API (Claude Sonnet 5 for the product and
-Coach, and Claude Opus 5 during schedule-prompt quality testing); TypeScript;
+OpenAI Codex/ChatGPT; OpenAI ImageGen for the social-preview asset; ChatGPT
+Sites for public hosting; Anthropic Claude API (Claude Sonnet 5 for the product
+and Coach, and Claude Opus 5 during schedule-prompt quality testing); TypeScript;
 React 19; Vinext; Vite; Cloudflare Workers/Sites; Cloudflare D1; Drizzle ORM;
 HTML; CSS; Node.js test runner; ESLint; Git; and Google Chrome for local manual
 testing.

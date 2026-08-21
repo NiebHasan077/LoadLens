@@ -66,7 +66,7 @@ the student in control.
 
 ## Working prototype URL
 
-`[ADD PUBLIC DEPLOYMENT URL]`
+https://loadlens-student-planner.niebhasanneom0.chatgpt.site
 
 ## GitHub repository URL (optional)
 

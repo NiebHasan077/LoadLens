@@ -4,6 +4,8 @@ LoadLens is a student capacity and feasibility planner. It combines fixed academ
 
 > Can my required work realistically fit into this week, and if so, when should I do it?
 
+Public prototype: <https://loadlens-student-planner.niebhasanneom0.chatgpt.site>
+
 The MVP is deliberately narrower than a general calendar. It spreads flexible
 work across the eligible week, adapts placements to an Early Bird, Flexible, or
 Night Owl work rhythm, protects hard constraints and a 20% capacity reserve,
