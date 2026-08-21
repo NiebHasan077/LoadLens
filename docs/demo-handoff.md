@@ -19,10 +19,9 @@ natural language without giving the model authority over the calendar.
 ## Pre-demo checklist
 
 - Start from the LoadLens project and open the local application.
-- Keep the Anthropic key only in `.env.local`; never show that file on screen.
-- Use `~anthropic/claude-sonnet-latest` through OpenRouter at medium effort for
-  the Coach. The full-plan generator
-  may use its separately configured model.
+- Keep the OpenRouter key only in `.env.local`; never show that file on screen.
+- Use `google/gemini-3.7-flash` at low effort for full-plan generation and
+  `z-ai/glm-5.2` at high effort for the independently configured Coach.
 - Confirm both planners display **Sample data**.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal
   changed the demo fixtures.

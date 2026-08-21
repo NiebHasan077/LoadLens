@@ -4,7 +4,7 @@
 
 Use independent models for the two workloads:
 
-- Full schedule generation: `google/gemini-3.7-flash`, effort `medium`.
+- Full schedule generation: `google/gemini-3.7-flash`, effort `low`.
 - LoadLens Coach: `z-ai/glm-5.2`, effort `high`.
 
 The deterministic scheduler and validators remain authoritative. Any provider
@@ -24,6 +24,7 @@ and deterministic post-generation validation.
 | GLM 5.2, reasoning disabled | Returned quickly, but generated overlapping placements; LoadLens rejected the candidate. |
 | Gemini 3.7 Flash, medium reasoning | Initial plan passed on attempt one: quality 96, 13 blocks, 51 seconds. |
 | Gemini 3.7 Flash, medium reasoning, alternative request | Different plan passed on attempt one: quality 95, 13 blocks, 47 seconds. |
+| Gemini 3.7 Flash, low reasoning | Passed on attempt one: quality 98, 13 blocks, 52 seconds. Selected after a medium-effort production request exhausted its 16,000-token routed response budget. |
 
 The alternative plan had a different validated plan ID, so the replan path was
 not serving a static schedule.

@@ -113,7 +113,10 @@ function requestClaudeProposal(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ input, alternativeRequest, previousPlanBlocks }),
-  }, 45_000)
+  // Routed full-week generation can take about a minute. Keep this below the
+  // server's 120-second provider ceiling while allowing a normal response to
+  // reach deterministic validation and the UI.
+  }, 90_000)
     .then(async (response) => {
       const result = await response.json() as ClaudeProposalResponse & { message?: string };
       if (!response.ok) throw new Error(result.message ?? "Claude could not prepare a schedule.");
