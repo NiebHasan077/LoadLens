@@ -202,7 +202,9 @@ Do not characterize a day as crowded, light, heavy, near a limit, far from a lim
 const COMPACT_FINAL_CALIBRATION = `<final_calibration>
 Scheduling order:
 - Place the block with the fewest currently non-overlapping candidate starts first; break ties by must, should, could and then earliest deadline.
-- Track generated minutes on every loadBalance.eligibleDates date. Minimize the peak and peak-to-lightest spread without exceeding the supplied balanced-fallback bounds.
+- Treat loadBalance.maximumPeakMinutes and loadBalance.maximumSpreadMinutes as hard constraints, not preferences.
+- Track generated minutes on every loadBalance.eligibleDates date, including dates with zero minutes. Before returning JSON, calculate the peak and peak-to-lightest spread and move whole blocks until both are at or below the supplied bounds.
+- When repair.validationError reports daily totals, move work away from the cited peak date while preserving every other hard rule; do not return another candidate with the same over-limit totals.
 - After load balance, maximize selections from preferredCandidateStartAts and then workRhythmCandidateStartAts.
 - Before output, audit exact block-ID coverage, overlap, daily limits, reserve, load balance, work rhythm, and—when requested—difference from previousPlanBlocks.
 

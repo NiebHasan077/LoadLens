@@ -633,8 +633,14 @@ export function validateClaudeSchedule(
     loadBalance.dailyFlexibleLoadSpreadMinutes >
       context.loadBalance.maximumSpreadMinutes
   ) {
+    const dailySummary = context.loadBalance.eligibleDates
+      .map((date) => `${date}=${dailyTotals.get(date) ?? 0}`)
+      .join(", ");
     throw new Error(
-      `Claude returned a skewed load distribution: peak ${loadBalance.peakDailyFlexibleMinutes} minutes and spread ${loadBalance.dailyFlexibleLoadSpreadMinutes} minutes exceed the balanced fallback bounds`,
+      `Claude returned a skewed load distribution. Generated daily minutes: ${dailySummary}. ` +
+        `Hard bounds require peak <= ${context.loadBalance.maximumPeakMinutes} and spread <= ${context.loadBalance.maximumSpreadMinutes}; ` +
+        `the rejected candidate has peak ${loadBalance.peakDailyFlexibleMinutes} and spread ${loadBalance.dailyFlexibleLoadSpreadMinutes}. ` +
+        "Move whole blocks off the peak date and recalculate all eligible dates before returning the complete schedule.",
     );
   }
   if (

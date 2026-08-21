@@ -20,7 +20,7 @@ natural language without giving the model authority over the calendar.
 
 - Start from the LoadLens project and open the local application.
 - Keep the OpenRouter key only in `.env.local`; never show that file on screen.
-- Use `google/gemini-3.7-flash` at low effort for full-plan generation and
+- Use `x-ai/grok-4.20` at low effort for full-plan generation and
   `z-ai/glm-5.2` at high effort for the independently configured Coach.
 - Confirm both planners display **Sample data**.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal

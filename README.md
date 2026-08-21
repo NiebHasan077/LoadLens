@@ -84,7 +84,7 @@ accepted plan.
 The OpenRouter API key belongs in `.env.local` as `OPENROUTER_API_KEY`. It must
 remain server-side and must never be committed, logged, or sent to the browser.
 `OPENROUTER_MODEL` and `OPENROUTER_EFFORT` configure full-plan generation. The
-tested cost-conscious defaults use `google/gemini-3.7-flash` at low effort
+tested cost-conscious defaults use `x-ai/grok-4.20` at low effort
 for complete schedules and `z-ai/glm-5.2` at high effort for the independent
 Coach route. The Coach makes one bounded call and has no automatic premium-model
 fallback. `OPENROUTER_SITE_URL` and `OPENROUTER_APP_NAME` provide optional app
