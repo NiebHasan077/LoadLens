@@ -11,8 +11,8 @@ natural language without giving the model authority over the calendar.
 1. LoadLens is a capacity and feasibility product, not merely another calendar.
 2. Weekly Planner supports during-semester work; Course Planner supports
    start-of-semester schedule selection.
-3. Claude interprets language and can generate a candidate schedule, but
-   deterministic code owns constraints, permissions, impact, and validation.
+3. A connected model interprets language and can generate a candidate schedule,
+   but deterministic code owns constraints, permissions, impact, and validation.
 4. No Coach modification occurs before the student presses **Apply**.
 5. Official university and imported Canvas records remain read-only.
 
@@ -26,20 +26,22 @@ natural language without giving the model authority over the calendar.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal
   changed the demo fixtures.
 - Open **New conversation** in each planner if a rehearsal is still visible.
-- Confirm the Weekly sample contains **Groceries** and the Course sample contains
-  **Data Structures** before beginning.
+- Confirm the Weekly sample contains **Community volunteering** and the Course
+  sample contains **Data Structures** before beginning.
 
-## Two-and-a-half-minute judge flow
+## Rehearsed 2:15 judge flow
 
 | Time | Action | Expected result | Suggested narration |
 | --- | --- | --- | --- |
-| 0:00 | Open Weekly Planner. Point to the verdict and four metrics. | The student sees feasibility before calendar detail. | “A calendar can look open while the work required before deadlines still does not fit. LoadLens makes that hidden capacity visible.” |
-| 0:20 | Toggle Schedule and Workload Heatmap. | Both views use weekdays as columns and time vertically; intensity is continuous. | “Schedule answers when; the heatmap answers where the week will feel heavy.” |
-| 0:35 | Use the contextual card’s **Ask LoadLens** action and send `What is my busiest day?` | Coach answers from current validated planner facts. | “Opening this card makes no AI call. OpenRouter is contacted only when the student sends the question.” |
-| 0:55 | Select **Groceries**, open Coach, and send `Rename Groceries to Weekly grocery run and make it 90 minutes.` | One proposal identifies Groceries and shows current/proposed fields, impact, warnings, Apply, Edit, and Cancel. | “Claude interpreted one bounded request. LoadLens independently resolved the item, checked permissions, cloned the state, replanned, and calculated these effects.” |
-| 1:25 | Press **Apply**, wait for the saved indicator, then press **Undo last change**. | The planner changes only after Apply, replans, persists through the existing snapshot path, and then returns to Groceries. | “The student—not the model—authorizes the write. Undo is also deterministic and intentionally one step.” |
-| 1:50 | Switch to Course Planner, open **Data Structures**, choose **Ask LoadLens about this**, and send `Move Data Structures to 10:00 AM.` | Coach returns a read-only Limitation and makes no change. | “Official registration records can be explained, but they cannot be conversationally edited.” |
-| 2:15 | Close the drawer and point to the course draft and its heatmap. | Normal planner controls remain usable. | “If Claude fails, planning still works. The model is a bounded interface; it is never the correctness layer.” |
+| 0:00 | Frame the Weekly feasibility summary, then open Course Planner. | The problem starts with hidden capacity, not calendar cosmetics. | “A conflict-free registration screen can still hide an impossible week.” |
+| 0:14 | Select **Machine Learning**, point to **Schedule conflicts: 2**, then deselect it. | The draft responds immediately and returns to zero conflicts. | “Course choices are tested against the whole week before registration.” |
+| 0:30 | Toggle Course Planner to **Workload heatmap**, then back to **Schedule**. | Continuous intensity exposes load beyond meeting overlap. | “The heatmap shows where the semester will feel heavy.” |
+| 0:40 | Open Weekly Planner and select **Local scheduler**. | The UI states **Local works without AI**. | “The deterministic scheduler works without an API key.” |
+| 0:48 | Click Sunday 4:00 PM, name the task **Prepare demo slides**, keep the prefilled 9:00 PM deadline and 60-minute duration, then confirm. | The task form closes and the local scheduler replans the week immediately. | “I can add work directly from the calendar and rebuild the week around its effort and deadline.” |
+| 1:12 | Open Coach and send `What is my busiest day?` | A grounded answer includes **Validated schedule facts**; the rehearsed result is Tuesday. | “The model explains, but the fact comes from the current validated schedule.” |
+| 1:28 | Send `Move Community volunteering to Sunday from 11:00 AM to 1:00 PM.` | A one-item preview shows Saturday versus Sunday, workload effects, and Apply/Edit/Cancel. | “The AI interprets one bounded request; LoadLens independently validates the proposed write.” |
+| 1:48 | Press **Apply**. | Only now does the calendar move the event to Sunday. | “Nothing changes until the student approves it.” |
+| 1:58 | Close Coach, point to breathing room, unscheduled Must work, load balance, then the heatmap and source labels. | The close connects individual safety to transparent student and advisor decisions. | “LoadLens makes overload and uncertainty visible without confusing mock records with personal plans.” |
 
 ## Optional thirty-second ambiguity proof
 
@@ -56,8 +58,8 @@ is running long.
 | Actor | Owns | Does not own |
 | --- | --- | --- |
 | Student | Task estimates, priorities, Apply/Cancel, plan acceptance | Provider validation or conflict calculation |
-| Claude full-plan generator | Candidate placements and bounded plan-review prose | Acceptance, hard constraints, final feasibility |
-| Claude Coach | Intent classification, target suggestion, concise language | Permissions, impact values, mutation, persistence |
+| Connected full-plan model | Candidate placements and bounded plan-review prose | Acceptance, hard constraints, final feasibility |
+| Connected Coach model | Intent classification, target suggestion, concise language | Permissions, impact values, mutation, persistence |
 | LoadLens deterministic code | Legal starts, feasibility, permissions, target verification, cloned preview, impacts, stale-state rejection, fallback, Undo | Student approval |
 | D1 snapshot store | Applied planner state for the anonymous browser | Coach transcript, pending preview, selected chat target, Undo state |
 | Mock university/Canvas adapters | Labeled demo records | Production institutional integration |
@@ -111,7 +113,8 @@ A calendar records events. LoadLens combines fixed events with the duration and
 deadline of flexible work, protects reserve, measures load distribution, keeps
 unplaceable work visible, and explains feasibility before the student commits.
 
-**Can Claude change an official class or Canvas deadline?**  
+**Can the AI change an official class or Canvas deadline?**
+
 No. The active context marks protected records read-only and the server checks
 that permission again after model output.
 
@@ -137,8 +140,8 @@ The saved planner state never includes Coach messages.
 - [Product definition](./product.md)
 
 Before a competition build, run the documented verification suite from the
-project README. The current acceptance baseline is 76 unit tests, two rendered-
+project README. The current acceptance baseline is 89 unit tests, two rendered-
 page checks, a successful production build and lint pass, and 30/30 Coach
-evaluation cases. The 2026-08-20 browser audit also covered grounded Weekly
-answers, official-course refusal, one-item Apply and Undo in both planners, and
-safe clarification after a previously selected commitment was deleted.
+evaluation cases. The August 21 browser rehearsal also covered the exact
+calendar-click task, grounded busiest-day question, Community volunteering
+preview, and Apply path used in the submission video.

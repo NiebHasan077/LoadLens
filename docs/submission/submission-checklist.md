@@ -8,7 +8,7 @@
 - [ ] Approximately 500-word problem/solution/impact response pasted
 - [x] Public working prototype URL prepared
 - [ ] Optional GitHub URL added only if public and secret-free
-- [ ] Two-minute demo link pasted and tested signed out
+- [ ] Demo link pasted and tested signed out
 - [ ] Complete tools list updated and pasted
 
 ## Prototype
@@ -20,15 +20,22 @@
 - [ ] Course Planner schedule and heatmap work
 - [ ] Weekly Planner schedule and heatmap work
 - [ ] Impossible work is labeled “Needs a change” with an accurate shortfall
-- [ ] Claude does not claim incomplete required work is complete
+- [ ] AI explanation does not claim incomplete required work is complete
 - [ ] LoadLens Coach shows confirmation before every modification
 - [ ] Official course and Canvas records remain read-only
+- [ ] Local scheduler creates and replans a calendar-click task without an API
+      key
 - [ ] Public deployment contains no secret values
 
 ## Demo video
 
-- [ ] Roughly two minutes
+- [ ] Approximately 2:00–2:15 after model-wait cuts
 - [ ] Problem, solution, key interaction, and impact are all shown
+- [ ] Machine Learning produces two conflicts and deselecting it returns to zero
+- [ ] Sunday 4:00 PM calendar click creates **Prepare demo slides** and replans
+- [ ] `What is my busiest day?` returns validated schedule facts
+- [ ] `Move Community volunteering to Sunday from 11:00 AM to 1:00 PM.` returns
+      a validated preview and works after **Apply**
 - [ ] Mock data is described honestly
 - [ ] No private tabs, notifications, keys, or personal information are visible
 - [ ] Audio and text are understandable at normal playback speed

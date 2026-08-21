@@ -16,13 +16,16 @@ Verified against the official Pathfinders Challenge page on August 21, 2026:
 | Problem, solution, and impact | Paste the draft in [submission-form.md](submission-form.md) |
 | Working prototype URL | **https://loadlens-student-planner.niebhasanneom0.chatgpt.site** |
 | GitHub repository | **https://github.com/NiebHasan077/LoadLens** |
-| Demo video | Add the public or unlisted link after recording the script in [demo-video-script.md](demo-video-script.md) |
+| Demo video | Add the public or unlisted link after recording the rehearsed 2:15 path in [demo-video-script.md](demo-video-script.md) |
 | Tools used | Paste and finalize [tools-used.md](tools-used.md) |
 
 The official page asks for a roughly 500-word write-up, a two-minute demo video,
-a working link that judges can open, and a complete tools list. It says projects
-are judged equally on the importance of the problem, originality, potential
-scaled impact, design/experience, and build quality.
+a working link that judges can open, and a complete tools list. The prepared
+video path runs about 2:15 so the task-creation and two bounded-Coach examples
+remain understandable; trim pauses rather than validation evidence if a strict
+two-minute upload limit appears. The page says projects are judged equally on
+the importance of the problem, originality, potential scaled impact,
+design/experience, and build quality.
 
 ## What still needs an owner decision
 

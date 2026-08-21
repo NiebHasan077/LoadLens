@@ -29,21 +29,24 @@ The Weekly Planner combines fixed classes and commitments with flexible work
 such as studying, assignments, errands, and exam preparation. Students confirm
 duration and priority, select an Early Bird, Flexible, or Night Owl work rhythm,
 and receive proposed placements that respect availability, deadlines, splitting
-rules, and a capacity reserve. LoadLens spreads flexible work across the week
-instead of silently concentrating it on one or two days. Its schedule and
-continuous workload heatmap make both time conflicts and cognitive load visible.
-When the week cannot fit, LoadLens leaves work visibly unscheduled and reports
-the exact shortfall instead of presenting false reassurance.
+rules, and a capacity reserve. A student can also click an open calendar time,
+confirm a task's effort and deadline, and replan around it. LoadLens spreads
+flexible work across the week instead of silently concentrating it on one or two
+days. Its schedule and continuous workload heatmap make both time conflicts and
+cognitive load visible. When the week cannot fit, LoadLens leaves work visibly
+unscheduled and reports the exact shortfall instead of presenting false
+reassurance.
 
-AI is useful here, but it is not the authority. Claude can generate a schedule
-candidate, explain its tradeoffs, parse a simple task description, and power the
-bounded LoadLens Coach. The Coach answers schedule questions and can propose one
-personal-calendar change at a time. Every proposed edit shows the resolved task,
-current and proposed values, and recalculated conflict and workload effects.
-Nothing changes until the student selects Apply, and official course meetings,
-Canvas deadlines, and university records remain read-only. A deterministic
-validator rechecks every generated placement and rejects invalid or stale
-output, so the product stays useful even when AI is unavailable.
+AI is useful here, but it is not the authority. A connected model can generate
+a schedule candidate, explain its tradeoffs, parse a simple task description,
+and power the bounded LoadLens Coach. The Coach answers schedule questions and
+can propose one personal-calendar change at a time. Every proposed edit shows
+the resolved task, current and proposed values, and recalculated conflict and
+workload effects. Nothing changes until the student selects Apply, and official
+course meetings, Canvas deadlines, and university records remain read-only. A
+deterministic validator rechecks every generated placement and rejects invalid
+or stale output. The same deterministic scheduler can create a safe plan without
+an API key, so provider failure does not trap the student.
 
 The prototype uses clearly labeled mock university and Canvas records while
 keeping source adapters ready for a student-provided Canvas calendar feed and,
