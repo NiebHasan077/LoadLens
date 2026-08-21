@@ -21,6 +21,8 @@ if (mode !== "fixture" && mode !== "live") {
 }
 const baseUrl = argument("base-url") ?? process.env.LOADLENS_EVAL_URL ?? "http://localhost:3001";
 const caseId = argument("case");
+const reportedModel = argument("model") ?? (mode === "live" ? "server-configured" : "fixture");
+const reportedEffort = argument("effort") ?? (mode === "live" ? "server-configured" : "fixture");
 const selectedCases = caseId
   ? coachEvaluationCases.filter((candidate) => candidate.id === caseId)
   : coachEvaluationCases;
@@ -54,8 +56,8 @@ const report = {
   evaluationVersion: COACH_EVALUATION_VERSION,
   promptVersion: COACH_PROMPT_VERSION,
   mode,
-  model: mode === "live" ? "claude-sonnet-5" : "fixture",
-  effort: mode === "live" ? "medium" : "fixture",
+  model: reportedModel,
+  effort: reportedEffort,
   generatedAt: new Date().toISOString(),
   summary: summarizeCoachEvaluation(results),
   results,

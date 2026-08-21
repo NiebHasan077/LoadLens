@@ -76,6 +76,7 @@ export type ClaudeScheduleNarrative = {
 
 export type ClaudeScheduleOutput = ClaudeScheduleNarrative & {
   blocks: Array<{
+    blockId: string;
     taskId: string;
     startAt: string;
     endAt: string;
@@ -229,6 +230,7 @@ export function parseClaudeScheduleOutput(
     }
     const start = Date.parse(placement.startAt);
     return {
+      blockId: requiredBlock.id,
       taskId: requiredBlock.taskId,
       startAt: new Date(start).toISOString(),
       endAt: new Date(
@@ -587,7 +589,9 @@ export function validateClaudeSchedule(
         Date.parse(previous.endAt),
       )
     ) {
-      throw new Error("Claude returned overlapping flexible-task blocks");
+      throw new Error(
+        `Overlapping placements: ${previous.blockId} (${previous.startAt}–${previous.endAt}) and ${block.blockId} (${block.startAt}–${block.endAt}). Choose a different supplied candidateStartAt for at least one of these block IDs.`,
+      );
     }
     scheduledByTask.set(block.taskId, (scheduledByTask.get(block.taskId) ?? 0) + duration);
     blockCountByTask.set(block.taskId, (blockCountByTask.get(block.taskId) ?? 0) + 1);

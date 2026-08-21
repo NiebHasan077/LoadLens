@@ -21,9 +21,9 @@ import type {
   ClaudeStructuredCallOptions,
 } from "./anthropic.ts";
 
-export const COACH_DEFAULT_MODEL = "~anthropic/claude-sonnet-latest";
+export const COACH_DEFAULT_MODEL = "z-ai/glm-5.2";
 export const ANTHROPIC_COACH_DEFAULT_MODEL = "claude-sonnet-5";
-export const COACH_DEFAULT_EFFORT: ClaudeEffort = "medium";
+export const COACH_DEFAULT_EFFORT: ClaudeEffort = "high";
 export const COACH_MAX_OUTPUT_TOKENS = 400;
 export const COACH_REQUEST_TIMEOUT_MS = 30_000;
 

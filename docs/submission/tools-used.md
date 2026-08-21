@@ -7,8 +7,9 @@ tools used after this file was prepared.
 
 OpenAI Codex/ChatGPT; OpenAI ImageGen for the social-preview asset; ChatGPT
 Sites for public hosting; OpenRouter API for server-side model access; Anthropic
-Claude (the latest Sonnet family model for the product and Coach, and Claude
-Opus 5 during earlier schedule-prompt quality testing); TypeScript;
+Claude (Sonnet and Opus during earlier schedule-prompt quality testing); Google
+Gemini 3.7 Flash for validated full-plan generation; Z.ai GLM 5.2 for the
+bounded LoadLens Coach; TypeScript;
 React 19; Vinext; Vite; Cloudflare Workers/Sites; Cloudflare D1; Drizzle ORM;
 HTML; CSS; Node.js test runner; ESLint; Git; and Google Chrome for local manual
 testing.

@@ -2,7 +2,7 @@ const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MODEL = "claude-sonnet-5";
 const OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_DEFAULT_MODEL = "~anthropic/claude-sonnet-latest";
+const OPENROUTER_DEFAULT_MODEL = "google/gemini-3.7-flash";
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
 const REQUEST_TIMEOUT_MS = 120_000;
@@ -115,12 +115,11 @@ async function callOpenRouterStructured(
   signal: AbortSignal,
 ) {
   const reasoningEnabled = effort !== "disabled";
-  // OpenRouter counts reasoning inside max_tokens. Anthropic reasoning uses a
-  // minimum 1,024-token budget, so small, user-visible responses need a larger
-  // provider ceiling. Doubling preserves the requested final-output headroom
-  // at medium effort, while the schema and prompt keep small answers concise.
+  // OpenRouter counts hidden reasoning inside max_tokens. Reserve modest room
+  // for it without the former 2x expansion, which routinely exceeded the
+  // interactive request timeout on long schedule responses.
   const providerMaxTokens = reasoningEnabled
-    ? Math.max(options.maxTokens * 2, 2_400)
+    ? Math.max(Math.ceil(options.maxTokens * 1.6), 2_400)
     : options.maxTokens;
   const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
     method: "POST",
@@ -164,7 +163,8 @@ async function callOpenRouterStructured(
   let message: OpenRouterMessageResponse;
   try {
     message = (await response.json()) as OpenRouterMessageResponse;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
     throw new ClaudeOutputError("OpenRouter returned an unreadable response");
   }
   const choice = message.choices?.[0];
@@ -232,7 +232,8 @@ async function callAnthropicStructured(
   let message: ClaudeMessageResponse;
   try {
     message = (await response.json()) as ClaudeMessageResponse;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
     throw new ClaudeOutputError("Claude returned an unreadable response");
   }
 

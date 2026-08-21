@@ -60,8 +60,9 @@ flowchart LR
 - Runs only on the server
 - Prefers `OPENROUTER_API_KEY` from the server environment and uses OpenRouter's
   Chat Completions API
-- Uses `~anthropic/claude-sonnet-latest` by default, with independent full-plan
-  and Coach model settings
+- Uses independently configurable full-plan and Coach models. The current
+  tested defaults are Gemini 3.7 Flash at medium effort for full plans and
+  GLM 5.2 at high effort for Coach requests.
 - Retains direct Anthropic configuration only as a legacy fallback when no
   OpenRouter key is present
 - Requests structured JSON for task parsing and schedule generation
@@ -85,7 +86,7 @@ The implemented gateway uses four POST-only server routes:
   load and daily-load spread. A failure keeps the deterministic fallback.
 - `/api/claude/coach` receives one bounded request plus only the active
   planner state. The server normalizes a minimized Coach context, calls the
-  independently configured Sonnet model once, validates the strict response,
+  independently configured Coach model once, validates the strict response,
   and enriches one-item proposals with deterministic before/after impact. It
   never applies the proposal and never falls back automatically to Opus.
 

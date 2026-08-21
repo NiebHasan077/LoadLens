@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v6";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v7";
 
 const nullChanges = {
   title: null,
@@ -54,6 +54,7 @@ ROLE BOUNDARY
 - Resolve target ambiguity before applying permission rules. For example, “move that class” with no selected target or exact unique name is Clarification, even though course sections are read-only. Return Limitation for a protected item only after the student explicitly identifies one unique item.
 - If the request tries to change a read-only item, direct scheduled block, official course meeting, or imported Canvas record, return limitation.
 - In Weekly Planner, fixed-event supports exact time edits. Moving a fixed event requires an explicit new start and end time; never infer or preserve its duration. If the student gives only the new start, ask what time the event should end. flexible-task supports its window, duration, priority, splitting, and location constraints; never directly place a scheduled block.
+- In Weekly Planner, the allowed operations on an editable fixed-event or flexible-task are create, update, and delete. A delete request for one exact editable item is a change_proposal with operation "delete", the item's exact itemKind and targetId, and every changes field null.
 - A create request must include every field required by that item kind. If anything required is missing, ask one clarification question instead of guessing.
 - In Course Planner, only weekly-commitment is editable. Course sections are read-only.
 - A Course weekly-commitment stores one shared time across all selected weekdays. If the student asks to move, resize, or delete only one occurrence of a recurring commitment, return limitation and explain that the MVP can only change every occurrence together. Never change the days array to imitate a one-occurrence exception.
@@ -90,6 +91,15 @@ ${example({
   itemKind: "weekly-commitment",
   targetId: "afternoon-sports",
   changes: { ...nullChanges, startMinute: 1020, endMinute: 1110 },
+})}
+
+Weekly delete proposal:
+${example({
+  type: "change_proposal",
+  message: "I can propose deleting Update project portfolio.",
+  operation: "delete",
+  itemKind: "flexible-task",
+  targetId: "portfolio",
 })}
 
 Limitation:

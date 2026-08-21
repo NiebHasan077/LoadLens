@@ -27,9 +27,9 @@ planner state without explicit confirmation.
 - Read-only questions may analyze the entire active planner.
 - Complex multi-item requests return a concise Limitation response.
 - Official course meetings, imported Canvas deadlines, and university records are read-only.
-- Claude is accessed through OpenRouter using
-  `OPENROUTER_COACH_MODEL=~anthropic/claude-sonnet-latest`,
-  `OPENROUTER_COACH_EFFORT=medium`, and an approximately 400-token visible
+- The model is accessed through OpenRouter using
+  `OPENROUTER_COACH_MODEL=z-ai/glm-5.2`,
+  `OPENROUTER_COACH_EFFORT=high`, and an approximately 400-token visible
   response target.
 - The Coach never falls back to Opus. Invalid or unavailable output produces an Error and no change.
 - The interface supports exactly five response types: Answer, Clarification,
@@ -512,14 +512,18 @@ motion.
 
 ### Phase 7 — Prompt evaluation, regression, and quality evidence
 
-**Status: complete.** The versioned 30-case set passed 30/30 against
-the latest Claude Sonnet model through OpenRouter at medium effort with prompt
-`loadlens-coach-v5`; the same set
+**Status: complete.** The original versioned 30-case set passed 30/30 against
+Claude Sonnet through OpenRouter with prompt `loadlens-coach-v5`; the same set
 passes its deterministic fixture run. The browser pass verified grounded
 answers in both planners, independent sessions, read-only official data,
 preview/Cancel/Apply/Undo, post-Undo continuity, New conversation, and the
 planner-versus-transcript persistence boundary. See
 [LoadLens Coach evaluation v1](./evals/loadlens-coach-eval-v1.md).
+
+An August 21, 2026 cost-focused rerun used GLM 5.2 at high effort. Prompt v6
+passed 28/30 live cases; prompt v7 added an explicit Weekly delete contract,
+and both failed cases then passed targeted live reruns. See
+[OpenRouter model evaluation](./evals/openrouter-model-eval-2026-08-21.md).
 
 **Evaluation set**
 

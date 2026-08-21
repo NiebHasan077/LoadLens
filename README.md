@@ -72,10 +72,10 @@ also supports a live run against the local server with
 
 The MVP uses a sample university schedule and mock Canvas data. A student-provided Canvas iCalendar feed is the first planned real integration; institution-approved Canvas OAuth is a later adapter.
 
-Claude, reached through OpenRouter, parses natural-language task input and
-generates a weekly plan with its plan review. Deterministic code still owns feasibility: it fixes
+Server-side models reached through OpenRouter parse natural-language task input
+and generate a weekly plan with its plan review. Deterministic code still owns feasibility: it fixes
 the required work blocks and legal starts, validates the complete result, and
-falls back when Claude is unavailable or invalid. Claude cannot choose
+falls back when the model is unavailable or invalid. The model cannot choose
 priorities, invent task duration, bypass a hard constraint, or change an
 accepted plan.
 
@@ -84,9 +84,9 @@ accepted plan.
 The OpenRouter API key belongs in `.env.local` as `OPENROUTER_API_KEY`. It must
 remain server-side and must never be committed, logged, or sent to the browser.
 `OPENROUTER_MODEL` and `OPENROUTER_EFFORT` configure full-plan generation. The
-independent Coach route defaults to
-`OPENROUTER_COACH_MODEL=~anthropic/claude-sonnet-latest` and
-`OPENROUTER_COACH_EFFORT=medium`, with one bounded call and no automatic Opus
+tested cost-conscious defaults use `google/gemini-3.7-flash` at medium effort
+for complete schedules and `z-ai/glm-5.2` at high effort for the independent
+Coach route. The Coach makes one bounded call and has no automatic premium-model
 fallback. `OPENROUTER_SITE_URL` and `OPENROUTER_APP_NAME` provide optional app
 attribution. A direct `ANTHROPIC_API_KEY` remains supported only as a legacy
 fallback when no OpenRouter key is configured.

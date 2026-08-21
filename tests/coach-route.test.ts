@@ -175,7 +175,7 @@ test("allows an explicit end-only fixed-event resize", async () => {
   assert.equal(result.result.type, "change_proposal");
 });
 
-test("uses independent OpenRouter Sonnet and medium Coach settings for exactly one call", async () => {
+test("uses independent OpenRouter GLM and high-effort Coach defaults for exactly one call", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   const result = await run(body(), {
     type: "answer",
@@ -193,8 +193,8 @@ test("uses independent OpenRouter Sonnet and medium Coach settings for exactly o
   assert.equal(captured?.model, COACH_DEFAULT_MODEL);
   assert.equal(captured?.effort, COACH_DEFAULT_EFFORT);
   assert.equal(captured?.maxTokens, COACH_MAX_OUTPUT_TOKENS);
-  assert.equal(captured?.model, "~anthropic/claude-sonnet-latest");
-  assert.equal(captured?.effort, "medium");
+  assert.equal(captured?.model, "z-ai/glm-5.2");
+  assert.equal(captured?.effort, "high");
 });
 
 test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {
