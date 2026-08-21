@@ -22,12 +22,13 @@ below were rehearsed against the deployed sample on August 21, 2026.
 
 ## Timed narration and exact show points
 
-### 0:00–0:14 — The problem
+### 0:00–0:18 — The problem
 
 **Say:** “A registration screen can show zero class conflicts and still hide an
 impossible week. Students also have work, commuting, meals, assignments, exams,
-and personal responsibilities. LoadLens tests whether all of that actually
-fits.”
+and personal responsibilities. LoadLens brings those hidden demands together
+and tests whether the whole week actually fits before overload becomes a
+crisis.”
 
 **Show exactly:**
 
@@ -35,31 +36,35 @@ fits.”
    the four capacity metrics.
 2. Select **Course planner** while saying “registration screen.”
 
-### 0:14–0:40 — Plan the semester
+### 0:18–0:43 — Plan the semester
 
 **Say:** “Before registration, I can test candidate sections against recurring
-commitments. Adding Machine Learning immediately exposes two meeting conflicts.
-Removing it restores a conflict-free draft. The same week can also be viewed as
-continuous workload intensity, not just event boxes.”
+commitments. I choose the Sports template, keep Tuesday and Thursday afternoons,
+and add it to the draft in seconds. Adding Machine Learning then exposes two
+meeting conflicts. Removing it restores a conflict-free draft, while the
+heatmap reveals continuous workload intensity beyond event boxes.”
 
 **Show exactly:**
 
-1. In **Candidate sections**, select **Machine Learning**.
-2. Point to **Schedule conflicts: 2** and the overlapping blocks; do not leave
+1. In **Common weekly tasks**, select **Sports**.
+2. In **Add task to your draft week**, briefly show **Afternoon sports**, the
+   selected **Tuesday / Thursday** recurrence, **4:00–5:30 PM**, and
+   **Moderate** workload. Select **Add task**.
+3. Point to the new **Afternoon sports** blocks and its chip above the calendar.
+4. In **Candidate sections**, select **Machine Learning**.
+5. Point to **Schedule conflicts: 2** and the overlapping blocks; do not leave
    the cursor covering the metric.
-3. Deselect **Machine Learning** so **Schedule conflicts** returns to **0**.
-4. Point briefly to **Common weekly tasks**, which supports commitments such as
-   commute, lunch, sports, and campus work.
-5. Select **Workload heatmap**, sweep across its continuous intensity legend,
+6. Deselect **Machine Learning** so **Schedule conflicts** returns to **0**.
+7. Select **Workload heatmap**, sweep across its continuous intensity legend,
    then return to **Schedule**.
 
-### 0:40–1:12 — Adapt the current week and add work from the calendar
+### 0:43–1:10 — Adapt the current week and add work from the calendar
 
 **Say:** “During the semester, the Weekly Planner combines fixed commitments
-with flexible work. I can use AI-generated plans, or switch to the deterministic
-local scheduler, which needs no API key. Here I click an open calendar time,
-describe new work, and LoadLens rebuilds the week around its duration and
-deadline.”
+with flexible work, duration estimates, and deadlines. I can use AI-generated
+plans or switch to the deterministic local scheduler, which needs no API key.
+Here I click an open calendar time, describe new work, and LoadLens rebuilds the
+entire week around its effort, priority, and deadline.”
 
 **Show exactly:**
 
@@ -74,13 +79,14 @@ deadline.”
 6. Select **Confirm task and replan**. Point to the new task and the refreshed
    capacity map. This local replan should complete without a model call.
 
-### 1:12–1:58 — Bounded AI with deterministic safety
+### 1:10–1:43 — Bounded AI with deterministic safety
 
-**Say:** “AI makes the planner easier to question and edit, but it is not the
-correctness layer. The Coach receives the current saved schedule, while
-deterministic code owns permissions, conflicts, workload effects, and the final
-write. Read-only questions answer immediately after validation; changes remain
-proposals until I apply them.”
+**Say:** “AI makes the planner easier to question and edit, but it never becomes
+the correctness layer. The Coach rereads the current saved schedule for every
+request, while deterministic code owns permissions, target resolution,
+conflicts, workload effects, and the final write. Read-only questions return
+grounded facts; requested changes stay visible as proposals until I explicitly
+apply them.”
 
 **Show exactly:**
 
@@ -101,14 +107,15 @@ proposals until I apply them.”
 6. Select **Apply** and show the block on Sunday. Emphasize that nothing moved
    before this click.
 
-### 1:58–2:15 — Impact and close
+### 1:43–2:15 — Impact and close
 
-**Say:** “LoadLens turns hidden workload into an honest capacity decision. It
-shows breathing room, unscheduled required work, and load balance instead of
-offering false reassurance. Every item keeps its source visible, so mock
-university and Canvas data are never confused with personal plans. That helps
-students—and eventually advisors—catch overload before it becomes a missed
-deadline or dropped course.”
+**Say:** “LoadLens turns hidden workload into an honest capacity decision, not
+another calendar. It shows breathing room, unscheduled required work, and the
+gap between the heaviest and lightest day. Every item keeps its source visible,
+so mock university and Canvas data are never confused with personal plans.
+Students can compare courses, adapt difficult weeks, and keep using the
+deterministic scheduler without an API key—catching overload before it becomes
+a missed deadline or dropped course.”
 
 **Show exactly:**
 

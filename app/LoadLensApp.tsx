@@ -1646,7 +1646,6 @@ export function LoadLensApp() {
     setAlternativeReferenceBlocks([]);
     setProposalAttempt(0);
     setClaudeRequestEnabled(canAskClaude);
-    if (!canAskClaude) setPlanningMethod("deterministic");
   }
 
   function changePlanningMethod(method: PlanningMethod) {
@@ -1744,7 +1743,6 @@ export function LoadLensApp() {
           "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
         );
         setClaudeRequestEnabled(false);
-        setPlanningMethod("deterministic");
       });
       return () => {
         cancelled = true;
@@ -1765,18 +1763,16 @@ export function LoadLensApp() {
         setClaudeGenerationAttempts(result.generationAttempts);
         setClaudeState("ready");
         setClaudeRequestEnabled(false);
-        setPlanningMethod("claude");
       })
       .catch(() => {
         if (cancelled) return;
         setPlan(fallback);
         setPlanSource("deterministic");
         setClaudeMessage(
-          "The AI service could not complete this request. LoadLens switched to the local scheduler, so you can keep editing and replanning without AI.",
+          "The AI service could not complete this request. LoadLens is showing a validated local fallback; AI + validation remains selected so you can retry when ready.",
         );
         setClaudeState("fallback");
         setClaudeRequestEnabled(false);
-        setPlanningMethod("deterministic");
       });
 
     return () => {

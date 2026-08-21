@@ -33,15 +33,16 @@ natural language without giving the model authority over the calendar.
 
 | Time | Action | Expected result | Suggested narration |
 | --- | --- | --- | --- |
-| 0:00 | Frame the Weekly feasibility summary, then open Course Planner. | The problem starts with hidden capacity, not calendar cosmetics. | “A conflict-free registration screen can still hide an impossible week.” |
-| 0:14 | Select **Machine Learning**, point to **Schedule conflicts: 2**, then deselect it. | The draft responds immediately and returns to zero conflicts. | “Course choices are tested against the whole week before registration.” |
-| 0:30 | Toggle Course Planner to **Workload heatmap**, then back to **Schedule**. | Continuous intensity exposes load beyond meeting overlap. | “The heatmap shows where the semester will feel heavy.” |
-| 0:40 | Open Weekly Planner and select **Local scheduler**. | The UI states **Local works without AI**. | “The deterministic scheduler works without an API key.” |
-| 0:48 | Click Sunday 4:00 PM, name the task **Prepare demo slides**, keep the prefilled 9:00 PM deadline and 60-minute duration, then confirm. | The task form closes and the local scheduler replans the week immediately. | “I can add work directly from the calendar and rebuild the week around its effort and deadline.” |
-| 1:12 | Open Coach and send `What is my busiest day?` | A grounded answer includes **Validated schedule facts**; the rehearsed result is Tuesday. | “The model explains, but the fact comes from the current validated schedule.” |
-| 1:28 | Send `Move Community volunteering to Sunday from 11:00 AM to 1:00 PM.` | A one-item preview shows Saturday versus Sunday, workload effects, and Apply/Edit/Cancel. | “The AI interprets one bounded request; LoadLens independently validates the proposed write.” |
-| 1:48 | Press **Apply**. | Only now does the calendar move the event to Sunday. | “Nothing changes until the student approves it.” |
-| 1:58 | Close Coach, point to breathing room, unscheduled Must work, load balance, then the heatmap and source labels. | The close connects individual safety to transparent student and advisor decisions. | “LoadLens makes overload and uncertainty visible without confusing mock records with personal plans.” |
+| 0:00 | Frame the Weekly feasibility summary, then open Course Planner. | The problem starts with hidden capacity, not calendar cosmetics. | “A conflict-free registration screen can still hide an impossible week once work, travel, meals, deadlines, and personal responsibilities are considered together.” |
+| 0:18 | Select **Sports** under **Common weekly tasks**, show its Tuesday/Thursday 4:00–5:30 PM recurrence and Moderate workload, then press **Add task**. | **Afternoon sports** appears as a recurring personal commitment beside the selected courses. | “The semester draft includes recurring life commitments, not only course meetings, and a common task can be added in seconds.” |
+| 0:28 | Select **Machine Learning**, point to **Schedule conflicts: 2**, then deselect it. | The draft responds immediately and returns to zero conflicts. | “Candidate sections are tested against the complete draft before registration, so a conflicting choice is visible immediately.” |
+| 0:37 | Toggle Course Planner to **Workload heatmap**, then back to **Schedule**. | Continuous intensity exposes load beyond meeting overlap. | “The same draft becomes a continuous intensity map, revealing when the semester will feel heavy even without a direct overlap.” |
+| 0:43 | Open Weekly Planner and select **Local scheduler**. | The UI states **Local works without AI**. | “For the current week, I can choose an AI-generated plan or the deterministic scheduler, which remains fully usable without an API key.” |
+| 0:51 | Click Sunday 4:00 PM, name the task **Prepare demo slides**, keep the prefilled 9:00 PM deadline and 60-minute duration, then confirm. | The task form closes and the local scheduler replans the week immediately. | “I can add work directly from an open calendar cell, describe its effort and deadline, and rebuild the complete week around the new demand.” |
+| 1:10 | Open Coach and send `What is my busiest day?` | A grounded answer includes **Validated schedule facts**; the rehearsed result is Tuesday. | “The model makes a natural-language question easy, but its answer is grounded in metrics recalculated from the current saved schedule.” |
+| 1:21 | Send `Move Community volunteering to Sunday from 11:00 AM to 1:00 PM.` | A one-item preview shows Saturday versus Sunday, workload effects, and Apply/Edit/Cancel. | “The AI interprets one bounded request, while LoadLens independently resolves the item, enforces permissions, and validates every workload effect.” |
+| 1:36 | Press **Apply**. | Only now does the calendar move the event to Sunday. | “The proposed change stays separate from the calendar until the student reviews the before-and-after values and explicitly presses Apply.” |
+| 1:43 | Close Coach, point to breathing room, unscheduled Must work, load balance, then the heatmap and source labels. | The close connects individual safety to transparent student and advisor decisions. | “LoadLens makes overload, breathing room, balance, and data provenance visible, helping students compare a semester and safely adapt the week before pressure becomes failure.” |
 
 ## Optional thirty-second ambiguity proof
 
@@ -140,7 +141,7 @@ The saved planner state never includes Coach messages.
 - [Product definition](./product.md)
 
 Before a competition build, run the documented verification suite from the
-project README. The current acceptance baseline is 89 unit tests, two rendered-
+project README. The current acceptance baseline is 90 unit tests, two rendered-
 page checks, a successful production build and lint pass, and 30/30 Coach
 evaluation cases. The August 21 browser rehearsal also covered the exact
 calendar-click task, grounded busiest-day question, Community volunteering
