@@ -136,6 +136,45 @@ test("returns grounded Answer, Clarification, Limitation, and validated Proposal
   assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
 });
 
+test("asks for an end time instead of accepting an inferred fixed-event duration", async () => {
+  const result = await run(body({
+    message: "Move it to Sunday at 11 AM.",
+    recentMessages: [{ role: "student", text: "Move Community volunteering." }],
+    selectedTarget: { id: "volunteer-sat", kind: "fixed-event" },
+  }), {
+    type: "change_proposal",
+    message: "I can move that event.",
+    operation: "update",
+    itemKind: "fixed-event",
+    targetId: "volunteer-sat",
+    changes: {
+      ...emptyCoachChanges(),
+      startAt: "2026-09-20T11:00:00-05:00",
+      endAt: "2026-09-20T13:00:00-05:00",
+    },
+  });
+  assert.equal(result.result.type, "clarification");
+  assert.match(result.result.message, /what time.*end/i);
+});
+
+test("allows an explicit end-only fixed-event resize", async () => {
+  const result = await run(body({
+    message: "Change Community volunteering to end at 1 PM.",
+    selectedTarget: { id: "volunteer-sat", kind: "fixed-event" },
+  }), {
+    type: "change_proposal",
+    message: "I can propose changing that event's end time.",
+    operation: "update",
+    itemKind: "fixed-event",
+    targetId: "volunteer-sat",
+    changes: {
+      ...emptyCoachChanges(),
+      endAt: "2026-09-19T13:00:00-05:00",
+    },
+  });
+  assert.equal(result.result.type, "change_proposal");
+});
+
 test("uses independent Sonnet and medium Coach settings for exactly one call", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   const result = await run(body(), {

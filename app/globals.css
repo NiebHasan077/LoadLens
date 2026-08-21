@@ -2958,9 +2958,7 @@ textarea {
 }
 
 .coach-proposal-actions {
-  border-top: 1px solid #e1e6dd;
   gap: 7px;
-  padding: 11px 14px 14px;
 }
 
 .coach-proposal-actions button {
@@ -2973,6 +2971,27 @@ textarea {
   font-size: 11px;
   min-height: 35px;
   padding: 0 10px;
+}
+
+.coach-decision-bar {
+  align-items: center;
+  background: #f5f8ef;
+  border-top: 1px solid #d4ddce;
+  box-shadow: 0 -8px 20px rgba(24, 49, 32, 0.08);
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  padding: 10px 16px;
+  position: relative;
+  z-index: 2;
+}
+
+.coach-decision-bar > span {
+  color: #526058;
+  font-size: 10px;
+  font-weight: 820;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .coach-composer-shell {
@@ -3400,6 +3419,16 @@ textarea {
 
   .coach-proposal-card dl .wide {
     grid-column: auto;
+  }
+
+  .coach-decision-bar {
+    align-items: stretch;
+    display: grid;
+    gap: 7px;
+  }
+
+  .coach-proposal-actions button {
+    flex: 1;
   }
 
   .coach-impact-list {

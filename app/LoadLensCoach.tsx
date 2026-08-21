@@ -467,15 +467,21 @@ export function LoadLensCoach({
                   </>
                 )}
               </dl>
-              <div className="coach-proposal-actions" aria-label="Proposal actions">
-                <button className="primary-button" onClick={applyPreview} type="button">Apply</button>
-                <button className="ghost-button" onClick={editPreview} type="button">Edit</button>
-                <button className="coach-cancel-button" onClick={cancelPreview} type="button">Cancel</button>
-              </div>
             </article>
           )}
           <div ref={messageEndRef} />
         </div>
+
+        {session.pendingProposal && (
+          <div className="coach-decision-bar" aria-label="Proposal actions" role="group">
+            <span>Review this change</span>
+            <div className="coach-proposal-actions">
+              <button className="primary-button" onClick={applyPreview} type="button">Apply</button>
+              <button className="ghost-button" onClick={editPreview} type="button">Edit</button>
+              <button className="coach-cancel-button" onClick={cancelPreview} type="button">Cancel</button>
+            </div>
+          </div>
+        )}
 
         <footer className="coach-composer-shell">
           <div aria-label="Suggested questions" className="coach-prompt-chips">

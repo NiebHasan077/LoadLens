@@ -112,9 +112,11 @@ test("rejects a Course proposal after course selection or commitment state chang
 });
 
 test("Course Coach prompt explicitly refuses one-occurrence exceptions", () => {
-  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v5");
+  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v6");
   assert.match(COACH_SYSTEM_PROMPT, /only one occurrence/i);
   assert.match(COACH_SYSTEM_PROMPT, /every occurrence together/i);
   assert.match(COACH_SYSTEM_PROMPT, /Course commitment proposal/i);
   assert.match(COACH_SYSTEM_PROMPT, /target ambiguity before applying permission/i);
+  assert.match(COACH_SYSTEM_PROMPT, /new start and end time/i);
+  assert.match(COACH_SYSTEM_PROMPT, /newest twenty conversation messages/i);
 });

@@ -32,6 +32,7 @@ type CurrentCoachItem = {
   id: string;
   kind: CoachItemKind;
   title: string;
+  editable?: boolean;
 };
 
 export type CoachFixtureProposal = {
@@ -106,6 +107,50 @@ export function reconcileCoachSelectedTarget(
     ...selectedTarget,
     name: matches[0].title,
   };
+}
+
+function normalizedMention(value: string) {
+  return value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+}
+
+export function resolveCoachConversationTarget(
+  selectedTarget: CoachSessionTarget | null,
+  currentMessage: string,
+  recentMessages: readonly Pick<CoachSessionMessage, "text">[],
+  currentItems: readonly CurrentCoachItem[],
+): CoachSessionTarget | null {
+  const reconciled = reconcileCoachSelectedTarget(selectedTarget, currentItems);
+  if (reconciled) return reconciled;
+
+  const searchableMessages = [
+    currentMessage,
+    ...[...recentMessages].reverse().map((message) => message.text),
+  ];
+
+  for (const message of searchableMessages) {
+    const normalizedMessage = normalizedMention(message);
+    const matches = currentItems.filter((item) => {
+      const title = normalizedMention(item.title);
+      return title.length >= 3 && normalizedMessage.includes(title);
+    });
+    const distinctTitles = new Set(matches.map((item) => normalizedMention(item.title)));
+    if (distinctTitles.size > 1) return null;
+    const editableMatches = matches.filter((item) => item.editable === true);
+    const candidates = editableMatches.length === 1
+      ? editableMatches
+      : matches.length === 1
+        ? matches
+        : [];
+    if (candidates.length === 1) {
+      return {
+        id: candidates[0].id,
+        kind: candidates[0].kind,
+        name: candidates[0].title,
+      };
+    }
+    if (matches.length > 1) return null;
+  }
+  return null;
 }
 
 export function coachTargetAfterAction(

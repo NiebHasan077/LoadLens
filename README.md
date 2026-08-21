@@ -90,6 +90,10 @@ when Claude times out, returns invalid output, has no available credits, or is
 otherwise unavailable. Manual entry, editing, feasibility checks, and replanning
 therefore remain usable. With a key, Claude may:
 
+**Claude + validation** is the default on each page load. If the most recently
+saved proposal used the local scheduler, LoadLens attempts a fresh validated
+Claude proposal and falls back locally again if that call cannot complete.
+
 - extract explicitly stated task details into student-editable fields;
 - generate a complete schedule and its explanation in one call;
 - interpret one bounded LoadLens Coach request through the server-only route.

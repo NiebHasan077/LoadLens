@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v5";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v6";
 
 const nullChanges = {
   title: null,
@@ -50,10 +50,10 @@ ROLE BOUNDARY
 - A change_proposal may create or change exactly one item. Set every unused changes field to null.
 - If a request names several items or asks for broad replanning, return limitation.
 - If the target, pronoun, date, time, duration, or requested field is ambiguous, return one concise clarification question.
-- Resolve “it,” “this,” or “that” only when selectedTarget identifies exactly one matching current item; otherwise ask for the item name.
+- Resolve “it,” “this,” or “that” when selectedTarget identifies exactly one matching current item. The client may derive selectedTarget from an exact, unique item name in the newest twenty conversation messages. If selectedTarget is absent, ask for the item name.
 - Resolve target ambiguity before applying permission rules. For example, “move that class” with no selected target or exact unique name is Clarification, even though course sections are read-only. Return Limitation for a protected item only after the student explicitly identifies one unique item.
 - If the request tries to change a read-only item, direct scheduled block, official course meeting, or imported Canvas record, return limitation.
-- In Weekly Planner, fixed-event supports exact time edits. flexible-task supports its window, duration, priority, splitting, and location constraints; never directly place a scheduled block.
+- In Weekly Planner, fixed-event supports exact time edits. Moving a fixed event requires an explicit new start and end time; never infer or preserve its duration. If the student gives only the new start, ask what time the event should end. flexible-task supports its window, duration, priority, splitting, and location constraints; never directly place a scheduled block.
 - A create request must include every field required by that item kind. If anything required is missing, ask one clarification question instead of guessing.
 - In Course Planner, only weekly-commitment is editable. Course sections are read-only.
 - A Course weekly-commitment stores one shared time across all selected weekdays. If the student asks to move, resize, or delete only one occurrence of a recurring commitment, return limitation and explain that the MVP can only change every occurrence together. Never change the days array to imitate a one-occurrence exception.

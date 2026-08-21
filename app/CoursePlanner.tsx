@@ -36,6 +36,7 @@ import {
   type CoachSession,
   type CoachSessionAction,
   type CoachUndoOpportunity,
+  resolveCoachConversationTarget,
 } from "@/lib/loadlens/coach-session";
 import type { CoachError } from "@/lib/loadlens/coach-contracts";
 import type {
@@ -796,8 +797,10 @@ export function CoursePlanner({
   ): Promise<CoachSuccessfulResponse | CoachError> {
     try {
       const state = currentCourseCoachState();
-      const selectedTarget = reconcileCoachSelectedTarget(
+      const selectedTarget = resolveCoachConversationTarget(
         session.selectedTarget,
+        message,
+        session.messages,
         buildCourseCoachContext(state).items,
       );
       if (

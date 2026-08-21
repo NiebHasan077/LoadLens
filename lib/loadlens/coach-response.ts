@@ -183,6 +183,36 @@ function targetResponse(
   return null;
 }
 
+const CLOCK_TIME_PATTERN = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b/gi;
+
+function fixedEventTimeClarification(
+  request: CoachRequest,
+  context: CoachContext,
+  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
+): CoachClarification | null {
+  if (
+    request.planner !== "weekly" ||
+    output.operation !== "update" ||
+    output.itemKind !== "fixed-event" ||
+    output.changes.startAt === null
+  ) return null;
+
+  const latestCoachMessage = [...request.recentMessages]
+    .reverse()
+    .find((message) => message.role === "coach")?.text ?? "";
+  const answeringEndQuestion = /\bwhat\s+time\b.*\bend\b|\bwhen\b.*\bend\b/i.test(latestCoachMessage);
+  const explicitTimes = request.message.match(CLOCK_TIME_PATTERN)?.length ?? 0;
+  if (explicitTimes >= 2 || answeringEndQuestion) return null;
+
+  const target = context.items.find((item) =>
+    item.id === output.targetId && item.kind === output.itemKind,
+  );
+  return {
+    type: "clarification",
+    message: `What time should ${target?.title ?? "that event"} end?`,
+  };
+}
+
 const WEEKDAY_PATTERN = /\b(monday|tuesday|wednesday|thursday|friday|mon|tue|tues|wed|thu|thur|thurs|fri)\b/gi;
 
 function requestsOneRecurringOccurrence(message: string) {
@@ -206,6 +236,8 @@ export function buildCoachResponse(
 
   const safeTargetResponse = targetResponse(context, output);
   if (safeTargetResponse) return safeTargetResponse;
+  const timeClarification = fixedEventTimeClarification(request, context, output);
+  if (timeClarification) return timeClarification;
 
   const newItemId = output.operation === "create"
     ? options.createId("coach-item")

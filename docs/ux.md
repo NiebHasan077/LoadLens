@@ -218,6 +218,11 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   return the planner to local mode instead of blocking further edits or replans.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
+- **Conversation target:** The Coach may resolve a pronoun from the newest 20
+  messages only when one exact current calendar title is a unique safe match.
+  An exact-time event move with no explicit end time stays in clarification.
+- **Proposal actions:** Apply, Edit, and Cancel remain in a fixed decision bar
+  above the composer while the longer validated preview scrolls independently.
 
 ## Example Claude interaction
 

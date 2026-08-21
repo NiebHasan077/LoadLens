@@ -7,6 +7,7 @@ import {
   createCoachSessions,
   getCoachFixtureReply,
   reconcileCoachSelectedTarget,
+  resolveCoachConversationTarget,
   reduceCoachSession,
 } from "../lib/loadlens/coach-session.ts";
 import type { ValidatedCoachAction } from "../lib/loadlens/coach-actions.ts";
@@ -79,6 +80,31 @@ test("derives the selected target from the result of a validated action", () => 
     name: "Lab research",
   });
   assert.equal(coachTargetAfterAction({ ...action, after: null }), null);
+});
+
+test("resolves one safe conversational pronoun target from recent messages", () => {
+  const items = [
+    { id: "volunteer-sat", kind: "fixed-event" as const, title: "Community volunteering", editable: true },
+    { id: "data-structures", kind: "fixed-event" as const, title: "Data Structures", editable: false },
+  ];
+  assert.deepEqual(resolveCoachConversationTarget(
+    null,
+    "Move it to Sunday at 11 AM.",
+    [{ id: "student-1", role: "student", responseType: null, text: "Move Community volunteering." }],
+    items,
+  ), {
+    id: "volunteer-sat",
+    kind: "fixed-event",
+    name: "Community volunteering",
+  });
+  assert.equal(resolveCoachConversationTarget(
+    null,
+    "Move it later.",
+    [
+      { id: "student-1", role: "student", responseType: null, text: "Compare Community volunteering and Data Structures." },
+    ],
+    items,
+  ), null);
 });
 
 test("keeps only the newest twenty total session messages", () => {

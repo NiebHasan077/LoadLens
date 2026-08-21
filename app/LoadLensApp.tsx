@@ -38,6 +38,7 @@ import type {
 import {
   createCoachSessions,
   reconcileCoachSelectedTarget,
+  resolveCoachConversationTarget,
   reduceCoachSession,
   type CoachSession,
   type CoachSessionAction,
@@ -1515,7 +1516,13 @@ export function LoadLensApp() {
   ): Promise<CoachSuccessfulResponse | CoachError> {
     try {
       const state = currentWeeklyCoachState();
-      const selectedTarget = reconcileCoachSelectedTarget(session.selectedTarget, buildWeeklyCoachContext(state).items);
+      const contextItems = buildWeeklyCoachContext(state).items;
+      const selectedTarget = resolveCoachConversationTarget(
+        session.selectedTarget,
+        message,
+        session.messages,
+        contextItems,
+      );
       if (
         selectedTarget?.id !== session.selectedTarget?.id ||
         selectedTarget?.kind !== session.selectedTarget?.kind ||
@@ -1571,28 +1578,21 @@ export function LoadLensApp() {
           setPlan(saved.plan);
           setAcceptedPlan(saved.acceptedPlan);
           setPlanSource(savedPlanNeedsAChange ? "deterministic" : saved.planSource);
-          setPlanningMethod(
-            !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation
-              ? "claude"
-              : "deterministic",
-          );
+          setPlanningMethod("claude");
           setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
           setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
           setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
           setWorkspaceView(saved.workspaceView ?? "week");
-          setClaudeState(
-            !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation
-              ? "ready"
-              : "fallback",
-          );
+          const savedClaudePlanIsReady =
+            !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
+          setClaudeState(savedClaudePlanIsReady ? "ready" : savedPlanNeedsAChange ? "fallback" : "loading");
           if (savedPlanNeedsAChange) {
             setClaudeMessage(
               "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
             );
-          } else if (saved.planSource !== "claude" || !saved.claudeExplanation) {
-            setClaudeMessage(
-              "Using the local scheduler. It works without Claude and keeps every placement subject to LoadLens validation.",
-            );
+          } else if (!savedClaudePlanIsReady) {
+            setClaudeMessage("");
+            setClaudeRequestEnabled(true);
           }
         } else {
           setClaudeRequestEnabled(true);
