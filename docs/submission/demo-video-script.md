@@ -114,7 +114,7 @@ another calendar. It shows breathing room, unscheduled required work, and the
 gap between the heaviest and lightest day. Every item keeps its source visible,
 so mock university and Canvas data are never confused with personal plans.
 Students can compare courses, adapt difficult weeks, and keep using the
-deterministic scheduler without an API key—catching overload before it becomes
+deterministic scheduler without an API key, catching overload before it becomes
 a missed deadline or dropped course.”
 
 **Show exactly:**
