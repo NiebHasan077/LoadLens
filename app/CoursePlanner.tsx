@@ -47,6 +47,7 @@ import {
   type CourseCoachState,
 } from "@/lib/loadlens/coach-context";
 import type { CourseCoachAction } from "@/lib/loadlens/coach-actions";
+import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import {
   applyCourseCoachProposal,
   undoCourseCoachProposal,
@@ -806,7 +807,7 @@ export function CoursePlanner({
       ) {
         onCoachDispatch({ type: "select-target", target: selectedTarget });
       }
-      const response = await fetch("/api/claude/coach", {
+      const response = await fetchWithTimeout("/api/claude/coach", {
         method: "POST",
         headers: { "content-type": "application/json" },
         cache: "no-store",
@@ -819,7 +820,7 @@ export function CoursePlanner({
             : null,
           state,
         }),
-      });
+      }, 20_000);
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||
@@ -831,7 +832,7 @@ export function CoursePlanner({
     } catch {
       return {
         type: "error",
-        message: "LoadLens Coach is unavailable. No calendar changes were made.",
+        message: "LoadLens Coach could not reach Claude. Your calendar is unchanged, and local course-planning tools remain available.",
         retryable: true,
       };
     }

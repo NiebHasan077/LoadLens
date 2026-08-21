@@ -83,8 +83,12 @@ accepted plan.
 
 The Claude API key belongs in `.env.local` as `ANTHROPIC_API_KEY`. It must remain server-side and must never be committed, logged, or sent to the browser. `ANTHROPIC_MODEL` and `ANTHROPIC_EFFORT` configure full-plan generation. The independent Coach route defaults to `ANTHROPIC_COACH_MODEL=claude-sonnet-5` and `ANTHROPIC_COACH_EFFORT=medium`, with one bounded call and no automatic Opus fallback.
 
-Claude is optional. Without a configured key, manual task entry and every
-deterministic planning feature continue to work. With a key, Claude may:
+Claude is optional. The Weekly Planner exposes a **Planning method** control:
+students can choose **Claude + validation** or **Local scheduler**. The local
+scheduler works without an API call, and LoadLens switches to it automatically
+when Claude times out, returns invalid output, has no available credits, or is
+otherwise unavailable. Manual entry, editing, feasibility checks, and replanning
+therefore remain usable. With a key, Claude may:
 
 - extract explicitly stated task details into student-editable fields;
 - generate a complete schedule and its explanation in one call;

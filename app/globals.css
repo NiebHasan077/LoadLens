@@ -715,7 +715,8 @@ h1 {
   justify-content: flex-end;
 }
 
-.work-rhythm-control {
+.work-rhythm-control,
+.planning-method-control {
   align-items: center;
   background: #f5f6ef;
   border: 1px solid var(--line);
@@ -725,7 +726,8 @@ h1 {
   padding: 4px 5px 4px 9px;
 }
 
-.work-rhythm-control span {
+.work-rhythm-control span,
+.planning-method-control span {
   color: var(--muted);
   font-size: 9px;
   font-weight: 800;
@@ -733,7 +735,8 @@ h1 {
   text-transform: uppercase;
 }
 
-.work-rhythm-control select {
+.work-rhythm-control select,
+.planning-method-control select {
   background: var(--surface);
   border: 1px solid #d5d9cd;
   border-radius: 7px;
@@ -741,6 +744,20 @@ h1 {
   font-size: 11px;
   font-weight: 750;
   padding: 7px 24px 7px 8px;
+}
+
+.planning-method-control {
+  position: relative;
+}
+
+.planning-method-control small {
+  background: #e9f4df;
+  border-radius: 999px;
+  color: var(--green);
+  font-size: 8px;
+  font-weight: 800;
+  padding: 4px 6px;
+  white-space: nowrap;
 }
 
 .section-heading.compact {
@@ -1565,6 +1582,14 @@ textarea {
 
 .inline-message.ready {
   color: var(--green);
+}
+
+.inline-message.local {
+  background: #eef6e8;
+  border: 1px solid #d6e6c9;
+  border-radius: 12px;
+  color: var(--green);
+  padding: 12px;
 }
 
 .explanation-card h2 {
