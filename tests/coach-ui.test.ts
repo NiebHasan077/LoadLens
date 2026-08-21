@@ -10,5 +10,8 @@ test("keeps proposal decisions visible outside the scrolling Coach transcript", 
   assert.match(component, />Apply<\/button>/);
   assert.match(component, />Edit<\/button>/);
   assert.match(component, />Cancel<\/button>/);
+  assert.match(component, /proposalRef\.current\?\.scrollIntoView\(\{ block: "start" \}\)/);
+  assert.match(component, /ref=\{proposalRef\}/);
   assert.match(styles, /\.coach-decision-bar\s*\{[^}]*flex:\s*0 0 auto;/s);
+  assert.match(styles, /\.coach-proposal-card\s*\{[^}]*flex:\s*0 0 auto;/s);
 });

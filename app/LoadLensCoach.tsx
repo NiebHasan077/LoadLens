@@ -68,6 +68,7 @@ export function LoadLensCoach({
   const drawerRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
+  const proposalRef = useRef<HTMLElement>(null);
   const requestSequenceRef = useRef<Record<CoachPlanner, number>>({
     weekly: 0,
     courses: 0,
@@ -110,7 +111,12 @@ export function LoadLensCoach({
   }, [isOpen, onClose]);
 
   useEffect(() => {
-    if (isOpen) messageEndRef.current?.scrollIntoView({ block: "nearest" });
+    if (!isOpen) return;
+    if (session.pendingProposal) {
+      proposalRef.current?.scrollIntoView({ block: "start" });
+      return;
+    }
+    messageEndRef.current?.scrollIntoView({ block: "nearest" });
   }, [isOpen, session.messages, session.pendingProposal, session.requestState]);
 
   if (!isOpen) return null;
@@ -409,6 +415,7 @@ export function LoadLensCoach({
             <article
               aria-label={`Proposed change for ${validatedPendingProposal?.target.displayName ?? ("targetName" in session.pendingProposal ? session.pendingProposal.targetName : "calendar item")}`}
               className="coach-proposal-card"
+              ref={proposalRef}
             >
               <div className="coach-proposal-heading">
                 <span>Validated change preview</span>

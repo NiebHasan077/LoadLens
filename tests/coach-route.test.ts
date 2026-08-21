@@ -157,6 +157,89 @@ test("asks for an end time instead of accepting an inferred fixed-event duration
   assert.match(result.result.message, /what time.*end/i);
 });
 
+test("asks for both event times instead of preserving them on a day-only move", async () => {
+  const result = await run(body({
+    message: "Move Community volunteering to Sunday.",
+    selectedTarget: { id: "volunteer-sat", kind: "fixed-event" },
+  }), {
+    type: "change_proposal",
+    message: "I can move that event.",
+    operation: "update",
+    itemKind: "fixed-event",
+    targetId: "volunteer-sat",
+    changes: {
+      ...emptyCoachChanges(),
+      startAt: "2026-09-20T10:00:00-05:00",
+      endAt: "2026-09-20T12:00:00-05:00",
+    },
+  });
+  assert.equal(result.result.type, "clarification");
+  assert.match(result.result.message, /start and end time.*Sunday/i);
+});
+
+test("uses conversation context and asks for a task window after a weekday-only follow-up", async () => {
+  const result = await run(body({
+    message: "Wednesday.",
+    recentMessages: [
+      { role: "student", text: "Move Groceries." },
+      { role: "coach", text: "Which day and time window should I use?" },
+    ],
+    selectedTarget: { id: "groceries", kind: "flexible-task" },
+  }), {
+    type: "change_proposal",
+    message: "I can move that task.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: {
+      ...emptyCoachChanges(),
+      earliestStartAt: "2026-09-16T15:00:00-05:00",
+      deadlineAt: "2026-09-16T18:00:00-05:00",
+    },
+  });
+  assert.equal(result.result.type, "clarification");
+  assert.match(result.result.message, /earliest start time and deadline.*Groceries.*Wednesday/i);
+});
+
+test("asks for a task window on a direct weekday-only move", async () => {
+  const result = await run(body({
+    message: "Move Groceries to Wednesday.",
+    selectedTarget: { id: "groceries", kind: "flexible-task" },
+  }), {
+    type: "change_proposal",
+    message: "I can move that task.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: {
+      ...emptyCoachChanges(),
+      earliestStartAt: "2026-09-16T15:00:00-05:00",
+      deadlineAt: "2026-09-16T18:00:00-05:00",
+    },
+  });
+  assert.equal(result.result.type, "clarification");
+  assert.match(result.result.message, /earliest start time and deadline.*Groceries.*Wednesday/i);
+});
+
+test("allows a day move when the student explicitly keeps the same event time", async () => {
+  const result = await run(body({
+    message: "Move Community volunteering to Sunday and keep the same time.",
+    selectedTarget: { id: "volunteer-sat", kind: "fixed-event" },
+  }), {
+    type: "change_proposal",
+    message: "I can move that event and keep its time.",
+    operation: "update",
+    itemKind: "fixed-event",
+    targetId: "volunteer-sat",
+    changes: {
+      ...emptyCoachChanges(),
+      startAt: "2026-09-20T10:00:00-05:00",
+      endAt: "2026-09-20T12:00:00-05:00",
+    },
+  });
+  assert.equal(result.result.type, "change_proposal");
+});
+
 test("allows an explicit end-only fixed-event resize", async () => {
   const result = await run(body({
     message: "Change Community volunteering to end at 1 PM.",

@@ -183,7 +183,77 @@ function targetResponse(
   return null;
 }
 
-const CLOCK_TIME_PATTERN = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b/gi;
+const CLOCK_TIME_PATTERN = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b(?:noon|midnight)\b/gi;
+const WEEKDAY_PATTERN = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b/gi;
+const MOVE_PATTERN = /\b(move|shift|reschedule)\b/i;
+const PRESERVE_TIME_PATTERN = /\b(?:keep|use)\s+(?:the\s+)?(?:same|current|existing)\s+(?:time|hours?)\b|\bwithout changing (?:the )?time\b/i;
+
+function latestMessage(request: CoachRequest, role: "student" | "coach") {
+  return [...request.recentMessages]
+    .reverse()
+    .find((message) => message.role === role)?.text ?? "";
+}
+
+function followsMoveClarification(request: CoachRequest) {
+  const latestCoachMessage = latestMessage(request, "coach");
+  const latestStudentMessage = latestMessage(request, "student");
+  return (
+    /\b(day|date|weekday|when|time|window|deadline|start|end)\b/i.test(latestCoachMessage) &&
+    MOVE_PATTERN.test(latestStudentMessage)
+  );
+}
+
+function requestedWeekday(message: string) {
+  const match = message.match(WEEKDAY_PATTERN)?.[0];
+  if (!match) return null;
+  const names: Record<string, string> = {
+    mon: "Monday",
+    tue: "Tuesday",
+    wed: "Wednesday",
+    thu: "Thursday",
+    fri: "Friday",
+    sat: "Saturday",
+    sun: "Sunday",
+  };
+  return names[match.slice(0, 3).toLocaleLowerCase()] ?? match;
+}
+
+function moveTimeClarification(
+  request: CoachRequest,
+  context: CoachContext,
+  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
+): CoachClarification | null {
+  if (
+    request.planner !== "weekly" ||
+    output.operation !== "update" ||
+    (output.itemKind !== "fixed-event" && output.itemKind !== "flexible-task") ||
+    PRESERVE_TIME_PATTERN.test(request.message)
+  ) return null;
+
+  const weekday = requestedWeekday(request.message);
+  const moveRequest = MOVE_PATTERN.test(request.message) || followsMoveClarification(request);
+  const explicitTimes = request.message.match(CLOCK_TIME_PATTERN)?.length ?? 0;
+  if (!weekday || !moveRequest || explicitTimes > 0) return null;
+
+  const changesSchedule = output.itemKind === "fixed-event"
+    ? output.changes.startAt !== null || output.changes.endAt !== null
+    : output.changes.earliestStartAt !== null || output.changes.deadlineAt !== null;
+  if (!changesSchedule) return null;
+
+  const target = context.items.find((item) =>
+    item.id === output.targetId && item.kind === output.itemKind,
+  );
+  const name = target?.title ?? "that item";
+  return output.itemKind === "fixed-event"
+    ? {
+        type: "clarification",
+        message: `What start and end time should ${name} use on ${weekday}?`,
+      }
+    : {
+        type: "clarification",
+        message: `What earliest start time and deadline should I set for ${name} on ${weekday}?`,
+      };
+}
 
 function fixedEventTimeClarification(
   request: CoachRequest,
@@ -194,12 +264,11 @@ function fixedEventTimeClarification(
     request.planner !== "weekly" ||
     output.operation !== "update" ||
     output.itemKind !== "fixed-event" ||
-    output.changes.startAt === null
+    output.changes.startAt === null ||
+    PRESERVE_TIME_PATTERN.test(request.message)
   ) return null;
 
-  const latestCoachMessage = [...request.recentMessages]
-    .reverse()
-    .find((message) => message.role === "coach")?.text ?? "";
+  const latestCoachMessage = latestMessage(request, "coach");
   const answeringEndQuestion = /\bwhat\s+time\b.*\bend\b|\bwhen\b.*\bend\b/i.test(latestCoachMessage);
   const explicitTimes = request.message.match(CLOCK_TIME_PATTERN)?.length ?? 0;
   if (explicitTimes >= 2 || answeringEndQuestion) return null;
@@ -212,8 +281,6 @@ function fixedEventTimeClarification(
     message: `What time should ${target?.title ?? "that event"} end?`,
   };
 }
-
-const WEEKDAY_PATTERN = /\b(monday|tuesday|wednesday|thursday|friday|mon|tue|tues|wed|thu|thur|thurs|fri)\b/gi;
 
 function requestsOneRecurringOccurrence(message: string) {
   const normalized = message.toLocaleLowerCase();
@@ -236,6 +303,8 @@ export function buildCoachResponse(
 
   const safeTargetResponse = targetResponse(context, output);
   if (safeTargetResponse) return safeTargetResponse;
+  const missingMoveTime = moveTimeClarification(request, context, output);
+  if (missingMoveTime) return missingMoveTime;
   const timeClarification = fixedEventTimeClarification(request, context, output);
   if (timeClarification) return timeClarification;
 
