@@ -1094,12 +1094,14 @@ function TaskComposerDialog({
 function CalendarItemEditor({
   target,
   onClose,
+  onDeleteTask,
   onDiscuss,
   onSaveEvent,
   onSaveTask,
 }: {
   target: CalendarEditTarget;
   onClose: () => void;
+  onDeleteTask: (id: string) => void;
   onDiscuss: (target: CalendarEditTarget) => void;
   onSaveEvent: (event: FixedEvent) => void;
   onSaveTask: (task: FlexibleTask) => void;
@@ -1203,6 +1205,7 @@ function CalendarItemEditor({
   }
 
   const routine = target.kind === "event" && isRoutineEvent(target.event);
+  const canDeleteTask = target.kind === "task" && target.task.source.kind === "manual";
   return (
     <div className="editor-backdrop" onMouseDown={onClose}>
       <section
@@ -1310,6 +1313,16 @@ function CalendarItemEditor({
           )}
           {error && <p className="form-error editor-wide" role="alert">{error}</p>}
           <div className="calendar-editor-actions editor-wide">
+            {canDeleteTask && (
+              <button
+                aria-label={`Delete ${target.task.title}`}
+                className="ghost-button danger-button"
+                onClick={() => onDeleteTask(target.task.id)}
+                type="button"
+              >
+                Delete task
+              </button>
+            )}
             <button className="coach-editor-button" onClick={() => onDiscuss(target)} type="button">
               <span aria-hidden="true">✦</span> Ask LoadLens about this
             </button>
@@ -1885,6 +1898,19 @@ export function LoadLensApp() {
     replan(nextTasks, fixedEvents);
   }
 
+  function deleteFlexibleTask(id: string) {
+    const task = tasks.find((candidate) => candidate.id === id);
+    if (!task || task.source.kind !== "manual") return;
+
+    const nextTasks = tasks.filter((candidate) => candidate.id !== id);
+    setTasks(nextTasks);
+    setEditingTarget(null);
+    if (coachSessions.weekly.selectedTarget?.id === id) {
+      dispatchCoach("weekly", { type: "select-target", target: null });
+    }
+    replan(nextTasks, fixedEvents);
+  }
+
   function requestAlternativePlan() {
     if (planningMethod === "deterministic") {
       changePlanningMethod("claude");
@@ -1975,6 +2001,7 @@ export function LoadLensApp() {
         <CalendarItemEditor
           key={`${editingTarget.kind}-${editingTarget.kind === "event" ? editingTarget.event.id : editingTarget.task.id}`}
           onClose={() => setEditingTarget(null)}
+          onDeleteTask={deleteFlexibleTask}
           onDiscuss={openCoachForTarget}
           onSaveEvent={saveCalendarEvent}
           onSaveTask={saveFlexibleTask}

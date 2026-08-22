@@ -119,7 +119,7 @@ For a live Coach evaluation, start the app with an OpenRouter key and run:
 pnpm eval:coach -- --mode=live --base-url=http://localhost:3000
 ```
 
-The current verified baseline is 85 unit tests, 2 rendered-page tests, a clean
+The current verified baseline is 91 unit tests, 2 rendered-page tests, a clean
 lint run, and a successful production build.
 
 ## Architecture

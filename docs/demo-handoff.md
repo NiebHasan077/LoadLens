@@ -141,7 +141,7 @@ The saved planner state never includes Coach messages.
 - [Product definition](./product.md)
 
 Before a competition build, run the documented verification suite from the
-project README. The current acceptance baseline is 90 unit tests, two rendered-
+project README. The current acceptance baseline is 91 unit tests, two rendered-
 page checks, a successful production build and lint pass, and 30/30 Coach
 evaluation cases. The August 21 browser rehearsal also covered the exact
 calendar-click task, grounded busiest-day question, Community volunteering
