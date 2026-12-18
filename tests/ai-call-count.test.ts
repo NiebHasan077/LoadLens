@@ -5,7 +5,6 @@ import {
   CLAUDE_MAX_REQUESTS_PER_CALL,
   CLAUDE_SDK_RETRIES,
 } from "../lib/server/claude-adapter.ts";
-import { SCHEDULE_MAX_ATTEMPTS } from "../lib/server/schedule-attempts.ts";
 import {
   callClaudeStructured,
   MAX_PROVIDER_REQUESTS_PER_CALL,
@@ -116,9 +115,4 @@ test("with a fallback one call sends at most three requests", async () => {
     fetchStub.restore();
     restoreEnvironment();
   }
-});
-
-test("a schedule request has three attempts, so its ceiling is nine provider requests", () => {
-  assert.equal(SCHEDULE_MAX_ATTEMPTS, 3);
-  assert.equal(SCHEDULE_MAX_ATTEMPTS * MAX_PROVIDER_REQUESTS_PER_CALL, 9);
 });

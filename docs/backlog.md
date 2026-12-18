@@ -642,3 +642,7 @@ expect more gates.
   and no fallback configured, one 500 or a dropped connection means the
   student has to ask again. One quick retry inside the time budget would hide
   most of these. Decide it with the live error rates.
+- **Two time-budget tests check less than the running app.** One reads the
+  components' source to see that each AI request uses the shared waiting
+  time, and one runs the attempt loop on a fake clock. T9's browser flows
+  should cover the waiting time for real.

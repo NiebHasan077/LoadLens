@@ -140,13 +140,48 @@ test("a truncated answer is not asked for again after the request is cancelled",
     controller.abort();
     return claudeReply({ ok: true }, { stop_reason: "max_tokens" });
   });
+  const usageLog = captureUsageLog();
   try {
     const error = await rejection(() =>
       callClaudeStructured({ ...callOptions, timeoutMs: 10_000, signal: controller.signal })
     );
     assert.ok(error instanceof ClaudeCancelledError);
     assert.equal(fetchStub.calls.length, 1);
+    // The usage log holds requests that were sent, and only those.
+    assert.equal(usageLog.records().length, 1);
   } finally {
+    usageLog.restore();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("claude: a cancel while the reply is still arriving is reported as a cancel", async () => {
+  // The headers have arrived and the body has not. The SDK reports an abort
+  // at this point as a connection failure, which must not reach the student
+  // as "the provider is unavailable, try again".
+  const restoreEnvironment = withEnvironment(environments.claude);
+  const fetchStub = stubFetch((call) =>
+    new Response(
+      new ReadableStream({
+        start(stream) {
+          call.signal?.addEventListener("abort", () =>
+            stream.error(new DOMException("The operation was aborted.", "AbortError"))
+          );
+        },
+      }),
+      { headers: { "content-type": "application/json", "request-id": "req_test" } },
+    )
+  );
+  const usageLog = captureUsageLog();
+  try {
+    const error = await rejection(() =>
+      callClaudeStructured({ ...callOptions, timeoutMs: 10_000, signal: abortAfter(100) })
+    );
+    assert.ok(error instanceof ClaudeCancelledError);
+    assert.equal(usageLog.records()[0].error, "ClaudeCancelledError");
+  } finally {
+    usageLog.restore();
     fetchStub.restore();
     restoreEnvironment();
   }

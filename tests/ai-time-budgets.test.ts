@@ -154,6 +154,29 @@ test("without a fallback the primary keeps the whole budget", async () => {
   }
 });
 
+test("a time limit with a fraction is rounded down, and none left means a timeout", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  try {
+    assert.deepEqual(
+      await callClaudeStructured({ ...callOptions, route: "coach", timeoutMs: 2_500.5 }),
+      { ok: true },
+    );
+    assert.deepEqual(claudeTimeoutSeconds(fetchStub.calls), [2]);
+
+    for (const timeoutMs of [0, -5, 0.4]) {
+      const error = await callClaudeStructured({ ...callOptions, route: "coach", timeoutMs })
+        .catch((caught: unknown) => caught);
+      assert.ok(error instanceof ClaudeServiceError, String(timeoutMs));
+      assert.equal(error.timedOut, true, String(timeoutMs));
+    }
+    assert.equal(fetchStub.calls.length, 1, "nothing is sent with no time left");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("each schedule attempt is given only what is left of the budget", async () => {
   const model = fakeModel([50_000, 40_000, 5_000]);
   const error = await generateValidatedSchedule({

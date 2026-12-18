@@ -133,7 +133,11 @@ async function sendOnce(
     replyUsage(message, usage);
     return message;
   } catch (error) {
-    const failure = toLoadLensError(error);
+    // Once the caller has cancelled, whatever the SDK reports is a cancel.
+    // It names an abort as one only while it waits for the reply's headers.
+    const failure = request.signal?.aborted
+      ? new ClaudeCancelledError()
+      : toLoadLensError(error);
     usage.error = failure.name;
     usage.status = failure instanceof ClaudeServiceError ? failure.status ?? null : null;
     throw failure;
@@ -190,6 +194,7 @@ export async function callClaudeMessages(
     const elapsedMs = Date.now() - startedAt;
     const remainingMs = request.timeoutMs - elapsedMs;
     if (remainingMs >= elapsedMs) {
+      if (request.signal?.aborted) throw new ClaudeCancelledError();
       message = await sendOnce(
         request,
         maxTokens * CLAUDE_TRUNCATION_RETRY_FACTOR,

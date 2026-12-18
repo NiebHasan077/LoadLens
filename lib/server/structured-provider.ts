@@ -22,7 +22,8 @@ import { callOpenRouterChat } from "./openrouter-adapter.ts";
 // the provider, sends the request through that provider's adapter, and turns
 // to the fallback provider only when the primary was rate limited, overloaded
 // or timed out. Everything else the primary says is final: a validation
-// failure, a refusal or a truncated answer never goes to the other provider.
+// failure, a refusal or an answer that stays truncated never goes to the
+// other provider.
 
 export {
   ClaudeCancelledError,
@@ -197,14 +198,19 @@ export async function callClaudeStructured(
   call: ClaudeStructuredCallOptions,
 ): Promise<unknown> {
   if (call.signal?.aborted) throw new ClaudeCancelledError();
-  const timeoutMs = call.timeoutMs ?? AI_REQUEST_BUDGET_MS[call.route];
+  // Whole milliseconds only: the SDK rejects any other time limit. With no
+  // time left, nothing is sent.
+  const timeoutMs = Math.floor(call.timeoutMs ?? AI_REQUEST_BUDGET_MS[call.route]);
+  if (timeoutMs < 1) {
+    throw new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
+  }
   const primary = resolveAiProvider(process.env);
   const fallback = resolveFallbackProvider(process.env, primary.provider);
   const primaryTimeoutMs = fallback
-    ? Math.min(
-        call.primaryTimeoutMs ?? Math.floor(timeoutMs * PRIMARY_SHARE_WITH_FALLBACK),
+    ? Math.max(1, Math.min(
+        Math.floor(call.primaryTimeoutMs ?? timeoutMs * PRIMARY_SHARE_WITH_FALLBACK),
         timeoutMs,
-      )
+      ))
     : timeoutMs;
   const startedAt = Date.now();
   try {
