@@ -36,6 +36,8 @@ function workerEnv(database: FakeD1 | null = createFakeD1()) {
   return database ? { ASSETS: assets, DB: database } : { ASSETS: assets };
 }
 
+const DEFAULT_ADDRESS = "192.0.2.10";
+
 async function post(
   path: string,
   body: unknown,
@@ -45,7 +47,8 @@ async function post(
   const { default: worker } = await import(workerUrl.href);
   const headers = new Headers({ "content-type": "application/json" });
   if (options.cookie) headers.set("cookie", options.cookie);
-  if (options.address) headers.set("cf-connecting-ip", options.address);
+  // On Cloudflare every request carries its client address.
+  headers.set("cf-connecting-ip", options.address ?? DEFAULT_ADDRESS);
   const response: Response = await worker.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
@@ -522,7 +525,7 @@ test("cancel: aborting the request to a route stops its model call, even after a
         const pending: Promise<Response> = worker.fetch(
           new Request(`http://localhost${path}`, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", "cf-connecting-ip": DEFAULT_ADDRESS },
             body: JSON.stringify(body),
             signal: controller.signal,
           }),
@@ -1039,7 +1042,7 @@ test("daily allowance: with no provider key nothing is counted, and the route sa
       assert.equal(result.body.code, "claude_unavailable");
     }
     assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
-    assert.equal(storedRateCount(database, "unknown"), 0);
+    assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0);
   } finally {
     restoreEnvironment();
   }

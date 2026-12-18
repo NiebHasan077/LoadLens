@@ -121,6 +121,23 @@ test("requests without a usable client address share one limit", async () => {
   assert.equal((await limitFor("not an address"))?.status, 429);
 });
 
+test("a request without a client address is logged, because all such requests share one count", async () => {
+  const database = createFakeD1();
+  const warnings: string[] = [];
+  const options = {
+    d1: database,
+    env: {},
+    now: START,
+    warn: (message: string) => {
+      warnings.push(message);
+    },
+  };
+  assert.equal(await limitAiRequestRate(fromAddress(), options), null);
+  assert.equal(await limitAiRequestRate(fromAddress("203.0.113.7"), options), null);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /no client address/);
+});
+
 test("the limit comes from AI_REQUESTS_PER_MINUTE_PER_ADDRESS", () => {
   assert.equal(aiRequestsPerMinute({}), AI_REQUESTS_PER_MINUTE_DEFAULT);
   assert.equal(aiRequestsPerMinute({ AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "25" }), 25);

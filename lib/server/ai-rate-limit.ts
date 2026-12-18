@@ -127,15 +127,20 @@ export async function limitAiRequestRate(
 ): Promise<Response | null> {
   const resolved = resolveLimitOptions(options);
   const { now } = resolved;
+  const address = clientAddressKey(request);
+  if (address === UNKNOWN_ADDRESS) {
+    // Expected in local development. On Cloudflare it means something in
+    // front of the worker drops the header, and every visitor shares a count.
+    resolved.warn("AI rate limit found no client address", {
+      header: "cf-connecting-ip",
+      effect: "requests without one share a single count",
+    });
+  }
   const outcome = await countRequest(resolved, {
     name: "AI rate limit",
     createTable: CREATE_RATE_TABLE,
     count: COUNT_ONE_REQUEST,
-    values: [
-      clientAddressKey(request),
-      now.toISOString().slice(0, 16),
-      aiRequestsPerMinute(resolved.env),
-    ],
+    values: [address, now.toISOString().slice(0, 16), aiRequestsPerMinute(resolved.env)],
   });
   if (outcome === "counted") return null;
   if (outcome !== "refused") return outcome;

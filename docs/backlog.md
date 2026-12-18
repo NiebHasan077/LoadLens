@@ -297,7 +297,7 @@ deployment before this phase is done.
 
 ### H5. Owner cookie fix
 
-- **Status:** done. The second review runs together with H7 and H8.
+- **Status:** done
 - **Done when:** a request whose cookie fails the owner pattern receives a new
   cookie along with its new owner id. A test covers a valid cookie, a missing
   cookie and a malformed cookie in `app/api/planner-state/route.ts`.
@@ -305,12 +305,14 @@ deployment before this phase is done.
   on every method. Before, the data was saved under an id the browser never
   received, so it was lost on the next visit. The tests call the built route
   with an in-memory SQLite database standing in for D1
-  (`tests/helpers/fake-d1.ts`), which later storage items can reuse.
+  (`tests/helpers/fake-d1.ts`), which later storage items can reuse. The
+  second reviewer, together with H15, H7 and H8, found no bug in it. It noted
+  that the cookie has no `__Host-` prefix, so another site could plant one;
+  H18 adds the prefix.
 
 ### H15. Cancellation survives the framework's copy of the request
 
-- **Status:** done. **Second reviewer**, together with H5, H7 and H8.
-  Found in H6.
+- **Status:** done. Found in H6.
 - **Done when:** the routes take the cancel signal from the request the worker
   received, not from the copy vinext hands them. A rendered test forces a
   garbage collection between the start of the model call and the abort, and
@@ -331,7 +333,12 @@ deployment before this phase is done.
   caller once the request is collected. The rendered cancel test forces two
   garbage collections before it aborts. It failed on every run before the
   fix and passed on five runs after it. Two deliberate breaks were caught:
-  keeping only the signal, and one route reading its own copy.
+  keeping only the signal, and one route reading its own copy. The second
+  reviewer found no bug, checked that overlapping requests keep their own
+  context in the built worker, and confirmed on Node 22.23.5 that the
+  rendered test exercises the fix. It also noted, as H12 does, that
+  production needs Cloudflare's request signal setting for any of this to
+  fire.
 
 ### H6. Scheduler runs once per request
 
@@ -371,7 +378,7 @@ deployment before this phase is done.
 
 ### H7. Daily AI quota per owner
 
-- **Status:** done. **Second reviewer**, together with H5, H15 and H8.
+- **Status:** done
 - **Done when:** AI calls are counted per owner in D1 and refused past a daily
   cap with a clear message. The local scheduler still works at the cap. Tests
   cover the count, the cap and the next-day reset.
@@ -387,11 +394,15 @@ deployment before this phase is done.
   route, whose cookie code moved to `lib/server/owner.ts`. The plan view shows
   the server's message at the limit instead of "try again"; the Coach and the
   task form already showed it. The table is in `db/schema.ts` with a
-  generated migration, and is also created on first use until H11.
+  generated migration, and is also created on first use until H11. The
+  second reviewer found no bug: it ran the counting statement in SQLite and
+  checked that each route counts after its input checks and that every AI
+  response carries the owner cookie. Its point that spending still has no
+  ceiling went to H17, and its storage points to H11 and the findings.
 
 ### H8. Rate limit per address
 
-- **Status:** done. **Second reviewer**, together with H5, H15 and H7.
+- **Status:** done
 - **Done when:** the AI routes refuse a burst from one address with a 429. The
   method works on Cloudflare Workers Free. Tests cover the limit and recovery.
 - **Result:** `lib/server/ai-rate-limit.ts` counts AI requests per client
@@ -415,7 +426,11 @@ deployment before this phase is done.
   deliberate breaks were caught: no limit within the minute, any other minute
   resetting the count, IPv6 counted per full address, a storage error letting
   the request through, the allowance checked before the rate, and the Coach
-  route skipping the check.
+  route skipping the check. The second reviewer found no bug. Two fixes came
+  from its points: a request with no usable client address is now logged,
+  since all such requests share one count (H14 checks the header on the
+  deployment), and `admitAiRequest` says that a request the allowance
+  refuses still uses its address's place for that minute.
 
 ### H17. A daily AI budget for the whole app
 
@@ -427,7 +442,27 @@ deployment before this phase is done.
 - **Why:** the allowance per browser (H7) only binds browsers that keep their
   cookie. A script can drop the cookie or invent a new id for every request,
   and the limit per address (H8) can be spread over many addresses. Only a
-  total per day caps what the Claude key can spend.
+  total per day caps what the Claude key can spend. The second review of H8
+  put numbers on it: one IPv4 address can still get 14,400 AI requests a day
+  past the limit per minute, a host with an IPv6 /48 holds 65,536 /64
+  networks, and one schedule request can make several provider calls.
+  Consider a coarser /48 tier as well.
+
+### H18. An owner cookie other sites cannot plant
+
+- **Status:** todo. **Second reviewer.** Found in the second review of H5, H7
+  and H8.
+- **Done when:** on https the owner cookie is named `__Host-loadlens_owner`,
+  which browsers refuse to accept from another host or with a narrower path,
+  and a request carrying two owner cookies is treated like a malformed one.
+  Tests cover both names and the duplicate case. Done before H14.
+- **Why:** the cookie has no prefix. If the public demo's parent domain is not
+  a public suffix, another site under it can set `loadlens_owner` with
+  `Domain=` and `Path=/api`. Browsers send that cookie first, the code takes
+  the first match, and from then on the student's planner saves go under an
+  id the other site knows. Renaming the cookie starts every browser with a
+  new id, so saved planner state on an existing deployment is not carried
+  over. That does not matter for the move to a new database in H14.
 
 ### H9. Origin check and smaller bodies
 
@@ -448,7 +483,11 @@ deployment before this phase is done.
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
   request, and a missing table gives a clear server log line. Since H7 and H8
   the same goes for `ai_usage` and `ai_rate`, which `countRequest` in
-  `lib/server/ai-limits.ts` creates on each AI request.
+  `lib/server/ai-limits.ts` creates on each AI request, at two extra D1 round
+  trips per AI request. The second review noted that the generated
+  migrations use plain `CREATE TABLE`, so they fail on a database where the
+  app already created the tables. The new database in H14 gets the
+  migrations before its first request.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 
@@ -476,8 +515,10 @@ deployment before this phase is done.
   spending cap on the OpenRouter key, a D1 database with the migration applied
   and the secrets set in their own Cloudflare account. The app is deployed
   there, and the AI routes are measured against the 10 ms CPU limit of Workers
-  Free before the public link changes. The loop prepares the exact steps. The
-  owner runs or approves each one.
+  Free before the public link changes. Requests reach the worker with
+  `CF-Connecting-IP`, which the rate limit counts by (it logs "AI rate limit
+  found no client address" when they do not). The loop prepares the exact
+  steps. The owner runs or approves each one.
 
 ## Phase 3. Schemas and prompts
 
@@ -703,9 +744,10 @@ expect more gates.
 ## Findings not yet scheduled
 
 - **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
-  and day, and `ai_rate` keeps a row per address ever seen. The rows are
-  small, so this is far from the D1 limits, but a cleanup belongs with the
-  deployment work. Found in H8.
+  and day, and `ai_rate` keeps a row per address ever seen. A script that
+  drops its cookie adds an `ai_usage` row for every admitted request. The
+  rows are small, so this is far from the D1 limits, but a cleanup belongs
+  with the deployment work. Found in H8.
 
 - **The SDK adds about 290 KB to the compressed worker.** Server code went
   from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
@@ -728,7 +770,9 @@ expect more gates.
   into the gateway to remove it.
 - **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
   `AI_PROVIDER` does, and nothing tells the owner why. H12 or H14 should
-  report bad settings at startup.
+  report bad settings at startup. Since H7 each such request also uses a
+  place in the daily allowance, because only the primary provider is checked
+  before counting.
 - **A broken fallback hides behind the primary's error.** A fallback with a
   bad key is reported as the primary's rate limit. Only the usage log shows
   it.
