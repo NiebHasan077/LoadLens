@@ -251,10 +251,9 @@ async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
   };
   return handleCoachRequest(request(body), {
     callClaude,
-    env: {
-      ANTHROPIC_COACH_MODEL: "claude-sonnet-5",
-      ANTHROPIC_COACH_EFFORT: "medium",
-    },
+    // Fixture mode calls no model. An empty environment means the handler
+    // resolves the same defaults the app ships with.
+    env: {},
     createId: (prefix) => `${prefix}-${testCase.id}`,
     warn: () => {},
   });

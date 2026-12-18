@@ -58,13 +58,23 @@ flowchart LR
 ### Server-side AI gateway
 
 - Runs only on the server
-- Prefers `OPENROUTER_API_KEY` from the server environment and uses OpenRouter's
-  Chat Completions API
-- Uses independently configurable full-plan and Coach models. The current
-  configured defaults are Gemini 3.7 Flash at low effort for full plans and
-  Gemini 3.7 Flash at medium effort for Coach requests.
-- Retains direct Anthropic configuration only as a legacy fallback when no
-  OpenRouter key is present
+- Is one interface, `lib/server/structured-provider.ts`, with a Claude adapter
+  and an OpenRouter adapter behind it. Routes import it through
+  `lib/server/ai-gateway.ts`, which carries the `server-only` guard.
+- Calls the provider that `AI_PROVIDER` names. Claude is the default, through
+  the official SDK, with `claude-opus-5-5`. A key that is present never
+  selects a provider by itself.
+- Can use a second provider, named by `AI_FALLBACK_PROVIDER`, only after the
+  first was rate limited, overloaded or timed out. It is off by default. A
+  validation failure, a refusal or a truncated answer never goes to the other
+  provider.
+- Sets effort and output limit per route in `lib/server/ai-route-settings.ts`.
+  On Claude the Coach and the task draft run at low effort and schedule
+  generation at medium.
+- Tells a refusal and a truncated answer apart from other output failures. A
+  truncated Claude answer gets one larger retry inside the same time budget.
+- Writes one usage line per model request to the server log, with counts,
+  names and timings only
 - Requests structured JSON for task parsing and schedule generation
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, and legal start choices
@@ -87,7 +97,7 @@ is provider-neutral and configured through the server environment:
   planner state. The server normalizes a minimized Coach context, calls the
   independently configured Coach model once, validates the strict response,
   and enriches one-item proposals with deterministic before/after impact. It
-  never applies the proposal and never falls back automatically to Opus.
+  never applies the proposal and never retries with a larger model.
 
 The Coach uses a provider-compatible complete response envelope. The server
 immediately normalizes that envelope into the stricter local
@@ -98,7 +108,7 @@ enum, range, permission, or one-target validation.
 All routes use schema-constrained output, a bounded timeout,
 `Cache-Control: no-store`, server-side environment variables, and a manual or
 deterministic fallback when the AI provider is unavailable. The browser cannot
-invoke OpenRouter or another provider directly.
+invoke Claude, OpenRouter or another provider directly.
 
 ### Source adapters
 

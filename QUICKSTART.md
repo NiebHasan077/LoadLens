@@ -1,14 +1,14 @@
 # LoadLens quickstart
 
 This guide gets a local copy running with either the deterministic scheduler or
-the optional OpenRouter-powered features.
+the optional AI features, which use the Claude API by default.
 
 ## 1. Prerequisites
 
 - Git
 - Node.js 22.13 or newer
 - pnpm 11 (the repository records `pnpm@11.16.0`)
-- Optional: an OpenRouter account and API key
+- Optional: a Claude API key from the Claude Console, or an OpenRouter key
 
 Confirm the required tools:
 
@@ -36,7 +36,7 @@ cp .env.example .env.local
 
 ### Run without AI
 
-Leave `OPENROUTER_API_KEY=replace_with_your_openrouter_key` unchanged. The
+Leave the placeholder keys in `.env.local` unchanged. The
 Weekly Planner's local scheduler, manual calendar editing, course planning,
 heatmaps, conflict checks, metrics, and persistence remain available. Coach and
 AI generation will report that the provider is unavailable without changing
@@ -44,17 +44,33 @@ calendar state.
 
 ### Enable AI features
 
-Edit `.env.local` and replace only the placeholder value:
+Edit `.env.local` and replace only the placeholder value of the Claude key:
 
 ```dotenv
-OPENROUTER_API_KEY=your_real_openrouter_key
-OPENROUTER_MODEL=google/gemini-3.7-flash
-OPENROUTER_EFFORT=low
-OPENROUTER_COACH_MODEL=google/gemini-3.7-flash
-OPENROUTER_COACH_EFFORT=medium
-OPENROUTER_SITE_URL=http://localhost:3000/
-OPENROUTER_APP_NAME=LoadLens
+AI_PROVIDER=claude
+ANTHROPIC_API_KEY=your_real_claude_api_key
 ```
+
+That is all Claude needs. The default model is `claude-opus-5-5`, and
+`.env.example` lists the optional model and effort settings.
+
+To use OpenRouter instead, set its key and say so. A key alone never selects
+a provider:
+
+```dotenv
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=your_real_openrouter_key
+```
+
+To keep Claude as the provider and let OpenRouter cover for it when Claude is
+rate limited, overloaded or times out, set both keys and add:
+
+```dotenv
+AI_FALLBACK_PROVIDER=openrouter
+```
+
+The fallback is off by default, because with it a student's text can reach a
+second provider.
 
 Keep the key server-side. Do not add it to source code, use a `VITE_` or
 `NEXT_PUBLIC_` prefix, paste it into an issue, or commit `.env.local`.
@@ -102,14 +118,17 @@ are intentionally session-only and disappear after refresh or **New conversation
 ## 6. Run the checks
 
 ```bash
+pnpm lint
+pnpm typecheck
 pnpm test
-pnpm run test:rendered
-pnpm run lint
-pnpm run build
+pnpm build
+pnpm test:rendered
 pnpm eval:coach -- --mode=fixture
 ```
 
-With the development server and a funded OpenRouter key available:
+`pnpm test:rendered` tests the built worker, so run `pnpm build` first.
+
+With the development server and a funded provider key available:
 
 ```bash
 pnpm eval:coach -- --mode=live --base-url=http://localhost:3000
@@ -123,7 +142,8 @@ A complete deployment needs:
 
 - A Cloudflare Workers-compatible server runtime
 - A D1 database bound as `DB`
-- `OPENROUTER_API_KEY` stored in the host's encrypted server-side secrets
+- `ANTHROPIC_API_KEY` stored in the host's encrypted server-side secrets, and
+  `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback
 - The non-secret model and attribution variables from `.env.example`
 - `pnpm run build` completed successfully
 
@@ -144,7 +164,9 @@ pnpm dev -- --port 3001
 ### AI generation or Coach says unavailable
 
 - Confirm `.env.local` exists in the repository root.
-- Confirm the key is active and has OpenRouter credit.
+- Confirm `AI_PROVIDER` names the provider whose key you set. An OpenRouter
+  key with no `AI_PROVIDER=openrouter` leaves the AI features off.
+- Confirm the key is active and the account has credit.
 - Restart `pnpm dev` after changing environment values.
 - Confirm the configured model supports structured JSON output.
 - Continue with **Local scheduler** while the provider is unavailable.

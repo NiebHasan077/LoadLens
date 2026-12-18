@@ -205,7 +205,7 @@ changed across model generations.
 
 ### G9. Configuration and docs
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `.env.example`, `README.md`, `QUICKSTART.md` and
   `docs/architecture.md` describe Claude as the primary provider and OpenRouter
   as the fallback. They say that a setup holding only an OpenRouter key must
@@ -213,6 +213,13 @@ changed across model generations.
   `claude-opus-5-5`. The README
   command list includes `pnpm typecheck`. The provider line in `CLAUDE.md` is
   updated.
+- **Result:** the four documents and `.env.example` describe Claude as the
+  provider, OpenRouter as the other provider or an opt-in fallback, and the
+  `AI_PROVIDER=openrouter` rule for OpenRouter-only setups. A new test,
+  `tests/env-example.test.ts`, reads the server code and fails when
+  `.env.example` misses a setting the server reads, names one it ignores, or
+  shows a Claude model other than `claude-opus-5-5`. The fixture evaluation no
+  longer pins an older Coach model, so it runs on the shipped defaults.
 
 ### G10. Live check on the Claude API
 

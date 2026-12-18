@@ -30,8 +30,8 @@ practical question:
 
 ## Safety boundary
 
-OpenRouter models help interpret language and generate candidate placements;
-they are not the source of truth. LoadLens code owns permissions, feasible time
+AI models help interpret language and generate candidate placements; they are
+not the source of truth. LoadLens code owns permissions, feasible time
 windows, conflicts, deadlines, workload metrics, validation, persistence, and
 state changes.
 
@@ -54,7 +54,7 @@ pnpm dev
 Open the local URL printed by the development server, normally
 <http://localhost:3000/>. LoadLens works without an API key in local-scheduler
 mode. To enable AI generation and Coach, replace the placeholder
-`OPENROUTER_API_KEY` in `.env.local` with your own server-side OpenRouter key.
+`ANTHROPIC_API_KEY` in `.env.local` with your own server-side Claude API key.
 
 See [QUICKSTART.md](QUICKSTART.md) for complete configuration, first-use steps,
 validation commands, and troubleshooting.
@@ -63,9 +63,19 @@ validation commands, and troubleshooting.
 
 Copy `.env.example` to `.env.local`. Never commit `.env.local`.
 
+Claude is the primary AI provider. OpenRouter is optional, as the provider or
+as a fallback.
+
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | Only for AI features | Server-side OpenRouter credential. |
+| `AI_PROVIDER` | No | `claude` (default) or `openrouter`. Only this setting chooses the provider. |
+| `AI_FALLBACK_PROVIDER` | No | A second provider that answers only when the first is rate limited, overloaded or times out. Off by default. |
+| `ANTHROPIC_API_KEY` | Only for AI features | Server-side Claude API credential. |
+| `ANTHROPIC_MODEL` | No | Schedule and task-draft model. Default: `claude-opus-5-5`. |
+| `ANTHROPIC_EFFORT` | No | Schedule generation effort. Default: `medium`. |
+| `ANTHROPIC_COACH_MODEL` | No | Coach model. Default: `claude-opus-5-5`. |
+| `ANTHROPIC_COACH_EFFORT` | No | Coach effort. Default: `low`. |
+| `OPENROUTER_API_KEY` | Only when OpenRouter is used | Server-side OpenRouter credential. |
 | `OPENROUTER_MODEL` | No | Full-plan model. Default: `google/gemini-3.7-flash`. |
 | `OPENROUTER_EFFORT` | No | Full-plan reasoning effort. Default: `low`. |
 | `OPENROUTER_COACH_MODEL` | No | Independent Coach model. Default: `google/gemini-3.7-flash`. |
@@ -73,9 +83,11 @@ Copy `.env.example` to `.env.local`. Never commit `.env.local`.
 | `OPENROUTER_SITE_URL` | No | Your localhost or deployed URL for OpenRouter attribution. |
 | `OPENROUTER_APP_NAME` | No | OpenRouter attribution name. Default: `LoadLens`. |
 
-The model must support OpenRouter structured JSON output. Direct Anthropic
-environment variables remain a legacy fallback when no OpenRouter key is set,
-but the tested and documented configuration uses OpenRouter.
+A key that is present never selects a provider by itself. A setup that holds
+only an OpenRouter key must set `AI_PROVIDER=openrouter`, or the AI features
+stay off and the local scheduler plans alone. Turning on
+`AI_FALLBACK_PROVIDER` means a student's text can reach a second provider. An
+OpenRouter model must support structured JSON output.
 
 ## Using the prototype
 
@@ -106,33 +118,37 @@ values, and validated impact before **Apply**, **Edit**, or **Cancel**.
 ## Development commands
 
 ```bash
+pnpm lint
+pnpm typecheck
 pnpm test
-pnpm run test:rendered
-pnpm run lint
-pnpm run build
+pnpm build
+pnpm test:rendered
 pnpm eval:coach -- --mode=fixture
 ```
 
-For a live Coach evaluation, start the app with an OpenRouter key and run:
+`pnpm test:rendered` tests the built worker, so run `pnpm build` first. For a
+live Coach evaluation, which sends billable requests, start the app with a
+provider key and run:
 
 ```bash
 pnpm eval:coach -- --mode=live --base-url=http://localhost:3000
 ```
 
-The current verified baseline is 91 unit tests, 2 rendered-page tests, a clean
-lint run, and a successful production build.
+Every command above must pass before a change is committed. CI runs the same
+commands from `.github/workflows/ci.yml`.
 
 ## Architecture
 
 - React 19 and Vinext/Vite for the application and server routes
 - TypeScript deterministic scheduling, validation, permissions, and metrics
-- OpenRouter structured-output API, with Gemini 3.7 Flash as the tested default
+- Claude API through the official SDK, with `claude-opus-5-5` as the default,
+  and OpenRouter as an optional provider or fallback
 - Cloudflare Worker runtime and D1-backed anonymous planner snapshots
 - In-memory, per-planner Coach conversations that disappear on refresh
 
 Some internal types and `/api/claude/*` route names retain their original
-prototype names for backward compatibility. Runtime provider selection is
-handled server-side and currently prefers OpenRouter.
+prototype names for backward compatibility. The provider is selected on the
+server by `AI_PROVIDER`.
 
 ## Data and privacy
 

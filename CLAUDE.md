@@ -61,11 +61,14 @@ the same checks from `.github/workflows/ci.yml`.
 - Tests live in `tests/*.test.ts` and use `node:test` with `node:assert/strict`.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it.
-- AI provider code is `lib/server/structured-provider.ts` today. Phase 1 of the
-  backlog replaces it with the official `@anthropic-ai/sdk` and
-  `claude-opus-5-5`, with OpenRouter as an explicit fallback. Check the current
-  API documentation before writing provider code, and update this line when
-  phase 1 lands.
+- AI provider code is `lib/server/structured-provider.ts`, the one interface
+  the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
+  `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.
+  `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
+  fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
+  Check the current API documentation before changing provider code.
+- A new server setting goes into `.env.example` in the same commit.
+  `tests/env-example.test.ts` fails otherwise.
 
 ## Development loop
 
