@@ -37,7 +37,9 @@ state changes.
 
 If the model is unavailable, out of credits, slow, malformed, or invalid,
 LoadLens keeps the calendar unchanged and uses the deterministic local scheduler.
-The Weekly Planner also lets the student select **Local scheduler** directly.
+The Weekly Planner always starts on the local scheduler and makes no model
+call by itself. An AI plan is requested only when the student chooses
+**Plan with AI**, and the screen names the engine that built the plan.
 
 ## Quick start
 
@@ -96,7 +98,7 @@ OpenRouter model must support structured JSON output.
 1. Review the sample classes, deadlines, and personal commitments.
 2. Add a task from the calendar or **Add task**.
 3. Confirm its effort, priority, earliest start, and deadline.
-4. Choose **AI + validation** or **Local scheduler**.
+4. Review the local plan, or choose **Plan with AI** for an AI-generated one.
 5. Review feasibility, workload balance, tradeoffs, and the proposed calendar.
 6. Accept the plan only when it fits; later proposals remain separate until
    accepted.

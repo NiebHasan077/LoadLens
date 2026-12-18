@@ -238,10 +238,18 @@ deployment before this phase is done.
 
 ### H1. The local scheduler is the default
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** a first page load with no saved state makes no model call. The
   AI plan starts only from an explicit control. The screen shows which engine
   produced the current plan. An unchanged week never calls the model twice.
+- **Result:** every load and every edit plans locally. The **Planning method**
+  switch is replaced by one **Plan with AI** button, which reads **Try another
+  AI plan** while an AI plan is on screen. Both plan headings name the engine.
+  The request cache moved from the component into
+  `lib/loadlens/ai-plan-request.ts`, where tests cover it. A check in a real
+  browser against the built app saw no AI request on first load, on reload or
+  after an edit, and one request per press. That browser check is not in the
+  repository yet. T9 adds browser flows.
 
 ### H2. One time budget per request
 
@@ -597,3 +605,11 @@ expect more gates.
   now shows about 60 `ai_call` lines. They are harmless but noisy.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.
+- **The submission documents still describe the Planning method switch.**
+  `docs/submission/` and `docs/demo-handoff.md` are records of the challenge
+  entry and were left as written in H1. Archive or update them in T1.
+- **The AI plan request cache in the browser has no size limit.** It lives for
+  one page visit, so it is small in practice.
+- **A failed request for another AI plan replaces the AI plan on screen with
+  the local plan.** Keeping the plan the student already had would be kinder.
+  Decide it with P10.

@@ -98,8 +98,8 @@ there is no manual database migration step for normal local use.
 1. Open **Weekly planner**.
 2. Confirm the sample calendar and feasibility metrics appear.
 3. Click an open half-hour cell or **Add task** and create a personal item.
-4. Use **Local scheduler** first to verify planning without an API dependency.
-5. If a key is configured, select **AI + validation** and request another plan.
+4. Confirm the plan is labelled **Local scheduler**. It needs no API key.
+5. If a key is configured, choose **Plan with AI**, then **Try another AI plan**.
 6. Open **Ask LoadLens**, ask `What is my busiest day?`, and try one task move.
 7. Confirm the move remains a preview until **Apply**, then test Undo.
 
@@ -169,7 +169,8 @@ pnpm dev -- --port 3001
 - Confirm the key is active and the account has credit.
 - Restart `pnpm dev` after changing environment values.
 - Confirm the configured model supports structured JSON output.
-- Continue with **Local scheduler** while the provider is unavailable.
+- Keep planning with the local scheduler while the provider is unavailable.
+  Every edit replans locally, and **Plan with AI** tries the provider again.
 
 ### An AI schedule is rejected
 
