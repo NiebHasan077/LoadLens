@@ -16,6 +16,7 @@ import {
   buildCoachPayload,
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
+import { selectedAiProvider } from "./ai-provider.ts";
 import { CLAUDE_ROUTE_SETTINGS, DEFAULT_CLAUDE_MODEL } from "./ai-route-settings.ts";
 import type {
   ClaudeEffort,
@@ -69,17 +70,14 @@ function errorName(error: unknown) {
 }
 
 export function resolveCoachClaudeConfig(env: CoachEnvironment) {
-  const openRouterConfigured = Boolean(
-    env.OPENROUTER_API_KEY?.trim() &&
-    env.OPENROUTER_API_KEY.trim() !== "replace_with_your_openrouter_key",
-  );
-  const model = openRouterConfigured
+  const openRouterSelected = selectedAiProvider(env) === "openrouter";
+  const model = openRouterSelected
     ? env.OPENROUTER_COACH_MODEL?.trim() || COACH_DEFAULT_MODEL
     : env.ANTHROPIC_COACH_MODEL?.trim() || ANTHROPIC_COACH_DEFAULT_MODEL;
   if (!/^~?[a-z0-9][a-z0-9._/-]*(?::[a-z0-9._-]+)?$/i.test(model) || model.length > 160) {
     throw new Error("Coach model configuration is invalid");
   }
-  const requestedEffort = openRouterConfigured
+  const requestedEffort = openRouterSelected
     ? env.OPENROUTER_COACH_EFFORT?.trim() || COACH_DEFAULT_EFFORT
     : env.ANTHROPIC_COACH_EFFORT?.trim() || CLAUDE_ROUTE_SETTINGS.coach.effort;
   const allowedEfforts = new Set<ClaudeEffort>([

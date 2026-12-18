@@ -494,13 +494,30 @@ test("treats the placeholder keys from .env.example as not configured", async ()
     } finally {
       restoreOneRealKey();
     }
+
+    const restoreSelectedPlaceholder = withEnvironment({
+      AI_PROVIDER: "openrouter",
+      OPENROUTER_API_KEY: "replace_with_your_openrouter_key",
+      ANTHROPIC_API_KEY: "sk-ant-test",
+    });
+    try {
+      const error = await rejection(() => callClaudeStructured(callOptions));
+      assert.ok(error instanceof ClaudeUnavailableError);
+      // Still the one call from the case above: the Claude key was not used instead.
+      assert.equal(fetchStub.calls.length, 1);
+    } finally {
+      restoreSelectedPlaceholder();
+    }
   } finally {
     fetchStub.restore();
   }
 });
 
 test("rejects an OpenRouter reply that stopped early and joins text parts", async () => {
-  const restoreEnvironment = withEnvironment({ OPENROUTER_API_KEY: "sk-or-test" });
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
   try {
     const truncated = stubFetch(() =>
       Response.json({
@@ -540,6 +557,7 @@ test("rejects an OpenRouter reply that stopped early and joins text parts", asyn
 
 test("sends OpenRouter no reasoning budget when effort is disabled", async () => {
   const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
     OPENROUTER_API_KEY: "sk-or-test",
     OPENROUTER_EFFORT: "disabled",
   });
@@ -554,6 +572,83 @@ test("sends OpenRouter no reasoning budget when effort is disabled", async () =>
     assert.equal(call.body.model, "google/gemini-3.7-flash");
     assert.equal(call.body.max_tokens, 400);
     assert.deepEqual(call.body.reasoning, { effort: "none", exclude: true });
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+const openRouterReply = () =>
+  Response.json({
+    choices: [{ finish_reason: "stop", message: { content: "{\"ok\":true}" } }],
+  });
+
+test("with both keys set, AI_PROVIDER alone decides where the request goes", async () => {
+  const bothKeys = { ANTHROPIC_API_KEY: "sk-ant-test", OPENROUTER_API_KEY: "sk-or-test" };
+  const cases = [
+    { setting: {}, url: "https://api.anthropic.com/v1/messages", key: "sk-ant-test" },
+    {
+      setting: { AI_PROVIDER: "claude" },
+      url: "https://api.anthropic.com/v1/messages",
+      key: "sk-ant-test",
+    },
+    {
+      setting: { AI_PROVIDER: "openrouter" },
+      url: "https://openrouter.ai/api/v1/chat/completions",
+      key: "sk-or-test",
+    },
+  ];
+  for (const { setting, url, key } of cases) {
+    const restoreEnvironment = withEnvironment({ ...bothKeys, ...setting });
+    const fetchStub = stubFetch((call) =>
+      call.url.includes("openrouter") ? openRouterReply() : claudeReply({ ok: true })
+    );
+    try {
+      assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+      assert.equal(fetchStub.calls.length, 1);
+      assert.equal(fetchStub.calls[0].url, url);
+      // Each provider only ever receives its own key.
+      assert.equal(fetchStub.calls[0].headers.get("authorization"), `Bearer ${key}`);
+    } finally {
+      fetchStub.restore();
+      restoreEnvironment();
+    }
+  }
+});
+
+test("a key for the provider that is not selected is never used", async () => {
+  const cases = [
+    { OPENROUTER_API_KEY: "sk-or-test" },
+    { AI_PROVIDER: "claude", OPENROUTER_API_KEY: "sk-or-test" },
+    { AI_PROVIDER: "openrouter", ANTHROPIC_API_KEY: "sk-ant-test" },
+  ];
+  for (const environment of cases) {
+    const restoreEnvironment = withEnvironment(environment);
+    const fetchStub = stubFetch((call) =>
+      call.url.includes("openrouter") ? openRouterReply() : claudeReply({ ok: true })
+    );
+    try {
+      const error = await rejection(() => callClaudeStructured(callOptions));
+      assert.ok(error instanceof ClaudeUnavailableError, JSON.stringify(Object.keys(environment)));
+      assert.equal(fetchStub.calls.length, 0);
+    } finally {
+      fetchStub.restore();
+      restoreEnvironment();
+    }
+  }
+});
+
+test("an unknown AI_PROVIDER makes no call, even with both keys set", async () => {
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "gemini",
+    ANTHROPIC_API_KEY: "sk-ant-test",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  try {
+    const error = await rejection(() => callClaudeStructured(callOptions));
+    assert.ok(error instanceof ClaudeUnavailableError);
+    assert.equal(fetchStub.calls.length, 0);
   } finally {
     fetchStub.restore();
     restoreEnvironment();

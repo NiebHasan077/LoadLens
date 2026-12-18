@@ -115,11 +115,21 @@ changed across model generations.
 
 ### G4. Explicit provider selection
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** an `AI_PROVIDER` setting names the primary provider and
   defaults to Claude. No code path picks a provider because its key happens to
   be present. Tests cover both keys set, one key set and no key set. With no
   key, the local scheduler still answers.
+- **Result:** `lib/server/ai-provider.ts` is the one place a provider is
+  chosen. `AI_PROVIDER` takes `claude` or `openrouter` in any letter case and
+  defaults to `claude`. Any other value turns the AI off instead of guessing.
+  A key for the provider that is not selected is never used. This changes
+  behaviour: a setup with only `OPENROUTER_API_KEY` now needs
+  `AI_PROVIDER=openrouter`, or the AI routes answer 503 and the local
+  scheduler plans alone. `.env.example` names the setting. The second
+  reviewer found nothing that had to be fixed. Two gaps it found are closed
+  here: a stale comment, and rendered tests of the Coach route with no usable
+  key. One more is a finding below.
 
 ### G5. Refusals and truncated answers
 
@@ -157,7 +167,9 @@ changed across model generations.
 - **Status:** todo
 - **Done when:** `.env.example`, `README.md`, `QUICKSTART.md` and
   `docs/architecture.md` describe Claude as the primary provider and OpenRouter
-  as the fallback. The `ANTHROPIC_*` defaults are `claude-opus-5-5`. The README
+  as the fallback. They say that a setup holding only an OpenRouter key must
+  set `AI_PROVIDER=openrouter`. The `ANTHROPIC_*` defaults are
+  `claude-opus-5-5`. The README
   command list includes `pnpm typecheck`. The provider line in `CLAUDE.md` is
   updated.
 
@@ -505,5 +517,10 @@ expect more gates.
   deployment when the app moves in H14.
 - **`generatedAt` is the horizon start, not the real time.** Use the real time
   or rename the field.
+- **The Coach and the provider call each read the provider setting.** The
+  Coach picks its model from the environment it is handed, and
+  `callClaudeStructured` picks the provider from `process.env`. Both are the
+  same object in production, so they agree today. Resolve the provider once
+  and pass it along when G7 puts both adapters behind one interface.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.

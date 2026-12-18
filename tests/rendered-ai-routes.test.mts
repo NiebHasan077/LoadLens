@@ -139,6 +139,46 @@ test("task draft: answers 503 when no provider key is configured", async () => {
   }
 });
 
+test("task draft: an OpenRouter key alone does not switch the provider", async () => {
+  const restoreEnvironment = withEnvironment({ OPENROUTER_API_KEY: "sk-or-test" });
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const result = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, "claude_unavailable");
+    assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("task draft: goes to OpenRouter only when AI_PROVIDER selects it", async () => {
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+    ANTHROPIC_API_KEY: "sk-ant-test",
+  });
+  const fetchStub = stubFetch(() =>
+    Response.json({
+      choices: [{
+        finish_reason: "stop",
+        message: { content: JSON.stringify(validTaskDraft) },
+      }],
+    })
+  );
+  try {
+    const result = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(result.status, 200);
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(fetchStub.calls[0].url, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(fetchStub.calls[0].headers.get("authorization"), "Bearer sk-or-test");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("task draft: answers 503 with retry advice when the provider fails", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
   try {
@@ -313,6 +353,63 @@ test("schedule proposal: returns a validated plan and repairs after one rejected
       secondTry.restore();
     }
   } finally {
+    restoreEnvironment();
+  }
+});
+
+function coachRequest() {
+  const scenario = createDemoScenario();
+  const input: SchedulingInput = {
+    fixedEvents: scenario.fixedEvents,
+    tasks: scenario.tasks,
+    availability: scenario.availability,
+    settings: scenario.settings,
+  };
+  return {
+    planner: "weekly",
+    message: "What is my busiest day?",
+    recentMessages: [],
+    selectedTarget: null,
+    state: { ...input, plan: buildPlan(input) },
+  };
+}
+
+test("coach: answers 503 and calls no model unless the selected provider has a key", async () => {
+  const environments = [
+    {},
+    { OPENROUTER_API_KEY: "sk-or-test" },
+    { AI_PROVIDER: "openrouter", ANTHROPIC_API_KEY: "sk-ant-test" },
+  ];
+  for (const environment of environments) {
+    const restoreEnvironment = withEnvironment(environment);
+    const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+    try {
+      const result = await post("/api/claude/coach", coachRequest());
+      const label = JSON.stringify(Object.keys(environment));
+      assert.equal(result.status, 503, label);
+      assert.equal(result.body.code, "claude_unavailable", label);
+      assert.equal(fetchStub.calls.length, 0, label);
+    } finally {
+      fetchStub.restore();
+      restoreEnvironment();
+    }
+  }
+});
+
+test("coach: answers 503 and calls no model when AI_PROVIDER is not a known provider", async () => {
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "gemini",
+    ANTHROPIC_API_KEY: "sk-ant-test",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  try {
+    const result = await post("/api/claude/coach", coachRequest());
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, "coach_misconfigured");
+    assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
     restoreEnvironment();
   }
 });

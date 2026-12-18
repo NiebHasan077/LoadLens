@@ -1,9 +1,9 @@
 import {
   ClaudeOutputError,
   ClaudeServiceError,
-  ClaudeUnavailableError,
   isRetryableStatus,
 } from "./ai-errors.ts";
+import { resolveAiProvider } from "./ai-provider.ts";
 import {
   type AiRoute,
   CLAUDE_ROUTE_SETTINGS,
@@ -53,29 +53,6 @@ type OpenRouterContent =
   | Array<{ type?: string; text?: string }>
   | null
   | undefined;
-
-type StructuredProvider = "openrouter" | "anthropic";
-
-function usableSecret(value: string | undefined, placeholder: string) {
-  const secret = value?.trim();
-  return secret && secret !== placeholder ? secret : null;
-}
-
-function resolveProvider(): { provider: StructuredProvider; apiKey: string } {
-  const openRouterKey = usableSecret(
-    process.env.OPENROUTER_API_KEY,
-    "replace_with_your_openrouter_key",
-  );
-  if (openRouterKey) return { provider: "openrouter", apiKey: openRouterKey };
-
-  const anthropicKey = usableSecret(
-    process.env.ANTHROPIC_API_KEY,
-    "replace_with_your_key",
-  );
-  if (anthropicKey) return { provider: "anthropic", apiKey: anthropicKey };
-
-  throw new ClaudeUnavailableError("No server-side AI provider is configured");
-}
 
 const EFFORT_LEVELS = new Set(["disabled", "low", "medium", "high", "xhigh", "max"]);
 
@@ -236,14 +213,14 @@ export async function callClaudeStructured({
     effort: effortOverride,
     timeoutMs,
   };
-  const { provider, apiKey } = resolveProvider();
+  const { provider, apiKey } = resolveAiProvider(process.env);
 
   const model = modelOverride?.trim() || (
     provider === "openrouter"
       ? process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL
       : process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_CLAUDE_MODEL
   );
-  if (provider === "anthropic") {
+  if (provider === "claude") {
     return callClaudeMessages({
       apiKey,
       model,
