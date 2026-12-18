@@ -297,10 +297,15 @@ deployment before this phase is done.
 
 ### H5. Owner cookie fix
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. The second review runs together with H7 and H8.
 - **Done when:** a request whose cookie fails the owner pattern receives a new
   cookie along with its new owner id. A test covers a valid cookie, a missing
   cookie and a malformed cookie in `app/api/planner-state/route.ts`.
+- **Result:** a malformed cookie now gets a new cookie with its new owner id,
+  on every method. Before, the data was saved under an id the browser never
+  received, so it was lost on the next visit. The tests call the built route
+  with an in-memory SQLite database standing in for D1
+  (`tests/helpers/fake-d1.ts`), which later storage items can reuse.
 
 ### H6. Scheduler runs once per request
 

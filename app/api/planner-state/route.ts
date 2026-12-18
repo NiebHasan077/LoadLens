@@ -16,13 +16,14 @@ function ownerFromRequest(request: Request) {
     .split(";")
     .map((cookie) => cookie.trim().split("="))
     .find(([name]) => name === OWNER_COOKIE)?.[1];
-  const ownerId = existing && OWNER_PATTERN.test(existing)
-    ? existing
-    : crypto.randomUUID();
+  const valid = existing !== undefined && OWNER_PATTERN.test(existing);
+  const ownerId = valid ? existing : crypto.randomUUID();
   const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
   return {
     ownerId,
-    setCookie: existing
+    // A missing cookie and a malformed one both get a new owner id, and the
+    // browser must be told that id, or the data saved under it is lost.
+    setCookie: valid
       ? null
       : `${OWNER_COOKIE}=${ownerId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`,
   };

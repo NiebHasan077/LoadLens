@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createFakeD1 } from "./helpers/fake-d1.ts";
+
+// These tests call the planner-state route of the built worker, so run
+// `pnpm build` first. The D1 binding is an in-memory SQLite database.
+
+const OWNER_COOKIE = /^loadlens_owner=([a-zA-Z0-9-]{16,64}); Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax$/;
+
+async function call(
+  database: ReturnType<typeof createFakeD1>,
+  method: "GET" | "PUT" | "DELETE",
+  options: { cookie?: string; body?: unknown; origin?: string } = {},
+) {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const headers = new Headers({ "content-type": "application/json" });
+  if (options.cookie) headers.set("cookie", options.cookie);
+  const response: Response = await worker.fetch(
+    new Request(`${options.origin ?? "http://localhost"}/api/planner-state?scope=weekly`, {
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    }),
+    {
+      ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+      DB: database,
+    },
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  return {
+    status: response.status,
+    setCookie: response.headers.get("set-cookie"),
+    body: response.status === 204 ? null : (await response.json()) as Record<string, unknown>,
+  };
+}
+
+function ownerIn(setCookie: string | null) {
+  const match = OWNER_COOKIE.exec(setCookie ?? "");
+  assert.ok(match, `unexpected Set-Cookie: ${setCookie}`);
+  return match[1];
+}
+
+const saved = { schemaVersion: 1, state: { note: "saved week" } };
+
+test("owner cookie: a first visit with no cookie is given one", async () => {
+  const database = createFakeD1();
+  const result = await call(database, "GET");
+  assert.equal(result.status, 200);
+  assert.equal(result.body?.state, null);
+  ownerIn(result.setCookie);
+});
+
+test("owner cookie: a valid cookie is kept and finds its own data", async () => {
+  const database = createFakeD1();
+  const cookie = "theme=dark; loadlens_owner=0123456789abcdef-valid; other=1";
+
+  const write = await call(database, "PUT", { cookie, body: saved });
+  assert.equal(write.status, 200);
+  assert.equal(write.setCookie, null);
+
+  const read = await call(database, "GET", { cookie });
+  assert.equal(read.setCookie, null);
+  assert.deepEqual(read.body?.state, saved.state);
+
+  const stranger = await call(database, "GET", { cookie: "loadlens_owner=fedcba9876543210-other" });
+  assert.equal(stranger.body?.state, null);
+});
+
+test("owner cookie: a malformed cookie is replaced, and the data saved with it can be read again", async () => {
+  const malformed = [
+    "loadlens_owner=short",
+    "loadlens_owner=has spaces and !! marks",
+    "loadlens_owner=",
+    `loadlens_owner=${"a".repeat(65)}`,
+    "loadlens_owner=abc=def=0123456789abcdef",
+  ];
+  for (const cookie of malformed) {
+    const database = createFakeD1();
+    const write = await call(database, "PUT", { cookie, body: saved });
+    assert.equal(write.status, 200, cookie);
+    const ownerId = ownerIn(write.setCookie);
+
+    // The browser now holds the new cookie, so the next visit finds the data.
+    const read = await call(database, "GET", { cookie: `loadlens_owner=${ownerId}` });
+    assert.equal(read.setCookie, null, cookie);
+    assert.deepEqual(read.body?.state, saved.state, cookie);
+  }
+});
+
+test("owner cookie: every method replaces a malformed cookie, and https adds Secure", async () => {
+  const database = createFakeD1();
+  for (const method of ["GET", "PUT", "DELETE"] as const) {
+    const result = await call(database, method, {
+      cookie: "loadlens_owner=bad",
+      body: method === "PUT" ? saved : undefined,
+    });
+    ownerIn(result.setCookie);
+  }
+  const secure = await call(database, "GET", { origin: "https://loadlens.example" });
+  assert.match(secure.setCookie ?? "", /; SameSite=Lax; Secure$/);
+});
