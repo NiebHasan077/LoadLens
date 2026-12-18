@@ -252,12 +252,19 @@ test("task draft: answers 502 when the model output cannot be validated", async 
     ];
     for (const [label, reply] of replies) {
       const fetchStub = stubFetch(reply);
+      const warnings = captureWarnings();
       try {
         const result = await post("/api/claude/task-draft", taskDraftRequest);
+        warnings.restore();
         assert.equal(result.status, 502, label);
         assert.equal(result.body.code, "invalid_model_output", label);
         assert.equal(fetchStub.calls.length, 1, label);
+        assert.ok(
+          warnings.lines.some((line) => line.startsWith("AI task draft output failed validation")),
+          `${label}: ${warnings.lines.join(" | ")}`,
+        );
       } finally {
+        warnings.restore();
         fetchStub.restore();
       }
     }
@@ -434,15 +441,22 @@ test("schedule proposal: answers 503 when unconfigured or when the provider fail
   }
 });
 
-test("schedule proposal: tries three times, then answers 502 with the validation reason", async () => {
+test("schedule proposal: tries three times, then answers 502 with a plain message and logs the validation reason", async () => {
   const input = demoInput();
   const restoreEnvironment = withEnvironment(claudeKey);
   const fetchStub = stubFetch(() => claudeReply({ placements: {} }));
+  const warnings = captureWarnings();
   try {
     const result = await post("/api/claude/plan-proposal", { input });
+    warnings.restore();
     assert.equal(result.status, 502);
     assert.equal(result.body.code, "invalid_claude_schedule");
-    assert.equal(typeof result.body.reason, "string");
+    assert.equal("reason" in result.body, false);
+    assert.doesNotMatch(JSON.stringify(result.body), /unexpected schedule shape/);
+    assert.ok(
+      warnings.lines.some((line) => /failed deterministic validation.*unexpected schedule shape/.test(line)),
+      warnings.lines.join("\n"),
+    );
     assert.equal(fetchStub.calls.length, 3);
 
     const userContent = (call: (typeof fetchStub.calls)[number]) =>
@@ -455,6 +469,7 @@ test("schedule proposal: tries three times, then answers 502 with the validation
       assert.equal((call.body.output_config as { effort: string }).effort, "medium");
     }
   } finally {
+    warnings.restore();
     fetchStub.restore();
     restoreEnvironment();
   }
@@ -905,6 +920,16 @@ async function startAwayFromMinuteBoundary() {
   if (intoMinute > 55_000) {
     await new Promise((resolve) => setTimeout(resolve, 60_000 - intoMinute + 50));
   }
+}
+
+/** Records what the server logs with console.warn until `restore` is called. */
+function captureWarnings() {
+  const original = console.warn;
+  const lines: string[] = [];
+  console.warn = (...parts: unknown[]) => {
+    lines.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
+  };
+  return { lines, restore: () => { console.warn = original; } };
 }
 
 /** One valid request to each AI route, with a stub answer that route accepts. */

@@ -222,6 +222,7 @@ export async function handleCoachRequest(
     }
     dependencies.warn?.("LoadLens Coach output failed validation", {
       errorType: errorName(error),
+      reason: error instanceof Error ? error.message : "Unknown validation failure",
     });
     return errorResponse(
       "invalid_model_output",

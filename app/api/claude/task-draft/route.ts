@@ -144,6 +144,10 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
         502,
       );
     }
+    console.warn("AI task draft output failed validation", {
+      errorType: error instanceof Error ? error.name : typeof error,
+      reason: error instanceof Error ? error.message : "Unknown validation failure",
+    });
     return json(
       {
         code: "invalid_model_output",

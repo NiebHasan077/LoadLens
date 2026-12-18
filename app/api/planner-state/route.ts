@@ -21,11 +21,17 @@ function scopeFromRequest(request: Request) {
     : null;
 }
 
-function errorResponse(error: unknown) {
-  const message = error instanceof Error
-    ? error.message
-    : "LoadLens could not access saved planner data.";
-  return Response.json({ message }, { status: 500 });
+/** A plain 500 for the browser. What went wrong goes to the server log only. */
+function errorResponse(error: unknown, operation: "read" | "write" | "delete") {
+  console.warn("Planner state storage failed", {
+    operation,
+    errorType: error instanceof Error ? error.name : typeof error,
+    reason: error instanceof Error ? error.message : String(error),
+  });
+  return Response.json(
+    { message: "LoadLens could not access saved planner data." },
+    { status: 500, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function GET(request: Request) {
@@ -46,7 +52,7 @@ export async function GET(request: Request) {
       { headers: responseHeaders(owner.setCookie) },
     );
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, "read");
   }
 }
 
@@ -86,7 +92,7 @@ export async function PUT(request: Request) {
     if (error instanceof SyntaxError) {
       return Response.json({ message: "Planner state must be valid JSON." }, { status: 400 });
     }
-    return errorResponse(error);
+    return errorResponse(error, "write");
   }
 }
 
@@ -104,6 +110,6 @@ export async function DELETE(request: Request) {
       headers: responseHeaders(owner.setCookie),
     });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, "delete");
   }
 }

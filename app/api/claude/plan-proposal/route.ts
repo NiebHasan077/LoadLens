@@ -292,15 +292,16 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
         502,
       );
     }
+    // The validator's reason stays in the server log. It describes the
+    // student's week and LoadLens's checks, which the browser has no use for.
     console.warn("AI schedule failed deterministic validation", {
-      message: error instanceof Error ? error.message : "Unknown validation failure",
+      reason: error instanceof Error ? error.message : "Unknown validation failure",
       promptIteration,
     });
     return json(
       {
         code: "invalid_claude_schedule",
         message: "The AI-generated schedule did not pass deterministic validation. LoadLens kept the deterministic fallback plan.",
-        reason: error instanceof Error ? error.message : "Unknown validation failure",
       },
       502,
     );

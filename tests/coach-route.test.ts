@@ -459,10 +459,18 @@ test("fails closed for unavailable service and invalid model output without retr
   const invalidJson = Object.assign(new Error("Invalid structured output"), {
     name: "ClaudeOutputError",
   });
-  const invalidJsonResult = await run(body(), invalidJson);
+  const warnings: Array<[string, Record<string, unknown>]> = [];
+  const invalidJsonResult = await run(body(), invalidJson, {
+    warn: (message, details) => { warnings.push([message, details]); },
+  });
   assert.equal(invalidJsonResult.response.status, 502);
   assert.equal(invalidJsonResult.result.code, "invalid_model_output");
   assert.equal(invalidJsonResult.calls, 1);
+  assert.doesNotMatch(JSON.stringify(invalidJsonResult.result), /Invalid structured output/);
+  assert.deepEqual(warnings, [[
+    "LoadLens Coach output failed validation",
+    { errorType: "ClaudeOutputError", reason: "Invalid structured output" },
+  ]]);
 });
 
 test("turns unknown and protected proposal targets into safe non-action responses", async () => {

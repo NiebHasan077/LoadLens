@@ -186,6 +186,7 @@ sync remain post-MVP work.
 - Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
+- Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.

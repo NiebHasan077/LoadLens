@@ -514,9 +514,19 @@ deployment before this phase is done.
 
 ### H10. No internal detail in error responses
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer**, with H17, H18 and H9.
 - **Done when:** responses carry a generic message, and the detail, including
   the validator's reason, is logged on the server. Tests check both.
+- **Result:** two responses carried detail. The schedule route's 502 sent the
+  validator's reason, which can name the student's tasks; it now stays in
+  the log as `reason`. The planner-state route's 500 sent the storage error's
+  own text, such as a D1 message naming the table; it now answers a plain
+  message and logs the operation, error type and reason. Two failures were
+  answered plainly but left nothing useful in the log: the task draft's
+  invalid output now logs its error type and reason, and the Coach's now
+  logs the reason next to the type it already logged. The tests capture the
+  server log and check the detail is there and not in the response. Three
+  deliberate breaks were caught, one for each kind of leak or gap.
 
 ### H11. Rely on the migration
 

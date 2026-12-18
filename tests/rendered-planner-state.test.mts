@@ -9,7 +9,7 @@ import { createFakeD1 } from "./helpers/fake-d1.ts";
 const OWNER_COOKIE = /^loadlens_owner=([a-zA-Z0-9-]{16,64}); Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax$/;
 
 async function call(
-  database: ReturnType<typeof createFakeD1>,
+  database: { prepare(sql: string): unknown },
   method: "GET" | "PUT" | "DELETE",
   options: { cookie?: string; body?: unknown; origin?: string } = {},
 ) {
@@ -134,4 +134,31 @@ test("planner state: a save over the size limit is refused with 413, and a large
   const large = { schemaVersion: 1, state: { note: "x".repeat(limit - 1_000) } };
   assert.equal((await call(database, "PUT", { cookie, body: large })).status, 200);
   assert.deepEqual((await call(database, "GET", { cookie })).body?.state, large.state);
+});
+
+test("planner state: a storage failure answers a plain message and logs the detail on the server", async () => {
+  const broken = {
+    prepare() {
+      throw new Error("D1_ERROR: no such table: planner_states: SQLITE_ERROR");
+    },
+  };
+  const original = console.warn;
+  const lines: string[] = [];
+  console.warn = (...parts: unknown[]) => {
+    lines.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
+  };
+  try {
+    for (const method of ["GET", "PUT", "DELETE"] as const) {
+      const result = await call(broken, method, {
+        cookie: "loadlens_owner=0123456789abcdef-valid",
+        body: method === "PUT" ? saved : undefined,
+      });
+      assert.equal(result.status, 500, method);
+      assert.equal(result.body?.message, "LoadLens could not access saved planner data.", method);
+      assert.doesNotMatch(JSON.stringify(result.body), /D1_ERROR|SQLITE|planner_states/, method);
+    }
+  } finally {
+    console.warn = original;
+  }
+  assert.equal(lines.filter((line) => /Planner state storage failed.*D1_ERROR: no such table/.test(line)).length, 3);
 });
