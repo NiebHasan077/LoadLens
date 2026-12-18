@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildClaudePlanningContext } from "../lib/loadlens/claude-schedule.ts";
+import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import type { SchedulingInput } from "../lib/loadlens/types.ts";
+import {
+  claudeError,
+  claudeReply,
+  stubFetch,
+  withEnvironment,
+} from "./helpers/provider-harness.ts";
+
+// These tests call the AI routes of the built worker, so run `pnpm build`
+// first. The model provider is replaced by a stub, and no request leaves the
+// machine. They pin down the HTTP status each route gives for each kind of
+// provider result.
+
+type Json = Record<string, unknown>;
+
+async function post(path: string, body: unknown) {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const response: Response = await worker.fetch(
+    new Request(`http://localhost${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+  return { status: response.status, body: (await response.json()) as Json };
+}
+
+const claudeKey = {
+  ANTHROPIC_API_KEY: "sk-ant-test",
+  ANTHROPIC_MODEL: "claude-sonnet-5",
+} as const;
+
+const taskDraftRequest = {
+  text: "Study for the database exam for three hours before Thursday morning",
+  context: {
+    timezone: "America/Chicago",
+    horizonStartAt: "2026-09-14T08:00:00-05:00",
+    horizonEndAt: "2026-09-20T21:00:00-05:00",
+  },
+};
+
+const validTaskDraft = {
+  draft: {
+    title: "Study for the database exam",
+    earliestStartAt: null,
+    deadlineAt: "2026-09-17T09:30:00-05:00",
+    estimatedMinutes: 180,
+    priority: null,
+    splittingAllowed: null,
+    minimumBlockMinutes: null,
+    preferredLocation: null,
+  },
+  explicitFields: ["title", "deadlineAt", "estimatedMinutes"],
+};
+
+function demoInput(): SchedulingInput {
+  const scenario = createDemoScenario();
+  return {
+    fixedEvents: scenario.fixedEvents,
+    tasks: scenario.tasks,
+    availability: scenario.availability,
+    settings: scenario.settings,
+  };
+}
+
+/** The local scheduler's own plan, written in the shape the model must return. */
+function validSchedule(input: SchedulingInput) {
+  const baseline = buildPlan(input);
+  const context = buildClaudePlanningContext(input);
+  const unusedBlocks = [...baseline.blocks];
+  const placements = Object.fromEntries(
+    context.tasks.flatMap((task) =>
+      task.requiredBlocks.map((requiredBlock) => {
+        const matchingIndex = unusedBlocks.findIndex(
+          (block) =>
+            block.taskId === task.id &&
+            (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
+              requiredBlock.durationMinutes,
+        );
+        assert.notEqual(matchingIndex, -1);
+        const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
+        return [requiredBlock.id, { startAt: matchingBlock.startAt }];
+      }),
+    ),
+  );
+  return {
+    placements,
+    headline: "Required work fits while capacity stays protected",
+    summary: "The generated schedule places required work before its deadlines and preserves the available capacity reserve.",
+    whyThisPlan: [
+      "Required priorities are placed before their deadlines.",
+      "Preferred work windows protect capacity and reduce avoidable pressure.",
+    ],
+    tradeoffs: ["Some optional work remains later in the planning horizon."],
+    nextStep: "Review the proposed blocks before accepting this schedule.",
+  };
+}
+
+test("task draft: rejects bad input before any model call", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const notJson = await post("/api/claude/task-draft", "{not json");
+    assert.equal(notJson.status, 400);
+    assert.equal(notJson.body.code, "invalid_input");
+
+    const emptyText = await post("/api/claude/task-draft", { ...taskDraftRequest, text: " " });
+    assert.equal(emptyText.status, 400);
+
+    const badContext = await post("/api/claude/task-draft", {
+      ...taskDraftRequest,
+      context: { ...taskDraftRequest.context, horizonEndAt: "2026-09-01T00:00:00-05:00" },
+    });
+    assert.equal(badContext.status, 400);
+    assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("task draft: answers 503 when no provider key is configured", async () => {
+  const restoreEnvironment = withEnvironment({});
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const result = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, "claude_unavailable");
+    assert.equal("retryable" in result.body, false);
+    assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("task draft: answers 503 with retry advice when the provider fails", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const cases: Array<[number, string, boolean]> = [
+      [429, "rate_limit_error", true],
+      [529, "overloaded_error", true],
+      [400, "invalid_request_error", false],
+    ];
+    for (const [status, type, retryable] of cases) {
+      const fetchStub = stubFetch(() => claudeError(status, type, "provider detail"));
+      try {
+        const result = await post("/api/claude/task-draft", taskDraftRequest);
+        assert.equal(result.status, 503, `provider status ${status}`);
+        assert.equal(result.body.code, "claude_unavailable");
+        assert.equal(result.body.retryable, retryable, `provider status ${status}`);
+        assert.doesNotMatch(JSON.stringify(result.body), /provider detail/);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("task draft: answers 502 when the model output cannot be validated", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const replies: Array<[string, () => Response]> = [
+      ["wrong shape", () => claudeReply({ title: "Study" })],
+      ["not JSON", () => claudeReply("no structured output here")],
+      ["truncated", () => claudeReply(validTaskDraft, { stop_reason: "max_tokens" })],
+    ];
+    for (const [label, reply] of replies) {
+      const fetchStub = stubFetch(reply);
+      try {
+        const result = await post("/api/claude/task-draft", taskDraftRequest);
+        assert.equal(result.status, 502, label);
+        assert.equal(result.body.code, "invalid_model_output", label);
+        assert.equal(fetchStub.calls.length, 1, label);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("task draft: returns the validated draft and sends the student text as data", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const result = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(result.status, 200);
+    const draft = result.body.draft as Json;
+    assert.equal(draft.title, "Study for the database exam");
+    assert.equal(draft.estimatedMinutes, 180);
+    assert.equal(fetchStub.calls.length, 1);
+
+    const [call] = fetchStub.calls;
+    assert.equal(call.body.max_tokens, 500);
+    const messages = call.body.messages as Array<{ role: string; content: string }>;
+    assert.equal(messages.length, 1);
+    const payload = JSON.parse(messages[0].content) as Json;
+    assert.equal(payload.studentText, taskDraftRequest.text);
+    assert.doesNotMatch(String(call.body.system), /database exam/);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: rejects bad input before any model call", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({}));
+  try {
+    const missing = await post("/api/claude/plan-proposal", {});
+    assert.equal(missing.status, 400);
+    assert.equal(missing.body.code, "invalid_input");
+    assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: answers 503 when unconfigured or when the provider fails", async () => {
+  const input = demoInput();
+  const restoreNoKey = withEnvironment({});
+  try {
+    const result = await post("/api/claude/plan-proposal", { input });
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, "claude_unavailable");
+  } finally {
+    restoreNoKey();
+  }
+
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeError(529, "overloaded_error", "provider detail"));
+  try {
+    const result = await post("/api/claude/plan-proposal", { input });
+    assert.equal(result.status, 503);
+    assert.equal(result.body.code, "claude_unavailable");
+    assert.equal(result.body.retryable, true);
+    assert.equal(fetchStub.calls.length, 1, "a provider failure is not retried by the route");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: tries three times, then answers 502 with the validation reason", async () => {
+  const input = demoInput();
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({ placements: {} }));
+  try {
+    const result = await post("/api/claude/plan-proposal", { input });
+    assert.equal(result.status, 502);
+    assert.equal(result.body.code, "invalid_claude_schedule");
+    assert.equal(typeof result.body.reason, "string");
+    assert.equal(fetchStub.calls.length, 3);
+
+    const userContent = (call: (typeof fetchStub.calls)[number]) =>
+      (call.body.messages as Array<{ content: string }>)[0].content;
+    assert.doesNotMatch(userContent(fetchStub.calls[0]), /validationError/);
+    assert.match(userContent(fetchStub.calls[1]), /validationError/);
+    assert.match(userContent(fetchStub.calls[2]), /validationError/);
+    for (const call of fetchStub.calls) assert.equal(call.body.max_tokens, 10_000);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: returns a validated plan and repairs after one rejected attempt", async () => {
+  const input = demoInput();
+  const schedule = validSchedule(input);
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const firstTry = stubFetch(() => claudeReply(schedule));
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.generationAttempts, 1);
+      const plan = result.body.plan as { metrics: { scheduledMinutes: number } };
+      assert.equal(plan.metrics.scheduledMinutes, buildPlan(input).metrics.scheduledMinutes);
+      assert.equal(firstTry.calls.length, 1);
+    } finally {
+      firstTry.restore();
+    }
+
+    const secondTry = stubFetch((_call, index) =>
+      claudeReply(index === 0 ? { placements: {} } : schedule)
+    );
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 200);
+      assert.equal(result.body.generationAttempts, 2);
+      assert.equal(secondTry.calls.length, 2);
+    } finally {
+      secondTry.restore();
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});

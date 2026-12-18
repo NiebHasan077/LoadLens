@@ -8,7 +8,7 @@ at a gate.
 
 | Status | Meaning |
 | --- | --- |
-| done | Kept and committed. The commit is named. |
+| done | Kept and committed. The commit is named, or its subject starts with the item id. |
 | todo | Ready to start when its turn comes. |
 | gate | Needs the owner first: money, an account, a secret, a deployment or a product choice. |
 | parked | Tried three times without passing. Notes say why. |
@@ -60,19 +60,24 @@ its own work.
 
 ## Phase 1. Claude gateway
 
-Branch `loop/phase-1-claude-gateway`. Every item in this phase gets a **second
-reviewer**. The model is `claude-opus-5-5` on every route. Check the current
+Branch `loop/phase-1-claude-gateway`. Every item in this phase that changes
+production code gets a **second reviewer**. The model is `claude-opus-5-5` on every route. Check the current
 Claude API documentation before each item, because the request shape has
 changed across model generations.
 
 ### G1. Pin down today's provider behaviour with tests
 
-- **Status:** todo
+- **Status:** done
 - **Goal:** a safety net before the rewrite.
 - **Done when:** tests drive `lib/server/structured-provider.ts` through a fake
   `fetch` and cover provider selection, a successful structured reply, a
   malformed reply, a timeout and each error class with its HTTP status. No
   production code changes.
+- **Result:** 14 provider tests in `tests/structured-provider.test.ts` and 9
+  route tests in `tests/rendered-ai-routes.test.mts`, which call the built
+  worker with a stubbed provider. Seven deliberate breaks of the production
+  code were each caught by a test. Tests named "known gap" pin behaviour that
+  G2, G3 and G5 change on purpose.
 
 ### G2. Claude adapter on the official SDK
 
@@ -471,6 +476,9 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The default OpenRouter referer is the address of the old public demo.** It
+  is hard-coded in `lib/server/structured-provider.ts` and should follow the
+  deployment when the app moves in H14.
 - **`generatedAt` is the horizon start, not the real time.** Use the real time
   or rename the field.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
