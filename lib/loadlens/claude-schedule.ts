@@ -164,7 +164,11 @@ function hasExactKeys(value: Record<string, unknown>, expected: readonly string[
     actual.every((key, index) => key === sortedExpected[index]);
 }
 
-function boundedText(value: unknown, minimum: number, maximum: number) {
+function boundedText(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+): value is string {
   return typeof value === "string" &&
     value.trim().length >= minimum &&
     value.length <= maximum;
@@ -208,6 +212,7 @@ export function parseClaudeScheduleOutput(
   ) {
     throw new Error("Claude returned an unexpected schedule shape");
   }
+  const placements = value.placements;
 
   const requiredBlocks = context.tasks.flatMap((task) =>
     task.requiredBlocks.map((block) => ({
@@ -215,11 +220,11 @@ export function parseClaudeScheduleOutput(
       taskId: task.id,
     }))
   );
-  if (!hasExactKeys(value.placements, requiredBlocks.map((block) => block.id))) {
+  if (!hasExactKeys(placements, requiredBlocks.map((block) => block.id))) {
     throw new Error("Claude did not place every required block exactly once");
   }
   const blocks = requiredBlocks.map((requiredBlock) => {
-    const placement = value.placements[requiredBlock.id];
+    const placement = placements[requiredBlock.id];
     if (
       !isRecord(placement) ||
       !hasExactKeys(placement, ["startAt"]) ||

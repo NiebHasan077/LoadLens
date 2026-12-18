@@ -286,7 +286,11 @@ export function parseTaskDraftOutput(
   return { draft, explicitFields, missingFields };
 }
 
-function boundedText(value: unknown, minimum: number, maximum: number) {
+function boundedText(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+): value is string {
   return (
     typeof value === "string" &&
     value.trim().length >= minimum &&
@@ -386,6 +390,7 @@ export function parseExplanationFacts(value: unknown): ExplanationFacts {
   if (!isRecord(value) || !isRecord(value.metrics) || !Array.isArray(value.unscheduled)) {
     throw new Error("Invalid explanation facts");
   }
+  const rawMetrics = value.metrics;
   const states: FeasibilityState[] = ["feasible", "at-risk", "infeasible"];
   if (!states.includes(value.feasibility as FeasibilityState)) {
     throw new Error("Invalid feasibility state");
@@ -403,11 +408,13 @@ export function parseExplanationFacts(value: unknown): ExplanationFacts {
   ] as const;
   if (
     !metricKeys.every(
-      (key) => Number.isInteger(value.metrics[key]) && Number(value.metrics[key]) >= 0,
+      (key) => Number.isInteger(rawMetrics[key]) && Number(rawMetrics[key]) >= 0,
     )
   ) {
     throw new Error("Invalid explanation metrics");
   }
+  // Every metric key was just checked to be a non-negative integer.
+  const metrics = rawMetrics as ExplanationFacts["metrics"];
 
   const validIssues: PlanIssueCode[] = [
     "fixed-event-overlap",
@@ -454,21 +461,21 @@ export function parseExplanationFacts(value: unknown): ExplanationFacts {
     unscheduledTotals[record.priority] += record.remainingMinutes;
   });
   if (
-    unscheduledTotals.must !== value.metrics.unscheduledMustMinutes ||
-    unscheduledTotals.should !== value.metrics.unscheduledShouldMinutes ||
-    unscheduledTotals.could !== value.metrics.unscheduledCouldMinutes
+    unscheduledTotals.must !== metrics.unscheduledMustMinutes ||
+    unscheduledTotals.should !== metrics.unscheduledShouldMinutes ||
+    unscheduledTotals.could !== metrics.unscheduledCouldMinutes
   ) {
     throw new Error("Unscheduled totals do not match the supplied work facts");
   }
 
   const issueCodes = new Set(value.issueCodes as PlanIssueCode[]);
   const hasError =
-    value.metrics.unscheduledMustMinutes > 0 ||
+    metrics.unscheduledMustMinutes > 0 ||
     issueCodes.has("fixed-event-overlap");
   const hasWarning =
-    value.metrics.unscheduledShouldMinutes > 0 ||
-    value.metrics.reserveConsumedMinutes > 0 ||
-    value.metrics.softPreferenceViolations > 0;
+    metrics.unscheduledShouldMinutes > 0 ||
+    metrics.reserveConsumedMinutes > 0 ||
+    metrics.softPreferenceViolations > 0;
   const expectedState: FeasibilityState = hasError
     ? "infeasible"
     : hasWarning

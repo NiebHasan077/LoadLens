@@ -10,6 +10,7 @@ import {
   resolveCoachConversationTarget,
   reduceCoachSession,
 } from "../lib/loadlens/coach-session.ts";
+import type { CoachSessionMessage } from "../lib/loadlens/coach-session.ts";
 import type { ValidatedCoachAction } from "../lib/loadlens/coach-actions.ts";
 
 test("keeps separate nonpersistent Weekly and Course Coach sessions", () => {
@@ -87,10 +88,17 @@ test("resolves one safe conversational pronoun target from recent messages", () 
     { id: "volunteer-sat", kind: "fixed-event" as const, title: "Community volunteering", editable: true },
     { id: "data-structures", kind: "fixed-event" as const, title: "Data Structures", editable: false },
   ];
+  // Typed as full session messages, which is what the app passes in.
+  const oneItemNamed: CoachSessionMessage[] = [
+    { id: "student-1", role: "student", responseType: null, text: "Move Community volunteering." },
+  ];
+  const twoItemsNamed: CoachSessionMessage[] = [
+    { id: "student-1", role: "student", responseType: null, text: "Compare Community volunteering and Data Structures." },
+  ];
   assert.deepEqual(resolveCoachConversationTarget(
     null,
     "Move it to Sunday at 11 AM.",
-    [{ id: "student-1", role: "student", responseType: null, text: "Move Community volunteering." }],
+    oneItemNamed,
     items,
   ), {
     id: "volunteer-sat",
@@ -100,9 +108,7 @@ test("resolves one safe conversational pronoun target from recent messages", () 
   assert.equal(resolveCoachConversationTarget(
     null,
     "Move it later.",
-    [
-      { id: "student-1", role: "student", responseType: null, text: "Compare Community volunteering and Data Structures." },
-    ],
+    twoItemsNamed,
     items,
   ), null);
 });
@@ -147,7 +153,9 @@ test("stores draft, selection, pending proposal, request state, and undo only in
   assert.equal(applied.selectedTarget?.name, "Groceries");
   assert.equal(applied.draft, "Move it later");
   assert.equal(applied.requestState, "loading");
-  assert.equal(applied.pendingProposal?.targetName, "Groceries");
+  const pending = applied.pendingProposal;
+  assert.ok(pending && "targetName" in pending, "expected the fixture proposal to be stored");
+  assert.equal(pending.targetName, "Groceries");
   assert.equal(applied.undoOpportunity?.id, "fixture-undo");
 
   const fresh = createCoachSessions().weekly;
