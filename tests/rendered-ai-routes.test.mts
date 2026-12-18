@@ -13,6 +13,7 @@ import {
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
+import { collectGarbage } from "./helpers/gc.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
 // first. The model provider is replaced by a stub, and no request leaves the
@@ -479,7 +480,7 @@ function coachRequest() {
   };
 }
 
-test("cancel: aborting the request to a route stops its model call", async () => {
+test("cancel: aborting the request to a route stops its model call, even after a garbage collection", async () => {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
   const requests: Array<[string, unknown]> = [
@@ -509,6 +510,11 @@ test("cancel: aborting the request to a route stops its model call", async () =>
         assert.equal(fetchStub.calls.length, 1, path);
         assert.equal(fetchStub.calls[0].signal?.aborted, false, path);
 
+        // A garbage collection while the model works must not cut the link
+        // between the browser's request and the model call (H15).
+        collectGarbage();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        collectGarbage();
         controller.abort();
         const response = await pending;
         assert.equal(response.status, 499, path);

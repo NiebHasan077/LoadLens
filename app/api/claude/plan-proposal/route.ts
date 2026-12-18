@@ -14,6 +14,7 @@ import {
   ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/ai-gateway";
+import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 import {
   buildClaudeSchedulePayload,
@@ -188,10 +189,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    // All attempts share the route's one time budget.
+    // All attempts share the route's one time budget and one cancel signal.
+    const signal = incomingRequestSignal(request);
     const generated = await generateValidatedSchedule({
       budgetMs: AI_REQUEST_BUDGET_MS.schedule,
-      signal: request.signal,
+      signal,
       callModel: ({ attempt, timeoutMs, repair }) =>
         callClaudeStructured({
           route: "schedule",
@@ -206,7 +208,7 @@ export async function POST(request: Request) {
           openRouterMaxTokens: 10_000,
           attempt,
           timeoutMs,
-          signal: request.signal,
+          signal,
         }),
       validate: (output) => validateClaudeSchedule(input, output, context),
     });

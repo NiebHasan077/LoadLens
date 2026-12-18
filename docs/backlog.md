@@ -307,11 +307,52 @@ deployment before this phase is done.
   with an in-memory SQLite database standing in for D1
   (`tests/helpers/fake-d1.ts`), which later storage items can reuse.
 
+### H15. Cancellation survives the framework's copy of the request
+
+- **Status:** done. **Second reviewer**, together with H5, H7 and H8.
+  Found in H6.
+- **Done when:** the routes take the cancel signal from the request the worker
+  received, not from the copy vinext hands them. A rendered test forces a
+  garbage collection between the start of the model call and the abort, and
+  sees the model call stop on each of the three AI routes. Unit tests cover
+  the helper inside and outside the worker's context, with overlapping
+  requests, and after a garbage collection.
+- **Why:** in Node 22 (undici 6.29.1), a copy made with `Request.clone()`
+  stops following the original's abort signal after a garbage collection.
+  vinext copies each request that way before a route sees it, so a cancelled
+  request stopped its model call only when no collection happened in between.
+  The H3 rendered test passed on earlier runs and failed twice in a row while
+  H6 was being verified. On Cloudflare the runtime is not Node, but the same
+  path runs in the tests and in `pnpm dev`.
+- **Result:** the worker keeps the request it received in an
+  `AsyncLocalStorage` (`lib/server/request-signal.ts`), and the three AI
+  routes read the cancel signal from it. It keeps the request itself, not
+  only its signal, because Node also lets that signal stop following the
+  caller once the request is collected. The rendered cancel test forces two
+  garbage collections before it aborts. It failed on every run before the
+  fix and passed on five runs after it. Two deliberate breaks were caught:
+  keeping only the signal, and one route reading its own copy.
+
 ### H6. Scheduler runs once per request
 
 - **Status:** todo
 - **Done when:** the schedule route computes the baseline plan once and passes
   it down. A test counts the runs. This also lowers CPU time on Cloudflare.
+
+### H16. Tests can never reach a real AI provider
+
+- **Status:** todo. Found in H15.
+- **Done when:** tests stub the provider through one `fetch` that the test
+  harness installs before any server code loads, and a call with no stub
+  active fails the test without leaving the machine. The rendered cancel
+  test passes when run alone with `--test-name-pattern`, and a test shows a
+  call with no stub active is refused.
+- **Why:** vinext wraps the global `fetch` the first time it handles a
+  request, around the `fetch` that existed when the worker loaded. A
+  rendered test that loads the worker before it installs its stub therefore
+  talks to the real network. Run alone, the cancel test sent the demo week
+  with a made-up key to the Claude API, which answered 401. The G10 dry run
+  hit the same trap. No real key was involved either time.
 
 ### H7. Daily AI quota per owner
 
@@ -352,6 +393,10 @@ deployment before this phase is done.
   locally. It contains no account id, token or secret. Nothing is deployed.
   The config is checked against the Cloudflare docs for whatever setting makes
   `request.signal` abort when the browser disconnects, which H3 relies on.
+  Found in H15 (Cloudflare changelog, November 2026): a compatibility date of
+  `2026-11-17` or later turns it on, and older dates need the
+  `enable_request_signal` flag. The generated config uses `2026-05-15`.
+  `nodejs_compat`, which `AsyncLocalStorage` needs, is already set.
 
 ### H13. Secret scan in CI
 

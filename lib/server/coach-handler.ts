@@ -18,6 +18,7 @@ import {
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
 import { selectedAiProvider } from "./ai-provider.ts";
+import { incomingRequestSignal } from "./request-signal.ts";
 import {
   CLAUDE_ROUTE_SETTINGS,
   DEFAULT_CLAUDE_MODEL,
@@ -165,7 +166,7 @@ export async function handleCoachRequest(
       model: config.model,
       effort: config.effort,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
-      signal: request.signal,
+      signal: incomingRequestSignal(request),
     });
     const output = parseCoachStructuredModelOutput(rawOutput);
     const result = buildCoachResponse(parsedRequest, context, output, {
