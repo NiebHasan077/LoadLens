@@ -39,12 +39,13 @@ function workerEnv(database: FakeD1 | null = createFakeD1()) {
 async function post(
   path: string,
   body: unknown,
-  options: { cookie?: string; database?: FakeD1 | null } = {},
+  options: { cookie?: string; database?: FakeD1 | null; address?: string } = {},
 ) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
   const headers = new Headers({ "content-type": "application/json" });
   if (options.cookie) headers.set("cookie", options.cookie);
+  if (options.address) headers.set("cf-connecting-ip", options.address);
   const response: Response = await worker.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
@@ -879,6 +880,28 @@ function storedRequests(database: FakeD1, ownerId: string) {
   return row?.requests ?? 0;
 }
 
+function storedRateCount(database: FakeD1, address: string) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_rate'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite
+    .prepare("SELECT requests FROM ai_rate WHERE address = ?")
+    .get(address) as { requests: number } | undefined;
+  return row?.requests ?? 0;
+}
+
+/**
+ * The rate limit counts per calendar minute in UTC, so a test that sends a
+ * burst waits out the last seconds of a minute rather than straddle two.
+ */
+async function startAwayFromMinuteBoundary() {
+  const intoMinute = Date.now() % 60_000;
+  if (intoMinute > 55_000) {
+    await new Promise((resolve) => setTimeout(resolve, 60_000 - intoMinute + 50));
+  }
+}
+
 /** One valid request to each AI route, with a stub answer that route accepts. */
 function aiRouteCalls(): Array<[string, unknown, () => Response]> {
   const input = demoInput();
@@ -1016,8 +1039,82 @@ test("daily allowance: with no provider key nothing is counted, and the route sa
       assert.equal(result.body.code, "claude_unavailable");
     }
     assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+    assert.equal(storedRateCount(database, "unknown"), 0);
   } finally {
     restoreEnvironment();
   }
 });
 
+test("rate limit: each AI route refuses a burst from one address without calling the model, and another address still gets through", async () => {
+  await startAwayFromMinuteBoundary();
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "1" });
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const first = await post(path, body, { cookie: OWNER_COOKIE, database, address: "203.0.113.7" });
+        assert.equal(first.status, 200, path);
+
+        // A new browser on the same address is refused too: the limit follows the address.
+        const burst = await post(path, body, { database, address: "203.0.113.7" });
+        assert.equal(burst.status, 429, path);
+        assert.equal(burst.body.type, "error", path);
+        assert.equal(burst.body.code, "rate_limited", path);
+        assert.match(String(burst.body.message), /local planner still works/, path);
+        const retryAfter = Number(burst.headers.get("retry-after"));
+        assert.ok(retryAfter >= 1 && retryAfter <= 60, `${path}: retry-after ${retryAfter}`);
+        assert.equal(fetchStub.calls.length, 1, path);
+
+        const elsewhere = await post(path, body, { cookie: OWNER_COOKIE, database, address: "198.51.100.20" });
+        assert.equal(elsewhere.status, 200, path);
+        assert.equal(fetchStub.calls.length, 2, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("rate limit: a request refused for its rate does not use the browser's daily allowance", async () => {
+  await startAwayFromMinuteBoundary();
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "1" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    for (let request = 1; request <= 3; request += 1) {
+      await post("/api/claude/task-draft", taskDraftRequest, {
+        cookie: OWNER_COOKIE,
+        database,
+        address: "2001:db8:aa:1::7",
+      });
+    }
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 1);
+    assert.equal(storedRateCount(database, "2001:db8:aa:1::/64"), 1);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("rate limit: a request refused for bad input is not counted", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "1" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const invalid = await post("/api/claude/task-draft", { ...taskDraftRequest, text: "" }, {
+      database,
+      address: "203.0.113.7",
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(storedRateCount(database, "203.0.113.7"), 0);
+    const valid = await post("/api/claude/task-draft", taskDraftRequest, { database, address: "203.0.113.7" });
+    assert.equal(valid.status, 200);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});

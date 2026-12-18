@@ -46,8 +46,8 @@ type CoachEnvironment = Record<string, string | undefined>;
 type CoachHandlerDependencies = {
   callClaude: CoachClaudeCall;
   env: CoachEnvironment;
-  /** Counts the request against the daily AI allowance; a response means refused. */
-  spendAiRequest: () => Promise<Response | null>;
+  /** Checks the AI request limits (see ai-admission.ts); a response means refused. */
+  admitAiRequest: () => Promise<Response | null>;
   createId?: (prefix: string) => string;
   warn?: (message: string, details: Record<string, unknown>) => void;
 };
@@ -158,7 +158,7 @@ export async function handleCoachRequest(
     );
   }
 
-  const refusal = await dependencies.spendAiRequest();
+  const refusal = await dependencies.admitAiRequest();
   if (refusal) return refusal;
 
   try {

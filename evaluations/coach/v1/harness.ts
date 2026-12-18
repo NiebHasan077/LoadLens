@@ -254,9 +254,9 @@ async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
     // Fixture mode calls no model. An empty environment means the handler
     // resolves the same defaults the app ships with.
     env: {},
-    // The daily AI allowance is the app's guard on spending, not part of what
+    // The AI request limits are the app's guard on spending, not part of what
     // the evaluation measures.
-    spendAiRequest: async () => null,
+    admitAiRequest: async () => null,
     createId: (prefix) => `${prefix}-${testCase.id}`,
     warn: () => {},
   });

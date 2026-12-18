@@ -119,6 +119,15 @@ its first model call and refuses with status 429 once the day's allowance is
 used. When the allowance cannot be checked, the route refuses rather than let
 the request through uncounted. The local planner never needs it.
 
+Before the allowance, each AI request also counts against a rate limit per
+client address and UTC minute, kept in D1 (`ai_rate`, one row per address, 10
+requests by default, set with `AI_REQUESTS_PER_MINUTE_PER_ADDRESS`). The
+address is Cloudflare's `CF-Connecting-IP`, and an IPv6 client counts by its
+/64 network. A burst past the limit gets status 429 for the rest of the minute
+and does not use up the browser's allowance. Both checks run through
+`admitAiRequest` (`lib/server/ai-admission.ts`), count nothing when no AI
+provider is configured, and fail closed the same way.
+
 ### Source adapters
 
 Each adapter returns normalized imported items and source metadata. Planned adapters are:
@@ -159,6 +168,7 @@ sync remain post-MVP work.
 
 - AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
 - Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
+- Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.

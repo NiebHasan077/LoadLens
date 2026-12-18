@@ -71,9 +71,10 @@ the same checks from `.github/workflows/ci.yml`.
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
   fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
   Check the current API documentation before changing provider code.
-- Every AI route counts its request with `spendDailyAiRequest`
-  (`lib/server/ai-allowance.ts`) just before its first model call, after input
-  checks, and answers with the refusal it returns.
+- Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
+  before its first model call, after input checks, and answers with the
+  refusal it returns. It applies the rate limit per address and the daily
+  allowance per browser.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

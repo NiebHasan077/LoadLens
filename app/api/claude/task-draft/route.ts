@@ -4,7 +4,6 @@ import {
   type TaskDraftContext,
 } from "@/lib/loadlens/claude-contracts";
 import {
-  aiProviderConfigured,
   callClaudeStructured,
   ClaudeCancelledError,
   ClaudeRefusalError,
@@ -12,7 +11,7 @@ import {
   ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/ai-gateway";
-import { spendDailyAiRequest } from "@/lib/server/ai-allowance";
+import { admitAiRequest } from "@/lib/server/ai-admission";
 import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 
@@ -78,9 +77,7 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
     return json({ code: "invalid_input", message: "Planning context is invalid." }, 400);
   }
 
-  // Without a configured provider the model call answers "not configured",
-  // so nothing is counted.
-  const refusal = aiProviderConfigured() ? await spendDailyAiRequest(ownerId) : null;
+  const refusal = await admitAiRequest(request, ownerId);
   if (refusal) return refusal;
 
   try {

@@ -20,3 +20,11 @@ export const aiUsage = sqliteTable(
   (table) => [primaryKey({ columns: [table.ownerId, table.day] })],
 );
 
+// AI requests per client address in the current UTC minute (YYYY-MM-DDTHH:MM),
+// for the rate limit in lib/server/ai-rate-limit.ts. One row per address.
+export const aiRate = sqliteTable("ai_rate", {
+  address: text("address").primaryKey().notNull(),
+  windowStart: text("window_start").notNull(),
+  requests: integer("requests").notNull(),
+});
+

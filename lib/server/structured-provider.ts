@@ -42,8 +42,8 @@ const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
 
 /**
- * Whether the selected provider has a usable key. Routes ask before they
- * count a request against the daily AI allowance: without a provider the
+ * Whether the selected provider has a usable key. admitAiRequest asks before
+ * it counts a request against the AI request limits: without a provider the
  * model call answers "not configured" and costs nothing, so it is not counted.
  */
 export function aiProviderConfigured(

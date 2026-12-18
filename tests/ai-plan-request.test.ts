@@ -124,6 +124,11 @@ test("past the daily AI allowance the plan view shows the server's message", () 
   assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "daily_ai_limit")), message);
 });
 
+test("when the rate limit refuses the request the plan view shows the server's message", () => {
+  const message = "Too many AI requests came from this network just now.";
+  assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "rate_limited")), message);
+});
+
 test("any other failure of an AI plan request shows the usual message", () => {
   for (const error of [
     new AiPlanRequestError("The AI provider is temporarily unavailable.", "claude_unavailable"),

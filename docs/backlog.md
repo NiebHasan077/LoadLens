@@ -391,9 +391,31 @@ deployment before this phase is done.
 
 ### H8. Rate limit per address
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer**, together with H5, H15 and H7.
 - **Done when:** the AI routes refuse a burst from one address with a 429. The
   method works on Cloudflare Workers Free. Tests cover the limit and recovery.
+- **Result:** `lib/server/ai-rate-limit.ts` counts AI requests per client
+  address and UTC minute in the `ai_rate` table, one row per address, in one
+  statement that stops at the limit and starts again in a later minute. The
+  address comes from `CF-Connecting-IP`; an IPv6 client counts by its /64
+  network, and requests without a usable address share one count. Past the
+  limit the routes answer 429 `rate_limited` with `Retry-After` and call no
+  model. The limit is `AI_REQUESTS_PER_MINUTE_PER_ADDRESS`, 10 by default (a
+  choice for the owner to confirm: people behind one campus or office address
+  share it). The three routes now call `admitAiRequest`
+  (`lib/server/ai-admission.ts`), which checks the rate before the daily
+  allowance, so a refused burst does not use up a browser's allowance, and
+  counts nothing when no provider is configured. Both limits share their
+  storage code in `lib/server/ai-limits.ts` and fail closed. The plan view
+  shows the server's message for this refusal, as it does at the daily limit.
+  Cloudflare's Rate Limiting binding was not used: its docs do not say whether
+  it works on Workers Free, and two public reports from October and November
+  2026 say it never refuses there. The table is in `db/schema.ts` with a
+  generated migration, and is also created on first use until H11. Six
+  deliberate breaks were caught: no limit within the minute, any other minute
+  resetting the count, IPv6 counted per full address, a storage error letting
+  the request through, the allowance checked before the rate, and the Coach
+  route skipping the check.
 
 ### H17. A daily AI budget for the whole app
 
@@ -424,8 +446,9 @@ deployment before this phase is done.
 
 - **Status:** todo. **Second reviewer.**
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
-  request, and a missing table gives a clear server log line. Since H7 the
-  same goes for `ai_usage` in `lib/server/ai-allowance.ts`.
+  request, and a missing table gives a clear server log line. Since H7 and H8
+  the same goes for `ai_usage` and `ai_rate`, which `countRequest` in
+  `lib/server/ai-limits.ts` creates on each AI request.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 
@@ -678,6 +701,11 @@ expect more gates.
 - **Done when:** a student can keep a plan across browsers.
 
 ## Findings not yet scheduled
+
+- **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
+  and day, and `ai_rate` keeps a row per address ever seen. The rows are
+  small, so this is far from the D1 limits, but a cleanup belongs with the
+  deployment work. Found in H8.
 
 - **The SDK adds about 290 KB to the compressed worker.** Server code went
   from 356 KB to 646 KB gzipped. Check it against the Workers Free size and

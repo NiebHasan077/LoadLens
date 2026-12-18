@@ -38,13 +38,16 @@ export class AiPlanRequestError extends Error {
   }
 }
 
+/** Refusals whose server message says when AI comes back. */
+const LIMIT_CODES = new Set(["daily_ai_limit", "rate_limited"]);
+
 /**
- * What the plan view says after an AI plan request fails. Past the daily AI
- * allowance, trying again would not help, so the server's own message, which
- * says when AI comes back, is shown instead of the usual one.
+ * What the plan view says after an AI plan request fails. When an AI request
+ * limit refused it, trying again at once would not help, so the server's own
+ * message, which says when AI comes back, is shown instead of the usual one.
  */
 export function aiPlanFailureMessage(error: unknown): string {
-  return error instanceof AiPlanRequestError && error.code === "daily_ai_limit"
+  return error instanceof AiPlanRequestError && error.code !== null && LIMIT_CODES.has(error.code)
     ? error.message
     : AI_PLAN_FAILED_MESSAGE;
 }
