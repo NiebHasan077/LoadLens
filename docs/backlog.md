@@ -253,12 +253,22 @@ deployment before this phase is done.
 
 ### H2. One time budget per request
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** each AI request has one total time budget, and each attempt's
   timeout comes from what is left. The browser timeout is never shorter than
   the server's worst case. A test shows the worst-case duration. Each route
   sets `primaryTimeoutMs`, so a primary that times out leaves room for the
   fallback from G7.
+- **Result:** `lib/loadlens/ai-time-budgets.ts` holds one budget per route:
+  30 seconds for the Coach and the task draft, 120 seconds for a schedule.
+  The browser waits 5 seconds longer than each. The schedule route's attempt
+  loop moved to `lib/server/schedule-attempts.ts`, where each attempt gets
+  what is left and a repair attempt needs at least 10 seconds. Before, three
+  attempts of 120 seconds each could run for 6 minutes behind a browser that
+  gave up after 90 seconds. One change from the wording above: the gateway
+  sets the primary's limit itself, at two thirds of the budget whenever a
+  fallback is configured, so no route can forget it. The budgets are first
+  values. Revisit them with the live latency from G10.
 
 ### H3. Cancelled requests stop
 

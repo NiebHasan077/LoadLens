@@ -1,3 +1,4 @@
+import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
 import { ClaudeServiceError } from "./ai-errors.ts";
 import {
   type AiProvider,
@@ -33,7 +34,10 @@ export {
 
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
-const REQUEST_TIMEOUT_MS = 120_000;
+
+// With a fallback configured, the primary provider may use this share of the
+// time budget. The rest is kept for the fallback.
+const PRIMARY_SHARE_WITH_FALLBACK = 2 / 3;
 
 // With less than this left of the caller's time budget, a fallback call
 // could not finish, so it is not started.
@@ -54,11 +58,16 @@ export type ClaudeStructuredCallOptions = {
   model?: string;
   /** An effort for the primary provider. The fallback always uses its own. */
   effort?: ClaudeEffort;
-  /** The time budget for the whole call, fallback included. */
+  /**
+   * The time budget for the whole call, fallback included. Defaults to the
+   * route's whole budget. A route that calls more than once passes what is
+   * left of it.
+   */
   timeoutMs?: number;
   /**
-   * A shorter limit for the primary provider alone, so that a timeout leaves
-   * part of the budget for the fallback. Defaults to the whole budget.
+   * The primary provider's own limit when a fallback is configured, so that a
+   * timeout leaves part of the budget for the fallback. Defaults to two
+   * thirds of the budget. Without a fallback the primary keeps all of it.
    */
   primaryTimeoutMs?: number;
   /** The caller's own attempt number, for the usage log. Starts at 1. */
@@ -173,15 +182,21 @@ function isFallbackTrigger(error: unknown) {
 export async function callClaudeStructured(
   call: ClaudeStructuredCallOptions,
 ): Promise<unknown> {
-  const timeoutMs = call.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const timeoutMs = call.timeoutMs ?? AI_REQUEST_BUDGET_MS[call.route];
   const primary = resolveAiProvider(process.env);
   const fallback = resolveFallbackProvider(process.env, primary.provider);
+  const primaryTimeoutMs = fallback
+    ? Math.min(
+        call.primaryTimeoutMs ?? Math.floor(timeoutMs * PRIMARY_SHARE_WITH_FALLBACK),
+        timeoutMs,
+      )
+    : timeoutMs;
   const startedAt = Date.now();
   try {
     return await callProvider(
       primary,
       call,
-      Math.min(call.primaryTimeoutMs ?? timeoutMs, timeoutMs),
+      primaryTimeoutMs,
       { model: call.model, effort: call.effort },
     );
   } catch (primaryError) {

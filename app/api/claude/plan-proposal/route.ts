@@ -3,6 +3,7 @@ import {
   buildClaudeScheduleSchema,
   validateClaudeSchedule,
 } from "@/lib/loadlens/claude-schedule";
+import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
 import { buildPlan } from "@/lib/loadlens/scheduler";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
@@ -12,6 +13,7 @@ import {
   ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/ai-gateway";
+import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 import {
   buildClaudeSchedulePayload,
   buildClaudeScheduleSystemPrompt,
@@ -185,44 +187,32 @@ export async function POST(request: Request) {
   }
 
   try {
-    let repair:
-      | { validationError: string; rejectedCandidate: unknown }
-      | undefined;
-    let finalValidationError = "Unknown validation failure";
-
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const output = await callClaudeStructured({
-        route: "schedule",
-        system: buildClaudeScheduleSystemPrompt(promptIteration),
-        payload: buildClaudeSchedulePayload(
-          context,
-          promptIteration,
-          alternativeRequest,
-          repair,
-        ),
-        schema: buildClaudeScheduleSchema(context),
-        openRouterMaxTokens: 10_000,
-        attempt,
-      });
-      try {
-        const validated = validateClaudeSchedule(input, output, context);
-        return json({
-          ...validated,
-          alternativeRequest,
-          generationAttempts: attempt,
-          promptIteration,
-        });
-      } catch (error) {
-        finalValidationError =
-          error instanceof Error ? error.message : "Unknown validation failure";
-        repair = {
-          validationError: finalValidationError,
-          rejectedCandidate: output,
-        };
-      }
-    }
-
-    throw new Error(finalValidationError);
+    // All attempts share the route's one time budget.
+    const generated = await generateValidatedSchedule({
+      budgetMs: AI_REQUEST_BUDGET_MS.schedule,
+      callModel: ({ attempt, timeoutMs, repair }) =>
+        callClaudeStructured({
+          route: "schedule",
+          system: buildClaudeScheduleSystemPrompt(promptIteration),
+          payload: buildClaudeSchedulePayload(
+            context,
+            promptIteration,
+            alternativeRequest,
+            repair,
+          ),
+          schema: buildClaudeScheduleSchema(context),
+          openRouterMaxTokens: 10_000,
+          attempt,
+          timeoutMs,
+        }),
+      validate: (output) => validateClaudeSchedule(input, output, context),
+    });
+    return json({
+      ...generated.value,
+      alternativeRequest,
+      generationAttempts: generated.attempts,
+      promptIteration,
+    });
   } catch (error) {
     if (error instanceof ClaudeUnavailableError) {
       return json(

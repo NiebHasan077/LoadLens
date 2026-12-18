@@ -478,6 +478,48 @@ function coachRequest() {
   };
 }
 
+test("time budget: schedule attempts share one budget", async () => {
+  // The first attempt takes a little over a second and fails validation. The
+  // SDK reports each request's own time limit in whole seconds, so the repair
+  // attempts must be given less than the route's full 120 seconds.
+  const input = demoInput();
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(async (_call, index) => {
+    if (index === 0) await new Promise((resolve) => setTimeout(resolve, 1_100));
+    return claudeReply({ placements: {} });
+  });
+  try {
+    const result = await post("/api/claude/plan-proposal", { input });
+    assert.equal(result.status, 502);
+    const limits = fetchStub.calls.map((call) =>
+      Number(call.headers.get("x-stainless-timeout"))
+    );
+    assert.equal(limits.length, 3);
+    assert.equal(limits[0], 120);
+    assert.ok(limits[1] <= 118, `second attempt was given ${limits[1]} s`);
+    assert.ok(limits[2] <= limits[1], `third attempt was given ${limits[2]} s`);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("time budget: the Coach and the task draft each send their own budget", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  try {
+    await post("/api/claude/coach", coachRequest());
+    await post("/api/claude/task-draft", taskDraftRequest);
+    assert.deepEqual(
+      fetchStub.calls.map((call) => call.headers.get("x-stainless-timeout")),
+      ["30", "30"],
+    );
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("coach: answers 503 and calls no model unless the selected provider has a key", async () => {
   const environments = [
     {},

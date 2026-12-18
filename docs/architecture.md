@@ -105,7 +105,9 @@ Answer, Clarification, Change Proposal, or Limitation branch. Error is always
 server-generated. This provider accommodation does not relax local exact-key,
 enum, range, permission, or one-target validation.
 
-All routes use schema-constrained output, a bounded timeout,
+All routes use schema-constrained output, one time budget per request
+(30 seconds for the Coach and the task draft, 120 seconds for a schedule, with
+every attempt and the fallback given only what is left),
 `Cache-Control: no-store`, server-side environment variables, and a manual or
 deterministic fallback when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.

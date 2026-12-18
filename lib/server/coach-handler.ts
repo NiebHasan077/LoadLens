@@ -11,6 +11,7 @@ import {
   COACH_MAX_REQUEST_CHARACTERS,
   parseCoachRequest,
 } from "../loadlens/coach-request.ts";
+import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
 import { buildCoachResponse } from "../loadlens/coach-response.ts";
 import {
   buildCoachPayload,
@@ -33,7 +34,7 @@ export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;
 export const COACH_DEFAULT_EFFORT: ClaudeEffort = OPENROUTER_COACH_DEFAULT_EFFORT;
 // OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
 export const COACH_MAX_OUTPUT_TOKENS = 400;
-export const COACH_REQUEST_TIMEOUT_MS = 30_000;
+export const COACH_REQUEST_TIMEOUT_MS = AI_REQUEST_BUDGET_MS.coach;
 
 export type CoachClaudeCall = (
   options: ClaudeStructuredCallOptions,

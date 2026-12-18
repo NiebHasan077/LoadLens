@@ -78,6 +78,7 @@ import {
   createAiPlanRequester,
   type AiPlanResponse,
 } from "@/lib/loadlens/ai-plan-request";
+import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 
 type CalendarEditTarget =
   | { kind: "event"; event: FixedEvent }
@@ -93,14 +94,13 @@ const AI_PLAN_FAILED_MESSAGE =
   "The AI service could not complete this request. LoadLens is showing the validated local plan. Choose Plan with AI to try again.";
 
 const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
-  // Routed full-week generation can take about a minute. Keep this below the
-  // server's 120-second provider ceiling while allowing a normal response to
-  // reach deterministic validation and the UI.
+  // The browser waits a little longer than the server's whole time budget
+  // for this route, so it never gives up on a request the server still runs.
   const response = await fetchWithTimeout("/api/claude/plan-proposal", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-  }, 90_000);
+  }, browserWaitMs("schedule"));
   const result = await response.json() as AiPlanResponse & { message?: string };
   if (!response.ok) throw new Error(result.message ?? "Claude could not prepare a schedule.");
   return result;
@@ -811,11 +811,11 @@ function TaskComposer({
     setParseState("loading");
     setParseMessage("");
     try {
-      const response = await fetch("/api/claude/task-draft", {
+      const response = await fetchWithTimeout("/api/claude/task-draft", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: studentText, context }),
-      });
+      }, browserWaitMs("taskDraft"));
       const result = (await response.json()) as ParsedTaskDraft & { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The AI service could not parse this task.");
       setEditable(editableFromClaude(result.draft));
@@ -829,9 +829,11 @@ function TaskComposer({
     } catch (error) {
       setParseState("error");
       setParseMessage(
-        error instanceof Error
-          ? error.message
-          : "The AI service is unavailable. Use the manual fields below.",
+        error instanceof Error && error.name === "AbortError"
+          ? "The AI service took too long to answer. Use the manual fields below."
+          : error instanceof Error
+            ? error.message
+            : "The AI service is unavailable. Use the manual fields below.",
       );
     }
   }
@@ -1531,7 +1533,7 @@ export function LoadLensApp() {
             : null,
           state,
         }),
-      }, 20_000);
+      }, browserWaitMs("coach"));
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||
