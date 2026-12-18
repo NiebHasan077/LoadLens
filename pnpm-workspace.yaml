@@ -1,0 +1,12 @@
+# pnpm 11 refuses to run a dependency's install script until the project
+# approves or denies it, and every `pnpm run` fails until all are decided.
+#
+# These four packages ship prebuilt platform binaries as optional
+# dependencies. The build, tests, linter and dev server all work without
+# their install scripts, so none of them is allowed to run.
+# Set one to `true` only if a platform turns out to need it.
+allowBuilds:
+  esbuild: false
+  sharp: false
+  unrs-resolver: false
+  workerd: false
