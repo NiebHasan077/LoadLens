@@ -1,0 +1,61 @@
+# Runs the project's free checks on every push to main or a loop branch,
+# and on every pull request. It needs no secrets and makes no model calls.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "loop/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Corepack reads the pnpm version from "packageManager" in package.json.
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # These tests load the built worker, so they run after the build.
+      - name: Rendered page tests
+        run: pnpm test:rendered
+
+      # Fixture mode replays recorded cases. It never calls a model.
+      - name: Coach fixture evaluation
+        run: pnpm eval:coach
