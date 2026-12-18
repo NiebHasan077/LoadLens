@@ -335,9 +335,16 @@ deployment before this phase is done.
 
 ### H6. Scheduler runs once per request
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the schedule route computes the baseline plan once and passes
   it down. A test counts the runs. This also lowers CPU time on Cloudflare.
+- **Result:** `prepareClaudeSchedule` in `lib/loadlens/claude-schedule.ts` runs
+  the scheduler once and hands its baseline plan to the planning context and
+  to every validation. A schedule request ran the scheduler up to 5 times
+  before, twice up front and once more for each attempt, and runs it once
+  now.
+  `validateClaudeSchedule` on its own went from 2 runs to 1.
+  `schedulerRunCount()` in `lib/loadlens/scheduler.ts` lets tests count runs.
 
 ### H16. Tests can never reach a real AI provider
 
@@ -696,3 +703,7 @@ expect more gates.
   components' source to see that each AI request uses the shared waiting
   time, and one runs the attempt loop on a fake clock. T9's browser flows
   should cover the waiting time for real.
+- **Free slots are rebuilt for every validation.** `buildFreeSlots` in
+  `lib/loadlens/claude-schedule.ts` runs once for the planning context and
+  once per model attempt. Found in H6. A prepared schedule request could
+  compute them once, which lowers CPU time on Cloudflare further.

@@ -1,10 +1,8 @@
 import {
-  buildClaudePlanningContext,
   buildClaudeScheduleSchema,
-  validateClaudeSchedule,
+  prepareClaudeSchedule,
 } from "@/lib/loadlens/claude-schedule";
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
-import { buildPlan } from "@/lib/loadlens/scheduler";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
   callClaudeStructured,
@@ -169,24 +167,24 @@ export async function POST(request: Request) {
     return json({ code: "invalid_input", message: "Scheduling input is invalid." }, 400);
   }
 
-  let context;
+  // The scheduler runs once here. The context and every validation below reuse
+  // its baseline plan.
+  let prepared;
   try {
-    const baseline = buildPlan(input);
-    if (baseline.feasibility === "infeasible") {
-      return json(
-        {
-          code: "infeasible_input",
-          message: "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
-        },
-        422,
-      );
-    }
-    context = buildClaudePlanningContext(input, {
-      previousPlanBlocks,
-    });
+    prepared = prepareClaudeSchedule(input, { previousPlanBlocks });
   } catch {
     return json({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
   }
+  if (!prepared.feasible) {
+    return json(
+      {
+        code: "infeasible_input",
+        message: "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
+      },
+      422,
+    );
+  }
+  const { context } = prepared;
 
   try {
     // All attempts share the route's one time budget and one cancel signal.
@@ -210,7 +208,7 @@ export async function POST(request: Request) {
           timeoutMs,
           signal,
         }),
-      validate: (output) => validateClaudeSchedule(input, output, context),
+      validate: prepared.validate,
     });
     return json({
       ...generated.value,

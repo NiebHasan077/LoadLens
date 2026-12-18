@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   buildClaudePlanningContext,
+  prepareClaudeSchedule,
   validateClaudeSchedule,
 } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { buildPlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, SchedulingInput } from "../lib/loadlens/types.ts";
 
 function demoInput(): SchedulingInput {
@@ -234,4 +236,84 @@ test("rejects raw timestamps and unsupported block counts in plan prose", () => 
     () => validateClaudeSchedule(input, candidate),
     /raw timestamp or unsupported block\/session quantifier/,
   );
+});
+
+test("a prepared schedule request runs the scheduler once for any number of candidates", () => {
+  const input = demoInput();
+  const candidate = validCandidate(input);
+  const expected = validateClaudeSchedule(input, candidate);
+
+  const before = schedulerRunCount();
+  const prepared = prepareClaudeSchedule(input);
+  assert.equal(prepared.feasible, true);
+  if (!prepared.feasible) return;
+  assert.throws(() => prepared.validate({}));
+  assert.throws(
+    () => prepared.validate({ ...candidate, placements: {} }),
+    /Claude/,
+  );
+  const result = prepared.validate(candidate);
+  assert.equal(schedulerRunCount() - before, 1);
+
+  assert.deepEqual(result, expected);
+  assert.deepEqual(prepared.context, buildClaudePlanningContext(input));
+  assert.deepEqual(prepared.baseline, buildPlan(input));
+});
+
+test("a prepared schedule request reports infeasible input after one scheduler run", () => {
+  const input = demoInput();
+  const impossible: FlexibleTask = {
+    id: "impossible-prepared-task",
+    title: "Impossible prepared task",
+    earliestStartAt: "2026-09-14T08:00:00-05:00",
+    deadlineAt: "2026-09-14T09:00:00-05:00",
+    estimatedMinutes: 240,
+    priority: "must",
+    splitting: { allowed: false },
+    source: { kind: "manual", label: "Test" },
+    estimateConfirmed: true,
+  };
+
+  const before = schedulerRunCount();
+  const prepared = prepareClaudeSchedule({ ...input, tasks: [impossible] });
+  assert.equal(schedulerRunCount() - before, 1);
+  assert.equal(prepared.feasible, false);
+  assert.equal(prepared.baseline.feasibility, "infeasible");
+  assert.equal("validate" in prepared, false);
+});
+
+test("a prepared schedule request still rejects an unchanged alternative", () => {
+  const input = demoInput();
+  const candidate = validCandidate(input);
+  const previousPlanBlocks = buildPlan(input).blocks.map(
+    ({ taskId, startAt, endAt }) => ({ taskId, startAt, endAt }),
+  );
+
+  const before = schedulerRunCount();
+  const prepared = prepareClaudeSchedule(input, { previousPlanBlocks });
+  assert.equal(prepared.feasible, true);
+  if (!prepared.feasible) return;
+  assert.throws(
+    () => prepared.validate(candidate),
+    /same schedule for an alternative request/,
+  );
+  assert.equal(schedulerRunCount() - before, 1);
+});
+
+test("validating one candidate on its own runs the scheduler once", () => {
+  const input = demoInput();
+  const candidate = validCandidate(input);
+  const before = schedulerRunCount();
+  validateClaudeSchedule(input, candidate);
+  assert.equal(schedulerRunCount() - before, 1);
+});
+
+test("the schedule route leaves every scheduler run to the prepared request", () => {
+  const source = readFileSync(
+    new URL("../app/api/claude/plan-proposal/route.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /prepareClaudeSchedule\(/);
+  assert.match(source, /validate: prepared\.validate/);
+  assert.doesNotMatch(source, /buildPlan|buildClaudePlanningContext|validateClaudeSchedule/);
 });
