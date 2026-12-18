@@ -50,6 +50,18 @@ export type ClaudeAdapterRequest = {
 
 const CLAUDE_API_URL = "https://api.anthropic.com";
 
+/**
+ * The SDK's own retries are off on purpose. Its time limit applies to each
+ * try, so a retried request could run for several times the route's one time
+ * budget, and it would repeat inside the routes' repair loops. A failed
+ * request is reported at once instead: the fallback provider covers a busy
+ * Claude when one is configured, and otherwise the student asks again.
+ */
+export const CLAUDE_SDK_RETRIES = 0;
+
+/** The first request, and one larger request after a truncated answer. */
+export const CLAUDE_MAX_REQUESTS_PER_CALL = 2;
+
 function toLoadLensError(error: unknown) {
   if (error instanceof Anthropic.APIUserAbortError) return new ClaudeCancelledError();
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
@@ -95,12 +107,10 @@ async function sendOnce(
     // Every setting is passed explicitly. Left alone, the SDK would take its
     // key, base URL, log level and tracing from ANTHROPIC_* environment
     // variables, which could redirect the request or log the student's data.
-    // SDK retries stay off: the routes own the retry policy, and a hidden
-    // retry would multiply the cost of their repair loops.
     const client = new Anthropic({
       apiKey: request.apiKey,
       baseURL: CLAUDE_API_URL,
-      maxRetries: 0,
+      maxRetries: CLAUDE_SDK_RETRIES,
       logLevel: "warn",
       openTelemetry: false,
     });

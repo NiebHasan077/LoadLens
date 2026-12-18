@@ -525,6 +525,87 @@ test("cancel: aborting the request to a route stops its model call", async () =>
   }
 });
 
+test("call count: the most provider requests one schedule request can make", async () => {
+  // Worst case of every attempt: Claude's answer is cut off, the larger
+  // request is rate limited, and the fallback's plan fails validation.
+  const input = demoInput();
+  const truncated = () => claudeReply({ placements: {} }, { stop_reason: "max_tokens" });
+
+  const withFallback = withEnvironment({
+    ...claudeKey,
+    AI_FALLBACK_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  try {
+    let claudeCalls = 0;
+    const fetchStub = stubFetch((call) => {
+      if (call.url.includes("openrouter")) return openRouterReply({ placements: {} });
+      claudeCalls += 1;
+      return claudeCalls % 2 === 1 ? truncated() : claudeError(429, "rate_limit_error", "Slow down");
+    });
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "invalid_claude_schedule");
+      assert.equal(fetchStub.calls.length, 9);
+      assert.equal(claudeCalls, 6);
+    } finally {
+      fetchStub.restore();
+    }
+  } finally {
+    withFallback();
+  }
+
+  // Without a fallback: cut off, then a complete plan that fails validation.
+  const withoutFallback = withEnvironment(claudeKey);
+  try {
+    const fetchStub = stubFetch((_call, index) =>
+      index % 2 === 0 ? truncated() : claudeReply({ placements: {} })
+    );
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 502);
+      assert.equal(fetchStub.calls.length, 6);
+    } finally {
+      fetchStub.restore();
+    }
+  } finally {
+    withoutFallback();
+  }
+});
+
+test("call count: the Coach and the task draft make at most three provider requests", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_FALLBACK_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  try {
+    const requests: Array<[string, unknown]> = [
+      ["/api/claude/coach", coachRequest()],
+      ["/api/claude/task-draft", taskDraftRequest],
+    ];
+    for (const [path, body] of requests) {
+      let claudeCalls = 0;
+      const fetchStub = stubFetch((call) => {
+        if (call.url.includes("openrouter")) return openRouterReply({ unexpected: true });
+        claudeCalls += 1;
+        return claudeCalls === 1
+          ? claudeReply({ unexpected: true }, { stop_reason: "max_tokens" })
+          : claudeError(429, "rate_limit_error", "Slow down");
+      });
+      try {
+        await post(path, body);
+        assert.equal(fetchStub.calls.length, 3, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
 test("time budget: schedule attempts share one budget", async () => {
   // The first attempt takes a little over a second and fails validation. The
   // SDK reports each request's own time limit in whole seconds, so the repair

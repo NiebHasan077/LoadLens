@@ -284,9 +284,16 @@ deployment before this phase is done.
 
 ### H4. A deliberate retry count
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the SDK retry count is set on purpose, and a test shows the
   largest number of model calls one request can make.
+- **Result:** the SDK's own retries stay at 0, now as a named setting with
+  its reason: the SDK's time limit applies to each try, so its retries would
+  break the one time budget from H2. Tests show a failed request is sent once
+  for eight kinds of failure. The ceilings are named and tested: one call
+  sends at most 2 requests to Claude and 3 with a fallback, so the Coach and
+  the task draft make at most 3 provider requests and a schedule request at
+  most 9, or 6 without a fallback.
 
 ### H5. Owner cookie fix
 
@@ -631,3 +638,7 @@ expect more gates.
 - **A failed request for another AI plan replaces the AI plan on screen with
   the local plan.** Keeping the plan the student already had would be kinder.
   Decide it with P10.
+- **A brief provider error fails the request at once.** With SDK retries off
+  and no fallback configured, one 500 or a dropped connection means the
+  student has to ask again. One quick retry inside the time budget would hide
+  most of these. Decide it with the live error rates.
