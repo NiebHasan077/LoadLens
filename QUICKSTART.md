@@ -219,3 +219,10 @@ git status --short
 
 The first command should print `.env.local`, the second should print nothing,
 and the status output should not include an environment file.
+
+CI also scans every commit for keys with gitleaks, using the rules in
+`.gitleaks.toml`. With gitleaks installed, the same scan runs locally:
+
+```bash
+gitleaks git --redact --config .gitleaks.toml .
+```

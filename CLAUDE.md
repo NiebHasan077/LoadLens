@@ -27,7 +27,8 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm dev` | Local development server |
 
 Run every check in this table except `pnpm dev` before each commit. CI runs
-the same checks from `.github/workflows/ci.yml`.
+the same checks from `.github/workflows/ci.yml`, and scans every commit for
+keys with gitleaks (rules in `.gitleaks.toml`).
 
 ## Rules
 

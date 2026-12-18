@@ -597,9 +597,18 @@ deployment before this phase is done.
 
 ### H13. Secret scan in CI
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** CI fails on a committed secret, shown with a throwaway fake
   key on a test branch, and passes on the current history.
+- **Result:** CI has a `secrets` job. It downloads gitleaks 8.30.1, checks
+  the file against the published checksum, and scans every commit with the
+  default rules plus an OpenRouter rule in `.gitleaks.toml`, redacting what
+  it finds. The default rules know Anthropic keys but catch an OpenRouter key
+  only on a line that names a key. In a throwaway clone, a test branch whose
+  newest commit held a fake Anthropic key and a fake OpenRouter key failed
+  the scan with both found, and the default rules alone found only the
+  Anthropic one. The current history, 33 commits across every loop branch,
+  passes. The job runs on GitHub once pushes work; it needs no secrets.
 
 ### H14. Accounts, keys and the first deployment
 
