@@ -5,7 +5,7 @@ import {
   ClaudeServiceError,
   ClaudeUnavailableError,
 } from "../lib/server/structured-provider.ts";
-import { withEnvironment } from "./helpers/provider-harness.ts";
+import { stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 
 const callOptions = {
   system: "Return the requested fixture.",
@@ -30,29 +30,31 @@ test("sends OpenRouter a strict structured-output request when it is the selecte
     OPENROUTER_APP_NAME: "LoadLens test",
     ANTHROPIC_API_KEY: "legacy-anthropic-key",
   });
-  const originalFetch = globalThis.fetch;
-  let capturedUrl = "";
-  let capturedInit: RequestInit | undefined;
-  globalThis.fetch = async (input, init) => {
-    capturedUrl = String(input);
-    capturedInit = init;
-    return Response.json({
-      choices: [{
-        finish_reason: "stop",
-        message: { role: "assistant", content: JSON.stringify({ ok: true }) },
-      }],
-    });
-  };
+  const fetchStub = stubFetch(() => Response.json({
+    choices: [{
+      finish_reason: "stop",
+      message: { role: "assistant", content: JSON.stringify({ ok: true }) },
+    }],
+  }));
 
   try {
     assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
-    assert.equal(capturedUrl, "https://openrouter.ai/api/v1/chat/completions");
-    const headers = new Headers(capturedInit?.headers);
+    assert.equal(fetchStub.calls.length, 1);
+    const [call] = fetchStub.calls;
+    assert.equal(call.url, "https://openrouter.ai/api/v1/chat/completions");
+    const headers = call.headers;
     assert.equal(headers.get("authorization"), "Bearer sk-or-test");
     assert.equal(headers.get("x-api-key"), null);
     assert.equal(headers.get("http-referer"), "https://loadlens.example/");
     assert.equal(headers.get("x-openrouter-title"), "LoadLens test");
-    const body = JSON.parse(String(capturedInit?.body));
+    const body = call.body as {
+      model: unknown;
+      max_tokens: unknown;
+      reasoning: unknown;
+      response_format: { type: unknown; json_schema: { strict: unknown } };
+      provider: { require_parameters: unknown; data_collection: unknown };
+      messages: Array<{ role: unknown }>;
+    };
     assert.equal(body.model, "~anthropic/claude-sonnet-latest");
     assert.equal(body.max_tokens, 2_400);
     assert.deepEqual(body.reasoning, { effort: "medium", exclude: true });
@@ -63,7 +65,7 @@ test("sends OpenRouter a strict structured-output request when it is the selecte
     assert.equal(body.messages[0].role, "system");
     assert.equal(body.messages[1].role, "user");
   } finally {
-    globalThis.fetch = originalFetch;
+    fetchStub.restore();
     restoreEnvironment();
   }
 });
@@ -75,31 +77,24 @@ test("calls Claude by default, even when an OpenRouter key is also present", asy
     ANTHROPIC_MODEL: "claude-opus-5-5",
     ANTHROPIC_EFFORT: "medium",
   });
-  const originalFetch = globalThis.fetch;
-  let capturedUrl = "";
-  let capturedInit: RequestInit | undefined;
-  globalThis.fetch = async (input, init) => {
-    capturedUrl = String(input);
-    capturedInit = init;
-    return Response.json({
-      id: "msg_test",
-      type: "message",
-      role: "assistant",
-      model: "claude-opus-5-5",
-      stop_reason: "end_turn",
-      stop_sequence: null,
-      content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
-      usage: { input_tokens: 10, output_tokens: 5 },
-    });
-  };
+  const fetchStub = stubFetch(() => Response.json({
+    id: "msg_test",
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+    usage: { input_tokens: 10, output_tokens: 5 },
+  }));
 
   try {
     assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
-    assert.equal(capturedUrl, "https://api.anthropic.com/v1/messages");
-    const headers = new Headers(capturedInit?.headers);
-    assert.equal(headers.get("authorization"), "Bearer sk-ant-test");
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(fetchStub.calls[0].url, "https://api.anthropic.com/v1/messages");
+    assert.equal(fetchStub.calls[0].headers.get("authorization"), "Bearer sk-ant-test");
   } finally {
-    globalThis.fetch = originalFetch;
+    fetchStub.restore();
     restoreEnvironment();
   }
 });
@@ -109,10 +104,9 @@ test("maps OpenRouter provider errors without exposing or applying output", asyn
     AI_PROVIDER: "openrouter",
     OPENROUTER_API_KEY: "sk-or-test",
   });
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => Response.json({
+  const fetchStub = stubFetch(() => Response.json({
     error: { code: 402, message: "Insufficient credits" },
-  }, { status: 402 });
+  }, { status: 402 }));
 
   try {
     await assert.rejects(
@@ -126,7 +120,7 @@ test("maps OpenRouter provider errors without exposing or applying output", asyn
       },
     );
   } finally {
-    globalThis.fetch = originalFetch;
+    fetchStub.restore();
     restoreEnvironment();
   }
 });

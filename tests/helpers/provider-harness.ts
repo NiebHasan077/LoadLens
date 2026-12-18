@@ -2,6 +2,8 @@
 // the wire and decide what comes back, so they hold whether the provider code
 // calls `fetch` itself or goes through an SDK.
 
+import { currentFetchResponder, setFetchResponder } from "./network-guard.ts";
+
 const PROVIDER_ENV_KEYS = [
   "AI_PROVIDER",
   "AI_FALLBACK_PROVIDER",
@@ -43,11 +45,15 @@ export type CapturedCall = {
 
 type Responder = (call: CapturedCall, index: number) => Response | Promise<Response>;
 
-/** Replaces global `fetch`, records each call, and returns an undo. */
+/**
+ * Answers every `fetch` with `responder`, records each call, and returns an
+ * undo. It goes through the network guard, so code that kept a reference to
+ * `fetch` before the stub was installed reaches the stub too.
+ */
 export function stubFetch(responder: Responder) {
-  const original = globalThis.fetch;
+  const previous = currentFetchResponder();
   const calls: CapturedCall[] = [];
-  globalThis.fetch = async (input, init) => {
+  setFetchResponder(async (input, init) => {
     const request = input instanceof Request ? input : null;
     const rawBody = typeof init?.body === "string"
       ? init.body
@@ -62,11 +68,11 @@ export function stubFetch(responder: Responder) {
     };
     calls.push(call);
     return responder(call, calls.length - 1);
-  };
+  });
   return {
     calls,
     restore() {
-      globalThis.fetch = original;
+      setFetchResponder(previous);
     },
   };
 }

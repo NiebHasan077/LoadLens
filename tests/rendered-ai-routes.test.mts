@@ -17,8 +17,9 @@ import { collectGarbage } from "./helpers/gc.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
 // first. The model provider is replaced by a stub, and no request leaves the
-// machine. They pin down the HTTP status each route gives for each kind of
-// provider result.
+// machine: the test scripts preload `tests/helpers/network-guard.ts`, which
+// refuses every call that no stub answers. They pin down the HTTP status each
+// route gives for each kind of provider result.
 
 type Json = Record<string, unknown>;
 

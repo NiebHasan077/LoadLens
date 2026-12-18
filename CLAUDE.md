@@ -59,6 +59,10 @@ the same checks from `.github/workflows/ci.yml`.
   type stripping, so code that tests import cannot use enums, namespaces or
   parameter properties.
 - Tests live in `tests/*.test.ts` and use `node:test` with `node:assert/strict`.
+- The test scripts preload `tests/helpers/network-guard.ts`, which refuses
+  every `fetch` that no stub answers. Stub a provider with `stubFetch` from
+  `tests/helpers/provider-harness.ts`, never by replacing `globalThis.fetch`:
+  vinext keeps the `fetch` it finds when the worker loads.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface

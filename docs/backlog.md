@@ -348,7 +348,7 @@ deployment before this phase is done.
 
 ### H16. Tests can never reach a real AI provider
 
-- **Status:** todo. Found in H15.
+- **Status:** done. Found in H15.
 - **Done when:** tests stub the provider through one `fetch` that the test
   harness installs before any server code loads, and a call with no stub
   active fails the test without leaving the machine. The rendered cancel
@@ -360,6 +360,14 @@ deployment before this phase is done.
   talks to the real network. Run alone, the cancel test sent the demo week
   with a made-up key to the Claude API, which answered 401. The G10 dry run
   hit the same trap. No real key was involved either time.
+- **Result:** `tests/helpers/network-guard.ts` becomes the only `fetch` in a
+  test process. The test scripts preload it with `--import`, `stubFetch`
+  installs its responder there instead of replacing `fetch`, and a call with
+  no stub active is refused. The two tests that replaced `fetch` themselves
+  now use `stubFetch`. Each of the 26 rendered AI tests passes when run
+  alone. Two deliberate breaks were caught: no preload, and a stub that
+  replaces `fetch` the old way. Rendered tests now reach the stub through
+  vinext's `fetch` wrapper, as production calls do.
 
 ### H7. Daily AI quota per owner
 
