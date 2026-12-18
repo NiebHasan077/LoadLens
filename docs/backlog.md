@@ -1,0 +1,477 @@
+# LoadLens backlog
+
+This file is the ordered list of work for the development loop described in
+`CLAUDE.md`. The loop takes the first item that is not done, parked or waiting
+at a gate.
+
+## How to read it
+
+| Status | Meaning |
+| --- | --- |
+| done | Kept and committed. The commit is named. |
+| todo | Ready to start when its turn comes. |
+| gate | Needs the owner first: money, an account, a secret, a deployment or a product choice. |
+| parked | Tried three times without passing. Notes say why. |
+
+- The "done when" lines are the minimum acceptance checks. The Specify step
+  may add checks to an item, but it may not remove one.
+- Every item must also pass lint, typecheck, unit tests, build, rendered tests
+  and the Coach fixture evaluation. Those are not repeated below.
+- Items marked **second reviewer** touch the AI gateway, persistence or
+  security, and get an independent review of the diff.
+
+## Phase 0. Foundations
+
+Branch `loop/phase-0-foundations`. This phase gives the loop the tools to check
+its own work.
+
+### F1. A fresh clone runs its scripts
+
+- **Status:** done, `fe1f50d`
+- **Done when:** in a new clone, `pnpm install --frozen-lockfile`, `pnpm test`,
+  `pnpm lint` and `pnpm build` all exit 0 with no manual step.
+
+### F2. A typecheck script that reports only real errors
+
+- **Status:** done, `5a503d5`
+- **Done when:** `pnpm typecheck` exists, and no error comes from `.ts` import
+  paths, the compiler target or missing Cloudflare types.
+
+### F3. The type check passes
+
+- **Status:** done, `5efac89`
+- **Done when:** `pnpm typecheck` exits 0 with no `any`, no `@ts-ignore`, no
+  loosened compiler setting and no change in behaviour.
+
+### F4. CI workflow
+
+- **Status:** done, `8ab6281`. The first run on GitHub is still to be confirmed.
+- **Done when:** `.github/workflows/ci.yml` runs every free check on pushes to
+  `main` and `loop/**` and on pull requests, with read-only permissions and no
+  secrets. Every command in it exits 0 in a new clone. The run on GitHub is
+  green.
+
+### F5. `CLAUDE.md` and this backlog
+
+- **Status:** done, in the commit that adds this file
+- **Done when:** every command named in `CLAUDE.md` exists in `package.json`,
+  every path named in both files exists, and each plan phase has ordered items
+  with acceptance checks.
+
+## Phase 1. Claude gateway
+
+Branch `loop/phase-1-claude-gateway`. Every item in this phase gets a **second
+reviewer**. The model is `claude-opus-5-5` on every route. Check the current
+Claude API documentation before each item, because the request shape has
+changed across model generations.
+
+### G1. Pin down today's provider behaviour with tests
+
+- **Status:** todo
+- **Goal:** a safety net before the rewrite.
+- **Done when:** tests drive `lib/server/structured-provider.ts` through a fake
+  `fetch` and cover provider selection, a successful structured reply, a
+  malformed reply, a timeout and each error class with its HTTP status. No
+  production code changes.
+
+### G2. Claude adapter on the official SDK
+
+- **Status:** todo
+- **Goal:** replace the raw `fetch` call to Claude with `@anthropic-ai/sdk`.
+- **Done when:** one module owns the Claude call. It sends `claude-opus-5-5`,
+  an explicit effort and an output limit large enough for thinking plus the
+  answer. It never sends a disabled-thinking setting. Tests with a fake client
+  cover success, API error, rate limit and timeout, and the three existing
+  error classes still map to the same 502 and 503 responses.
+
+### G3. Model, effort and output limit per route
+
+- **Status:** todo
+- **Done when:** the Coach and task-draft routes use effort `low`, and the
+  schedule route uses effort `medium`. Output limits are about 4,000, 2,000 and
+  16,000 tokens. Each value is set in one place and covered by a test. The
+  model allowlist that silently dropped the effort setting is gone.
+
+### G4. Explicit provider selection
+
+- **Status:** todo
+- **Done when:** an `AI_PROVIDER` setting names the primary provider and
+  defaults to Claude. No code path picks a provider because its key happens to
+  be present. Tests cover both keys set, one key set and no key set. With no
+  key, the local scheduler still answers.
+
+### G5. Refusals and truncated answers
+
+- **Status:** todo
+- **Done when:** a `refusal` stop reason and a `max_tokens` stop reason raise
+  different errors with different messages. A refusal falls back to the local
+  scheduler or a plain Coach reply. A truncated answer is retried once with a
+  higher limit. Server-side refusal fallback is on. Tests cover each case.
+
+### G6. Usage logging
+
+- **Status:** todo
+- **Done when:** every model call logs one JSON line with route, provider,
+  model, effort, latency, input tokens, output tokens, cached tokens, attempt
+  number and stop reason. The line holds no prompt text, student text or key.
+  A test checks the shape.
+
+### G7. OpenRouter as the fallback
+
+- **Status:** todo
+- **Done when:** the routes call one interface with a Claude adapter and an
+  OpenRouter adapter behind it. OpenRouter is used only after a Claude rate
+  limit, overload or timeout. A validation failure goes to the repair loop, not
+  to the other provider. Tests cover each branch.
+
+### G8. Remove the legacy explanation route
+
+- **Status:** todo
+- **Done when:** `app/api/claude/explanation/route.ts` and
+  `lib/server/anthropic.ts` are deleted, nothing imports them, and tests that
+  only covered them are removed or moved.
+
+### G9. Configuration and docs
+
+- **Status:** todo
+- **Done when:** `.env.example`, `README.md`, `QUICKSTART.md` and
+  `docs/architecture.md` describe Claude as the primary provider and OpenRouter
+  as the fallback. The `ANTHROPIC_*` defaults are `claude-opus-5-5`. The README
+  command list includes `pnpm typecheck`. The provider line in `CLAUDE.md` is
+  updated.
+
+### G10. Live check on the Claude API
+
+- **Status:** gate. It spends money and needs a key.
+- **Goal:** confirm the gateway against the real API before the phase closes.
+- **Done when:** the owner has approved a budget and a way to supply a key. The
+  30-case Coach evaluation and one schedule request run live on
+  `claude-opus-5-5`. Pass rate, latency and token cost from the usage log are
+  recorded. The estimate is 1 to 2 US dollars for one Coach run.
+
+## Phase 2. Guardrails
+
+Branch `loop/phase-2-guardrails`. The Claude key should not reach a public
+deployment before this phase is done.
+
+### H1. The local scheduler is the default
+
+- **Status:** todo
+- **Done when:** a first page load with no saved state makes no model call. The
+  AI plan starts only from an explicit control. The screen shows which engine
+  produced the current plan. An unchanged week never calls the model twice.
+
+### H2. One time budget per request
+
+- **Status:** todo
+- **Done when:** each AI request has one total time budget, and each attempt's
+  timeout comes from what is left. The browser timeout is never shorter than
+  the server's worst case. A test shows the worst-case duration.
+
+### H3. Cancelled requests stop
+
+- **Status:** todo
+- **Done when:** `request.signal` reaches the SDK call, and a test shows that
+  aborting the request aborts the model call.
+
+### H4. A deliberate retry count
+
+- **Status:** todo
+- **Done when:** the SDK retry count is set on purpose, and a test shows the
+  largest number of model calls one request can make.
+
+### H5. Owner cookie fix
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** a request whose cookie fails the owner pattern receives a new
+  cookie along with its new owner id. A test covers a valid cookie, a missing
+  cookie and a malformed cookie in `app/api/planner-state/route.ts`.
+
+### H6. Scheduler runs once per request
+
+- **Status:** todo
+- **Done when:** the schedule route computes the baseline plan once and passes
+  it down. A test counts the runs. This also lowers CPU time on Cloudflare.
+
+### H7. Daily AI quota per owner
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** AI calls are counted per owner in D1 and refused past a daily
+  cap with a clear message. The local scheduler still works at the cap. Tests
+  cover the count, the cap and the next-day reset.
+
+### H8. Rate limit per address
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** the AI routes refuse a burst from one address with a 429. The
+  method works on Cloudflare Workers Free. Tests cover the limit and recovery.
+
+### H9. Origin check and smaller bodies
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** AI routes reject a request whose `Origin` is not the site. The
+  Coach and planner-state body limits are cut to sizes justified by measured
+  real requests. Tests cover each rejection.
+
+### H10. No internal detail in error responses
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** responses carry a generic message, and the detail, including
+  the validator's reason, is logged on the server. Tests check both.
+
+### H11. Rely on the migration
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** `db/planner-state.ts` no longer creates the table on each
+  request, and a missing table gives a clear server log line.
+
+### H12. Wrangler configuration for the owner's Cloudflare account
+
+- **Status:** todo
+- **Done when:** a Wrangler config with the `DB` binding exists and builds
+  locally. It contains no account id, token or secret. Nothing is deployed.
+
+### H13. Secret scan in CI
+
+- **Status:** todo
+- **Done when:** CI fails on a committed secret, shown with a throwaway fake
+  key on a test branch, and passes on the current history.
+
+### H14. Accounts, keys and the first deployment
+
+- **Status:** gate. It touches accounts, secrets and a deployment.
+- **Done when:** the owner has a dedicated workspace in the Claude Console with
+  a monthly spend limit and separate development and production keys, a
+  spending cap on the OpenRouter key, a D1 database with the migration applied
+  and the secrets set in their own Cloudflare account. The app is deployed
+  there, and the AI routes are measured against the 10 ms CPU limit of Workers
+  Free before the public link changes. The loop prepares the exact steps. The
+  owner runs or approves each one.
+
+## Phase 3. Schemas and prompts
+
+Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
+
+### S1. One fixed schedule schema
+
+- **Status:** todo
+- **Done when:** the schedule output format is the same for every request: a
+  list of block id and start time pairs plus the narrative fields. Legal start
+  times move into the prompt. `validateClaudeSchedule()` still rejects every
+  illegal start, shown by tests.
+
+### S2. Coach changes as a list
+
+- **Status:** todo
+- **Done when:** Coach changes are a list of field and value pairs with an
+  enumerated field name. The schema has far fewer than 16 union-typed
+  parameters, checked by a test that counts them. All 30 fixture cases pass.
+
+### S3. One definition per contract
+
+- **Status:** todo. One pass per contract: task draft, Coach, schedule.
+- **Done when:** each contract is defined once and yields the TypeScript type,
+  the request validation and the model output format. The hand-written parser
+  it replaces is deleted. Range and length checks stay in local validation.
+  Existing contract tests pass without weaker assertions.
+
+### S4. Prompt caching
+
+- **Status:** todo. The live confirmation is a gate.
+- **Done when:** static system prompts are marked cacheable, and everything
+  that changes per request sits after them. A test checks that two requests
+  share an identical prefix. A live run shows cached tokens in the usage log.
+
+### S5. Trim the schedule prompt
+
+- **Status:** todo
+- **Done when:** the unused refinements in `lib/server/claude-schedule-prompt.ts`
+  are deleted, and the route no longer accepts `promptIteration` from the
+  request body.
+
+### S6. Replace the narrative word ban
+
+- **Status:** todo
+- **Done when:** the schedule narrative cites validated fact ids, and numbers
+  are rendered from validated data. The word list that rejected valid plans is
+  gone. Tests show a narrative with ordinary counting words is accepted.
+
+### S7. One slot rule
+
+- **Status:** todo
+- **Done when:** the scheduler and the AI context share one helper for slots
+  and preferred slots, and a test pins the single rule.
+
+### S8. Validate input dates
+
+- **Status:** todo
+- **Done when:** scheduling input with a malformed date, an end before its
+  start or an oversized horizon is rejected with a 400. Tests cover each.
+
+### S9. Re-run the evaluations
+
+- **Status:** gate. It spends money.
+- **Done when:** the Coach and schedule evaluations run live on the new schemas
+  and prompts for both the primary and the fallback model, and the results are
+  recorded next to the earlier runs in `docs/evals/`.
+
+## Phase 4. Structure and tests
+
+Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
+
+### T1. Delete unused files
+
+- **Status:** todo
+- **Done when:** `app/chatgpt-auth.ts` and `examples/d1/` are gone and nothing
+  referenced them.
+
+### T2. Shared scheduling helpers
+
+- **Status:** todo
+- **Done when:** slot size, local day key, hashing and overlap logic exist once
+  and are imported by both `lib/loadlens/scheduler.ts` and
+  `lib/loadlens/claude-schedule.ts`.
+
+### T3. One way to reach the database
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** the routes either use Drizzle everywhere or the unused Drizzle
+  runtime code is removed. The choice and its reason are recorded.
+
+### T4. Scheduler property tests
+
+- **Status:** todo
+- **Done when:** generated inputs never produce overlapping blocks, a block
+  outside its window, or lost or invented minutes.
+
+### T5. Tests that exercise the UI
+
+- **Status:** todo. One pass per area.
+- **Done when:** the task editor, the Coach panel and the planning method
+  switch each have a rendered test that fails when the behaviour breaks. The
+  matching test that only searched source text is deleted.
+
+### T6. Split `app/LoadLensApp.tsx`
+
+- **Status:** todo. Several passes, one extraction each.
+- **Done when:** state lives in a hook or reducer, persistence in its own hook,
+  and the week grid, task editor, plan summary and rhythm settings are separate
+  components. No file is over about 400 lines. Behaviour is unchanged.
+
+### T7. Split `app/CoursePlanner.tsx`
+
+- **Status:** todo
+- **Done when:** it follows the same pattern as T6.
+
+### T8. Split the stylesheet
+
+- **Status:** todo
+- **Done when:** `app/globals.css` holds only global rules and each feature has
+  its own stylesheet. Tailwind is either used or its import is removed. The
+  rendered pages look the same.
+
+### T9. Browser flows
+
+- **Status:** todo
+- **Done when:** two or three end-to-end flows run in CI: load the week, add a
+  task, apply a Coach change.
+
+### T10. Planner-state storage shape
+
+- **Status:** todo. **Second reviewer.**
+- **Done when:** owner and scope are separate columns with an index, old rows
+  are migrated, and stale rows have a cleanup rule.
+
+### T11. Accessibility and small-screen audit
+
+- **Status:** todo
+- **Done when:** keyboard use in the week grid, colour contrast, screen reader
+  labels and phone layout have been checked in a browser, and each problem is a
+  new backlog item.
+
+## Phase 5. Product
+
+Branch `loop/phase-5-product`. Several items here involve product choices, so
+expect more gates.
+
+### P1. Real dates and time zones
+
+- **Status:** todo
+- **Done when:** the planner opens on the current week in the browser's time
+  zone, date arithmetic is zone-aware across a daylight saving change, and the
+  mock week is behind a "Load demo week" control.
+
+### P2. Calendar parser
+
+- **Status:** todo
+- **Done when:** an iCal parser turns events and deadlines into Imported Items,
+  with tests for recurring events, time zones and malformed files.
+
+### P3. Canvas calendar feed
+
+- **Status:** gate. How a student's private feed link is stored and fetched is
+  a privacy choice for the owner.
+- **Done when:** a student can connect a Canvas calendar feed, review the
+  imported items and confirm them before they enter the plan.
+
+### P4. Calendar file upload
+
+- **Status:** todo
+- **Done when:** an uploaded `.ics` file goes through the same parser and the
+  same confirmation step.
+
+### P5. Disclosure and opt-in
+
+- **Status:** gate. The wording is the owner's to approve.
+- **Done when:** no student data reaches a model before the student has seen
+  what is sent and opted in.
+
+### P6. Syllabus intake
+
+- **Status:** todo
+- **Done when:** a pasted or uploaded syllabus yields task drafts, and each
+  draft needs the student's confirmation. Syllabus text is treated as untrusted
+  input.
+
+### P7. Export and import
+
+- **Status:** todo
+- **Done when:** a student can save their plan to a file and load it again.
+
+### P8. Local plan first, then the AI plan
+
+- **Status:** todo
+- **Done when:** a valid local plan shows at once and the AI plan replaces it
+  when ready, with a clear marker. Time to the AI plan is tracked against a
+  20 second target.
+
+### P9. Preferences the AI plan can win on
+
+- **Status:** gate. Which preferences exist and how far the peak may rise for
+  one are product choices.
+- **Done when:** a student can state preferences in words, the validator keeps
+  every hard rule and scores the plan on those preferences.
+
+### P10. Show the difference
+
+- **Status:** todo
+- **Done when:** the AI plan appears beside the baseline with what moved and
+  why, built only from validated facts.
+
+### P11. Coach waiting state and first-run experience
+
+- **Status:** todo
+- **Done when:** the Coach shows progress while it works, and a student with no
+  data is guided through courses, weekly rhythm and calendar import.
+
+### P12. Optional sign-in
+
+- **Status:** gate. It needs an account provider choice.
+- **Done when:** a student can keep a plan across browsers.
+
+## Findings not yet scheduled
+
+- **`generatedAt` is the horizon start, not the real time.** Use the real time
+  or rename the field.
+- **The first CI run on GitHub is unconfirmed.** It can only run after the
+  first push of a loop branch.
