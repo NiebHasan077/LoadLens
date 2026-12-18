@@ -1,3 +1,5 @@
+import { ClaudeCancelledError } from "./ai-errors.ts";
+
 // The attempt loop of the schedule route: ask the model for a plan, validate
 // it, and ask again with the validator's reason when it fails. All attempts
 // share one time budget.
@@ -23,13 +25,15 @@ export type ScheduleAttempt = {
 
 /**
  * Returns the first model answer that passes validation. An error from the
- * model call itself ends the request at once. When no answer passes, the last
+ * model call itself, or a cancelled request, ends the request at once. When no answer passes, the last
  * validation reason is thrown.
  */
 export async function generateValidatedSchedule<T>(options: {
   budgetMs: number;
   callModel: (attempt: ScheduleAttempt) => Promise<unknown>;
   validate: (output: unknown) => T;
+  /** The incoming request's signal. No attempt starts after it aborts. */
+  signal?: AbortSignal;
   now?: () => number;
 }): Promise<{ value: T; attempts: number }> {
   const now = options.now ?? Date.now;
@@ -38,6 +42,7 @@ export async function generateValidatedSchedule<T>(options: {
   let lastValidationError = "Unknown validation failure";
 
   for (let attempt = 1; attempt <= SCHEDULE_MAX_ATTEMPTS; attempt += 1) {
+    if (options.signal?.aborted) throw new ClaudeCancelledError();
     const remainingMs = deadline - now();
     if (attempt > 1 && remainingMs < SCHEDULE_MIN_ATTEMPT_MS) break;
 

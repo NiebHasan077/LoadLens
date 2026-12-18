@@ -8,6 +8,7 @@ import { buildPlan } from "@/lib/loadlens/scheduler";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
   callClaudeStructured,
+  ClaudeCancelledError,
   ClaudeRefusalError,
   ClaudeServiceError,
   ClaudeTruncatedError,
@@ -190,6 +191,7 @@ export async function POST(request: Request) {
     // All attempts share the route's one time budget.
     const generated = await generateValidatedSchedule({
       budgetMs: AI_REQUEST_BUDGET_MS.schedule,
+      signal: request.signal,
       callModel: ({ attempt, timeoutMs, repair }) =>
         callClaudeStructured({
           route: "schedule",
@@ -204,6 +206,7 @@ export async function POST(request: Request) {
           openRouterMaxTokens: 10_000,
           attempt,
           timeoutMs,
+          signal: request.signal,
         }),
       validate: (output) => validateClaudeSchedule(input, output, context),
     });
@@ -214,6 +217,10 @@ export async function POST(request: Request) {
       promptIteration,
     });
   } catch (error) {
+    if (error instanceof ClaudeCancelledError) {
+      // The browser gave up or went away. Nobody reads this answer.
+      return json({ code: "request_cancelled", message: "The request was cancelled." }, 499);
+    }
     if (error instanceof ClaudeUnavailableError) {
       return json(
         {

@@ -1,5 +1,5 @@
 import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
-import { ClaudeServiceError } from "./ai-errors.ts";
+import { ClaudeCancelledError, ClaudeServiceError } from "./ai-errors.ts";
 import {
   type AiProvider,
   resolveAiProvider,
@@ -25,6 +25,7 @@ import { callOpenRouterChat } from "./openrouter-adapter.ts";
 // failure, a refusal or a truncated answer never goes to the other provider.
 
 export {
+  ClaudeCancelledError,
   ClaudeOutputError,
   ClaudeRefusalError,
   ClaudeServiceError,
@@ -58,6 +59,11 @@ export type ClaudeStructuredCallOptions = {
   model?: string;
   /** An effort for the primary provider. The fallback always uses its own. */
   effort?: ClaudeEffort;
+  /**
+   * The incoming request's signal. When the student's browser gives up or
+   * goes away it aborts, the model call stops and nothing else is sent.
+   */
+  signal?: AbortSignal;
   /**
    * The time budget for the whole call, fallback included. Defaults to the
    * route's whole budget. A route that calls more than once passes what is
@@ -153,6 +159,7 @@ function callProvider(
       schema,
       maxTokens: CLAUDE_ROUTE_SETTINGS[route].maxTokens,
       timeoutMs,
+      signal: call.signal,
       onUsage: usageLogger(effort),
     });
   }
@@ -167,6 +174,7 @@ function callProvider(
     schema,
     maxTokens: call.openRouterMaxTokens,
     timeoutMs,
+    signal: call.signal,
     siteUrl: process.env.OPENROUTER_SITE_URL?.trim() || OPENROUTER_DEFAULT_REFERER,
     appName: process.env.OPENROUTER_APP_NAME?.trim() || "LoadLens",
     onUsage: usageLogger(effort),
@@ -182,6 +190,7 @@ function isFallbackTrigger(error: unknown) {
 export async function callClaudeStructured(
   call: ClaudeStructuredCallOptions,
 ): Promise<unknown> {
+  if (call.signal?.aborted) throw new ClaudeCancelledError();
   const timeoutMs = call.timeoutMs ?? AI_REQUEST_BUDGET_MS[call.route];
   const primary = resolveAiProvider(process.env);
   const fallback = resolveFallbackProvider(process.env, primary.provider);

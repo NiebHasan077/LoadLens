@@ -1,4 +1,5 @@
 import {
+  ClaudeCancelledError,
   ClaudeOutputError,
   ClaudeRefusalError,
   ClaudeServiceError,
@@ -28,6 +29,8 @@ export type OpenRouterAdapterRequest = {
   schema: Readonly<Record<string, unknown>>;
   maxTokens: number;
   timeoutMs: number;
+  /** The caller's signal. When it aborts, the request to OpenRouter stops. */
+  signal?: AbortSignal;
   /** Sent as OpenRouter's attribution headers. */
   siteUrl: string;
   appName: string;
@@ -179,13 +182,22 @@ async function send(
 export async function callOpenRouterChat(
   request: OpenRouterAdapterRequest,
 ): Promise<unknown> {
+  if (request.signal?.aborted) throw new ClaudeCancelledError();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), request.timeoutMs);
+  // The request stops at its time limit or when the caller cancels.
+  const signal = request.signal
+    ? AbortSignal.any([controller.signal, request.signal])
+    : controller.signal;
   const startedAt = Date.now();
   const usage = emptyRequestUsage();
   try {
-    return await send(request, controller.signal, usage);
+    return await send(request, signal, usage);
   } catch (error) {
+    if (request.signal?.aborted) {
+      usage.error = "ClaudeCancelledError";
+      throw new ClaudeCancelledError();
+    }
     if (
       error instanceof ClaudeServiceError ||
       error instanceof ClaudeOutputError

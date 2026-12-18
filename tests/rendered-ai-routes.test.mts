@@ -8,6 +8,7 @@ import {
   captureUsageLog,
   claudeError,
   claudeReply,
+  neverAnswers,
   openRouterReply,
   stubFetch,
   withEnvironment,
@@ -477,6 +478,52 @@ function coachRequest() {
     state: { ...input, plan: buildPlan(input) },
   };
 }
+
+test("cancel: aborting the request to a route stops its model call", async () => {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const requests: Array<[string, unknown]> = [
+    ["/api/claude/plan-proposal", { input: demoInput() }],
+    ["/api/claude/task-draft", taskDraftRequest],
+    ["/api/claude/coach", coachRequest()],
+  ];
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    for (const [path, body] of requests) {
+      const controller = new AbortController();
+      const fetchStub = stubFetch(neverAnswers);
+      try {
+        const pending: Promise<Response> = worker.fetch(
+          new Request(`http://localhost${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          }),
+          { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+          { waitUntil() {}, passThroughOnException() {} },
+        );
+        for (let waited = 0; fetchStub.calls.length === 0 && waited < 5_000; waited += 20) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.equal(fetchStub.calls.length, 1, path);
+        assert.equal(fetchStub.calls[0].signal?.aborted, false, path);
+
+        controller.abort();
+        const response = await pending;
+        assert.equal(response.status, 499, path);
+        assert.equal(((await response.json()) as Json).code, "request_cancelled", path);
+        assert.equal(fetchStub.calls[0].signal?.aborted, true, path);
+        // The schedule route starts no repair attempt for a request nobody waits for.
+        assert.equal(fetchStub.calls.length, 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
 
 test("time budget: schedule attempts share one budget", async () => {
   // The first attempt takes a little over a second and fails validation. The

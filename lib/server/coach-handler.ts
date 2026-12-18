@@ -165,6 +165,7 @@ export async function handleCoachRequest(
       model: config.model,
       effort: config.effort,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
+      signal: request.signal,
     });
     const output = parseCoachStructuredModelOutput(rawOutput);
     const result = buildCoachResponse(parsedRequest, context, output, {
@@ -173,6 +174,10 @@ export async function handleCoachRequest(
     return json(result);
   } catch (error) {
     const record = errorRecord(error);
+    if (errorName(error) === "ClaudeCancelledError") {
+      // The browser gave up or went away. Nobody reads this answer.
+      return errorResponse("request_cancelled", "The request was cancelled.", 499);
+    }
     if (errorName(error) === "ClaudeUnavailableError") {
       return errorResponse(
         "claude_unavailable",

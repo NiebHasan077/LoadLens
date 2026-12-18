@@ -272,9 +272,15 @@ deployment before this phase is done.
 
 ### H3. Cancelled requests stop
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `request.signal` reaches the SDK call, and a test shows that
   aborting the request aborts the model call.
+- **Result:** each route passes `request.signal` to the gateway, which hands
+  it to both adapters. A cancelled request stops its model call, starts no
+  truncation retry, no repair attempt and no fallback call, and is answered
+  with status 499 and the code `request_cancelled`. A time limit is still
+  reported as a timeout. Rendered tests abort a request to each of the three
+  routes and see the provider call stop.
 
 ### H4. A deliberate retry count
 
@@ -332,6 +338,8 @@ deployment before this phase is done.
 - **Status:** todo
 - **Done when:** a Wrangler config with the `DB` binding exists and builds
   locally. It contains no account id, token or secret. Nothing is deployed.
+  The config is checked against the Cloudflare docs for whatever setting makes
+  `request.signal` abort when the browser disconnects, which H3 relies on.
 
 ### H13. Secret scan in CI
 

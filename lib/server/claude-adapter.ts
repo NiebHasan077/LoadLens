@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  ClaudeCancelledError,
   ClaudeOutputError,
   ClaudeRefusalError,
   ClaudeServiceError,
@@ -41,6 +42,8 @@ export type ClaudeAdapterRequest = {
   schema: Readonly<Record<string, unknown>>;
   maxTokens: number;
   timeoutMs: number;
+  /** The caller's signal. When it aborts, the request to Claude stops. */
+  signal?: AbortSignal;
   /** Told about every request this call sends, answered or failed. */
   onUsage?: (usage: AiRequestUsage) => void;
 };
@@ -48,6 +51,7 @@ export type ClaudeAdapterRequest = {
 const CLAUDE_API_URL = "https://api.anthropic.com";
 
 function toLoadLensError(error: unknown) {
+  if (error instanceof Anthropic.APIUserAbortError) return new ClaudeCancelledError();
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
     return new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
   }
@@ -114,7 +118,7 @@ async function sendOnce(
         betas: [REFUSAL_FALLBACK_BETA],
         fallbacks: "default",
       },
-      { timeout: timeoutMs },
+      { timeout: timeoutMs, signal: request.signal },
     );
     replyUsage(message, usage);
     return message;

@@ -5,6 +5,7 @@ import {
 } from "@/lib/loadlens/claude-contracts";
 import {
   callClaudeStructured,
+  ClaudeCancelledError,
   ClaudeRefusalError,
   ClaudeServiceError,
   ClaudeTruncatedError,
@@ -75,9 +76,14 @@ export async function POST(request: Request) {
       payload: { studentText: text, planningContext: context },
       schema: TASK_DRAFT_SCHEMA,
       openRouterMaxTokens: 500,
+      signal: request.signal,
     });
     return json(parseTaskDraftOutput(output, context));
   } catch (error) {
+    if (error instanceof ClaudeCancelledError) {
+      // The browser gave up or went away. Nobody reads this answer.
+      return json({ code: "request_cancelled", message: "The request was cancelled." }, 499);
+    }
     if (error instanceof ClaudeUnavailableError) {
       return json(
         {
