@@ -33,10 +33,7 @@ async function post(path: string, body: unknown) {
   return { status: response.status, body: (await response.json()) as Json };
 }
 
-const claudeKey = {
-  ANTHROPIC_API_KEY: "sk-ant-test",
-  ANTHROPIC_MODEL: "claude-sonnet-5",
-} as const;
+const claudeKey = { ANTHROPIC_API_KEY: "sk-ant-test" } as const;
 
 const taskDraftRequest = {
   text: "Study for the database exam for three hours before Thursday morning",
@@ -174,6 +171,11 @@ test("task draft: answers 502 when the model output cannot be validated", async 
       ["wrong shape", () => claudeReply({ title: "Study" })],
       ["not JSON", () => claudeReply("no structured output here")],
       ["truncated", () => claudeReply(validTaskDraft, { stop_reason: "max_tokens" })],
+      ["unparseable body", () =>
+        new Response("{not json", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })],
     ];
     for (const [label, reply] of replies) {
       const fetchStub = stubFetch(reply);
@@ -203,7 +205,8 @@ test("task draft: returns the validated draft and sends the student text as data
     assert.equal(fetchStub.calls.length, 1);
 
     const [call] = fetchStub.calls;
-    assert.equal(call.body.max_tokens, 500);
+    assert.equal(call.body.model, "claude-opus-5-5");
+    assert.equal(call.body.max_tokens, 2_000);
     const messages = call.body.messages as Array<{ role: string; content: string }>;
     assert.equal(messages.length, 1);
     const payload = JSON.parse(messages[0].content) as Json;

@@ -14,9 +14,9 @@ import {
   withEnvironment,
 } from "./helpers/provider-harness.ts";
 
-// These tests pin down how the provider module behaves today, before the
-// Claude gateway is rebuilt. A test marked "known gap" records behaviour that
-// a later backlog item changes on purpose.
+// These tests pin down what the provider module puts on the wire and how it
+// reports each outcome. A test marked "known gap" records behaviour that a
+// later backlog item changes on purpose.
 
 const schema = {
   type: "object",
@@ -34,7 +34,7 @@ const callOptions = {
 
 const claudeEnvironment = {
   ANTHROPIC_API_KEY: "sk-ant-test",
-  ANTHROPIC_MODEL: "claude-sonnet-5",
+  ANTHROPIC_MODEL: "claude-opus-5-5",
   ANTHROPIC_EFFORT: "medium",
 } as const;
 
@@ -55,19 +55,27 @@ test("sends Claude one structured-output request built from the call options", a
     assert.equal(fetchStub.calls.length, 1);
     const [call] = fetchStub.calls;
     assert.equal(call.url, "https://api.anthropic.com/v1/messages");
-    assert.equal(call.headers.get("x-api-key"), "sk-ant-test");
-    assert.equal(call.headers.get("anthropic-version"), "2023-06-01");
-    assert.equal(call.body.model, "claude-sonnet-5");
-    assert.equal(call.body.max_tokens, 400);
+    assert.equal(call.headers.get("authorization"), "Bearer sk-ant-test");
+    assert.equal(call.headers.get("anthropic-version"), "2026-10-21");
+    assert.doesNotMatch(JSON.stringify(call.body), /sk-ant-test/);
+    assert.equal(call.body.model, "claude-opus-5-5");
     assert.equal(call.body.system, "Return the requested fixture.");
     assert.deepEqual(call.body.messages, [
       { role: "user", content: JSON.stringify({ request: "fixture" }) },
     ]);
-    assert.deepEqual(call.body.thinking, { type: "adaptive", display: "omitted" });
+    assert.deepEqual(call.body.thinking, { type: "adaptive" });
     assert.deepEqual(call.body.output_config, {
       effort: "medium",
       format: { type: "json_schema", schema },
     });
+    assert.deepEqual(Object.keys(call.body).sort(), [
+      "max_tokens",
+      "messages",
+      "model",
+      "output_config",
+      "system",
+      "thinking",
+    ]);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -78,9 +86,9 @@ test("lets the call's model and effort override the configured ones", async () =
   const restoreEnvironment = withEnvironment(claudeEnvironment);
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
   try {
-    await callClaudeStructured({ ...callOptions, model: "claude-opus-5", effort: "high" });
+    await callClaudeStructured({ ...callOptions, model: "claude-sonnet-5-5", effort: "high" });
     const [call] = fetchStub.calls;
-    assert.equal(call.body.model, "claude-opus-5");
+    assert.equal(call.body.model, "claude-sonnet-5-5");
     assert.deepEqual(call.body.output_config, {
       effort: "high",
       format: { type: "json_schema", schema },
@@ -109,18 +117,15 @@ test("falls back to low effort when the configured effort is not a known level",
   }
 });
 
-test("known gap: a model outside the allowlist is sent no effort and no thinking setting", async () => {
-  const restoreEnvironment = withEnvironment({
-    ...claudeEnvironment,
-    ANTHROPIC_MODEL: "claude-opus-5-5",
-  });
+test("uses claude-opus-5-5 when no model is configured", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
   try {
     await callClaudeStructured(callOptions);
     const [call] = fetchStub.calls;
     assert.equal(call.body.model, "claude-opus-5-5");
-    assert.equal("thinking" in call.body, false);
     assert.deepEqual(call.body.output_config, {
+      effort: "low",
       format: { type: "json_schema", schema },
     });
   } finally {
@@ -129,16 +134,54 @@ test("known gap: a model outside the allowlist is sent no effort and no thinking
   }
 });
 
-test("known gap: the disabled effort level asks Claude to turn thinking off", async () => {
+test("sends an explicit effort and adaptive thinking whatever the model", async () => {
+  for (const model of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) {
+    const restoreEnvironment = withEnvironment({
+      ...claudeEnvironment,
+      ANTHROPIC_MODEL: model,
+    });
+    const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+    try {
+      await callClaudeStructured(callOptions);
+      const [call] = fetchStub.calls;
+      assert.equal(call.body.model, model);
+      assert.deepEqual(call.body.thinking, { type: "adaptive" }, model);
+      assert.deepEqual(call.body.output_config, {
+        effort: "medium",
+        format: { type: "json_schema", schema },
+      }, model);
+    } finally {
+      fetchStub.restore();
+      restoreEnvironment();
+    }
+  }
+});
+
+test("never asks Claude to turn thinking off: the disabled level is sent as low effort", async () => {
   const restoreEnvironment = withEnvironment(claudeEnvironment);
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
   try {
     await callClaudeStructured({ ...callOptions, effort: "disabled" });
     const [call] = fetchStub.calls;
-    assert.deepEqual(call.body.thinking, { type: "disabled" });
+    assert.deepEqual(call.body.thinking, { type: "adaptive" });
     assert.deepEqual(call.body.output_config, {
+      effort: "low",
       format: { type: "json_schema", schema },
     });
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("leaves room for thinking: a small output limit is raised, a large one is kept", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  try {
+    await callClaudeStructured({ ...callOptions, maxTokens: 400 });
+    await callClaudeStructured({ ...callOptions, maxTokens: 10_000 });
+    assert.equal(fetchStub.calls[0].body.max_tokens, 2_000);
+    assert.equal(fetchStub.calls[1].body.max_tokens, 10_000);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -168,17 +211,24 @@ test("known gap: a truncated answer and a refusal raise the same output error", 
 
 test("rejects a Claude reply that holds no usable structured output", async () => {
   const restoreEnvironment = withEnvironment(claudeEnvironment);
-  const replies: Array<[string, () => Response]> = [
-    ["no text block", () => claudeReply({ ok: true }, { content: [] })],
-    ["text that is not JSON", () => claudeReply("not json at all")],
-    ["a body that is not JSON", () => new Response("<html>gateway</html>", { status: 200 })],
+  const replies: Array<[RegExp, () => Response]> = [
+    [/no structured output/, () => claudeReply({ ok: true }, { content: [] })],
+    [/invalid structured output/, () => claudeReply("not json at all")],
+    [/unreadable response/, () => new Response("<html>gateway</html>", { status: 200 })],
+    [/unreadable response/, () =>
+      new Response("{not json", {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })],
   ];
   try {
-    for (const [label, reply] of replies) {
+    for (const [expectedMessage, reply] of replies) {
+      const label = String(expectedMessage);
       const fetchStub = stubFetch(reply);
       try {
         const error = await rejection(() => callClaudeStructured(callOptions));
         assert.ok(error instanceof ClaudeOutputError, label);
+        assert.match(error.message, expectedMessage);
         assert.equal(fetchStub.calls.length, 1, label);
       } finally {
         fetchStub.restore();
@@ -249,6 +299,7 @@ test("turns a request that outlives its timeout into a retryable service error",
     assert.equal(error.status, undefined);
     assert.match(error.message, /timed out/);
     assert.equal(fetchStub.calls[0].signal?.aborted, true);
+    assert.equal(fetchStub.calls.length, 1, "a timeout is not retried here");
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -265,8 +316,45 @@ test("turns a network failure into a retryable service error", async () => {
     assert.ok(error instanceof ClaudeServiceError);
     assert.equal(error.retryable, true);
     assert.match(error.message, /could not be reached/);
+    assert.equal(fetchStub.calls.length, 1, "a network failure is not retried here");
   } finally {
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("ignores SDK environment settings that could redirect or log the request", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const sdkSettings = {
+    ANTHROPIC_BASE_URL: "https://elsewhere.example",
+    ANTHROPIC_LOG: "debug",
+  };
+  const previous = Object.entries(sdkSettings).map(
+    ([key]) => [key, process.env[key]] as const,
+  );
+  Object.assign(process.env, sdkSettings);
+  const logged: string[] = [];
+  const consoleMethods = ["debug", "info", "log", "warn"] as const;
+  const originals = consoleMethods.map((method) => console[method]);
+  consoleMethods.forEach((method) => {
+    console[method] = (...parts: unknown[]) => {
+      logged.push(parts.map(String).join(" "));
+    };
+  });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  try {
+    assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+    assert.equal(fetchStub.calls[0].url, "https://api.anthropic.com/v1/messages");
+    assert.doesNotMatch(logged.join("\n"), /Return the requested fixture/);
+  } finally {
+    fetchStub.restore();
+    consoleMethods.forEach((method, index) => {
+      console[method] = originals[index];
+    });
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     restoreEnvironment();
   }
 });

@@ -81,17 +81,27 @@ changed across model generations.
 
 ### G2. Claude adapter on the official SDK
 
-- **Status:** todo
+- **Status:** done
 - **Goal:** replace the raw `fetch` call to Claude with `@anthropic-ai/sdk`.
 - **Done when:** one module owns the Claude call. It sends `claude-opus-5-5`,
   an explicit effort and an output limit large enough for thinking plus the
   answer. It never sends a disabled-thinking setting. Tests with a fake client
   cover success, API error, rate limit and timeout, and the three existing
   error classes still map to the same 502 and 503 responses.
+- **Result:** `lib/server/claude-adapter.ts` owns the call on
+  `@anthropic-ai/sdk` 1.22.0. It never sends less than 2,000 output tokens,
+  sends the "disabled" effort level as `low`, makes one request per call and
+  passes its key, base URL and log level explicitly. The second reviewer found
+  two real defects, both fixed with a failing test first: a reply with broken
+  JSON was reported as a provider outage, and `ANTHROPIC_BASE_URL` or
+  `ANTHROPIC_LOG` in the environment could redirect or log the request.
 
 ### G3. Model, effort and output limit per route
 
 - **Status:** todo
+- **Note from the G2 review:** the 2,000-token floor suits `low` and `medium`
+  effort. Decide here whether the limit should grow with effort, or whether
+  `high` and above are simply not offered.
 - **Done when:** the Coach and task-draft routes use effort `low`, and the
   schedule route uses effort `medium`. Output limits are about 4,000, 2,000 and
   16,000 tokens. Each value is set in one place and covered by a test. The
@@ -476,6 +486,14 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The SDK adds about 290 KB to the compressed worker.** Server code went
+  from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
+  startup limits in H14.
+- **The SDK still reads `ANTHROPIC_CUSTOM_HEADERS` from the environment.** The
+  adapter fixes the key, base URL, log level and tracing, but not this one.
+- **The schedule call is not streamed.** It works within the current
+  timeouts. Revisit with the live latency numbers from G10 and the time
+  budget in H2.
 - **The default OpenRouter referer is the address of the old public demo.** It
   is hard-coded in `lib/server/structured-provider.ts` and should follow the
   deployment when the app moves in H14.

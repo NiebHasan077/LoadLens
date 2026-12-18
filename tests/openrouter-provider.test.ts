@@ -92,7 +92,7 @@ test("prefers OpenRouter and sends a strict structured-output request", async ()
 test("uses direct Anthropic only when OpenRouter is not configured", async () => {
   const restoreEnvironment = withEnvironment({
     ANTHROPIC_API_KEY: "sk-ant-test",
-    ANTHROPIC_MODEL: "claude-sonnet-5",
+    ANTHROPIC_MODEL: "claude-opus-5-5",
     ANTHROPIC_EFFORT: "medium",
   });
   const originalFetch = globalThis.fetch;
@@ -102,8 +102,14 @@ test("uses direct Anthropic only when OpenRouter is not configured", async () =>
     capturedUrl = String(input);
     capturedInit = init;
     return Response.json({
+      id: "msg_test",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
       stop_reason: "end_turn",
+      stop_sequence: null,
       content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      usage: { input_tokens: 10, output_tokens: 5 },
     });
   };
 
@@ -111,8 +117,7 @@ test("uses direct Anthropic only when OpenRouter is not configured", async () =>
     assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
     assert.equal(capturedUrl, "https://api.anthropic.com/v1/messages");
     const headers = new Headers(capturedInit?.headers);
-    assert.equal(headers.get("x-api-key"), "sk-ant-test");
-    assert.equal(headers.get("authorization"), null);
+    assert.equal(headers.get("authorization"), "Bearer sk-ant-test");
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();

@@ -1,6 +1,17 @@
-const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_VERSION = "2023-06-01";
-const DEFAULT_MODEL = "claude-sonnet-5";
+import {
+  ClaudeOutputError,
+  ClaudeServiceError,
+  ClaudeUnavailableError,
+  isRetryableStatus,
+} from "./ai-errors.ts";
+import { callClaudeMessages, DEFAULT_CLAUDE_MODEL } from "./claude-adapter.ts";
+
+export {
+  ClaudeOutputError,
+  ClaudeServiceError,
+  ClaudeUnavailableError,
+} from "./ai-errors.ts";
+
 const OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_DEFAULT_MODEL = "google/gemini-3.7-flash";
 const OPENROUTER_DEFAULT_REFERER =
@@ -18,11 +29,6 @@ export type ClaudeStructuredCallOptions = {
   model?: string;
   effort?: ClaudeEffort;
   timeoutMs?: number;
-};
-
-type ClaudeMessageResponse = {
-  content?: Array<{ type?: string; text?: string }>;
-  stop_reason?: string | null;
 };
 
 type OpenRouterMessageResponse = {
@@ -81,8 +87,7 @@ function structuredText(value: OpenRouterContent) {
 }
 
 async function providerFailure(response: Response, fallbackMessage: string) {
-  const retryable = response.status === 408 || response.status === 409 ||
-    response.status === 429 || response.status >= 500;
+  const retryable = isRetryableStatus(response.status);
   let providerCode: string | undefined;
   let providerMessage = fallbackMessage;
   try {
@@ -182,109 +187,6 @@ async function callOpenRouterStructured(
   }
 }
 
-async function callAnthropicStructured(
-  options: ClaudeStructuredCallOptions,
-  apiKey: string,
-  model: string,
-  effort: ClaudeEffort,
-  signal: AbortSignal,
-) {
-  const supportsAdaptiveThinking =
-    model === "claude-sonnet-5" || model === "claude-opus-5";
-  const thinkingDisabled = effort === "disabled";
-  const response = await fetch(ANTHROPIC_MESSAGES_URL, {
-    method: "POST",
-    headers: {
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-      "x-api-key": apiKey,
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: options.maxTokens,
-      thinking: supportsAdaptiveThinking
-        ? thinkingDisabled
-          ? { type: "disabled" }
-          : { type: "adaptive", display: "omitted" }
-        : undefined,
-      system: options.system,
-      messages: [
-        {
-          role: "user",
-          content: JSON.stringify(options.payload),
-        },
-      ],
-      output_config: {
-        effort: supportsAdaptiveThinking && !thinkingDisabled ? effort : undefined,
-        format: {
-          type: "json_schema",
-          schema: options.schema,
-        },
-      },
-    }),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await providerFailure(response, "Claude request failed");
-  }
-
-  let message: ClaudeMessageResponse;
-  try {
-    message = (await response.json()) as ClaudeMessageResponse;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw error;
-    throw new ClaudeOutputError("Claude returned an unreadable response");
-  }
-
-  if (message.stop_reason !== "end_turn") {
-    throw new ClaudeOutputError(
-      `Claude did not complete the response (${message.stop_reason ?? "unknown stop reason"})`,
-    );
-  }
-  const text = message.content?.find((block) => block.type === "text")?.text;
-  if (!text) throw new ClaudeOutputError("Claude returned no structured output");
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new ClaudeOutputError("Claude returned invalid structured output");
-  }
-}
-
-export class ClaudeUnavailableError extends Error {
-  constructor(message = "Claude is not configured") {
-    super(message);
-    this.name = "ClaudeUnavailableError";
-  }
-}
-
-export class ClaudeServiceError extends Error {
-  readonly retryable: boolean;
-  readonly status?: number;
-  readonly providerCode?: string;
-
-  constructor(
-    message: string,
-    retryable = false,
-    status?: number,
-    providerCode?: string,
-  ) {
-    super(message);
-    this.name = "ClaudeServiceError";
-    this.retryable = retryable;
-    this.status = status;
-    this.providerCode = providerCode;
-  }
-}
-
-export class ClaudeOutputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ClaudeOutputError";
-  }
-}
-
 export async function callClaudeStructured({
   system,
   payload,
@@ -305,12 +207,10 @@ export async function callClaudeStructured({
   };
   const { provider, apiKey } = resolveProvider();
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const model = modelOverride?.trim() || (
     provider === "openrouter"
       ? process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL
-      : process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL
+      : process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_CLAUDE_MODEL
   );
   const configuredEffort = effortOverride ?? (
     provider === "openrouter"
@@ -319,10 +219,25 @@ export async function callClaudeStructured({
   );
   const effort = validEffort(configuredEffort);
 
+  if (provider === "anthropic") {
+    return callClaudeMessages({
+      apiKey,
+      model,
+      // Current Claude models cannot turn thinking off, so the lowest effort
+      // stands in for the "disabled" level.
+      effort: effort === "disabled" ? "low" : effort,
+      system,
+      payload,
+      schema,
+      maxTokens,
+      timeoutMs,
+    });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return provider === "openrouter"
-      ? await callOpenRouterStructured(options, apiKey, model, effort, controller.signal)
-      : await callAnthropicStructured(options, apiKey, model, effort, controller.signal);
+    return await callOpenRouterStructured(options, apiKey, model, effort, controller.signal);
   } catch (error) {
     if (
       error instanceof ClaudeServiceError ||
