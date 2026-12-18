@@ -44,6 +44,16 @@ function ownerIn(setCookie: string | null) {
 
 const saved = { schemaVersion: 1, state: { note: "saved week" } };
 
+/** Collects console.warn lines, as the server log would show them. */
+function captureWarnings() {
+  const original = console.warn;
+  const lines: string[] = [];
+  console.warn = (...parts: unknown[]) => {
+    lines.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
+  };
+  return { lines, restore: () => { console.warn = original; } };
+}
+
 test("owner cookie: a first visit with no cookie is given one", async () => {
   const database = createFakeD1();
   const result = await call(database, "GET");
@@ -139,14 +149,10 @@ test("planner state: a save over the size limit is refused with 413, and a large
 test("planner state: a storage failure answers a plain message and logs the detail on the server", async () => {
   const broken = {
     prepare() {
-      throw new Error("D1_ERROR: no such table: planner_states: SQLITE_ERROR");
+      throw new Error("D1_ERROR: database is locked: SQLITE_BUSY");
     },
   };
-  const original = console.warn;
-  const lines: string[] = [];
-  console.warn = (...parts: unknown[]) => {
-    lines.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
-  };
+  const warnings = captureWarnings();
   try {
     for (const method of ["GET", "PUT", "DELETE"] as const) {
       const result = await call(broken, method, {
@@ -155,10 +161,37 @@ test("planner state: a storage failure answers a plain message and logs the deta
       });
       assert.equal(result.status, 500, method);
       assert.equal(result.body?.message, "LoadLens could not access saved planner data.", method);
-      assert.doesNotMatch(JSON.stringify(result.body), /D1_ERROR|SQLITE|planner_states/, method);
+      assert.doesNotMatch(JSON.stringify(result.body), /D1_ERROR|SQLITE|locked/, method);
     }
   } finally {
-    console.warn = original;
+    warnings.restore();
   }
-  assert.equal(lines.filter((line) => /Planner state storage failed.*D1_ERROR: no such table/.test(line)).length, 3);
+  assert.equal(warnings.lines.filter((line) => /^Planner state storage failed \{.*D1_ERROR: database is locked/.test(line)).length, 3);
+});
+
+// The table comes only from the migrations in drizzle/ (H11).
+
+test("planner state: requests use the migrated table and create none", async () => {
+  const database = createFakeD1();
+  const cookie = "loadlens_owner=0123456789abcdef-valid";
+  assert.equal((await call(database, "PUT", { cookie, body: saved })).status, 200);
+  assert.deepEqual((await call(database, "GET", { cookie })).body?.state, saved.state);
+  assert.equal((await call(database, "DELETE", { cookie })).status, 204);
+  assert.deepEqual(database.statements.filter((sql) => /CREATE\s+TABLE/i.test(sql)), []);
+});
+
+test("planner state: a database without the migrations answers a plain 500 and logs how to apply them", async () => {
+  const database = createFakeD1({ migrated: false });
+  const warnings = captureWarnings();
+  let result;
+  try {
+    result = await call(database, "GET", { cookie: "loadlens_owner=0123456789abcdef-valid" });
+  } finally {
+    warnings.restore();
+  }
+  assert.equal(result.status, 500);
+  assert.equal(result.body?.message, "LoadLens could not access saved planner data.");
+  const hints = warnings.lines.filter((line) =>
+    /^Planner state storage failed: the database has no planner_states table\. Apply the migrations in drizzle\//.test(line));
+  assert.equal(hints.length, 1);
 });

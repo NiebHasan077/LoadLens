@@ -25,15 +25,6 @@ const DAILY_LIMIT_MESSAGE =
 const APP_DAILY_LIMIT_MESSAGE =
   "LoadLens has used today's AI requests for everyone. Nothing was changed, the local planner still works, and AI requests are available again after midnight UTC.";
 
-const CREATE_USAGE_TABLE = `
-  CREATE TABLE IF NOT EXISTS ai_usage (
-    owner_id TEXT NOT NULL,
-    day TEXT NOT NULL,
-    requests INTEGER NOT NULL,
-    PRIMARY KEY (owner_id, day)
-  )
-`;
-
 // Counts the request only while the owner is under the limit. It returns no
 // row when the request is refused.
 const SPEND_ONE_REQUEST = `
@@ -41,13 +32,6 @@ const SPEND_ONE_REQUEST = `
   ON CONFLICT(owner_id, day) DO UPDATE SET requests = requests + 1
     WHERE requests < ?
   RETURNING requests
-`;
-
-const CREATE_BUDGET_TABLE = `
-  CREATE TABLE IF NOT EXISTS ai_budget (
-    day TEXT PRIMARY KEY NOT NULL,
-    requests INTEGER NOT NULL
-  )
 `;
 
 // Counts the request only while the app is under its daily limit. It returns
@@ -98,7 +82,6 @@ export async function spendDailyAiRequest(
   const { now } = resolved;
   const outcome = await countRequest(resolved, {
     name: "AI allowance",
-    createTable: CREATE_USAGE_TABLE,
     count: SPEND_ONE_REQUEST,
     values: [ownerId, now.toISOString().slice(0, 10), dailyAiRequestLimit(resolved.env)],
   });
@@ -118,7 +101,6 @@ export async function spendAppDailyAiRequest(options: LimitOptions = {}): Promis
   const { now } = resolved;
   const outcome = await countRequest(resolved, {
     name: "AI daily budget",
-    createTable: CREATE_BUDGET_TABLE,
     count: SPEND_ONE_APP_REQUEST,
     values: [now.toISOString().slice(0, 10), appDailyAiRequestLimit(resolved.env)],
   });

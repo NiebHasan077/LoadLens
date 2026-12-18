@@ -50,6 +50,7 @@ git clone https://github.com/NiebHasan077/LoadLens.git
 cd LoadLens
 pnpm install
 cp .env.example .env.local
+pnpm db:migrate:local
 pnpm dev
 ```
 
@@ -155,8 +156,9 @@ server by `AI_PROVIDER`.
 ## Data and privacy
 
 The repository contains mock university and Canvas data only. Local development
-uses a project-local D1-compatible store and creates its planner table on first
-use. Hosted deployments must provide a D1 binding named `DB`.
+uses a project-local D1-compatible store, which `pnpm db:migrate:local` sets up
+from the migrations in `drizzle/`. Hosted deployments must provide a D1 binding
+named `DB` with the same migrations applied.
 
 An anonymous HTTP-only cookie separates browser snapshots. The MVP does not
 provide accounts, cross-device sync, transcript persistence, or production

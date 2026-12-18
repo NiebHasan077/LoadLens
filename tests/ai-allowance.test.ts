@@ -200,3 +200,35 @@ test("without a database the whole app's budget refuses the AI request", async (
   assert.equal(refusal?.status, 503);
   assert.equal((await refusal?.json() as Record<string, unknown>).code, "ai_limit_unavailable");
 });
+
+// The tables come only from the migrations in drizzle/ (H11).
+
+test("the allowance and the daily budget use the migrated tables and create none", async () => {
+  const database = createFakeD1();
+  assert.equal(await spend(database, "owner-aaaaaaaaaaaaaaaa", MORNING), null);
+  assert.equal(await spendApp(database, MORNING), null);
+  assert.deepEqual(database.statements.filter((sql) => /CREATE\s+TABLE/i.test(sql)), []);
+});
+
+test("a database without the migrations refuses the request and logs how to apply them", async () => {
+  const warnings: string[] = [];
+  const options = {
+    d1: createFakeD1({ migrated: false }),
+    env: {},
+    now: MORNING,
+    warn: (message: string) => {
+      warnings.push(message);
+    },
+  };
+  const refusals = [
+    await spendDailyAiRequest("owner-aaaaaaaaaaaaaaaa", options),
+    await spendAppDailyAiRequest(options),
+  ];
+  for (const refusal of refusals) {
+    assert.equal(refusal?.status, 503);
+    assert.equal((await refusal?.json() as Record<string, unknown>).code, "ai_limit_unavailable");
+  }
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /^AI allowance check failed: the database has no ai_usage table\. Apply the migrations in drizzle\//);
+  assert.match(warnings[1], /^AI daily budget check failed: the database has no ai_budget table\. Apply the migrations in drizzle\//);
+});

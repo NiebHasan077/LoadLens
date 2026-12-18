@@ -170,6 +170,12 @@ reset. This is intentionally a snapshot store rather than a full relational
 calendar model for the single-user MVP. Account-backed ownership and cross-device
 sync remain post-MVP work.
 
+Every table, the planner snapshots and the AI limit counts alike, comes from
+the migrations in `drizzle/`, which `pnpm db:generate` writes from
+`db/schema.ts`. The app never creates a table. When one is missing, the request
+fails with the usual plain error and the server log names the table and the
+command that applies the migrations (`db/storage-error.ts`).
+
 ## Security boundaries
 
 - Never prefix a provider key with a browser-exposed environment convention.

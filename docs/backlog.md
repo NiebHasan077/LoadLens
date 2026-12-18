@@ -530,9 +530,9 @@ deployment before this phase is done.
 
 ### H11. Rely on the migration
 
-- **Status:** todo, after H12. **Second reviewer.** The dev server's local
-  database needs the migrations too, and the command that applies them reads
-  the Wrangler config from H12.
+- **Status:** done, after H12. **Second reviewer**, with H17, H18, H9, H10
+  and H12. The dev server's local database needs the migrations too, and the
+  command that applies them reads the Wrangler config from H12.
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
   request, and a missing table gives a clear server log line. Since H7, H8
   and H17 the same goes for `ai_usage`, `ai_rate` and `ai_budget`, which
@@ -541,6 +541,29 @@ deployment before this phase is done.
   migrations use plain `CREATE TABLE`, so they fail on a database where the
   app already created the tables. The new database in H14 gets the
   migrations before its first request.
+- **Result:** `db/planner-state.ts` and `countRequest` no longer create
+  tables, which saves a D1 round trip on every planner request and three on
+  every AI request. A missing table now fails the request as any storage
+  error does, and `db/storage-error.ts` adds to the server log line the table
+  and the command that applies the migrations:
+  `wrangler d1 migrations apply DB --remote`, or the new
+  `pnpm db:migrate:local` for the dev server. The
+  test D1 applies the migrations in file-name order, as Wrangler does, and
+  `createFakeD1({ migrated: false })` stands for a database without them.
+  The limits' storage log line now carries the error text too, as the
+  planner route's has since H10; D1 error texts name tables and columns,
+  never the bound values.
+  Seven tests failed first: no `CREATE TABLE` from the planner, the
+  allowance, the budget or the rate limit, and the log line for each missing
+  table, in the unit tests and through the built worker. On the dev server
+  in the local Workers runtime, a fresh database migrated with
+  `pnpm db:migrate:local` saved and read planner state, and an unmigrated
+  one answered the plain 500 and logged that the database has no
+  `planner_states` table, with the command. A local database the old code
+  set up stops the
+  first migration with `table planner_states already exists`; QUICKSTART
+  gives the one command that records that migration as applied, which was
+  tried on such a database.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 

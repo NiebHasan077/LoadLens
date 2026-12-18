@@ -168,3 +168,27 @@ test("without a database, or on a storage error, the AI request is refused", asy
   assert.equal(broken?.status, 503);
   assert.doesNotMatch(JSON.stringify(await broken?.json()), /D1_ERROR|overloaded/);
 });
+
+// The table comes only from the migrations in drizzle/ (H11).
+
+test("the rate limit uses the migrated table and creates none", async () => {
+  const database = createFakeD1();
+  assert.equal(await attempt(database, "203.0.113.7", START), null);
+  assert.deepEqual(database.statements.filter((sql) => /CREATE\s+TABLE/i.test(sql)), []);
+});
+
+test("a database without the migrations refuses the request and logs how to apply them", async () => {
+  const warnings: string[] = [];
+  const refusal = await limitAiRequestRate(fromAddress("203.0.113.7"), {
+    d1: createFakeD1({ migrated: false }),
+    env: {},
+    now: START,
+    warn: (message: string) => {
+      warnings.push(message);
+    },
+  });
+  assert.equal(refusal?.status, 503);
+  assert.equal((await refusal?.json() as Record<string, unknown>).code, "ai_limit_unavailable");
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^AI rate limit check failed: the database has no ai_rate table\. Apply the migrations in drizzle\//);
+});

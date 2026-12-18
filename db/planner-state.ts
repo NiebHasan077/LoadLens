@@ -8,19 +8,12 @@ type PlannerStateRow = {
   updated_at: string;
 };
 
-async function ensurePlannerStateTable() {
+// The planner_states table comes from the migrations in drizzle/, never from
+// this code. Without them each call fails with "no such table", and the route
+// logs how to apply them (db/storage-error.ts).
+function plannerDatabase() {
   const d1 = getLoadLensRuntimeEnv()?.DB;
   if (!d1) throw new Error("LoadLens storage is unavailable.");
-  await d1
-    .prepare(`
-      CREATE TABLE IF NOT EXISTS planner_states (
-        scope TEXT PRIMARY KEY NOT NULL,
-        schema_version INTEGER NOT NULL,
-        payload TEXT NOT NULL,
-        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-      )
-    `)
-    .run();
   return d1;
 }
 
@@ -32,7 +25,7 @@ export async function readPlannerState(
   ownerId: string,
   scope: PlannerStateScope,
 ) {
-  const d1 = await ensurePlannerStateTable();
+  const d1 = plannerDatabase();
   return d1
     .prepare(
       "SELECT schema_version, payload, updated_at FROM planner_states WHERE scope = ? LIMIT 1",
@@ -47,7 +40,7 @@ export async function writePlannerState(
   schemaVersion: number,
   payload: string,
 ) {
-  const d1 = await ensurePlannerStateTable();
+  const d1 = plannerDatabase();
   await d1
     .prepare(`
       INSERT INTO planner_states (scope, schema_version, payload, updated_at)
@@ -66,7 +59,7 @@ export async function deletePlannerState(
   ownerId: string,
   scope: PlannerStateScope,
 ) {
-  const d1 = await ensurePlannerStateTable();
+  const d1 = plannerDatabase();
   await d1
     .prepare("DELETE FROM planner_states WHERE scope = ?")
     .bind(stateKey(ownerId, scope))

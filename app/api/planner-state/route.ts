@@ -6,6 +6,7 @@ import {
 } from "@/db/planner-state";
 import { ownerFromRequest } from "@/lib/server/owner";
 import { readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
+import { storageFailure } from "@/db/storage-error";
 const scopes = new Set<PlannerStateScope>(["weekly", "courses"]);
 
 function responseHeaders(setCookie: string | null) {
@@ -23,11 +24,8 @@ function scopeFromRequest(request: Request) {
 
 /** A plain 500 for the browser. What went wrong goes to the server log only. */
 function errorResponse(error: unknown, operation: "read" | "write" | "delete") {
-  console.warn("Planner state storage failed", {
-    operation,
-    errorType: error instanceof Error ? error.name : typeof error,
-    reason: error instanceof Error ? error.message : String(error),
-  });
+  const failure = storageFailure("Planner state storage failed", error);
+  console.warn(failure.message, { operation, ...failure.details });
   return Response.json(
     { message: "LoadLens could not access saved planner data." },
     { status: 500, headers: { "Cache-Control": "no-store" } },

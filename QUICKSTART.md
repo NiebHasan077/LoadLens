@@ -81,15 +81,18 @@ model. This lets deployments tune latency and cost without changing validation.
 ## 4. Start LoadLens
 
 ```bash
+pnpm db:migrate:local
 pnpm dev
 ```
 
 Open the URL printed in the terminal. It is normally
 <http://localhost:3000/>; Vite will select another port if that one is busy.
 
-The local Cloudflare development runtime supplies a D1-compatible `DB` binding.
-The `planner_states` table is created automatically on first read or write, so
-there is no manual database migration step for normal local use.
+The local Cloudflare development runtime supplies a D1-compatible `DB` binding,
+kept in `.wrangler/state`. LoadLens never creates its own tables: they come
+from the migrations in `drizzle/`, and `pnpm db:migrate:local` applies them to
+the local database. Run it before the first `pnpm dev` and again whenever a
+new migration arrives.
 
 ## 5. Verify the main workflows
 
@@ -141,7 +144,8 @@ Live evaluation sends billable model requests. Fixture evaluation does not.
 A complete deployment needs:
 
 - A Cloudflare Workers-compatible server runtime
-- A D1 database bound as `DB`
+- A D1 database bound as `DB`, with the migrations in `drizzle/` applied
+  before its first request: `wrangler d1 migrations apply DB --remote`
 - `ANTHROPIC_API_KEY` stored in the host's encrypted server-side secrets, and
   `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback
 - The non-secret model and attribution variables from `.env.example`
@@ -184,6 +188,21 @@ This is expected safety behavior when a candidate overlaps, misses required
 work, violates a deadline, exceeds capacity, or becomes too uneven. Retry once
 or use the validated local scheduler; rejected output never modifies the saved
 calendar.
+
+### Saved data or AI requests fail with a database error
+
+The server log names the missing table and says how to apply the migrations:
+`pnpm db:migrate:local` for the dev server, or
+`wrangler d1 migrations apply DB --remote` for a deployed database.
+
+A local database that an older LoadLens set up already has the
+`planner_states` table, so the first migration stops with
+`table planner_states already exists`. Record that migration as applied, then
+run `pnpm db:migrate:local` again:
+
+```bash
+pnpm exec wrangler d1 execute DB --local --command "INSERT INTO d1_migrations (name) VALUES ('0000_magenta_dark_phoenix.sql')"
+```
 
 ### Saved sample changes are inconvenient
 

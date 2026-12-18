@@ -1,9 +1,11 @@
 import { getLoadLensRuntimeEnv } from "../../db/runtime-env.ts";
+import { storageFailure } from "../../db/storage-error.ts";
 
 // What the AI request limits share: the daily allowance per browser
 // (ai-allowance.ts) and the rate limit per address (ai-rate-limit.ts). Each
 // limit keeps its count in one D1 table and changes it with one statement,
-// so two requests at once cannot both take the last place.
+// so two requests at once cannot both take the last place. The tables come
+// from the migrations in drizzle/, never from this code.
 //
 // The limits fail closed: when a count cannot be read or written, the AI
 // request is refused rather than let through uncounted.
@@ -66,13 +68,14 @@ export function limitRefusal(
 }
 
 /**
- * Makes sure the limit's table exists, then runs its counting statement,
- * which returns a row when it counted the request and none when it refused
- * it. A missing database or a storage error becomes the 503 to send.
+ * Runs the limit's counting statement, which returns a row when it counted
+ * the request and none when it refused it. A missing database or a storage
+ * error, such as a table the migrations never created, becomes the 503 to
+ * send.
  */
 export async function countRequest(
   options: ResolvedLimitOptions,
-  limit: { name: string; createTable: string; count: string; values: Array<string | number> },
+  limit: { name: string; count: string; values: Array<string | number> },
 ): Promise<"counted" | "refused" | Response> {
   const unavailable = () =>
     limitRefusal(503, { code: "ai_limit_unavailable", message: UNAVAILABLE_MESSAGE, retryable: true });
@@ -81,16 +84,14 @@ export async function countRequest(
     return unavailable();
   }
   try {
-    await options.d1.prepare(limit.createTable).run();
     const row = await options.d1
       .prepare(limit.count)
       .bind(...limit.values)
       .first<Record<string, unknown>>();
     return row ? "counted" : "refused";
   } catch (error) {
-    options.warn(`${limit.name} check failed`, {
-      errorType: error instanceof Error ? error.name : typeof error,
-    });
+    const failure = storageFailure(`${limit.name} check failed`, error);
+    options.warn(failure.message, failure.details);
     return unavailable();
   }
 }

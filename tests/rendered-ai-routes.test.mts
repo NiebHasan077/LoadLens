@@ -1059,6 +1059,32 @@ test("daily allowance: without a database the AI routes refuse before any model 
   }
 });
 
+test("AI routes: a database without the migrations refuses before any model call and logs how to apply them", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const warnings = captureWarnings();
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const fetchStub = stubFetch(reply);
+      try {
+        const database = createFakeD1({ migrated: false });
+        const result = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(result.status, 503, path);
+        assert.equal(result.body.code, "ai_limit_unavailable", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    warnings.restore();
+    restoreEnvironment();
+  }
+  // The rate limit comes first, so its table is the one each route misses.
+  const hints = warnings.lines.filter((line) =>
+    /^AI rate limit check failed: the database has no ai_rate table\. Apply the migrations in drizzle\//.test(line));
+  assert.equal(hints.length, 3);
+});
+
 test("daily allowance: with no provider key nothing is counted, and the route says AI is not configured", async () => {
   const restoreEnvironment = withEnvironment({ AI_DAILY_REQUESTS_PER_OWNER: "1" });
   const database = createFakeD1();

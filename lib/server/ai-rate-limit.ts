@@ -27,15 +27,7 @@ const UNKNOWN_ADDRESS = "unknown";
 const RATE_LIMIT_MESSAGE =
   "Too many AI requests came from this network just now. Nothing was changed, the local planner still works, and AI requests are available again within a minute.";
 
-// One row per address, reused each minute.
-const CREATE_RATE_TABLE = `
-  CREATE TABLE IF NOT EXISTS ai_rate (
-    address TEXT PRIMARY KEY NOT NULL,
-    window_start TEXT NOT NULL,
-    requests INTEGER NOT NULL
-  )
-`;
-
+// The ai_rate table holds one row per address, reused each minute.
 // A later minute starts the count again. Within the same minute the request
 // is counted only while the address is under the limit, and no row comes
 // back when it is refused. A minute older than the stored one (clocks that
@@ -138,7 +130,6 @@ export async function limitAiRequestRate(
   }
   const outcome = await countRequest(resolved, {
     name: "AI rate limit",
-    createTable: CREATE_RATE_TABLE,
     count: COUNT_ONE_REQUEST,
     values: [address, now.toISOString().slice(0, 16), aiRequestsPerMinute(resolved.env)],
   });
