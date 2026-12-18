@@ -98,14 +98,20 @@ changed across model generations.
 
 ### G3. Model, effort and output limit per route
 
-- **Status:** todo
-- **Note from the G2 review:** the 2,000-token floor suits `low` and `medium`
-  effort. Decide here whether the limit should grow with effort, or whether
-  `high` and above are simply not offered.
+- **Status:** done
 - **Done when:** the Coach and task-draft routes use effort `low`, and the
   schedule route uses effort `medium`. Output limits are about 4,000, 2,000 and
   16,000 tokens. Each value is set in one place and covered by a test. The
   model allowlist that silently dropped the effort setting is gone.
+- **Result:** `lib/server/ai-route-settings.ts` holds the table. Callers name
+  their route, and the old output-limit option is now `openRouterMaxTokens`
+  because it applies to that path only. `ANTHROPIC_EFFORT` steers the schedule
+  route alone, in any letter case, and an unknown level falls back to the
+  route's own. The OpenRouter path is unchanged. The second reviewer found no
+  broken requirement and four gaps, all closed here.
+- **Decided:** the limits do not grow with effort. The table is sized for the
+  efforts the routes use, and the adapter's 2,000-token floor stays as a
+  safety net.
 
 ### G4. Explicit provider selection
 

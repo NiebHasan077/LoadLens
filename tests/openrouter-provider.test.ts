@@ -39,7 +39,8 @@ const callOptions = {
     required: ["ok"],
     additionalProperties: false,
   },
-  maxTokens: 400,
+  openRouterMaxTokens: 400,
+  route: "schedule",
 } as const;
 
 test("prefers OpenRouter and sends a strict structured-output request", async () => {

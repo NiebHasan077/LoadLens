@@ -16,14 +16,16 @@ import {
   buildCoachPayload,
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
+import { CLAUDE_ROUTE_SETTINGS, DEFAULT_CLAUDE_MODEL } from "./ai-route-settings.ts";
 import type {
   ClaudeEffort,
   ClaudeStructuredCallOptions,
 } from "./anthropic.ts";
 
 export const COACH_DEFAULT_MODEL = "google/gemini-3.7-flash";
-export const ANTHROPIC_COACH_DEFAULT_MODEL = "claude-sonnet-5";
+export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;
 export const COACH_DEFAULT_EFFORT: ClaudeEffort = "medium";
+// OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
 export const COACH_MAX_OUTPUT_TOKENS = 400;
 export const COACH_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -77,11 +79,9 @@ export function resolveCoachClaudeConfig(env: CoachEnvironment) {
   if (!/^~?[a-z0-9][a-z0-9._/-]*(?::[a-z0-9._-]+)?$/i.test(model) || model.length > 160) {
     throw new Error("Coach model configuration is invalid");
   }
-  const requestedEffort = (
-    openRouterConfigured
-      ? env.OPENROUTER_COACH_EFFORT
-      : env.ANTHROPIC_COACH_EFFORT
-  )?.trim() || COACH_DEFAULT_EFFORT;
+  const requestedEffort = openRouterConfigured
+    ? env.OPENROUTER_COACH_EFFORT?.trim() || COACH_DEFAULT_EFFORT
+    : env.ANTHROPIC_COACH_EFFORT?.trim() || CLAUDE_ROUTE_SETTINGS.coach.effort;
   const allowedEfforts = new Set<ClaudeEffort>([
     "disabled",
     "low",
@@ -153,10 +153,11 @@ export async function handleCoachRequest(
 
   try {
     const rawOutput = await dependencies.callClaude({
+      route: "coach",
       system: COACH_SYSTEM_PROMPT,
       payload: buildCoachPayload(parsedRequest, context),
       schema: COACH_MODEL_OUTPUT_SCHEMA,
-      maxTokens: COACH_MAX_OUTPUT_TOKENS,
+      openRouterMaxTokens: COACH_MAX_OUTPUT_TOKENS,
       model: config.model,
       effort: config.effort,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,

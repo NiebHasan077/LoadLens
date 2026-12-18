@@ -4,7 +4,13 @@ import {
   ClaudeUnavailableError,
   isRetryableStatus,
 } from "./ai-errors.ts";
-import { callClaudeMessages, DEFAULT_CLAUDE_MODEL } from "./claude-adapter.ts";
+import {
+  type AiRoute,
+  CLAUDE_ROUTE_SETTINGS,
+  type ClaudeEffortLevel,
+  DEFAULT_CLAUDE_MODEL,
+} from "./ai-route-settings.ts";
+import { callClaudeMessages } from "./claude-adapter.ts";
 
 export {
   ClaudeOutputError,
@@ -22,10 +28,13 @@ type JsonSchema = Readonly<Record<string, unknown>>;
 export type ClaudeEffort = "disabled" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type ClaudeStructuredCallOptions = {
+  /** Which route is calling. It selects the Claude effort and output limit. */
+  route: AiRoute;
   system: string;
   payload: unknown;
   schema: JsonSchema;
-  maxTokens: number;
+  /** Output limit for the OpenRouter path only. Claude takes its limit from the route. */
+  openRouterMaxTokens: number;
   model?: string;
   effort?: ClaudeEffort;
   timeoutMs?: number;
@@ -68,12 +77,32 @@ function resolveProvider(): { provider: StructuredProvider; apiKey: string } {
   throw new ClaudeUnavailableError("No server-side AI provider is configured");
 }
 
+const EFFORT_LEVELS = new Set(["disabled", "low", "medium", "high", "xhigh", "max"]);
+
 function validEffort(value: string | undefined): ClaudeEffort {
-  return new Set(["disabled", "low", "medium", "high", "xhigh", "max"]).has(
-    value ?? "",
-  )
-    ? value as ClaudeEffort
-    : "low";
+  return EFFORT_LEVELS.has(value ?? "") ? value as ClaudeEffort : "low";
+}
+
+function knownEffort(value: string | undefined): ClaudeEffort | undefined {
+  const level = value?.trim().toLowerCase();
+  return level && EFFORT_LEVELS.has(level) ? level as ClaudeEffort : undefined;
+}
+
+/**
+ * The effort Claude is asked for: the call's own, else ANTHROPIC_EFFORT where
+ * the route reads it, else the route's default. A value that is not a known
+ * level is skipped, so it can never reach the API. Current Claude models
+ * cannot turn thinking off, so the lowest effort stands in for "disabled".
+ */
+function claudeEffortFor(
+  route: AiRoute,
+  override: ClaudeEffort | undefined,
+): ClaudeEffortLevel {
+  const settings = CLAUDE_ROUTE_SETTINGS[route];
+  const chosen = knownEffort(override) ??
+    (settings.readsEffortSetting ? knownEffort(process.env.ANTHROPIC_EFFORT) : undefined) ??
+    settings.effort;
+  return chosen === "disabled" ? "low" : chosen;
 }
 
 function structuredText(value: OpenRouterContent) {
@@ -124,8 +153,8 @@ async function callOpenRouterStructured(
   // for it without the former 2x expansion, which routinely exceeded the
   // interactive request timeout on long schedule responses.
   const providerMaxTokens = reasoningEnabled
-    ? Math.max(Math.ceil(options.maxTokens * 1.6), 2_400)
-    : options.maxTokens;
+    ? Math.max(Math.ceil(options.openRouterMaxTokens * 1.6), 2_400)
+    : options.openRouterMaxTokens;
   const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
     method: "POST",
     headers: {
@@ -188,19 +217,21 @@ async function callOpenRouterStructured(
 }
 
 export async function callClaudeStructured({
+  route,
   system,
   payload,
   schema,
-  maxTokens,
+  openRouterMaxTokens,
   model: modelOverride,
   effort: effortOverride,
   timeoutMs = REQUEST_TIMEOUT_MS,
 }: ClaudeStructuredCallOptions): Promise<unknown> {
   const options = {
+    route,
     system,
     payload,
     schema,
-    maxTokens,
+    openRouterMaxTokens,
     model: modelOverride,
     effort: effortOverride,
     timeoutMs,
@@ -212,28 +243,20 @@ export async function callClaudeStructured({
       ? process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL
       : process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_CLAUDE_MODEL
   );
-  const configuredEffort = effortOverride ?? (
-    provider === "openrouter"
-      ? process.env.OPENROUTER_EFFORT?.trim()
-      : process.env.ANTHROPIC_EFFORT?.trim()
-  );
-  const effort = validEffort(configuredEffort);
-
   if (provider === "anthropic") {
     return callClaudeMessages({
       apiKey,
       model,
-      // Current Claude models cannot turn thinking off, so the lowest effort
-      // stands in for the "disabled" level.
-      effort: effort === "disabled" ? "low" : effort,
+      effort: claudeEffortFor(route, effortOverride),
       system,
       payload,
       schema,
-      maxTokens,
+      maxTokens: CLAUDE_ROUTE_SETTINGS[route].maxTokens,
       timeoutMs,
     });
   }
 
+  const effort = validEffort(effortOverride ?? process.env.OPENROUTER_EFFORT?.trim());
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {

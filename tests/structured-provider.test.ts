@@ -6,6 +6,8 @@ import {
   ClaudeServiceError,
   ClaudeUnavailableError,
 } from "../lib/server/structured-provider.ts";
+import { CLAUDE_ROUTE_SETTINGS } from "../lib/server/ai-route-settings.ts";
+import { callClaudeMessages } from "../lib/server/claude-adapter.ts";
 import {
   claudeError,
   claudeReply,
@@ -29,7 +31,8 @@ const callOptions = {
   system: "Return the requested fixture.",
   payload: { request: "fixture" },
   schema,
-  maxTokens: 400,
+  openRouterMaxTokens: 400,
+  route: "schedule",
 } as const;
 
 const claudeEnvironment = {
@@ -99,7 +102,7 @@ test("lets the call's model and effort override the configured ones", async () =
   }
 });
 
-test("falls back to low effort when the configured effort is not a known level", async () => {
+test("falls back to the route's own effort when the configured effort is not a known level", async () => {
   const restoreEnvironment = withEnvironment({
     ...claudeEnvironment,
     ANTHROPIC_EFFORT: "turbo",
@@ -108,7 +111,7 @@ test("falls back to low effort when the configured effort is not a known level",
   try {
     await callClaudeStructured(callOptions);
     assert.deepEqual(fetchStub.calls[0].body.output_config, {
-      effort: "low",
+      effort: "medium",
       format: { type: "json_schema", schema },
     });
   } finally {
@@ -124,10 +127,109 @@ test("uses claude-opus-5-5 when no model is configured", async () => {
     await callClaudeStructured(callOptions);
     const [call] = fetchStub.calls;
     assert.equal(call.body.model, "claude-opus-5-5");
-    assert.deepEqual(call.body.output_config, {
-      effort: "low",
-      format: { type: "json_schema", schema },
-    });
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("each route sends Claude its own effort and output limit", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  const expected = [
+    ["coach", "low", 4_000],
+    ["taskDraft", "low", 2_000],
+    ["schedule", "medium", 16_000],
+  ] as const;
+  try {
+    for (const [route, effort, maxTokens] of expected) {
+      await callClaudeStructured({ ...callOptions, route });
+      const call = fetchStub.calls.at(-1);
+      assert.equal(call?.body.max_tokens, maxTokens, route);
+      assert.deepEqual(call?.body.output_config, {
+        effort,
+        format: { type: "json_schema", schema },
+      }, route);
+    }
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the route settings table holds the agreed effort and output limit", () => {
+  // Asserted directly, because the adapter's 2,000-token floor would hide a
+  // task-draft limit that was set too low.
+  assert.deepEqual(CLAUDE_ROUTE_SETTINGS.coach, {
+    effort: "low", maxTokens: 4_000, readsEffortSetting: false,
+  });
+  assert.deepEqual(CLAUDE_ROUTE_SETTINGS.taskDraft, {
+    effort: "low", maxTokens: 2_000, readsEffortSetting: false,
+  });
+  assert.deepEqual(CLAUDE_ROUTE_SETTINGS.schedule, {
+    effort: "medium", maxTokens: 16_000, readsEffortSetting: true,
+  });
+});
+
+test("accepts ANTHROPIC_EFFORT in any letter case and never forwards an unknown or disabled level", async () => {
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  const cases = [
+    ["HIGH", "high"],
+    [" Max ", "max"],
+    ["disabled", "low"],
+    ["turbo", "medium"],
+    ["", "medium"],
+  ] as const;
+  try {
+    for (const [configured, expected] of cases) {
+      const restoreEnvironment = withEnvironment({
+        ANTHROPIC_API_KEY: "sk-ant-test",
+        ANTHROPIC_EFFORT: configured,
+      });
+      try {
+        await callClaudeStructured(callOptions);
+        const config = fetchStub.calls.at(-1)?.body.output_config as { effort: string };
+        assert.equal(config.effort, expected, `ANTHROPIC_EFFORT=${JSON.stringify(configured)}`);
+      } finally {
+        restoreEnvironment();
+      }
+    }
+  } finally {
+    fetchStub.restore();
+  }
+});
+
+test("replaces an effort the caller passed that is not a known level with the route's own", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  try {
+    const untyped = { ...callOptions, effort: "none" } as unknown as Parameters<
+      typeof callClaudeStructured
+    >[0];
+    await callClaudeStructured(untyped);
+    const config = fetchStub.calls[0].body.output_config as { effort: string };
+    assert.equal(config.effort, "medium");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("ANTHROPIC_EFFORT steers the schedule route and no other", async () => {
+  const restoreEnvironment = withEnvironment({
+    ANTHROPIC_API_KEY: "sk-ant-test",
+    ANTHROPIC_EFFORT: "high",
+  });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  const effortOnTheWire = async (route: "coach" | "taskDraft" | "schedule") => {
+    await callClaudeStructured({ ...callOptions, route });
+    const config = fetchStub.calls.at(-1)?.body.output_config as { effort: string };
+    return config.effort;
+  };
+  try {
+    assert.equal(await effortOnTheWire("schedule"), "high");
+    assert.equal(await effortOnTheWire("taskDraft"), "low");
+    assert.equal(await effortOnTheWire("coach"), "low");
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -174,17 +276,24 @@ test("never asks Claude to turn thinking off: the disabled level is sent as low 
   }
 });
 
-test("leaves room for thinking: a small output limit is raised, a large one is kept", async () => {
-  const restoreEnvironment = withEnvironment(claudeEnvironment);
+test("the adapter leaves room for thinking: a small output limit is raised, a large one is kept", async () => {
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  const request = {
+    apiKey: "sk-ant-test",
+    model: "claude-opus-5-5",
+    effort: "low",
+    system: "Return the requested fixture.",
+    payload: {},
+    schema,
+    timeoutMs: 5_000,
+  } as const;
   try {
-    await callClaudeStructured({ ...callOptions, maxTokens: 400 });
-    await callClaudeStructured({ ...callOptions, maxTokens: 10_000 });
+    await callClaudeMessages({ ...request, maxTokens: 400 });
+    await callClaudeMessages({ ...request, maxTokens: 10_000 });
     assert.equal(fetchStub.calls[0].body.max_tokens, 2_000);
     assert.equal(fetchStub.calls[1].body.max_tokens, 10_000);
   } finally {
     fetchStub.restore();
-    restoreEnvironment();
   }
 });
 

@@ -275,12 +275,27 @@ test("uses independent OpenRouter GLM and high-effort Coach defaults for exactly
   assert.equal(result.calls, 1);
   assert.equal(captured?.model, COACH_DEFAULT_MODEL);
   assert.equal(captured?.effort, COACH_DEFAULT_EFFORT);
-  assert.equal(captured?.maxTokens, COACH_MAX_OUTPUT_TOKENS);
+  assert.equal(captured?.openRouterMaxTokens, COACH_MAX_OUTPUT_TOKENS);
   assert.equal(captured?.model, "google/gemini-3.7-flash");
   assert.equal(captured?.effort, "medium");
 });
 
-test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {
+test("uses claude-opus-5-5 at low effort for the Coach when Claude is the provider", async () => {
+  let captured: Parameters<CoachClaudeCall>[0] | undefined;
+  await run(body(), {
+    type: "answer",
+    message: "Monday is the busiest flexible-work day.",
+    citedFactIds: ["weekly.busiest-day"],
+  }, {
+    env: { ANTHROPIC_MODEL: "claude-sonnet-5-5", ANTHROPIC_EFFORT: "max" },
+    inspectCall: (call) => { captured = call; },
+  });
+  assert.equal(captured?.route, "coach");
+  assert.equal(captured?.model, "claude-opus-5-5");
+  assert.equal(captured?.effort, "low");
+});
+
+test("lets the Coach's own Claude settings override its defaults", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   await run(body(), {
     type: "answer",
@@ -288,13 +303,13 @@ test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {
     citedFactIds: ["weekly.busiest-day"],
   }, {
     env: {
-      ANTHROPIC_COACH_MODEL: "claude-sonnet-5",
-      ANTHROPIC_COACH_EFFORT: "low",
+      ANTHROPIC_COACH_MODEL: "claude-sonnet-5-5",
+      ANTHROPIC_COACH_EFFORT: "medium",
     },
     inspectCall: (call) => { captured = call; },
   });
-  assert.equal(captured?.model, "claude-sonnet-5");
-  assert.equal(captured?.effort, "low");
+  assert.equal(captured?.model, "claude-sonnet-5-5");
+  assert.equal(captured?.effort, "medium");
 });
 
 test("rejects malformed, oversized, wrong-planner, and mixed-state requests before Claude", async () => {

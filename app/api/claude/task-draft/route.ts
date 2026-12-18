@@ -68,10 +68,11 @@ export async function POST(request: Request) {
 
   try {
     const output = await callClaudeStructured({
+      route: "taskDraft",
       system: SYSTEM_PROMPT,
       payload: { studentText: text, planningContext: context },
       schema: TASK_DRAFT_SCHEMA,
-      maxTokens: 500,
+      openRouterMaxTokens: 500,
     });
     return json(parseTaskDraftOutput(output, context));
   } catch (error) {

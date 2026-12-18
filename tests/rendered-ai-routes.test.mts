@@ -207,6 +207,7 @@ test("task draft: returns the validated draft and sends the student text as data
     const [call] = fetchStub.calls;
     assert.equal(call.body.model, "claude-opus-5-5");
     assert.equal(call.body.max_tokens, 2_000);
+    assert.equal((call.body.output_config as { effort: string }).effort, "low");
     const messages = call.body.messages as Array<{ role: string; content: string }>;
     assert.equal(messages.length, 1);
     const payload = JSON.parse(messages[0].content) as Json;
@@ -273,7 +274,10 @@ test("schedule proposal: tries three times, then answers 502 with the validation
     assert.doesNotMatch(userContent(fetchStub.calls[0]), /validationError/);
     assert.match(userContent(fetchStub.calls[1]), /validationError/);
     assert.match(userContent(fetchStub.calls[2]), /validationError/);
-    for (const call of fetchStub.calls) assert.equal(call.body.max_tokens, 10_000);
+    for (const call of fetchStub.calls) {
+      assert.equal(call.body.max_tokens, 16_000);
+      assert.equal((call.body.output_config as { effort: string }).effort, "medium");
+    }
   } finally {
     fetchStub.restore();
     restoreEnvironment();

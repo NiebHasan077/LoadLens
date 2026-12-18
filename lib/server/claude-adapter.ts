@@ -4,24 +4,21 @@ import {
   ClaudeServiceError,
   isRetryableStatus,
 } from "./ai-errors.ts";
+import type { ClaudeEffortLevel } from "./ai-route-settings.ts";
 
 // The one place LoadLens calls the Claude API. It sends a single
 // structured-output request through the official SDK and turns every outcome
 // into either parsed JSON or one of the errors in ai-errors.ts.
 
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
-
 // Current Claude models always think, and thinking counts toward max_tokens.
 // A ceiling sized for the answer alone would cut the JSON off mid-way, so no
-// request goes out with less room than this.
+// request goes out with less room than this, whatever the caller asked for.
 export const CLAUDE_MIN_OUTPUT_TOKENS = 2_000;
-
-export type ClaudeAdapterEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type ClaudeAdapterRequest = {
   apiKey: string;
   model: string;
-  effort: ClaudeAdapterEffort;
+  effort: ClaudeEffortLevel;
   system: string;
   payload: unknown;
   schema: Readonly<Record<string, unknown>>;

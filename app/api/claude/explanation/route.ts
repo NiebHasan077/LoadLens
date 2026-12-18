@@ -37,10 +37,11 @@ export async function POST(request: Request) {
 
   try {
     const output = await callClaudeStructured({
+      route: "explanation",
       system: PLAN_EVALUATION_SYSTEM_PROMPT,
       payload: buildPlanEvaluationPrompt(facts),
       schema: PLAN_EXPLANATION_SCHEMA,
-      maxTokens: 650,
+      openRouterMaxTokens: 650,
     });
     return json(parseExplanationOutput(output, facts.feasibility));
   } catch (error) {

@@ -190,6 +190,7 @@ export async function POST(request: Request) {
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const output = await callClaudeStructured({
+        route: "schedule",
         system: buildClaudeScheduleSystemPrompt(promptIteration),
         payload: buildClaudeSchedulePayload(
           context,
@@ -198,7 +199,7 @@ export async function POST(request: Request) {
           repair,
         ),
         schema: buildClaudeScheduleSchema(context),
-        maxTokens: 10_000,
+        openRouterMaxTokens: 10_000,
       });
       try {
         const validated = validateClaudeSchedule(input, output, context);
