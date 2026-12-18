@@ -10,6 +10,13 @@ import {
   type ClaudeEffortLevel,
   DEFAULT_CLAUDE_MODEL,
 } from "./ai-route-settings.ts";
+import {
+  type AiRequestUsage,
+  emptyRequestUsage,
+  logAiUsage,
+  replyName,
+  tokenCount,
+} from "./ai-usage-log.ts";
 import { callClaudeMessages } from "./claude-adapter.ts";
 
 export {
@@ -40,9 +47,17 @@ export type ClaudeStructuredCallOptions = {
   model?: string;
   effort?: ClaudeEffort;
   timeoutMs?: number;
+  /** The caller's own attempt number, for the usage log. Starts at 1. */
+  attempt?: number;
 };
 
 type OpenRouterMessageResponse = {
+  model?: unknown;
+  usage?: {
+    prompt_tokens?: unknown;
+    completion_tokens?: unknown;
+    prompt_tokens_details?: { cached_tokens?: unknown } | null;
+  } | null;
   choices?: Array<{
     finish_reason?: string | null;
     message?: {
@@ -126,6 +141,7 @@ async function callOpenRouterStructured(
   model: string,
   effort: ClaudeEffort,
   signal: AbortSignal,
+  usage: AiRequestUsage,
 ) {
   const reasoningEnabled = effort !== "disabled";
   // OpenRouter counts hidden reasoning inside max_tokens. Reserve modest room
@@ -170,7 +186,10 @@ async function callOpenRouterStructured(
   });
 
   if (!response.ok) {
-    throw await providerFailure(response, "OpenRouter request failed");
+    const failure = await providerFailure(response, "OpenRouter request failed");
+    usage.status = response.status;
+    usage.error = failure.name;
+    throw failure;
   }
 
   let message: OpenRouterMessageResponse;
@@ -178,9 +197,15 @@ async function callOpenRouterStructured(
     message = (await response.json()) as OpenRouterMessageResponse;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
+    usage.error = "ClaudeOutputError";
     throw new ClaudeOutputError("OpenRouter returned an unreadable response");
   }
   const choice = message.choices?.[0];
+  usage.servedModel = replyName(message.model);
+  usage.stopReason = replyName(choice?.finish_reason);
+  usage.inputTokens = tokenCount(message.usage?.prompt_tokens);
+  usage.outputTokens = tokenCount(message.usage?.completion_tokens);
+  usage.cachedInputTokens = tokenCount(message.usage?.prompt_tokens_details?.cached_tokens);
   if (choice?.finish_reason !== "stop") {
     throw new ClaudeOutputError(
       `OpenRouter did not complete the response (${choice?.finish_reason ?? "unknown stop reason"})`,
@@ -204,6 +229,7 @@ export async function callClaudeStructured({
   model: modelOverride,
   effort: effortOverride,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  attempt = 1,
 }: ClaudeStructuredCallOptions): Promise<unknown> {
   const options = {
     route,
@@ -223,23 +249,43 @@ export async function callClaudeStructured({
       : process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_CLAUDE_MODEL
   );
   if (provider === "claude") {
+    const claudeEffort = claudeEffortFor(route, effortOverride);
     return callClaudeMessages({
       apiKey,
       model,
-      effort: claudeEffortFor(route, effortOverride),
+      effort: claudeEffort,
       system,
       payload,
       schema,
       maxTokens: CLAUDE_ROUTE_SETTINGS[route].maxTokens,
       timeoutMs,
+      onUsage: (usage) =>
+        logAiUsage({
+          event: "ai_call",
+          route,
+          provider,
+          model,
+          effort: claudeEffort,
+          attempt,
+          ...usage,
+        }),
     });
   }
 
   const effort = validEffort(effortOverride ?? process.env.OPENROUTER_EFFORT?.trim());
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+  const usage = emptyRequestUsage();
   try {
-    return await callOpenRouterStructured(options, apiKey, model, effort, controller.signal);
+    return await callOpenRouterStructured(
+      options,
+      apiKey,
+      model,
+      effort,
+      controller.signal,
+      usage,
+    );
   } catch (error) {
     if (
       error instanceof ClaudeServiceError ||
@@ -247,11 +293,14 @@ export async function callClaudeStructured({
     ) {
       throw error;
     }
+    usage.error = "ClaudeServiceError";
     if (error instanceof Error && error.name === "AbortError") {
       throw new ClaudeServiceError("AI provider request timed out", true);
     }
     throw new ClaudeServiceError("AI provider could not be reached", true);
   } finally {
     clearTimeout(timeout);
+    usage.latencyMs = Date.now() - startedAt;
+    logAiUsage({ event: "ai_call", route, provider, model, effort, attempt, ...usage });
   }
 }

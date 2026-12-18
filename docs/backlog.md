@@ -153,11 +153,20 @@ changed across model generations.
 
 ### G6. Usage logging
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** every model call logs one JSON line with route, provider,
   model, effort, latency, input tokens, output tokens, cached tokens, attempt
   number and stop reason. The line holds no prompt text, student text or key.
   A test checks the shape.
+- **Result:** `lib/server/ai-usage-log.ts` writes one `ai_call` line to the
+  server log for every request to a provider, answered or failed, on both
+  providers. The line has 15 fields. Beyond the ten asked for, it carries the
+  model that answered, the retry number after a truncated answer, the HTTP
+  status and error class of a failed request, and the event name. Values from
+  a provider reply are only accepted as whole numbers or plain identifiers. A
+  failure to write the line cannot fail the call. The second reviewer found
+  nothing that had to be fixed and three untested error paths, which now have
+  tests.
 
 ### G7. OpenRouter as the fallback
 
@@ -539,5 +548,11 @@ expect more gates.
 - **The Coach's server timeout is longer than the browser's.** The server
   allows 30 seconds and the browser gives up after 20, so the last 10 seconds
   of a slow Coach call are paid for and never shown. H2 settles it.
+- **After a refusal fallback the usage line counts one model only.** The
+  top-level token counts cover the model that answered. The declined
+  attempt's tokens are in `usage.iterations` and are not added in. Revisit if
+  the live numbers in G10 show fallbacks happening.
+- **Tests that do not capture the usage log print its lines.** The unit run
+  now shows about 60 `ai_call` lines. They are harmless but noisy.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.

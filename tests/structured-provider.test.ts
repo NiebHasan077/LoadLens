@@ -11,6 +11,7 @@ import {
 import { CLAUDE_ROUTE_SETTINGS } from "../lib/server/ai-route-settings.ts";
 import { callClaudeMessages } from "../lib/server/claude-adapter.ts";
 import {
+  captureUsageLog,
   claudeError,
   claudeReply,
   neverAnswers,
@@ -838,6 +839,390 @@ test("an unknown AI_PROVIDER makes no call, even with both keys set", async () =
     assert.ok(error instanceof ClaudeUnavailableError);
     assert.equal(fetchStub.calls.length, 0);
   } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+const USAGE_LINE_KEYS = [
+  "attempt",
+  "cachedInputTokens",
+  "effort",
+  "error",
+  "event",
+  "inputTokens",
+  "latencyMs",
+  "model",
+  "outputTokens",
+  "provider",
+  "retry",
+  "route",
+  "servedModel",
+  "status",
+  "stopReason",
+];
+
+test("logs one usage line for a Claude call, with the agreed fields", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() =>
+    claudeReply({ ok: true }, {
+      model: "claude-opus-5-5",
+      usage: {
+        input_tokens: 120,
+        output_tokens: 45,
+        cache_read_input_tokens: 80,
+        cache_creation_input_tokens: 0,
+      },
+    })
+  );
+  const log = captureUsageLog();
+  try {
+    await callClaudeStructured(callOptions);
+    assert.equal(log.lines.length, 1);
+    assert.doesNotMatch(log.lines[0], /\n/);
+    const [record] = log.records();
+    assert.deepEqual(Object.keys(record).sort(), USAGE_LINE_KEYS);
+    const { latencyMs, ...rest } = record;
+    assert.ok(Number.isInteger(latencyMs) && (latencyMs as number) >= 0);
+    assert.deepEqual(rest, {
+      event: "ai_call",
+      route: "schedule",
+      provider: "claude",
+      model: "claude-opus-5-5",
+      servedModel: "claude-opus-5-5",
+      effort: "medium",
+      attempt: 1,
+      retry: 0,
+      inputTokens: 120,
+      outputTokens: 45,
+      cachedInputTokens: 80,
+      stopReason: "end_turn",
+      status: null,
+      error: null,
+    });
+  } finally {
+    log.restore();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the usage line holds no prompt text, student text, schema or key", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeEnvironment,
+    ANTHROPIC_API_KEY: "sk-ant-SECRETKEY",
+  });
+  const fetchStub = stubFetch(() => claudeReply({ ok: true, echoed: "ANSWER-MARKER" }));
+  const log = captureUsageLog();
+  try {
+    await callClaudeStructured({
+      ...callOptions,
+      system: "SYSTEM-MARKER instructions",
+      payload: { studentText: "STUDENT-MARKER wants help" },
+      schema: { ...schema, title: "SCHEMA-MARKER" },
+    });
+    assert.equal(log.lines.length, 1);
+    assert.doesNotMatch(
+      log.lines[0],
+      /SYSTEM-MARKER|STUDENT-MARKER|SCHEMA-MARKER|ANSWER-MARKER|SECRETKEY|sk-ant/,
+    );
+  } finally {
+    log.restore();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the route's attempt number and the truncation retry both show in the usage lines", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch((_call, index) =>
+    index === 0
+      ? claudeReply("{", { stop_reason: "max_tokens", usage: { input_tokens: 10, output_tokens: 16_000 } })
+      : claudeReply({ ok: true })
+  );
+  const log = captureUsageLog();
+  try {
+    await callClaudeStructured({ ...callOptions, attempt: 3 });
+    const records = log.records();
+    assert.deepEqual(
+      records.map(({ attempt, retry, stopReason, outputTokens }) => ({
+        attempt,
+        retry,
+        stopReason,
+        outputTokens,
+      })),
+      [
+        { attempt: 3, retry: 0, stopReason: "max_tokens", outputTokens: 16_000 },
+        { attempt: 3, retry: 1, stopReason: "end_turn", outputTokens: 5 },
+      ],
+    );
+  } finally {
+    log.restore();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a failed Claude request still logs a usage line, with the status and no tokens", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const failures: Array<[() => Response | Promise<Response>, number | null]> = [
+    [() => claudeError(529, "overloaded_error", "PROVIDER-DETAIL"), 529],
+    [() => Promise.reject(new TypeError("fetch failed")), null],
+  ];
+  try {
+    for (const [reply, status] of failures) {
+      const fetchStub = stubFetch(reply);
+      const log = captureUsageLog();
+      try {
+        await rejection(() => callClaudeStructured(callOptions));
+        assert.equal(log.lines.length, 1);
+        assert.doesNotMatch(log.lines[0], /PROVIDER-DETAIL/);
+        const [record] = log.records();
+        assert.deepEqual(Object.keys(record).sort(), USAGE_LINE_KEYS);
+        assert.equal(record.status, status);
+        assert.equal(record.error, "ClaudeServiceError");
+        assert.equal(record.stopReason, null);
+        assert.equal(record.servedModel, null);
+        assert.equal(record.inputTokens, null);
+        assert.equal(record.outputTokens, null);
+        assert.equal(record.cachedInputTokens, null);
+      } finally {
+        log.restore();
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("a refusal and a fallback model both show in the usage line", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const log = captureUsageLog();
+  try {
+    const refused = stubFetch(() =>
+      claudeReply({}, {
+        model: "claude-opus-5-5",
+        stop_reason: "refusal",
+        stop_details: { type: "refusal", category: "cyber", explanation: "PRIVATE-EXPLANATION" },
+        content: [],
+      })
+    );
+    try {
+      await rejection(() => callClaudeStructured(callOptions));
+    } finally {
+      refused.restore();
+    }
+    const served = stubFetch(() =>
+      claudeReply({ ok: true }, {
+        model: "claude-opus-4-8",
+        content: [
+          { type: "fallback", from: { model: "claude-opus-5-5" }, to: { model: "claude-opus-4-8" } },
+          { type: "text", text: "{\"ok\":true}" },
+        ],
+      })
+    );
+    try {
+      await callClaudeStructured(callOptions);
+    } finally {
+      served.restore();
+    }
+    const [refusal, fallback] = log.records();
+    assert.equal(refusal.stopReason, "refusal");
+    assert.equal(refusal.error, null);
+    assert.doesNotMatch(log.lines[0], /PRIVATE-EXPLANATION/);
+    assert.equal(fallback.model, "claude-opus-5-5");
+    assert.equal(fallback.servedModel, "claude-opus-4-8");
+  } finally {
+    log.restore();
+    restoreEnvironment();
+  }
+});
+
+test("logs one usage line for an OpenRouter call, answered or failed", async () => {
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-SECRETKEY",
+    OPENROUTER_EFFORT: "medium",
+  });
+  const log = captureUsageLog();
+  try {
+    const answered = stubFetch(() =>
+      Response.json({
+        model: "google/gemini-3.7-flash-001",
+        choices: [{ finish_reason: "stop", message: { content: "{\"ok\":true}" } }],
+        usage: {
+          prompt_tokens: 200,
+          completion_tokens: 30,
+          total_tokens: 230,
+          prompt_tokens_details: { cached_tokens: 150 },
+        },
+      })
+    );
+    try {
+      await callClaudeStructured({ ...callOptions, attempt: 2 });
+    } finally {
+      answered.restore();
+    }
+    const failed = stubFetch(() =>
+      Response.json({ error: { code: 402, message: "PROVIDER-DETAIL" } }, { status: 402 })
+    );
+    try {
+      await rejection(() => callClaudeStructured(callOptions));
+    } finally {
+      failed.restore();
+    }
+
+    assert.equal(log.lines.length, 2);
+    assert.doesNotMatch(log.lines.join("\n"), /SECRETKEY|PROVIDER-DETAIL|Return the requested fixture/);
+    const [ok, error] = log.records();
+    assert.deepEqual(Object.keys(ok).sort(), USAGE_LINE_KEYS);
+    assert.deepEqual(Object.keys(error).sort(), USAGE_LINE_KEYS);
+    const { latencyMs, ...rest } = ok;
+    assert.ok(Number.isInteger(latencyMs) && (latencyMs as number) >= 0);
+    assert.deepEqual(rest, {
+      event: "ai_call",
+      route: "schedule",
+      provider: "openrouter",
+      model: "google/gemini-3.7-flash",
+      servedModel: "google/gemini-3.7-flash-001",
+      effort: "medium",
+      attempt: 2,
+      retry: 0,
+      inputTokens: 200,
+      outputTokens: 30,
+      cachedInputTokens: 150,
+      stopReason: "stop",
+      status: null,
+      error: null,
+    });
+    assert.equal(error.status, 402);
+    assert.equal(error.error, "ClaudeServiceError");
+    assert.equal(error.inputTokens, null);
+    assert.equal(error.attempt, 1);
+  } finally {
+    log.restore();
+    restoreEnvironment();
+  }
+});
+
+test("no usage line is written when no model call is made", async () => {
+  const restoreEnvironment = withEnvironment({});
+  const log = captureUsageLog();
+  try {
+    await rejection(() => callClaudeStructured(callOptions));
+    assert.equal(log.lines.length, 0);
+  } finally {
+    log.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a failure while writing the usage line never fails the call", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  const originalLog = console.log;
+  console.log = () => {
+    throw new Error("log sink is down");
+  };
+  try {
+    assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+  } finally {
+    console.log = originalLog;
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the usage line names the error class when no readable reply arrived", async () => {
+  const unreadable = () =>
+    new Response("{not json", { status: 200, headers: { "content-type": "application/json" } });
+  const cases: Array<{
+    label: string;
+    environment: Parameters<typeof withEnvironment>[0];
+    reply: () => Response | Promise<Response>;
+    error: string;
+  }> = [
+    {
+      label: "Claude, unreadable 200",
+      environment: claudeEnvironment,
+      reply: unreadable,
+      error: "ClaudeOutputError",
+    },
+    {
+      label: "OpenRouter, unreadable 200",
+      environment: { AI_PROVIDER: "openrouter", OPENROUTER_API_KEY: "sk-or-test" },
+      reply: unreadable,
+      error: "ClaudeOutputError",
+    },
+    {
+      label: "OpenRouter, unreachable",
+      environment: { AI_PROVIDER: "openrouter", OPENROUTER_API_KEY: "sk-or-test" },
+      reply: () => Promise.reject(new TypeError("fetch failed")),
+      error: "ClaudeServiceError",
+    },
+  ];
+  for (const { label, environment, reply, error } of cases) {
+    const restoreEnvironment = withEnvironment(environment);
+    const fetchStub = stubFetch(reply);
+    const log = captureUsageLog();
+    try {
+      await rejection(() => callClaudeStructured(callOptions));
+      assert.equal(log.lines.length, 1, label);
+      const [record] = log.records();
+      assert.equal(record.error, error, label);
+      assert.equal(record.status, null, label);
+      assert.equal(record.stopReason, null, label);
+    } finally {
+      log.restore();
+      fetchStub.restore();
+      restoreEnvironment();
+    }
+  }
+});
+
+test("the usage line names a timed-out OpenRouter request", async () => {
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  const fetchStub = stubFetch(neverAnswers);
+  const log = captureUsageLog();
+  try {
+    const error = await rejection(() => callClaudeStructured({ ...callOptions, timeoutMs: 50 }));
+    assert.ok(error instanceof ClaudeServiceError);
+    assert.match(error.message, /timed out/);
+    const [record] = log.records();
+    assert.equal(log.lines.length, 1);
+    assert.equal(record.error, "ClaudeServiceError");
+    assert.ok((record.latencyMs as number) >= 40);
+  } finally {
+    log.restore();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("only plain names and whole token counts from a reply reach the usage line", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() =>
+    claudeReply({ ok: true }, {
+      model: "a model name with STUDENT-MARKER text in it",
+      usage: { input_tokens: "12", output_tokens: 4.5, cache_read_input_tokens: -1 },
+    })
+  );
+  const log = captureUsageLog();
+  try {
+    await callClaudeStructured(callOptions);
+    const [record] = log.records();
+    assert.doesNotMatch(log.lines[0], /STUDENT-MARKER/);
+    assert.equal(record.servedModel, null);
+    assert.equal(record.inputTokens, null);
+    assert.equal(record.outputTokens, null);
+    assert.equal(record.cachedInputTokens, null);
+    assert.equal(record.stopReason, "end_turn");
+  } finally {
+    log.restore();
     fetchStub.restore();
     restoreEnvironment();
   }

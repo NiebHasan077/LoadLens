@@ -107,3 +107,24 @@ export function neverAnswers(call: CapturedCall) {
     else call.signal?.addEventListener("abort", abort, { once: true });
   });
 }
+
+/** Collects the AI usage lines written to `console.log`, and returns an undo. */
+export function captureUsageLog() {
+  const original = console.log;
+  const lines: string[] = [];
+  console.log = (...values: unknown[]) => {
+    const [first] = values;
+    if (typeof first === "string" && first.startsWith("{") && first.includes('"ai_call"')) {
+      lines.push(first);
+    } else {
+      original(...values);
+    }
+  };
+  return {
+    lines,
+    records: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>),
+    restore() {
+      console.log = original;
+    },
+  };
+}

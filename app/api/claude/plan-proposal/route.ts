@@ -202,6 +202,7 @@ export async function POST(request: Request) {
         ),
         schema: buildClaudeScheduleSchema(context),
         openRouterMaxTokens: 10_000,
+        attempt,
       });
       try {
         const validated = validateClaudeSchedule(input, output, context);

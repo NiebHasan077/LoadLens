@@ -5,6 +5,7 @@ import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
 import {
+  captureUsageLog,
   claudeError,
   claudeReply,
   stubFetch,
@@ -541,6 +542,45 @@ test("coach: a refusal becomes a plain reply, and a truncated answer its own err
       truncated.restore();
     }
   } finally {
+    restoreEnvironment();
+  }
+});
+
+test("usage log: each route names itself, and the schedule route numbers its attempts", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const log = captureUsageLog();
+  try {
+    const schedule = stubFetch(() => claudeReply({ placements: {} }));
+    try {
+      await post("/api/claude/plan-proposal", { input: demoInput() });
+    } finally {
+      schedule.restore();
+    }
+    const taskDraft = stubFetch(() => claudeReply(validTaskDraft));
+    try {
+      await post("/api/claude/task-draft", taskDraftRequest);
+    } finally {
+      taskDraft.restore();
+    }
+    const coach = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+    try {
+      await post("/api/claude/coach", coachRequest());
+    } finally {
+      coach.restore();
+    }
+    assert.deepEqual(
+      log.records().map(({ route, attempt, effort }) => ({ route, attempt, effort })),
+      [
+        { route: "schedule", attempt: 1, effort: "medium" },
+        { route: "schedule", attempt: 2, effort: "medium" },
+        { route: "schedule", attempt: 3, effort: "medium" },
+        { route: "taskDraft", attempt: 1, effort: "low" },
+        { route: "coach", attempt: 1, effort: "low" },
+      ],
+    );
+    assert.doesNotMatch(log.lines.join("\n"), /database exam|busiest day|sk-ant/);
+  } finally {
+    log.restore();
     restoreEnvironment();
   }
 });

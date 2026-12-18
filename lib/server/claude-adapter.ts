@@ -7,6 +7,12 @@ import {
   isRetryableStatus,
 } from "./ai-errors.ts";
 import type { ClaudeEffortLevel } from "./ai-route-settings.ts";
+import {
+  type AiRequestUsage,
+  emptyRequestUsage,
+  replyName,
+  tokenCount,
+} from "./ai-usage-log.ts";
 
 // The one place LoadLens calls the Claude API. It asks for one structured
 // answer through the official SDK and turns every outcome into either parsed
@@ -35,6 +41,8 @@ export type ClaudeAdapterRequest = {
   schema: Readonly<Record<string, unknown>>;
   maxTokens: number;
   timeoutMs: number;
+  /** Told about every request this call sends, answered or failed. */
+  onUsage?: (usage: AiRequestUsage) => void;
 };
 
 const CLAUDE_API_URL = "https://api.anthropic.com";
@@ -61,11 +69,24 @@ function toLoadLensError(error: unknown) {
 
 type ClaudeMessage = Anthropic.Beta.Messages.BetaMessage;
 
+function replyUsage(message: ClaudeMessage, usage: AiRequestUsage) {
+  // A proxy can answer 200 with a body that is not a Messages reply.
+  if (typeof message !== "object" || message === null) return;
+  usage.servedModel = replyName(message.model);
+  usage.stopReason = replyName(message.stop_reason);
+  usage.inputTokens = tokenCount(message.usage?.input_tokens);
+  usage.outputTokens = tokenCount(message.usage?.output_tokens);
+  usage.cachedInputTokens = tokenCount(message.usage?.cache_read_input_tokens);
+}
+
 async function sendOnce(
   request: ClaudeAdapterRequest,
   maxTokens: number,
   timeoutMs: number,
+  retry: number,
 ): Promise<ClaudeMessage> {
+  const startedAt = Date.now();
+  const usage = emptyRequestUsage(retry);
   try {
     // Every setting is passed explicitly. Left alone, the SDK would take its
     // key, base URL, log level and tracing from ANTHROPIC_* environment
@@ -79,7 +100,7 @@ async function sendOnce(
       logLevel: "warn",
       openTelemetry: false,
     });
-    return await client.beta.messages.create(
+    const message = await client.beta.messages.create(
       {
         model: request.model,
         max_tokens: maxTokens,
@@ -95,8 +116,16 @@ async function sendOnce(
       },
       { timeout: timeoutMs },
     );
+    replyUsage(message, usage);
+    return message;
   } catch (error) {
-    throw toLoadLensError(error);
+    const failure = toLoadLensError(error);
+    usage.error = failure.name;
+    usage.status = failure instanceof ClaudeServiceError ? failure.status ?? null : null;
+    throw failure;
+  } finally {
+    usage.latencyMs = Date.now() - startedAt;
+    request.onUsage?.(usage);
   }
 }
 
@@ -138,7 +167,7 @@ export async function callClaudeMessages(
 ): Promise<unknown> {
   const startedAt = Date.now();
   const maxTokens = Math.max(request.maxTokens, CLAUDE_MIN_OUTPUT_TOKENS);
-  let message = await sendOnce(request, maxTokens, request.timeoutMs);
+  let message = await sendOnce(request, maxTokens, request.timeoutMs, 0);
 
   if (isTruncated(message)) {
     // Both attempts share the caller's one time budget. A longer answer needs
@@ -151,6 +180,7 @@ export async function callClaudeMessages(
         request,
         maxTokens * CLAUDE_TRUNCATION_RETRY_FACTOR,
         remainingMs,
+        1,
       );
     }
   }
