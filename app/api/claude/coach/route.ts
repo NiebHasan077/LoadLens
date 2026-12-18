@@ -1,4 +1,4 @@
-import { callClaudeStructured } from "@/lib/server/anthropic";
+import { callClaudeStructured } from "@/lib/server/ai-gateway";
 import { handleCoachRequest } from "@/lib/server/coach-handler";
 
 export async function POST(request: Request) {

@@ -191,10 +191,17 @@ changed across model generations.
 
 ### G8. Remove the legacy explanation route
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `app/api/claude/explanation/route.ts` and
   `lib/server/anthropic.ts` are deleted, nothing imports them, and tests that
   only covered them are removed or moved.
+- **Result:** the route is gone and its path answers 404. Everything only it
+  used went with it: its prompt file, its schema, types and parsers in
+  `claude-contracts.ts`, its route setting and five tests. One change from the
+  plan: `lib/server/anthropic.ts` was renamed to `lib/server/ai-gateway.ts`
+  instead of deleted, because it carries the `server-only` guard that keeps
+  the gateway and its keys out of the browser bundle. The schedule route still
+  returns its own explanation with every plan, which is what the app shows.
 
 ### G9. Configuration and docs
 

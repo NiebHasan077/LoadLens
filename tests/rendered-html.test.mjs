@@ -88,28 +88,13 @@ test("Claude routes fail safely when the server key is absent", async () => {
   assert.equal(taskResponse.status, 503);
   assert.equal((await taskResponse.json()).code, "claude_unavailable");
 
+  // The explanation route was removed. Its path must not answer as an AI route.
   const explanationResponse = await request("/api/claude/explanation", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      facts: {
-        feasibility: "feasible",
-        capacityReservePercent: 20,
-        metrics: {
-          scheduledMinutes: 120,
-          unscheduledMustMinutes: 0,
-          unscheduledShouldMinutes: 0,
-          unscheduledCouldMinutes: 0,
-          reserveConsumedMinutes: 0,
-          softPreferenceViolations: 0,
-        },
-        issueCodes: [],
-        unscheduled: [],
-      },
-    }),
+    body: JSON.stringify({ facts: {} }),
   });
-  assert.equal(explanationResponse.status, 503);
-  assert.equal((await explanationResponse.json()).code, "claude_unavailable");
+  assert.equal(explanationResponse.status, 404);
 
   const proposalResponse = await request("/api/claude/plan-proposal", {
     method: "POST",

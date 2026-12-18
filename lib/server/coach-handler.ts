@@ -26,7 +26,7 @@ import {
 import type {
   ClaudeEffort,
   ClaudeStructuredCallOptions,
-} from "./anthropic.ts";
+} from "./structured-provider.ts";
 
 export const COACH_DEFAULT_MODEL = OPENROUTER_DEFAULT_MODEL;
 export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;

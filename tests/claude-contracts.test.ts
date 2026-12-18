@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  explanationFactsFromPlan,
-  parseExplanationFacts,
-  parseExplanationOutput,
   parseTaskDraftOutput,
   type TaskDraftContext,
 } from "../lib/loadlens/claude-contracts.ts";
-import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildPlan } from "../lib/loadlens/scheduler.ts";
 
 const context: TaskDraftContext = {
   timezone: "America/Chicago",
@@ -64,95 +59,5 @@ test("rejects task dates outside the supplied planning horizon", () => {
   assert.throws(
     () => parseTaskDraftOutput(value, context),
     /outside the planning horizon/,
-  );
-});
-
-test("rejects Claude explanations containing numeric claims", () => {
-  assert.throws(
-    () =>
-      parseExplanationOutput({
-        verdict: "not-feasible",
-        headline: "Capacity needs attention",
-        summary: "There are 4 hours of required work left.",
-        whyThisPlan: ["Required work has no valid placement before its deadline."],
-        tradeoffs: [],
-        nextStep: "Review the hard constraints before changing the plan.",
-      }),
-    /Invalid summary/,
-  );
-});
-
-test("accepts a bounded, decision-neutral explanation", () => {
-  const result = parseExplanationOutput({
-    verdict: "not-feasible",
-    headline: "Required work does not yet fit",
-    summary: "Some must-do work remains unscheduled before its deadline.",
-    whyThisPlan: ["Required work has no valid placement before its deadline."],
-    tradeoffs: ["Protecting current constraints leaves required work without capacity."],
-    nextStep: "Review which constraint you are willing to change before replanning.",
-  }, "infeasible");
-  assert.equal(result.tradeoffs.length, 1);
-  assert.equal(result.whyThisPlan.length, 1);
-});
-
-test("rejects an LLM verdict that contradicts deterministic feasibility", () => {
-  assert.throws(
-    () =>
-      parseExplanationOutput({
-        verdict: "balanced",
-        headline: "The plan needs review",
-        summary: "Some required work remains without a valid placement.",
-        whyThisPlan: ["A hard constraint prevents all required work from fitting."],
-        tradeoffs: [],
-        nextStep: "Review the current constraints before replanning.",
-      }, "infeasible"),
-    /Verdict contradicts deterministic feasibility/,
-  );
-});
-
-test("explanation facts omit titles, dates, descriptions, and calendar events", () => {
-  const scenario = createDemoScenario();
-  const plan = buildPlan({
-    fixedEvents: scenario.fixedEvents,
-    tasks: scenario.tasks,
-    availability: scenario.availability,
-    settings: scenario.settings,
-  });
-  const priorities = new Map(scenario.tasks.map((task) => [task.id, task.priority]));
-  const facts = explanationFactsFromPlan(
-    plan,
-    priorities,
-    scenario.settings.capacityReservePercent,
-  );
-  const serialized = JSON.stringify(facts);
-
-  assert.doesNotMatch(serialized, /Data Structures|Algorithms|Groceries|2026-/i);
-  assert.deepEqual(parseExplanationFacts(facts), facts);
-});
-
-test("rejects contradictory plan facts before they reach Claude", () => {
-  assert.throws(
-    () =>
-      parseExplanationFacts({
-        feasibility: "feasible",
-        capacityReservePercent: 20,
-        metrics: {
-          scheduledMinutes: 60,
-          unscheduledMustMinutes: 60,
-          unscheduledShouldMinutes: 0,
-          unscheduledCouldMinutes: 0,
-          reserveConsumedMinutes: 0,
-          softPreferenceViolations: 0,
-        },
-        issueCodes: ["must-work-unscheduled"],
-        unscheduled: [
-          {
-            priority: "must",
-            remainingMinutes: 60,
-            reason: "no-capacity-before-deadline",
-          },
-        ],
-      }),
-    /Feasibility state does not match/,
   );
 });

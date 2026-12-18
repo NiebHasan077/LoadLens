@@ -11,7 +11,7 @@ import {
   ClaudeServiceError,
   ClaudeTruncatedError,
   ClaudeUnavailableError,
-} from "@/lib/server/anthropic";
+} from "@/lib/server/ai-gateway";
 import {
   buildClaudeSchedulePayload,
   buildClaudeScheduleSystemPrompt,

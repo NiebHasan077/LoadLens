@@ -11,7 +11,7 @@ export type ClaudeEffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 /** An effort as a setting may spell it. "disabled" asks for no reasoning where a provider allows that. */
 export type AiEffortSetting = ClaudeEffortLevel | "disabled";
 
-export type AiRoute = "coach" | "taskDraft" | "schedule" | "explanation";
+export type AiRoute = "coach" | "taskDraft" | "schedule";
 
 type ClaudeRouteSettings = {
   /** How hard Claude should think when nothing else is configured. */
@@ -33,6 +33,4 @@ export const CLAUDE_ROUTE_SETTINGS: Record<AiRoute, ClaudeRouteSettings> = {
   taskDraft: { effort: "low", maxTokens: 2_000, readsEffortSetting: false },
   // The hardest call: a full week of placements plus the explanation.
   schedule: { effort: "medium", maxTokens: 16_000, readsEffortSetting: true },
-  // Legacy route that the UI no longer calls.
-  explanation: { effort: "low", maxTokens: 2_000, readsEffortSetting: false },
 };

@@ -71,16 +71,13 @@ flowchart LR
 - Validates structured output before returning it to the UI
 - Must not receive or emit an instruction that directly accepts a plan
 
-The implemented gateway uses four POST-only server routes. Their legacy
+The implemented gateway uses three POST-only server routes. Their legacy
 `/api/claude/*` names are retained for prototype compatibility; model selection
 is provider-neutral and configured through the server environment:
 
 - `/api/claude/task-draft` receives student task text plus the current planning
   horizon. Structured output is validated and unsupported fields are nulled
   before the browser receives an editable draft.
-- `/api/claude/explanation` receives only deterministic plan totals, priorities,
-  issue codes, and unscheduled reason codes. It remains available as a bounded
-  legacy capability but is no longer a separate UI action.
 - `/api/claude/plan-proposal` receives normalized scheduling input, builds exact
   required blocks and a schema-constrained legal-start choice for each block,
   then requests the complete schedule plus its plan review. The server derives
