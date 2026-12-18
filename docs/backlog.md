@@ -464,8 +464,8 @@ deployment before this phase is done.
 
 ### H18. An owner cookie other sites cannot plant
 
-- **Status:** todo. **Second reviewer.** Found in the second review of H5, H7
-  and H8.
+- **Status:** done. **Second reviewer**, with H17. Found in the second review
+  of H5, H7 and H8.
 - **Done when:** on https the owner cookie is named `__Host-loadlens_owner`,
   which browsers refuse to accept from another host or with a narrower path,
   and a request carrying two owner cookies is treated like a malformed one.
@@ -477,6 +477,17 @@ deployment before this phase is done.
   id the other site knows. Renaming the cookie starts every browser with a
   new id, so saved planner state on an existing deployment is not carried
   over. That does not matter for the move to a new database in H14.
+- **Result:** on https `lib/server/owner.ts` reads and sets only
+  `__Host-loadlens_owner`, with `Secure`, `Path=/` and no `Domain`, and
+  ignores a plain `loadlens_owner` cookie, so a planted one opens nothing.
+  Plain http, as in local development, keeps the plain name, because the
+  prefix needs `Secure`. A request with two owner cookies of one name gets a
+  new id, as a malformed one does. Saved state is not carried over from the
+  old name on purpose: adopting a plain cookie would let a planted one in for
+  a browser's first visit. Five unit tests cover the names and the duplicate
+  case, and a test against the built planner-state route shows the planted
+  cookie reading nothing. Two deliberate breaks were caught: accepting the
+  plain name on https, and trusting the first of two cookies.
 
 ### H9. Origin check and smaller bodies
 

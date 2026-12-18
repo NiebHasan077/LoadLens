@@ -156,7 +156,8 @@ Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
 - `courses` stores selected section IDs and weekly commitments.
 
 An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
-(`lib/server/owner.ts`; the AI routes use the same ID for the daily allowance);
+(`lib/server/owner.ts`; the AI routes use the same ID for the daily allowance;
+on https it is named `__Host-loadlens_owner`, which no other site can set);
 the browser does not hold the schedule as its source of truth. The API debounces
 client writes, rejects oversized records, and exposes an explicit per-planner
 reset. This is intentionally a snapshot store rather than a full relational

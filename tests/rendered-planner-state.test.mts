@@ -100,3 +100,24 @@ test("owner cookie: every method replaces a malformed cookie, and https adds Sec
   const secure = await call(database, "GET", { origin: "https://loadlens.example" });
   assert.match(secure.setCookie ?? "", /; SameSite=Lax; Secure$/);
 });
+
+test("owner cookie: on https it is a __Host- cookie, and a plain one another site could set is ignored", async () => {
+  const database = createFakeD1();
+  const origin = "https://loadlens.example";
+  const write = await call(database, "PUT", { origin, body: saved });
+  assert.equal(write.status, 200);
+  const ownerId =
+    /^__Host-loadlens_owner=([a-zA-Z0-9-]{16,64}); Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure$/
+      .exec(write.setCookie ?? "")?.[1];
+  assert.ok(ownerId, `unexpected Set-Cookie: ${write.setCookie}`);
+
+  const own = await call(database, "GET", { origin, cookie: `__Host-loadlens_owner=${ownerId}` });
+  assert.equal(own.setCookie, null);
+  assert.deepEqual(own.body?.state, saved.state);
+
+  // The same id in a plain cookie, as another site under the same parent
+  // domain could plant it, opens nothing.
+  const planted = await call(database, "GET", { origin, cookie: `loadlens_owner=${ownerId}` });
+  assert.equal(planted.body?.state, null);
+  assert.match(planted.setCookie ?? "", /^__Host-loadlens_owner=/);
+});

@@ -1,8 +1,15 @@
 // The owner is one browser, known by an HttpOnly cookie that holds a random
 // id. Saved planner data (H5) and the daily AI allowance (H7) are kept per
 // owner. There are no accounts yet, so the id proves nothing about who sends it.
+//
+// On https the cookie carries the __Host- prefix (H18). Browsers accept such
+// a cookie only from this host, with Secure, Path=/ and no Domain, so another
+// site under the same parent domain cannot plant an id that LoadLens would
+// then save the student's data under. Plain http, as in local development,
+// keeps the plain name, because the prefix needs Secure.
 
-export const OWNER_COOKIE = "loadlens_owner";
+const OWNER_COOKIE = "loadlens_owner";
+const SECURE_OWNER_COOKIE = `__Host-${OWNER_COOKIE}`;
 const OWNER_PATTERN = /^[a-zA-Z0-9-]{16,64}$/;
 
 export type Owner = {
@@ -12,21 +19,25 @@ export type Owner = {
 };
 
 export function ownerFromRequest(request: Request): Owner {
-  const cookieHeader = request.headers.get("cookie") ?? "";
-  const existing = cookieHeader
+  const secure = new URL(request.url).protocol === "https:";
+  const name = secure ? SECURE_OWNER_COOKIE : OWNER_COOKIE;
+  const values = (request.headers.get("cookie") ?? "")
     .split(";")
-    .map((cookie) => cookie.trim().split("="))
-    .find(([name]) => name === OWNER_COOKIE)?.[1];
+    .map((cookie) => cookie.trim())
+    .filter((cookie) => cookie.startsWith(`${name}=`))
+    .map((cookie) => cookie.slice(name.length + 1));
+  // Two cookies of one name mean one was set with another domain or path, so
+  // neither is trusted.
+  const existing = values.length === 1 ? values[0] : undefined;
   const valid = existing !== undefined && OWNER_PATTERN.test(existing);
   const ownerId = valid ? existing : crypto.randomUUID();
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
   return {
     ownerId,
     // A missing cookie and a malformed one both get a new owner id, and the
     // browser must be told that id, or what is kept under it is lost.
     setCookie: valid
       ? null
-      : `${OWNER_COOKIE}=${ownerId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`,
+      : `${name}=${ownerId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
   };
 }
 
