@@ -715,8 +715,8 @@ test("rejects an OpenRouter reply that stopped early and joins text parts", asyn
     );
     try {
       const error = await rejection(() => callClaudeStructured(callOptions));
-      assert.ok(error instanceof ClaudeOutputError);
-      assert.match(error.message, /length/);
+      assert.ok(error instanceof ClaudeTruncatedError);
+      assert.equal(truncated.calls.length, 1, "OpenRouter gets no larger retry");
     } finally {
       truncated.restore();
     }

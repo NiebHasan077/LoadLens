@@ -49,7 +49,7 @@ const CLAUDE_API_URL = "https://api.anthropic.com";
 
 function toLoadLensError(error: unknown) {
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
-    return new ClaudeServiceError("AI provider request timed out", true);
+    return new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
   }
   if (error instanceof Anthropic.APIError && typeof error.status === "number") {
     return new ClaudeServiceError(

@@ -8,6 +8,7 @@ import {
   captureUsageLog,
   claudeError,
   claudeReply,
+  openRouterReply,
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
@@ -581,6 +582,86 @@ test("usage log: each route names itself, and the schedule route numbers its att
     assert.doesNotMatch(log.lines.join("\n"), /database exam|busiest day|sk-ant/);
   } finally {
     log.restore();
+    restoreEnvironment();
+  }
+});
+
+const claudeWithFallback = {
+  ANTHROPIC_API_KEY: "sk-ant-test",
+  OPENROUTER_API_KEY: "sk-or-test",
+  AI_FALLBACK_PROVIDER: "openrouter",
+} as const;
+
+test("fallback: an overloaded Claude is covered by OpenRouter on every route", async () => {
+  const input = demoInput();
+  const routes: Array<[string, unknown, unknown]> = [
+    ["/api/claude/plan-proposal", { input }, validSchedule(input)],
+    ["/api/claude/task-draft", taskDraftRequest, validTaskDraft],
+    ["/api/claude/coach", coachRequest(), { type: "limitation", message: "Stub." }],
+  ];
+  const restoreEnvironment = withEnvironment(claudeWithFallback);
+  try {
+    for (const [path, body, answer] of routes) {
+      const fetchStub = stubFetch((call) =>
+        call.url.includes("openrouter.ai")
+          ? openRouterReply(answer)
+          : claudeError(529, "overloaded_error", "busy")
+      );
+      try {
+        const result = await post(path, body);
+        assert.equal(result.status, 200, path);
+        assert.deepEqual(
+          fetchStub.calls.map((call) => new URL(call.url).host),
+          ["api.anthropic.com", "openrouter.ai"],
+          path,
+        );
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("fallback: a schedule that fails validation is repaired by Claude, not sent to OpenRouter", async () => {
+  const restoreEnvironment = withEnvironment(claudeWithFallback);
+  const fetchStub = stubFetch((call) =>
+    call.url.includes("openrouter.ai")
+      ? openRouterReply({ placements: {} })
+      : claudeReply({ placements: {} })
+  );
+  try {
+    const result = await post("/api/claude/plan-proposal", { input: demoInput() });
+    assert.equal(result.status, 502);
+    assert.equal(result.body.code, "invalid_claude_schedule");
+    assert.deepEqual(
+      fetchStub.calls.map((call) => new URL(call.url).host),
+      ["api.anthropic.com", "api.anthropic.com", "api.anthropic.com"],
+    );
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("fallback: without AI_FALLBACK_PROVIDER an overloaded Claude is not covered", async () => {
+  const restoreEnvironment = withEnvironment({
+    ANTHROPIC_API_KEY: "sk-ant-test",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  const fetchStub = stubFetch((call) =>
+    call.url.includes("openrouter.ai")
+      ? openRouterReply(validTaskDraft)
+      : claudeError(529, "overloaded_error", "busy")
+  );
+  try {
+    const result = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(result.status, 503);
+    assert.equal(result.body.retryable, true);
+    assert.equal(fetchStub.calls.length, 1);
+  } finally {
+    fetchStub.restore();
     restoreEnvironment();
   }
 });

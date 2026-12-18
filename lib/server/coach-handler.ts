@@ -17,15 +17,20 @@ import {
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
 import { selectedAiProvider } from "./ai-provider.ts";
-import { CLAUDE_ROUTE_SETTINGS, DEFAULT_CLAUDE_MODEL } from "./ai-route-settings.ts";
+import {
+  CLAUDE_ROUTE_SETTINGS,
+  DEFAULT_CLAUDE_MODEL,
+  OPENROUTER_COACH_DEFAULT_EFFORT,
+  OPENROUTER_DEFAULT_MODEL,
+} from "./ai-route-settings.ts";
 import type {
   ClaudeEffort,
   ClaudeStructuredCallOptions,
 } from "./anthropic.ts";
 
-export const COACH_DEFAULT_MODEL = "google/gemini-3.7-flash";
+export const COACH_DEFAULT_MODEL = OPENROUTER_DEFAULT_MODEL;
 export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;
-export const COACH_DEFAULT_EFFORT: ClaudeEffort = "medium";
+export const COACH_DEFAULT_EFFORT: ClaudeEffort = OPENROUTER_COACH_DEFAULT_EFFORT;
 // OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
 export const COACH_MAX_OUTPUT_TOKENS = 400;
 export const COACH_REQUEST_TIMEOUT_MS = 30_000;

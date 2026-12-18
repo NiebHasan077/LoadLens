@@ -170,12 +170,24 @@ changed across model generations.
 
 ### G7. OpenRouter as the fallback
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the routes call one interface with a Claude adapter and an
   OpenRouter adapter behind it. The OpenRouter adapter reports a truncated
-  answer and a filtered answer with the same errors as G5. OpenRouter is used only after a Claude rate
-  limit, overload or timeout. A validation failure goes to the repair loop, not
-  to the other provider. Tests cover each branch.
+  answer and a filtered answer with the same errors as G5. OpenRouter is used
+  only after a Claude rate limit, overload or timeout. A validation failure
+  goes to the repair loop, not to the other provider. Tests cover each branch.
+- **Result:** `lib/server/structured-provider.ts` is the one interface, with
+  `claude-adapter.ts` and the new `openrouter-adapter.ts` behind it. A second
+  provider is off unless `AI_FALLBACK_PROVIDER` names it, because turning it
+  on sends student text to a second company. It answers only after a 429, a
+  529 or a timeout from the primary, inside the same time budget, and with its
+  own settings for the route. Every other outcome of the primary is final.
+  When the fallback cannot be reached either, the primary's failure is the one
+  reported. The setting works in both directions. The call options gained
+  `primaryTimeoutMs`, a shorter limit for the primary alone. No route sets it
+  yet, so with today's limits a timeout uses the whole budget and no fallback
+  follows it. H2 sets it. The second reviewer found nothing that had to be
+  fixed.
 
 ### G8. Remove the legacy explanation route
 
@@ -222,7 +234,9 @@ deployment before this phase is done.
 - **Status:** todo
 - **Done when:** each AI request has one total time budget, and each attempt's
   timeout comes from what is left. The browser timeout is never shorter than
-  the server's worst case. A test shows the worst-case duration.
+  the server's worst case. A test shows the worst-case duration. Each route
+  sets `primaryTimeoutMs`, so a primary that times out leaves room for the
+  fallback from G7.
 
 ### H3. Cancelled requests stop
 
@@ -540,11 +554,24 @@ expect more gates.
   deployment when the app moves in H14.
 - **`generatedAt` is the horizon start, not the real time.** Use the real time
   or rename the field.
-- **The Coach and the provider call each read the provider setting.** The
-  Coach picks its model from the environment it is handed, and
-  `callClaudeStructured` picks the provider from `process.env`. Both are the
-  same object in production, so they agree today. Resolve the provider once
-  and pass it along when G7 puts both adapters behind one interface.
+- **The Coach and the gateway each read the provider setting.** The Coach
+  picks its model for the primary from the environment it is handed, and the
+  gateway picks the provider from `process.env`. Both are the same object in
+  production, so they agree today. Since G7 the fallback resolves its own
+  model, so only the primary depends on this. Move the Coach's model choice
+  into the gateway to remove it.
+- **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
+  `AI_PROVIDER` does, and nothing tells the owner why. H12 or H14 should
+  report bad settings at startup.
+- **A broken fallback hides behind the primary's error.** A fallback with a
+  bad key is reported as the primary's rate limit. Only the usage log shows
+  it.
+- **Settings on the fallback path are checked less than on the primary.** The
+  Coach's fallback model is not matched against the model-name pattern, and
+  `OPENROUTER_EFFORT` is case-sensitive: `Medium` quietly becomes `low`.
+- **OpenRouter's own overload statuses are not fallback triggers.** With
+  OpenRouter as the primary, only 429, 529 and a timeout reach Claude. A 502
+  or 503 from OpenRouter does not.
 - **The Coach's server timeout is longer than the browser's.** The server
   allows 30 seconds and the browser gives up after 20, so the last 10 seconds
   of a slow Coach call are paid for and never shown. H2 settles it.

@@ -16,18 +16,22 @@ export class ClaudeServiceError extends Error {
   readonly retryable: boolean;
   readonly status?: number;
   readonly providerCode?: string;
+  /** True when the request ran out of time before the provider answered. */
+  readonly timedOut: boolean;
 
   constructor(
     message: string,
     retryable = false,
     status?: number,
     providerCode?: string,
+    timedOut = false,
   ) {
     super(message);
     this.name = "ClaudeServiceError";
     this.retryable = retryable;
     this.status = status;
     this.providerCode = providerCode;
+    this.timedOut = timedOut;
   }
 }
 

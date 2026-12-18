@@ -31,13 +31,40 @@ export function selectedAiProvider(env: Environment): AiProvider {
   throw new ClaudeUnavailableError("AI_PROVIDER must be claude or openrouter");
 }
 
+function usableKey(env: Environment, provider: AiProvider) {
+  const { setting, placeholder } = PROVIDER_KEYS[provider];
+  const apiKey = env[setting]?.trim();
+  return apiKey && apiKey !== placeholder ? apiKey : null;
+}
+
 /** The selected provider and its key, or an error when that key is missing. */
 export function resolveAiProvider(env: Environment): { provider: AiProvider; apiKey: string } {
   const provider = selectedAiProvider(env);
-  const { setting, placeholder } = PROVIDER_KEYS[provider];
-  const apiKey = env[setting]?.trim();
-  if (!apiKey || apiKey === placeholder) {
-    throw new ClaudeUnavailableError(`${setting} is not set for the selected AI provider`);
+  const apiKey = usableKey(env, provider);
+  if (!apiKey) {
+    throw new ClaudeUnavailableError(
+      `${PROVIDER_KEYS[provider].setting} is not set for the selected AI provider`,
+    );
   }
   return { provider, apiKey };
+}
+
+/**
+ * The provider that may answer when the primary is too busy, or null. Only
+ * the AI_FALLBACK_PROVIDER setting turns a fallback on: a key that happens to
+ * be present does not. There is no fallback when the setting names the
+ * primary again or a provider without a usable key.
+ */
+export function resolveFallbackProvider(
+  env: Environment,
+  primary: AiProvider,
+): { provider: AiProvider; apiKey: string } | null {
+  const name = env.AI_FALLBACK_PROVIDER?.trim().toLowerCase();
+  if (!name) return null;
+  if (!isAiProvider(name)) {
+    throw new ClaudeUnavailableError("AI_FALLBACK_PROVIDER must be claude or openrouter");
+  }
+  if (name === primary) return null;
+  const apiKey = usableKey(env, name);
+  return apiKey ? { provider: name, apiKey } : null;
 }

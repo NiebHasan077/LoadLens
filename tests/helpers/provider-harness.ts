@@ -4,6 +4,7 @@
 
 const PROVIDER_ENV_KEYS = [
   "AI_PROVIDER",
+  "AI_FALLBACK_PROVIDER",
   "OPENROUTER_API_KEY",
   "OPENROUTER_MODEL",
   "OPENROUTER_EFFORT",
@@ -89,6 +90,22 @@ export function claudeReply(
     usage: { input_tokens: 10, output_tokens: 5 },
     ...overrides,
   }, { headers: { "request-id": "req_test" } });
+}
+
+/** A complete OpenRouter chat completion whose message is `output` as JSON. */
+export function openRouterReply(
+  output: unknown,
+  overrides: Record<string, unknown> = {},
+) {
+  return Response.json({
+    model: "openrouter-test",
+    choices: [{
+      finish_reason: "stop",
+      message: { content: typeof output === "string" ? output : JSON.stringify(output) },
+    }],
+    usage: { prompt_tokens: 10, completion_tokens: 5 },
+    ...overrides,
+  });
 }
 
 /** A Messages API error reply in the documented error envelope. */

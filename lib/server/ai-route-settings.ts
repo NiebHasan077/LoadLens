@@ -2,7 +2,14 @@
 
 export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 
+// OpenRouter's own defaults, used when it is the primary or the fallback.
+export const OPENROUTER_DEFAULT_MODEL = "google/gemini-3.7-flash";
+export const OPENROUTER_COACH_DEFAULT_EFFORT = "medium";
+
 export type ClaudeEffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+
+/** An effort as a setting may spell it. "disabled" asks for no reasoning where a provider allows that. */
+export type AiEffortSetting = ClaudeEffortLevel | "disabled";
 
 export type AiRoute = "coach" | "taskDraft" | "schedule" | "explanation";
 
