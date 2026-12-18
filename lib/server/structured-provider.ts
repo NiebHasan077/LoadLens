@@ -14,7 +14,9 @@ import { callClaudeMessages } from "./claude-adapter.ts";
 
 export {
   ClaudeOutputError,
+  ClaudeRefusalError,
   ClaudeServiceError,
+  ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "./ai-errors.ts";
 

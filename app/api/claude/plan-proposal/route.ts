@@ -7,7 +7,9 @@ import { buildPlan } from "@/lib/loadlens/scheduler";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
   callClaudeStructured,
+  ClaudeRefusalError,
   ClaudeServiceError,
+  ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/anthropic";
 import {
@@ -243,6 +245,30 @@ export async function POST(request: Request) {
           retryable: error.retryable,
         },
         503,
+      );
+    }
+    if (error instanceof ClaudeRefusalError) {
+      console.warn("AI schedule request was declined by the provider", {
+        category: error.category,
+      });
+      return json(
+        {
+          code: "claude_refused",
+          message: "The AI provider declined this request. LoadLens kept the deterministic fallback plan.",
+          retryable: false,
+        },
+        502,
+      );
+    }
+    if (error instanceof ClaudeTruncatedError) {
+      console.warn("AI schedule answer was cut off at the output limit", { promptIteration });
+      return json(
+        {
+          code: "claude_truncated",
+          message: "The AI answer was cut off before it finished. LoadLens kept the deterministic fallback plan.",
+          retryable: false,
+        },
+        502,
       );
     }
     console.warn("AI schedule failed deterministic validation", {

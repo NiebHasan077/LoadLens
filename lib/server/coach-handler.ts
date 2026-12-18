@@ -187,6 +187,24 @@ export async function handleCoachRequest(
         record.retryable === true,
       );
     }
+    if (errorName(error) === "ClaudeRefusalError") {
+      // The provider declined the request. The student gets a plain reply
+      // instead of an error, and the category goes to the log only.
+      dependencies.warn?.("LoadLens Coach request was declined by the AI provider", {
+        category: record.category ?? null,
+      });
+      return json({
+        type: "limitation",
+        message: "LoadLens Coach can't help with that request. No calendar changes were made.",
+      });
+    }
+    if (errorName(error) === "ClaudeTruncatedError") {
+      return errorResponse(
+        "model_output_truncated",
+        "LoadLens Coach's answer was cut off before it finished. No calendar changes were made.",
+        502,
+      );
+    }
     dependencies.warn?.("LoadLens Coach output failed validation", {
       errorType: errorName(error),
     });

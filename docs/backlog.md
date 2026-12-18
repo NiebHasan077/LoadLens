@@ -133,11 +133,23 @@ changed across model generations.
 
 ### G5. Refusals and truncated answers
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** a `refusal` stop reason and a `max_tokens` stop reason raise
   different errors with different messages. A refusal falls back to the local
   scheduler or a plain Coach reply. A truncated answer is retried once with a
   higher limit. Server-side refusal fallback is on. Tests cover each case.
+- **Result:** `ClaudeRefusalError` and `ClaudeTruncatedError` are new, and
+  both are still output errors. A refusal is never retried and leaves the
+  schedule repair loop at once. The schedule and task draft routes answer 502
+  with `claude_refused` or `claude_truncated`, so the student keeps the local
+  plan or the manual form. The Coach answers a refusal with a plain reply. A
+  truncated answer gets one more request with twice the output limit, and
+  only when the time left is at least the time the first attempt took. Both
+  attempts share one time budget. Every Claude request now goes through the
+  SDK's beta Messages call with `fallbacks: "default"`, so a declined request
+  is re-run on the model Anthropic recommends before LoadLens sees a refusal.
+  The refusal category goes to the server log only. The second reviewer found
+  nothing that had to be fixed.
 
 ### G6. Usage logging
 
@@ -151,7 +163,8 @@ changed across model generations.
 
 - **Status:** todo
 - **Done when:** the routes call one interface with a Claude adapter and an
-  OpenRouter adapter behind it. OpenRouter is used only after a Claude rate
+  OpenRouter adapter behind it. The OpenRouter adapter reports a truncated
+  answer and a filtered answer with the same errors as G5. OpenRouter is used only after a Claude rate
   limit, overload or timeout. A validation failure goes to the repair loop, not
   to the other provider. Tests cover each branch.
 
@@ -180,7 +193,8 @@ changed across model generations.
 - **Done when:** the owner has approved a budget and a way to supply a key. The
   30-case Coach evaluation and one schedule request run live on
   `claude-opus-5-5`. Pass rate, latency and token cost from the usage log are
-  recorded. The estimate is 1 to 2 US dollars for one Coach run.
+  recorded. The run also confirms that the live API accepts the request as
+  G5 sends it: structured output together with `fallbacks: "default"`. The estimate is 1 to 2 US dollars for one Coach run.
 
 ## Phase 2. Guardrails
 
@@ -522,5 +536,8 @@ expect more gates.
   `callClaudeStructured` picks the provider from `process.env`. Both are the
   same object in production, so they agree today. Resolve the provider once
   and pass it along when G7 puts both adapters behind one interface.
+- **The Coach's server timeout is longer than the browser's.** The server
+  allows 30 seconds and the browser gives up after 20, so the last 10 seconds
+  of a slow Coach call are paid for and never shown. H2 settles it.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.

@@ -3,7 +3,9 @@ import test from "node:test";
 import {
   callClaudeStructured,
   ClaudeOutputError,
+  ClaudeRefusalError,
   ClaudeServiceError,
+  ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "../lib/server/structured-provider.ts";
 import { CLAUDE_ROUTE_SETTINGS } from "../lib/server/ai-route-settings.ts";
@@ -17,8 +19,7 @@ import {
 } from "./helpers/provider-harness.ts";
 
 // These tests pin down what the provider module puts on the wire and how it
-// reports each outcome. A test marked "known gap" records behaviour that a
-// later backlog item changes on purpose.
+// reports each outcome.
 
 const schema = {
   type: "object",
@@ -72,6 +73,7 @@ test("sends Claude one structured-output request built from the call options", a
       format: { type: "json_schema", schema },
     });
     assert.deepEqual(Object.keys(call.body).sort(), [
+      "fallbacks",
       "max_tokens",
       "messages",
       "model",
@@ -297,17 +299,203 @@ test("the adapter leaves room for thinking: a small output limit is raised, a la
   }
 });
 
-test("known gap: a truncated answer and a refusal raise the same output error", async () => {
+test("asks for the server-side refusal fallback on every Claude request", async () => {
   const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
   try {
-    for (const stopReason of ["max_tokens", "refusal"]) {
+    await callClaudeStructured(callOptions);
+    const [call] = fetchStub.calls;
+    assert.equal(call.body.fallbacks, "default");
+    assert.equal(call.headers.get("anthropic-beta"), "server-side-fallback-2026-07-01");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("reads the answer of the model that took over after a refusal fallback", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const switched = { type: "fallback", from: { model: "claude-opus-5-5" }, to: { model: "claude-opus-4-8" } };
+  const contents = [
+    [switched, { type: "text", text: "{\"ok\":true}" }],
+    [{ type: "text", text: "{\"ok\":fal" }, switched, { type: "thinking", thinking: "" }, {
+      type: "text",
+      text: "{\"ok\":true}",
+    }],
+  ];
+  try {
+    for (const content of contents) {
       const fetchStub = stubFetch(() =>
-        claudeReply({ ok: true }, { stop_reason: stopReason })
+        claudeReply({}, { model: "claude-opus-4-8", content })
+      );
+      try {
+        assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+        assert.equal(fetchStub.calls.length, 1);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("a refusal raises its own error with the category, and is not tried again", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const cases = [
+    {
+      stopDetails: { type: "refusal", category: "cyber", explanation: "private explanation text" },
+      category: "cyber",
+    },
+    { stopDetails: null, category: null },
+  ];
+  try {
+    for (const { stopDetails, category } of cases) {
+      const fetchStub = stubFetch(() =>
+        claudeReply({ ok: true }, { stop_reason: "refusal", stop_details: stopDetails, content: [] })
       );
       try {
         const error = await rejection(() => callClaudeStructured(callOptions));
+        assert.ok(error instanceof ClaudeRefusalError);
         assert.ok(error instanceof ClaudeOutputError);
-        assert.match(error.message, new RegExp(stopReason));
+        assert.equal(error instanceof ClaudeTruncatedError, false);
+        assert.equal(error.name, "ClaudeRefusalError");
+        assert.equal(error.category, category);
+        assert.match(error.message, /declined/);
+        assert.doesNotMatch(error.message, /private explanation/);
+        assert.equal(fetchStub.calls.length, 1);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("a truncated answer is asked for once more with double the output limit", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch((_call, index) =>
+    index === 0
+      ? claudeReply("{\"ok\":", { stop_reason: "max_tokens" })
+      : claudeReply({ ok: true })
+  );
+  try {
+    assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+    assert.equal(fetchStub.calls.length, 2);
+    const [first, second] = fetchStub.calls;
+    assert.equal(first.body.max_tokens, CLAUDE_ROUTE_SETTINGS.schedule.maxTokens);
+    assert.equal(second.body.max_tokens, 2 * CLAUDE_ROUTE_SETTINGS.schedule.maxTokens);
+    // Nothing else about the request changes.
+    assert.deepEqual({ ...second.body, max_tokens: 0 }, { ...first.body, max_tokens: 0 });
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("an answer that is still truncated after the larger retry raises its own error", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() => claudeReply("{\"ok\":", { stop_reason: "max_tokens" }));
+  try {
+    const error = await rejection(() => callClaudeStructured(callOptions));
+    assert.ok(error instanceof ClaudeTruncatedError);
+    assert.ok(error instanceof ClaudeOutputError);
+    assert.equal(error instanceof ClaudeRefusalError, false);
+    assert.equal(error.name, "ClaudeTruncatedError");
+    assert.match(error.message, /cut off/);
+    assert.doesNotMatch(error.message, /declined/);
+    assert.equal(fetchStub.calls.length, 2, "one retry, never a third request");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a refusal on the larger retry is reported as a refusal", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch((_call, index) =>
+    index === 0
+      ? claudeReply("{\"ok\":", { stop_reason: "max_tokens" })
+      : claudeReply({}, { stop_reason: "refusal", stop_details: null, content: [] })
+  );
+  try {
+    const error = await rejection(() => callClaudeStructured(callOptions));
+    assert.ok(error instanceof ClaudeRefusalError);
+    assert.equal(fetchStub.calls.length, 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a truncated answer is not retried when less time is left than the first attempt took", async () => {
+  const fetchStub = stubFetch(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return claudeReply("{\"ok\":", { stop_reason: "max_tokens" });
+  });
+  try {
+    const error = await rejection(() =>
+      callClaudeMessages({
+        apiKey: "sk-ant-test",
+        model: "claude-opus-5-5",
+        effort: "low",
+        system: "Return the requested fixture.",
+        payload: {},
+        schema,
+        maxTokens: 4_000,
+        timeoutMs: 500,
+      })
+    );
+    assert.ok(error instanceof ClaudeTruncatedError);
+    assert.equal(fetchStub.calls.length, 1);
+  } finally {
+    fetchStub.restore();
+  }
+});
+
+test("the retry after a truncated answer only gets the time that is left", async () => {
+  // The first attempt uses 200 ms of a 600 ms budget. The retry never answers,
+  // so it must be cut off at about 600 ms in all, not 200 ms plus a fresh 600.
+  const startedAt = Date.now();
+  const fetchStub = stubFetch(async (call, index) => {
+    if (index > 0) return neverAnswers(call);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return claudeReply("{\"ok\":", { stop_reason: "max_tokens" });
+  });
+  try {
+    const error = await rejection(() =>
+      callClaudeMessages({
+        apiKey: "sk-ant-test",
+        model: "claude-opus-5-5",
+        effort: "low",
+        system: "Return the requested fixture.",
+        payload: {},
+        schema,
+        maxTokens: 4_000,
+        timeoutMs: 600,
+      })
+    );
+    assert.ok(error instanceof ClaudeServiceError);
+    assert.match(error.message, /timed out/);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.ok(Date.now() - startedAt < 700, "both attempts fit in one time budget");
+  } finally {
+    fetchStub.restore();
+  }
+});
+
+test("any other early stop is a plain output error and is not retried", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  try {
+    for (const stopReason of ["pause_turn", "model_context_window_exceeded", null]) {
+      const fetchStub = stubFetch(() => claudeReply({ ok: true }, { stop_reason: stopReason }));
+      try {
+        const error = await rejection(() => callClaudeStructured(callOptions));
+        assert.ok(error instanceof ClaudeOutputError);
+        assert.equal(error instanceof ClaudeRefusalError, false);
+        assert.equal(error instanceof ClaudeTruncatedError, false);
+        assert.match(error.message, new RegExp(stopReason ?? "unknown stop reason"));
         assert.equal(fetchStub.calls.length, 1);
       } finally {
         fetchStub.restore();

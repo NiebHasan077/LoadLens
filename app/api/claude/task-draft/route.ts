@@ -5,7 +5,9 @@ import {
 } from "@/lib/loadlens/claude-contracts";
 import {
   callClaudeStructured,
+  ClaudeRefusalError,
   ClaudeServiceError,
+  ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/anthropic";
 
@@ -93,6 +95,29 @@ export async function POST(request: Request) {
           retryable: error.retryable,
         },
         503,
+      );
+    }
+    if (error instanceof ClaudeRefusalError) {
+      console.warn("AI task draft request was declined by the provider", {
+        category: error.category,
+      });
+      return json(
+        {
+          code: "claude_refused",
+          message: "The AI provider declined this request. Enter the task manually.",
+          retryable: false,
+        },
+        502,
+      );
+    }
+    if (error instanceof ClaudeTruncatedError) {
+      return json(
+        {
+          code: "claude_truncated",
+          message: "The AI answer was cut off before it finished. Enter the task manually.",
+          retryable: false,
+        },
+        502,
       );
     }
     return json(

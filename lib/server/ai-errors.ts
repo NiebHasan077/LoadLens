@@ -1,5 +1,7 @@
-// The three failures an AI call can end in. The routes map them to HTTP
-// responses: unavailable and service errors become 503, output errors 502.
+// The failures an AI call can end in. The routes map them to HTTP responses:
+// unavailable and service errors become 503, output errors 502. A refusal and
+// a truncated answer are output errors with their own class, so a route can
+// say what happened and can keep them out of any retry or repair loop.
 
 /** No provider is configured, so no call was made. */
 export class ClaudeUnavailableError extends Error {
@@ -34,6 +36,29 @@ export class ClaudeOutputError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ClaudeOutputError";
+  }
+}
+
+/**
+ * The provider declined the request for policy reasons. Sending the same
+ * request again gets the same answer, so nothing retries it.
+ */
+export class ClaudeRefusalError extends ClaudeOutputError {
+  /** The provider's policy category, when it names one. Never shown to students. */
+  readonly category: string | null;
+
+  constructor(category: string | null = null) {
+    super("Claude declined this request");
+    this.name = "ClaudeRefusalError";
+    this.category = category;
+  }
+}
+
+/** The answer hit the output limit and was cut off, also after the larger retry. */
+export class ClaudeTruncatedError extends ClaudeOutputError {
+  constructor() {
+    super("Claude's answer was cut off at the output limit");
+    this.name = "ClaudeTruncatedError";
   }
 }
 

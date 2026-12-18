@@ -210,7 +210,6 @@ test("task draft: answers 502 when the model output cannot be validated", async 
     const replies: Array<[string, () => Response]> = [
       ["wrong shape", () => claudeReply({ title: "Study" })],
       ["not JSON", () => claudeReply("no structured output here")],
-      ["truncated", () => claudeReply(validTaskDraft, { stop_reason: "max_tokens" })],
       ["unparseable body", () =>
         new Response("{not json", {
           status: 200,
@@ -267,6 +266,109 @@ test("schedule proposal: rejects bad input before any model call", async () => {
     assert.equal(missing.status, 400);
     assert.equal(missing.body.code, "invalid_input");
     assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+const refusalReply = () =>
+  claudeReply({}, {
+    stop_reason: "refusal",
+    stop_details: { type: "refusal", category: "cyber", explanation: "private explanation text" },
+    content: [],
+  });
+
+test("task draft: a refusal and a truncated answer each get their own answer", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const refused = stubFetch(refusalReply);
+    try {
+      const result = await post("/api/claude/task-draft", taskDraftRequest);
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "claude_refused");
+      assert.match(String(result.body.message), /declined/);
+      assert.doesNotMatch(JSON.stringify(result.body), /private explanation|cyber/);
+      assert.equal(refused.calls.length, 1);
+    } finally {
+      refused.restore();
+    }
+
+    const truncated = stubFetch(() => claudeReply("{", { stop_reason: "max_tokens" }));
+    try {
+      const result = await post("/api/claude/task-draft", taskDraftRequest);
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "claude_truncated");
+      assert.match(String(result.body.message), /cut off/);
+      assert.equal(truncated.calls.length, 2);
+      assert.equal(truncated.calls[0].body.max_tokens, 2_000);
+      assert.equal(truncated.calls[1].body.max_tokens, 4_000);
+    } finally {
+      truncated.restore();
+    }
+
+    const recovered = stubFetch((_call, index) =>
+      index === 0
+        ? claudeReply("{", { stop_reason: "max_tokens" })
+        : claudeReply(validTaskDraft)
+    );
+    try {
+      const result = await post("/api/claude/task-draft", taskDraftRequest);
+      assert.equal(result.status, 200);
+      assert.equal((result.body.draft as Json).title, "Study for the database exam");
+      assert.equal(recovered.calls.length, 2);
+    } finally {
+      recovered.restore();
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: a refusal or a truncated answer never enters the repair loop", async () => {
+  const input = demoInput();
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const refused = stubFetch(refusalReply);
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "claude_refused");
+      assert.match(String(result.body.message), /kept the deterministic fallback plan/);
+      assert.doesNotMatch(JSON.stringify(result.body), /private explanation|cyber/);
+      assert.equal(refused.calls.length, 1);
+    } finally {
+      refused.restore();
+    }
+
+    const truncated = stubFetch(() => claudeReply("{", { stop_reason: "max_tokens" }));
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "claude_truncated");
+      assert.match(String(result.body.message), /kept the deterministic fallback plan/);
+      assert.equal(truncated.calls.length, 2, "one larger retry, and no repair attempts");
+      assert.equal(truncated.calls[1].body.max_tokens, 32_000);
+    } finally {
+      truncated.restore();
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: a refusal during a repair attempt stops the loop", async () => {
+  const input = demoInput();
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch((_call, index) =>
+    index === 0 ? claudeReply({ placements: {} }) : refusalReply()
+  );
+  try {
+    const result = await post("/api/claude/plan-proposal", { input });
+    assert.equal(result.status, 502);
+    assert.equal(result.body.code, "claude_refused");
+    assert.equal("reason" in result.body, false);
+    assert.equal(fetchStub.calls.length, 2, "the rejected plan, then the refused repair");
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -410,6 +512,35 @@ test("coach: answers 503 and calls no model when AI_PROVIDER is not a known prov
     assert.equal(fetchStub.calls.length, 0);
   } finally {
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("coach: a refusal becomes a plain reply, and a truncated answer its own error", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const refused = stubFetch(refusalReply);
+    try {
+      const result = await post("/api/claude/coach", coachRequest());
+      assert.equal(result.status, 200);
+      assert.equal(result.body.type, "limitation");
+      assert.doesNotMatch(JSON.stringify(result.body), /private explanation|cyber/);
+      assert.equal(refused.calls.length, 1);
+    } finally {
+      refused.restore();
+    }
+
+    const truncated = stubFetch(() => claudeReply("{", { stop_reason: "max_tokens" }));
+    try {
+      const result = await post("/api/claude/coach", coachRequest());
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "model_output_truncated");
+      assert.equal(truncated.calls.length, 2);
+      assert.equal(truncated.calls[1].body.max_tokens, 8_000);
+    } finally {
+      truncated.restore();
+    }
+  } finally {
     restoreEnvironment();
   }
 });

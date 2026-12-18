@@ -8,6 +8,7 @@ import {
   demoCourseSections,
   demoWeeklyCommitments,
 } from "../lib/loadlens/course-planner.ts";
+import { ClaudeRefusalError, ClaudeTruncatedError } from "../lib/server/ai-errors.ts";
 import {
   COACH_DEFAULT_EFFORT,
   COACH_DEFAULT_MODEL,
@@ -79,6 +80,7 @@ async function run(
   options: {
     env?: Record<string, string | undefined>;
     inspectCall?: (call: Parameters<CoachClaudeCall>[0]) => void;
+    warn?: (message: string, details: Record<string, unknown>) => void;
   } = {},
 ) {
   let calls = 0;
@@ -92,6 +94,7 @@ async function run(
     callClaude,
     env: options.env ?? {},
     createId: (prefix) => `${prefix}-test-id`,
+    warn: options.warn,
   });
   return { response, result: await response.json(), calls };
 }
@@ -397,6 +400,30 @@ test("rejects malformed, oversized, wrong-planner, and mixed-state requests befo
     assert.equal(result.calls, 0);
     assert.equal(result.response.headers.get("cache-control"), "no-store");
   }
+});
+
+test("answers a refusal with a plain Coach reply and changes nothing", async () => {
+  const warnings: Array<Record<string, unknown>> = [];
+  const refused = await run(body(), new ClaudeRefusalError("cyber"), {
+    warn: (_message, details) => { warnings.push(details); },
+  });
+  assert.equal(refused.response.status, 200);
+  assert.deepEqual(Object.keys(refused.result).sort(), ["message", "type"]);
+  assert.equal(refused.result.type, "limitation");
+  assert.match(refused.result.message, /can't help with that request/);
+  assert.match(refused.result.message, /No calendar changes were made/);
+  assert.equal(refused.calls, 1);
+  assert.deepEqual(warnings, [{ category: "cyber" }]);
+});
+
+test("reports a truncated Coach answer as its own error, without another call", async () => {
+  const truncated = await run(body(), new ClaudeTruncatedError());
+  assert.equal(truncated.response.status, 502);
+  assert.equal(truncated.result.type, "error");
+  assert.equal(truncated.result.code, "model_output_truncated");
+  assert.match(truncated.result.message, /cut off/);
+  assert.equal(truncated.result.retryable, false);
+  assert.equal(truncated.calls, 1);
 });
 
 test("fails closed for unavailable service and invalid model output without retrying Opus", async () => {
