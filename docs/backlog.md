@@ -434,7 +434,7 @@ deployment before this phase is done.
 
 ### H17. A daily AI budget for the whole app
 
-- **Status:** todo. **Second reviewer.** Found in H7.
+- **Status:** done. **Second reviewer**, with H18. Found in H7.
 - **Done when:** the AI routes refuse once the whole app has made a set number
   of AI requests in a UTC day, with its own message, and the local planner
   keeps working. The number is a server setting whose default the owner
@@ -447,6 +447,20 @@ deployment before this phase is done.
   past the limit per minute, a host with an IPv6 /48 holds 65,536 /64
   networks, and one schedule request can make several provider calls.
   Consider a coarser /48 tier as well.
+- **Result:** `spendAppDailyAiRequest` in `lib/server/ai-allowance.ts` counts
+  the whole app's AI requests per UTC day in the `ai_budget` table, with the
+  same one-statement count as the allowance. `admitAiRequest` checks it last,
+  after the rate limit and the browser's allowance, so requests those refuse
+  cannot use it up for everyone. Past the limit every AI route answers 503
+  `app_daily_ai_limit`, with `resetAt` and `Retry-After`, and calls no
+  model; 503 rather than 429 because the app, not the caller, is out of
+  requests. The plan view shows the server's message. The limit is
+  `AI_DAILY_REQUESTS_TOTAL`, 50 by default, put to the owner on a decision
+  card (50, 150 or 500) with estimates of about 6 cents per Coach message
+  and 20 to 25 cents per schedule attempt from the measured request sizes,
+  before any live numbers. The coarser /48 tier was left out: with the total in
+  place it only changes who runs out first. The table is in `db/schema.ts`
+  with a generated migration, and is also created on first use until H11.
 
 ### H18. An owner cookie other sites cannot plant
 
@@ -481,10 +495,10 @@ deployment before this phase is done.
 
 - **Status:** todo. **Second reviewer.**
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
-  request, and a missing table gives a clear server log line. Since H7 and H8
-  the same goes for `ai_usage` and `ai_rate`, which `countRequest` in
-  `lib/server/ai-limits.ts` creates on each AI request, at two extra D1 round
-  trips per AI request. The second review noted that the generated
+  request, and a missing table gives a clear server log line. Since H7, H8
+  and H17 the same goes for `ai_usage`, `ai_rate` and `ai_budget`, which
+  `countRequest` in `lib/server/ai-limits.ts` creates on each AI request, at
+  three extra D1 round trips per AI request. The second review noted that the generated
   migrations use plain `CREATE TABLE`, so they fail on a database where the
   app already created the tables. The new database in H14 gets the
   migrations before its first request.

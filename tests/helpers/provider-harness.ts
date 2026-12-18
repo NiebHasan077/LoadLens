@@ -7,6 +7,7 @@ import { currentFetchResponder, setFetchResponder } from "./network-guard.ts";
 const PROVIDER_ENV_KEYS = [
   "AI_PROVIDER",
   "AI_DAILY_REQUESTS_PER_OWNER",
+  "AI_DAILY_REQUESTS_TOTAL",
   "AI_REQUESTS_PER_MINUTE_PER_ADDRESS",
   "AI_FALLBACK_PROVIDER",
   "OPENROUTER_API_KEY",

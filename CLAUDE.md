@@ -73,8 +73,8 @@ the same checks from `.github/workflows/ci.yml`.
   Check the current API documentation before changing provider code.
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
-  refusal it returns. It applies the rate limit per address and the daily
-  allowance per browser.
+  refusal it returns. It applies the rate limit per address, the daily
+  allowance per browser and the whole app's daily budget, in that order.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

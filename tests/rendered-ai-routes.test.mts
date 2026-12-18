@@ -1121,3 +1121,61 @@ test("rate limit: a request refused for bad input is not counted", async () => {
     restoreEnvironment();
   }
 });
+
+function storedAppBudget(database: FakeD1) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_budget'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite.prepare("SELECT SUM(requests) AS requests FROM ai_budget").get() as
+    | { requests: number | null }
+    | undefined;
+  return row?.requests ?? 0;
+}
+
+const browser = (letter: string) => `loadlens_owner=owner-${letter.repeat(16)}`;
+
+test("app budget: once the whole app's daily AI requests are used, every browser is refused without a model call", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_TOTAL: "2" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  try {
+    const first = await post("/api/claude/coach", coachRequest(), { cookie: browser("a"), database, address: "203.0.113.1" });
+    const second = await post("/api/claude/coach", coachRequest(), { cookie: browser("b"), database, address: "203.0.113.2" });
+    assert.deepEqual([first.status, second.status], [200, 200]);
+
+    const third = await post("/api/claude/coach", coachRequest(), { cookie: browser("c"), database, address: "203.0.113.3" });
+    assert.equal(third.status, 503);
+    assert.equal(third.body.type, "error");
+    assert.equal(third.body.code, "app_daily_ai_limit");
+    assert.match(String(third.body.message), /local planner still works/);
+    assert.ok(Number(third.headers.get("retry-after")) > 0);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAppBudget(database), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("app budget: requests refused by a browser's allowance do not use the whole app's budget", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_DAILY_REQUESTS_PER_OWNER: "1",
+    AI_DAILY_REQUESTS_TOTAL: "2",
+  });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const statuses: number[] = [];
+    for (const cookie of [browser("a"), browser("a"), browser("a"), browser("b")]) {
+      statuses.push((await post("/api/claude/task-draft", taskDraftRequest, { cookie, database })).status);
+    }
+    assert.deepEqual(statuses, [200, 429, 429, 200]);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAppBudget(database), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});

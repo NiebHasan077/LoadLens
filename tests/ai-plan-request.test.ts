@@ -129,6 +129,11 @@ test("when the rate limit refuses the request the plan view shows the server's m
   assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "rate_limited")), message);
 });
 
+test("when the whole app's daily budget is used the plan view shows the server's message", () => {
+  const message = "LoadLens has used today's AI requests for everyone.";
+  assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "app_daily_ai_limit")), message);
+});
+
 test("any other failure of an AI plan request shows the usual message", () => {
   for (const error of [
     new AiPlanRequestError("The AI provider is temporarily unavailable.", "claude_unavailable"),
