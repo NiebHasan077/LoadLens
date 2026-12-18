@@ -78,6 +78,8 @@ the same checks from `.github/workflows/ci.yml`.
   before its first model call, after input checks, and answers with the
   refusal it returns. It applies the rate limit per address, the daily
   allowance per browser and the whole app's daily budget, in that order.
+- `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
+  It holds no account id, token or key; provider keys are Worker secrets.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

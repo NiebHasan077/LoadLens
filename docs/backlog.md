@@ -530,7 +530,9 @@ deployment before this phase is done.
 
 ### H11. Rely on the migration
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** todo, after H12. **Second reviewer.** The dev server's local
+  database needs the migrations too, and the command that applies them reads
+  the Wrangler config from H12.
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
   request, and a missing table gives a clear server log line. Since H7, H8
   and H17 the same goes for `ai_usage`, `ai_rate` and `ai_budget`, which
@@ -542,7 +544,7 @@ deployment before this phase is done.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 
-- **Status:** todo
+- **Status:** done. Moved ahead of H11, whose local migration step needs it.
 - **Done when:** a Wrangler config with the `DB` binding exists and builds
   locally. It contains no account id, token or secret. Nothing is deployed.
   The config is checked against the Cloudflare docs for whatever setting makes
@@ -551,6 +553,24 @@ deployment before this phase is done.
   `2026-11-17` or later turns it on, and older dates need the
   `enable_request_signal` flag. The generated config uses `2026-05-15`.
   `nodejs_compat`, which `AsyncLocalStorage` needs, is already set.
+- **Result:** `wrangler.jsonc` is the Wrangler config, and `vite.config.ts`
+  builds from it instead of from settings derived from `.openai/hosting.json`
+  (the Sites packaging still copies that file). It names the Worker
+  `loadlens`, binds D1 as `DB` with a placeholder database id and
+  `migrations_dir` set to `drizzle`, keeps Workers logs on, and holds no
+  account id, token or secret. The installed Workers runtime supports
+  compatibility dates up to 2026-05-15, so the date stays and the
+  `enable_request_signal` flag turns on the disconnect signal, as the
+  Cloudflare changelog of 2026-11-02 describes. That change leaves
+  `request_signal_passthrough` off; the routes pass the signal to the
+  provider call themselves. `tests/wrangler-config.test.ts` checks the source
+  and `tests/rendered-wrangler-config.test.mts` the copy the build writes for
+  deployment. The dev server ran in the local Workers runtime with the new
+  config and served the home page and the saved-state route. Wrangler's D1
+  commands read `wrangler.jsonc` itself; only deploy, preview and versions
+  follow the build's copy, whose `migrations_dir` would point inside `dist/`.
+  The build used to name the database `site-creator-d1` for ChatGPT Sites;
+  a Sites deployment of this code is untested.
 
 ### H13. Secret scan in CI
 
@@ -800,6 +820,13 @@ expect more gates.
   rows are small, so this is far from the D1 limits, but a cleanup belongs
   with the deployment work. Found in H8.
 
+- **The build copies `.env.local` into `dist/server/.dev.vars`.** The
+  Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
+  git and `wrangler deploy` does not upload the file, but a host that uploads
+  the whole `dist/` folder would receive the keys. Check in H14. Found in H12.
+- **Wrangler 4.92 bundles a Workers runtime from May 2026.** Upgrading it and
+  the Cloudflare Vite plugin would allow a compatibility date past 2026-11-17
+  and drop the `enable_request_signal` flag. Found in H12.
 - **The SDK adds about 290 KB to the compressed worker.** Server code went
   from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
   startup limits in H14.
@@ -820,8 +847,8 @@ expect more gates.
   model, so only the primary depends on this. Move the Coach's model choice
   into the gateway to remove it.
 - **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
-  `AI_PROVIDER` does, and nothing tells the owner why. H12 or H14 should
-  report bad settings at startup. Since H7 each such request also uses a
+  `AI_PROVIDER` does, and nothing tells the owner why. H14 should report bad
+  settings at startup. Since H7 each such request also uses a
   place in the daily allowance, because only the primary provider is checked
   before counting.
 - **A broken fallback hides behind the primary's error.** A fallback with a

@@ -147,6 +147,12 @@ A complete deployment needs:
 - The non-secret model and attribution variables from `.env.example`
 - `pnpm run build` completed successfully
 
+`wrangler.jsonc` holds the Worker's Cloudflare settings: the D1 binding `DB`,
+whose tables come from the migrations in `drizzle/`, and the compatibility
+flags. Replace its placeholder `database_id` with the id of your D1 database.
+It needs no account id or key: Wrangler takes the account from
+`wrangler login`, and the provider keys are Worker secrets.
+
 Do not place the key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
 not sufficient because it cannot run the server routes or D1 binding.

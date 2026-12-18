@@ -164,7 +164,8 @@ institutional integrations.
 
 ## Deployment
 
-The public demo is hosted with ChatGPT Sites. GitHub Pages alone cannot host the
+The public demo is hosted with ChatGPT Sites. `wrangler.jsonc` configures the
+Worker for a Cloudflare account of its own. GitHub Pages alone cannot host the
 complete application because LoadLens requires server routes, server-only API
 secrets, and D1 storage. Any alternative host must provide a Cloudflare
 Workers-compatible runtime, a `DB` binding, and the environment variables above.
