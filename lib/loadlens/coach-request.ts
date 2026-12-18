@@ -30,8 +30,6 @@ import type {
   UnscheduledWork,
 } from "./types.ts";
 
-export const COACH_MAX_REQUEST_CHARACTERS = 200_000;
-
 export type CoachSelectedTarget = {
   kind: CoachItemKind;
   id: string;

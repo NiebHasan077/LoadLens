@@ -112,6 +112,12 @@ every attempt and the fallback given only what is left),
 deterministic fallback when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
 
+The AI routes refuse, with status 403, a request whose `Origin` is not the
+app's own, so another site cannot make its visitors' browsers spend the AI
+budget. Every route that takes a body reads at most a measured number of bytes
+of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
+413 past that, without reading the rest.
+
 Each AI request also counts against a daily allowance per anonymous browser,
 kept in D1 (`ai_usage`, one row per owner and UTC day, 30 requests by default,
 set with `AI_DAILY_REQUESTS_PER_OWNER`). A route counts the request just before

@@ -7,10 +7,7 @@ import {
   COACH_MODEL_OUTPUT_SCHEMA,
   parseCoachStructuredModelOutput,
 } from "../loadlens/coach-contracts.ts";
-import {
-  COACH_MAX_REQUEST_CHARACTERS,
-  parseCoachRequest,
-} from "../loadlens/coach-request.ts";
+import { parseCoachRequest } from "../loadlens/coach-request.ts";
 import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
 import { buildCoachResponse } from "../loadlens/coach-response.ts";
 import {
@@ -18,6 +15,7 @@ import {
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
 import { selectedAiProvider } from "./ai-provider.ts";
+import { readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
 import { incomingRequestSignal } from "./request-signal.ts";
 import {
   CLAUDE_ROUTE_SETTINGS,
@@ -114,27 +112,27 @@ function validateSelectedTarget(context: CoachContext, selectedTarget: {
   if (matching.length !== 1) throw new Error("Selected target is not in the active planner");
 }
 
-async function parseRequestBody(request: Request) {
-  const declaredLength = Number(request.headers.get("content-length") ?? 0);
-  if (declaredLength > COACH_MAX_REQUEST_CHARACTERS) {
-    throw new Error("Coach request is too large");
-  }
-  const raw = await request.text();
-  if (!raw || raw.length > COACH_MAX_REQUEST_CHARACTERS) {
-    throw new Error("Coach request is empty or too large");
-  }
-  return JSON.parse(raw) as unknown;
-}
 
 export async function handleCoachRequest(
   request: Request,
   dependencies: CoachHandlerDependencies,
 ) {
+  const raw = request.method === "POST"
+    ? await readBodyText(request, REQUEST_BODY_LIMITS.coach)
+    : "";
+  if (raw === null) {
+    return errorResponse(
+      "request_too_large",
+      "This Coach request is too large. Shorten the conversation or the week, then try again.",
+      413,
+    );
+  }
+
   let parsedRequest;
   let context: CoachContext;
   try {
-    if (request.method !== "POST") throw new Error("POST is required");
-    parsedRequest = parseCoachRequest(await parseRequestBody(request));
+    if (request.method !== "POST" || !raw) throw new Error("A POST with a body is required");
+    parsedRequest = parseCoachRequest(JSON.parse(raw) as unknown);
     context = parsedRequest.planner === "weekly"
       ? buildWeeklyCoachContext(parsedRequest.state)
       : buildCourseCoachContext(parsedRequest.state);

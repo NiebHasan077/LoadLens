@@ -5,8 +5,7 @@ import {
   type PlannerStateScope,
 } from "@/db/planner-state";
 import { ownerFromRequest } from "@/lib/server/owner";
-
-const MAX_PAYLOAD_BYTES = 250_000;
+import { readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 const scopes = new Set<PlannerStateScope>(["weekly", "courses"]);
 
 function responseHeaders(setCookie: string | null) {
@@ -59,8 +58,8 @@ export async function PUT(request: Request) {
 
   try {
     const owner = ownerFromRequest(request);
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_PAYLOAD_BYTES) {
+    const body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerState);
+    if (body === null) {
       return Response.json({ message: "Planner state is too large to save." }, { status: 413 });
     }
     const parsed = JSON.parse(body) as { schemaVersion?: unknown; state?: unknown };

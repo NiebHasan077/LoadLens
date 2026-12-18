@@ -13,6 +13,7 @@ import {
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
+import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
 
@@ -41,7 +42,7 @@ const DEFAULT_ADDRESS = "192.0.2.10";
 async function post(
   path: string,
   body: unknown,
-  options: { cookie?: string; database?: FakeD1 | null; address?: string } = {},
+  options: { cookie?: string; database?: FakeD1 | null; address?: string; origin?: string } = {},
 ) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
@@ -49,6 +50,7 @@ async function post(
   if (options.cookie) headers.set("cookie", options.cookie);
   // On Cloudflare every request carries its client address.
   headers.set("cf-connecting-ip", options.address ?? DEFAULT_ADDRESS);
+  if (options.origin) headers.set("origin", options.origin);
   const response: Response = await worker.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
@@ -1176,6 +1178,58 @@ test("app budget: requests refused by a browser's allowance do not use the whole
     assert.equal(storedAppBudget(database), 2);
   } finally {
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("origin: each AI route refuses a request from another site before any model call, cookie or count", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const refused = await post(path, body, { database, origin: "https://elsewhere.example" });
+        assert.equal(refused.status, 403, path);
+        assert.equal(refused.body.code, "cross_site_request", path);
+        assert.equal(refused.headers.get("set-cookie"), null, path);
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+
+        const own = await post(path, body, { database, origin: "http://localhost" });
+        assert.equal(own.status, 200, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("body size: each AI route refuses a body over its limit with 413 before any model call or count", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const limits: Record<string, number> = {
+    "/api/claude/task-draft": REQUEST_BODY_LIMITS.taskDraft,
+    "/api/claude/plan-proposal": REQUEST_BODY_LIMITS.schedule,
+    "/api/claude/coach": REQUEST_BODY_LIMITS.coach,
+  };
+  try {
+    for (const [path, , reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const oversized = await post(path, { padding: "x".repeat(limits[path]) }, { database });
+        assert.equal(oversized.status, 413, path);
+        assert.equal(oversized.body.code, "request_too_large", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
     restoreEnvironment();
   }
 });

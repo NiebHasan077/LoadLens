@@ -364,7 +364,7 @@ impact, and warnings. No response mutates calendar state.
 
 **Route tests**
 
-- Empty, oversized, malformed, wrong-planner, and mixed-context requests return 400.
+- Empty, malformed, wrong-planner, and mixed-context requests return 400. Since H9, oversized requests return 413.
 - Missing OpenRouter configuration returns a bounded Error/503 and no action.
 - Sonnet and medium effort are passed independently from the full-plan configuration.
 - Opus is never called as fallback.

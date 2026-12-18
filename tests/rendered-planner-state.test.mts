@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 
 // These tests call the planner-state route of the built worker, so run
@@ -120,4 +121,17 @@ test("owner cookie: on https it is a __Host- cookie, and a plain one another sit
   const planted = await call(database, "GET", { origin, cookie: `loadlens_owner=${ownerId}` });
   assert.equal(planted.body?.state, null);
   assert.match(planted.setCookie ?? "", /^__Host-loadlens_owner=/);
+});
+
+test("planner state: a save over the size limit is refused with 413, and a large one within it is kept", async () => {
+  const database = createFakeD1();
+  const cookie = "loadlens_owner=0123456789abcdef-valid";
+  const limit = REQUEST_BODY_LIMITS.plannerState;
+
+  const oversized = await call(database, "PUT", { cookie, body: { schemaVersion: 1, state: { note: "x".repeat(limit) } } });
+  assert.equal(oversized.status, 413);
+
+  const large = { schemaVersion: 1, state: { note: "x".repeat(limit - 1_000) } };
+  assert.equal((await call(database, "PUT", { cookie, body: large })).status, 200);
+  assert.deepEqual((await call(database, "GET", { cookie })).body?.state, large.state);
 });

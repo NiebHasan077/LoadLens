@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
+
+// H9: the AI routes take requests only from LoadLens's own pages, and every
+// route reads at most a measured number of bytes of a request body.
+
+function post(origin: string | null, url = "https://loadlens.example/api/claude/coach") {
+  return new Request(url, {
+    method: "POST",
+    headers: origin === null ? {} : { origin },
+    body: "{}",
+  });
+}
+
+test("a request from the app's own origin, or with no Origin, is not refused", () => {
+  assert.equal(crossSiteRefusal(post("https://loadlens.example")), null);
+  assert.equal(crossSiteRefusal(post(null)), null);
+  assert.equal(crossSiteRefusal(post("http://localhost:3000", "http://localhost:3000/api/claude/coach")), null);
+});
+
+test("a request a browser sent from another site is refused with 403", async () => {
+  for (const origin of [
+    "https://elsewhere.example",
+    "http://loadlens.example",
+    "https://loadlens.example:8443",
+    "https://student.loadlens.example",
+    "null",
+  ]) {
+    const refusal = crossSiteRefusal(post(origin));
+    assert.ok(refusal, origin);
+    assert.equal(refusal.status, 403, origin);
+    assert.equal(refusal.headers.get("cache-control"), "no-store");
+    const body = await refusal.json() as Record<string, unknown>;
+    assert.equal(body.type, "error");
+    assert.equal(body.code, "cross_site_request");
+    assert.equal(body.retryable, false);
+  }
+});
+
+function streamOf(chunks: Uint8Array[], pulled: { count: number }) {
+  let index = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulled.count += 1;
+      if (index < chunks.length) controller.enqueue(chunks[index++]);
+      else controller.close();
+    },
+  });
+}
+
+test("a body within the limit is read whole, even when a character spans two chunks", async () => {
+  const bytes = new TextEncoder().encode('{"text":"café ✓"}');
+  const split = bytes.indexOf(0xc3) + 1; // inside the two bytes of "é"
+  const pulled = { count: 0 };
+  const request = new Request("https://loadlens.example/api/claude/task-draft", {
+    method: "POST",
+    body: streamOf([bytes.slice(0, split), bytes.slice(split)], pulled),
+    duplex: "half",
+  } as RequestInit);
+  assert.equal(await readBodyText(request, 1_000), '{"text":"café ✓"}');
+});
+
+test("a body over the limit is refused without reading it all", async () => {
+  const chunk = new Uint8Array(1_000).fill(0x61);
+  const pulled = { count: 0 };
+  const request = new Request("https://loadlens.example/api/claude/coach", {
+    method: "POST",
+    body: streamOf(Array.from({ length: 100 }, () => chunk), pulled),
+    duplex: "half",
+  } as RequestInit);
+  assert.equal(await readBodyText(request, 5_000), null);
+  assert.ok(pulled.count <= 8, `read ${pulled.count} chunks of a 100-chunk body`);
+});
+
+test("a declared Content-Length over the limit is refused before reading", async () => {
+  const request = new Request("https://loadlens.example/api/claude/coach", {
+    method: "POST",
+    headers: { "content-length": "999999" },
+    body: "{}",
+  });
+  assert.equal(await readBodyText(request, 5_000), null);
+  assert.equal(request.bodyUsed, false);
+});
+
+test("the limits fit the measured requests with room to spare", () => {
+  // Measured with the demo week and the longest chat the Coach accepts; see
+  // the comments in request-guards.ts.
+  assert.ok(REQUEST_BODY_LIMITS.coach >= 79_007 && REQUEST_BODY_LIMITS.coach < 200_000);
+  assert.ok(REQUEST_BODY_LIMITS.plannerState >= 120_932 && REQUEST_BODY_LIMITS.plannerState < 250_000);
+  assert.ok(REQUEST_BODY_LIMITS.schedule >= 49_190);
+  assert.ok(REQUEST_BODY_LIMITS.taskDraft >= 4_500);
+});

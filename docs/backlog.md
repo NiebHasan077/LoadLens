@@ -491,10 +491,26 @@ deployment before this phase is done.
 
 ### H9. Origin check and smaller bodies
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer**, with H17 and H18.
 - **Done when:** AI routes reject a request whose `Origin` is not the site. The
   Coach and planner-state body limits are cut to sizes justified by measured
   real requests. Tests cover each rejection.
+- **Result:** `lib/server/request-guards.ts` holds both checks. The three AI
+  routes call `crossSiteRefusal` first, which answers 403
+  `cross_site_request`, with no cookie, count or model call, when `Origin` is
+  present and differs from the request's own origin. A request without
+  `Origin` passes, since only browser pages send it and anything else could
+  forge it. `readBodyText` stops reading at a route's limit, whatever
+  `Content-Length` says, and the route answers 413. The limits come from
+  measured bodies, using the demo week and the same week copied three and
+  four times over: the Coach goes from 200,000 characters to 100 KB (79 KB
+  measured for the triple week with the longest chat it accepts), and
+  planner state from 250 KB to 150 KB (121 KB for the quadruple week). The
+  task draft (8 KB) and schedule (100 KB) routes had no limit at all and read
+  any body whole; they get one too, which goes past the done-when but is the
+  same fix in the same file. Three deliberate breaks were caught: comparing
+  host names only, checking only the declared length, and the Coach route
+  skipping the origin check.
 
 ### H10. No internal detail in error responses
 

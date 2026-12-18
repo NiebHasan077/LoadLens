@@ -14,6 +14,7 @@ import {
 } from "@/lib/server/ai-gateway";
 import { admitAiRequest } from "@/lib/server/ai-admission";
 import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
+import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 import {
@@ -100,14 +101,26 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
 }
 
 export async function POST(request: Request) {
+  const refused = crossSiteRefusal(request);
+  if (refused) return refused;
   const owner = ownerFromRequest(request);
   return withOwnerCookie(await proposePlan(request, owner.ownerId), owner);
 }
 
 async function proposePlan(request: Request, ownerId: string): Promise<Response> {
+  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.schedule);
+  if (raw === null) {
+    return json(
+      {
+        code: "request_too_large",
+        message: "This week is too large to plan with AI. The local plan still works.",
+      },
+      413,
+    );
+  }
   let body: Record<string, unknown>;
   try {
-    const parsed = await request.json();
+    const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) throw new Error("Request body must be an object");
     body = parsed;
   } catch {

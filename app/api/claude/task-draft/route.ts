@@ -13,6 +13,7 @@ import {
 } from "@/lib/server/ai-gateway";
 import { admitAiRequest } from "@/lib/server/ai-admission";
 import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
+import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 
 const SYSTEM_PROMPT = `You extract explicitly stated task details for a student planner.
@@ -50,14 +51,20 @@ function parseContext(value: unknown): TaskDraftContext {
 }
 
 export async function POST(request: Request) {
+  const refused = crossSiteRefusal(request);
+  if (refused) return refused;
   const owner = ownerFromRequest(request);
   return withOwnerCookie(await draftTask(request, owner.ownerId), owner);
 }
 
 async function draftTask(request: Request, ownerId: string): Promise<Response> {
+  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.taskDraft);
+  if (raw === null) {
+    return json({ code: "request_too_large", message: "This task request is too large." }, 413);
+  }
   let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    body = JSON.parse(raw) as Record<string, unknown>;
   } catch {
     return json({ code: "invalid_input", message: "Enter a task to parse." }, 400);
   }

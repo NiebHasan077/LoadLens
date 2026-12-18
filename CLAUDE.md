@@ -71,6 +71,9 @@ the same checks from `.github/workflows/ci.yml`.
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
   fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
   Check the current API documentation before changing provider code.
+- Every route reads its body with `readBodyText` and a limit from
+  `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
+  call `crossSiteRefusal` before anything else.
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
   refusal it returns. It applies the rate limit per address, the daily
