@@ -112,6 +112,13 @@ every attempt and the fallback given only what is left),
 deterministic fallback when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
 
+Each AI request also counts against a daily allowance per anonymous browser,
+kept in D1 (`ai_usage`, one row per owner and UTC day, 30 requests by default,
+set with `AI_DAILY_REQUESTS_PER_OWNER`). A route counts the request just before
+its first model call and refuses with status 429 once the day's allowance is
+used. When the allowance cannot be checked, the route refuses rather than let
+the request through uncounted. The local planner never needs it.
+
 ### Source adapters
 
 Each adapter returns normalized imported items and source metadata. Planned adapters are:
@@ -131,7 +138,8 @@ Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
   Plan.
 - `courses` stores selected section IDs and weekly commitments.
 
-An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes;
+An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
+(`lib/server/owner.ts`; the AI routes use the same ID for the daily allowance);
 the browser does not hold the schedule as its source of truth. The API debounces
 client writes, rejects oversized records, and exposes an explicit per-planner
 reset. This is intentionally a snapshot store rather than a full relational
@@ -150,6 +158,7 @@ sync remain post-MVP work.
 ## Failure behavior
 
 - AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
+- Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.

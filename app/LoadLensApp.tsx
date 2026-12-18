@@ -75,6 +75,8 @@ import {
 } from "@/lib/loadlens/calendar-display";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import {
+  AiPlanRequestError,
+  aiPlanFailureMessage,
   createAiPlanRequester,
   type AiPlanResponse,
 } from "@/lib/loadlens/ai-plan-request";
@@ -90,8 +92,6 @@ const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
 const INFEASIBLE_PLAN_MESSAGE =
   "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
-const AI_PLAN_FAILED_MESSAGE =
-  "The AI service could not complete this request. LoadLens is showing the validated local plan. Choose Plan with AI to try again.";
 
 const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
   // The browser waits a little longer than the server's whole time budget
@@ -101,8 +101,13 @@ const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   }, browserWaitMs("schedule"));
-  const result = await response.json() as AiPlanResponse & { message?: string };
-  if (!response.ok) throw new Error(result.message ?? "Claude could not prepare a schedule.");
+  const result = await response.json() as AiPlanResponse & { message?: string; code?: string };
+  if (!response.ok) {
+    throw new AiPlanRequestError(
+      result.message ?? "Claude could not prepare a schedule.",
+      result.code ?? null,
+    );
+  }
   return result;
 });
 
@@ -1735,14 +1740,14 @@ export function LoadLensApp() {
         setClaudeState("ready");
         setAiPlanRequested(false);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled) return;
         setPlan(fallback);
         setPlanSource("deterministic");
         setClaudeExplanation(null);
         setClaudeQualityScore(null);
         setClaudeGenerationAttempts(null);
-        setClaudeMessage(AI_PLAN_FAILED_MESSAGE);
+        setClaudeMessage(aiPlanFailureMessage(error));
         setClaudeState("failed");
         setAiPlanRequested(false);
       });

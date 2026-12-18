@@ -4,6 +4,7 @@ import {
   type TaskDraftContext,
 } from "@/lib/loadlens/claude-contracts";
 import {
+  aiProviderConfigured,
   callClaudeStructured,
   ClaudeCancelledError,
   ClaudeRefusalError,
@@ -11,6 +12,8 @@ import {
   ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/ai-gateway";
+import { spendDailyAiRequest } from "@/lib/server/ai-allowance";
+import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 
 const SYSTEM_PROMPT = `You extract explicitly stated task details for a student planner.
@@ -48,6 +51,11 @@ function parseContext(value: unknown): TaskDraftContext {
 }
 
 export async function POST(request: Request) {
+  const owner = ownerFromRequest(request);
+  return withOwnerCookie(await draftTask(request, owner.ownerId), owner);
+}
+
+async function draftTask(request: Request, ownerId: string): Promise<Response> {
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -69,6 +77,11 @@ export async function POST(request: Request) {
   } catch {
     return json({ code: "invalid_input", message: "Planning context is invalid." }, 400);
   }
+
+  // Without a configured provider the model call answers "not configured",
+  // so nothing is counted.
+  const refusal = aiProviderConfigured() ? await spendDailyAiRequest(ownerId) : null;
+  if (refusal) return refusal;
 
   try {
     const output = await callClaudeStructured({

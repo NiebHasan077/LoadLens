@@ -13,6 +13,7 @@ import {
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
+import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
@@ -22,20 +23,42 @@ import { collectGarbage } from "./helpers/gc.ts";
 // route gives for each kind of provider result.
 
 type Json = Record<string, unknown>;
+type FakeD1 = ReturnType<typeof createFakeD1>;
 
-async function post(path: string, body: unknown) {
+const assets = { fetch: async () => new Response("Not found", { status: 404 }) };
+
+/**
+ * The worker's bindings. Each call gets a fresh in-memory D1, so the daily AI
+ * allowance starts full, unless the test passes its own database or null for
+ * none at all.
+ */
+function workerEnv(database: FakeD1 | null = createFakeD1()) {
+  return database ? { ASSETS: assets, DB: database } : { ASSETS: assets };
+}
+
+async function post(
+  path: string,
+  body: unknown,
+  options: { cookie?: string; database?: FakeD1 | null } = {},
+) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
+  const headers = new Headers({ "content-type": "application/json" });
+  if (options.cookie) headers.set("cookie", options.cookie);
   const response: Response = await worker.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
-    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+    workerEnv(options.database),
     { waitUntil() {}, passThroughOnException() {} },
   );
-  return { status: response.status, body: (await response.json()) as Json };
+  return {
+    status: response.status,
+    body: (await response.json()) as Json,
+    headers: response.headers,
+  };
 }
 
 const claudeKey = { ANTHROPIC_API_KEY: "sk-ant-test" } as const;
@@ -502,7 +525,7 @@ test("cancel: aborting the request to a route stops its model call, even after a
             body: JSON.stringify(body),
             signal: controller.signal,
           }),
-          { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+          workerEnv(),
           { waitUntil() {}, passThroughOnException() {} },
         );
         for (let waited = 0; fetchStub.calls.length === 0 && waited < 5_000; waited += 20) {
@@ -842,3 +865,159 @@ test("fallback: without AI_FALLBACK_PROVIDER an overloaded Claude is not covered
     restoreEnvironment();
   }
 });
+
+const OWNER_COOKIE = "loadlens_owner=owner-aaaaaaaaaaaaaaaa";
+
+function storedRequests(database: FakeD1, ownerId: string) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_usage'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite
+    .prepare("SELECT SUM(requests) AS requests FROM ai_usage WHERE owner_id = ?")
+    .get(ownerId) as { requests: number | null } | undefined;
+  return row?.requests ?? 0;
+}
+
+/** One valid request to each AI route, with a stub answer that route accepts. */
+function aiRouteCalls(): Array<[string, unknown, () => Response]> {
+  const input = demoInput();
+  return [
+    ["/api/claude/task-draft", taskDraftRequest, () => claudeReply(validTaskDraft)],
+    ["/api/claude/plan-proposal", { input }, () => claudeReply(validSchedule(input))],
+    ["/api/claude/coach", coachRequest(), () => claudeReply({ type: "limitation", message: "Stub." })],
+  ];
+}
+
+test("daily allowance: each AI route refuses past the owner's daily limit without calling the model", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_OWNER: "1" });
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const first = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(first.status, 200, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+
+        const second = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(second.status, 429, path);
+        assert.equal(second.body.code, "daily_ai_limit", path);
+        assert.equal(second.body.type, "error", path);
+        assert.match(String(second.body.message), /local planner still works/, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+        assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: one allowance covers all three AI routes", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_OWNER: "2" });
+  const database = createFakeD1();
+  try {
+    const [taskDraft, schedule, coach] = aiRouteCalls();
+    for (const [path, body, reply] of [taskDraft, coach]) {
+      const fetchStub = stubFetch(reply);
+      try {
+        assert.equal((await post(path, body, { cookie: OWNER_COOKIE, database })).status, 200, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    const fetchStub = stubFetch(schedule[2]);
+    try {
+      const third = await post(schedule[0], schedule[1], { cookie: OWNER_COOKIE, database });
+      assert.equal(third.status, 429);
+      assert.equal(fetchStub.calls.length, 0);
+    } finally {
+      fetchStub.restore();
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: a request refused for bad input is not counted", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_OWNER: "1" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const invalid = await post("/api/claude/task-draft", { ...taskDraftRequest, text: "" }, {
+      cookie: OWNER_COOKIE,
+      database,
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+    const valid = await post("/api/claude/task-draft", taskDraftRequest, { cookie: OWNER_COOKIE, database });
+    assert.equal(valid.status, 200);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: a new browser gets an owner cookie from its first AI request, and later requests count under it", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const first = await post("/api/claude/task-draft", taskDraftRequest, { database });
+    assert.equal(first.status, 200);
+    const setCookie = first.headers.get("set-cookie") ?? "";
+    const ownerId = /^loadlens_owner=([a-zA-Z0-9-]{16,64});/.exec(setCookie)?.[1];
+    assert.ok(ownerId, setCookie);
+    assert.match(setCookie, /HttpOnly; SameSite=Lax/);
+    assert.equal(storedRequests(database, ownerId), 1);
+
+    const second = await post("/api/claude/task-draft", taskDraftRequest, {
+      cookie: `loadlens_owner=${ownerId}`,
+      database,
+    });
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("set-cookie"), null);
+    assert.equal(storedRequests(database, ownerId), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: without a database the AI routes refuse before any model call", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const fetchStub = stubFetch(reply);
+      try {
+        const result = await post(path, body, { cookie: OWNER_COOKIE, database: null });
+        assert.equal(result.status, 503, path);
+        assert.equal(result.body.code, "ai_limit_unavailable", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: with no provider key nothing is counted, and the route says AI is not configured", async () => {
+  const restoreEnvironment = withEnvironment({ AI_DAILY_REQUESTS_PER_OWNER: "1" });
+  const database = createFakeD1();
+  try {
+    for (let request = 1; request <= 2; request += 1) {
+      const result = await post("/api/claude/task-draft", taskDraftRequest, { cookie: OWNER_COOKIE, database });
+      assert.equal(result.status, 503);
+      assert.equal(result.body.code, "claude_unavailable");
+    }
+    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+  } finally {
+    restoreEnvironment();
+  }
+});
+

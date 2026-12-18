@@ -5,6 +5,7 @@ import {
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
+  aiProviderConfigured,
   callClaudeStructured,
   ClaudeCancelledError,
   ClaudeRefusalError,
@@ -12,6 +13,8 @@ import {
   ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/ai-gateway";
+import { spendDailyAiRequest } from "@/lib/server/ai-allowance";
+import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 import {
@@ -98,6 +101,11 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
 }
 
 export async function POST(request: Request) {
+  const owner = ownerFromRequest(request);
+  return withOwnerCookie(await proposePlan(request, owner.ownerId), owner);
+}
+
+async function proposePlan(request: Request, ownerId: string): Promise<Response> {
   let body: Record<string, unknown>;
   try {
     const parsed = await request.json();
@@ -185,6 +193,11 @@ export async function POST(request: Request) {
     );
   }
   const { context } = prepared;
+
+  // Without a configured provider the model call answers "not configured",
+  // so nothing is counted.
+  const refusal = aiProviderConfigured() ? await spendDailyAiRequest(ownerId) : null;
+  if (refusal) return refusal;
 
   try {
     // All attempts share the route's one time budget and one cancel signal.

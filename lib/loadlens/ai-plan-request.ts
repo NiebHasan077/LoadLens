@@ -24,6 +24,31 @@ export type AiPlanRequestBody = {
 
 export type AiPlanFetcher = (body: AiPlanRequestBody) => Promise<AiPlanResponse>;
 
+export const AI_PLAN_FAILED_MESSAGE =
+  "The AI service could not complete this request. LoadLens is showing the validated local plan. Choose Plan with AI to try again.";
+
+/** A refused AI plan request, with the code the schedule route answered. */
+export class AiPlanRequestError extends Error {
+  code: string | null;
+
+  constructor(message: string, code: string | null) {
+    super(message);
+    this.name = "AiPlanRequestError";
+    this.code = code;
+  }
+}
+
+/**
+ * What the plan view says after an AI plan request fails. Past the daily AI
+ * allowance, trying again would not help, so the server's own message, which
+ * says when AI comes back, is shown instead of the usual one.
+ */
+export function aiPlanFailureMessage(error: unknown): string {
+  return error instanceof AiPlanRequestError && error.code === "daily_ai_limit"
+    ? error.message
+    : AI_PLAN_FAILED_MESSAGE;
+}
+
 /**
  * Wraps the call to the schedule route so that one week is sent to the model
  * once. A request is remembered by the week's input fingerprint, the number of

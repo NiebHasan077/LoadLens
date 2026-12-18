@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  AI_PLAN_FAILED_MESSAGE,
+  AiPlanRequestError,
+  aiPlanFailureMessage,
   createAiPlanRequester,
   type AiPlanRequestBody,
   type AiPlanResponse,
@@ -115,3 +118,21 @@ test("a failed request is not remembered, so the next press tries again", async 
   assert.equal(bodies.length, 2);
   assert.equal(retried.generationAttempts, 1);
 });
+
+test("past the daily AI allowance the plan view shows the server's message", () => {
+  const message = "Today's AI allowance for this browser is used up.";
+  assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "daily_ai_limit")), message);
+});
+
+test("any other failure of an AI plan request shows the usual message", () => {
+  for (const error of [
+    new AiPlanRequestError("The AI provider is temporarily unavailable.", "claude_unavailable"),
+    new AiPlanRequestError("Something else", null),
+    new Error("Network down"),
+    "not an error",
+  ]) {
+    assert.equal(aiPlanFailureMessage(error), AI_PLAN_FAILED_MESSAGE);
+  }
+  assert.match(AI_PLAN_FAILED_MESSAGE, /try again/);
+});
+

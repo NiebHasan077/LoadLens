@@ -4,30 +4,10 @@ import {
   writePlannerState,
   type PlannerStateScope,
 } from "@/db/planner-state";
+import { ownerFromRequest } from "@/lib/server/owner";
 
 const MAX_PAYLOAD_BYTES = 250_000;
 const scopes = new Set<PlannerStateScope>(["weekly", "courses"]);
-const OWNER_COOKIE = "loadlens_owner";
-const OWNER_PATTERN = /^[a-zA-Z0-9-]{16,64}$/;
-
-function ownerFromRequest(request: Request) {
-  const cookieHeader = request.headers.get("cookie") ?? "";
-  const existing = cookieHeader
-    .split(";")
-    .map((cookie) => cookie.trim().split("="))
-    .find(([name]) => name === OWNER_COOKIE)?.[1];
-  const valid = existing !== undefined && OWNER_PATTERN.test(existing);
-  const ownerId = valid ? existing : crypto.randomUUID();
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return {
-    ownerId,
-    // A missing cookie and a malformed one both get a new owner id, and the
-    // browser must be told that id, or the data saved under it is lost.
-    setCookie: valid
-      ? null
-      : `${OWNER_COOKIE}=${ownerId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`,
-  };
-}
 
 function responseHeaders(setCookie: string | null) {
   const headers = new Headers({ "Cache-Control": "no-store" });

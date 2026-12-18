@@ -93,6 +93,7 @@ async function run(
   const response = await handleCoachRequest(request(value), {
     callClaude,
     env: options.env ?? {},
+    spendAiRequest: async () => null,
     createId: (prefix) => `${prefix}-test-id`,
     warn: options.warn,
   });

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const plannerStates = sqliteTable("planner_states", {
   scope: text("scope").primaryKey(),
@@ -7,3 +7,16 @@ export const plannerStates = sqliteTable("planner_states", {
   payload: text("payload").notNull(),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+// AI requests per owner and UTC day (YYYY-MM-DD), for the daily allowance in
+// lib/server/ai-allowance.ts.
+export const aiUsage = sqliteTable(
+  "ai_usage",
+  {
+    ownerId: text("owner_id").notNull(),
+    day: text("day").notNull(),
+    requests: integer("requests").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.ownerId, table.day] })],
+);
+

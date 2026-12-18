@@ -8,6 +8,13 @@
       "when": 1787070443027,
       "tag": "0000_magenta_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797621927560,
+      "tag": "0001_icy_vivisector",
+      "breakpoints": true
     }
   ]
 }

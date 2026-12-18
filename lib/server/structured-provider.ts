@@ -1,5 +1,9 @@
 import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
-import { ClaudeCancelledError, ClaudeServiceError } from "./ai-errors.ts";
+import {
+  ClaudeCancelledError,
+  ClaudeServiceError,
+  ClaudeUnavailableError,
+} from "./ai-errors.ts";
 import {
   type AiProvider,
   resolveAiProvider,
@@ -36,6 +40,23 @@ export {
 
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
+
+/**
+ * Whether the selected provider has a usable key. Routes ask before they
+ * count a request against the daily AI allowance: without a provider the
+ * model call answers "not configured" and costs nothing, so it is not counted.
+ */
+export function aiProviderConfigured(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  try {
+    resolveAiProvider(env);
+    return true;
+  } catch (error) {
+    if (error instanceof ClaudeUnavailableError) return false;
+    throw error;
+  }
+}
 
 /**
  * The most requests one call can send to model providers: Claude's own

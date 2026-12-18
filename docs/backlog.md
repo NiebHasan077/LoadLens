@@ -371,16 +371,41 @@ deployment before this phase is done.
 
 ### H7. Daily AI quota per owner
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer**, together with H5, H15 and H8.
 - **Done when:** AI calls are counted per owner in D1 and refused past a daily
   cap with a clear message. The local scheduler still works at the cap. Tests
   cover the count, the cap and the next-day reset.
+- **Result:** `lib/server/ai-allowance.ts` counts each AI request per owner
+  and UTC day in the `ai_usage` table, in one statement that stops at the
+  limit. The three AI routes count a request just before the first model
+  call, so bad input and a missing provider key cost nothing, and past the
+  limit they answer 429 `daily_ai_limit` with `resetAt` and `Retry-After`.
+  The limit is `AI_DAILY_REQUESTS_PER_OWNER`, 30 by default (a choice for the
+  owner to confirm). The check fails closed: without D1, or on a storage
+  error, the routes answer 503 `ai_limit_unavailable` and call no model. The
+  AI routes give a new browser its owner cookie, like the planner-state
+  route, whose cookie code moved to `lib/server/owner.ts`. The plan view shows
+  the server's message at the limit instead of "try again"; the Coach and the
+  task form already showed it. The table is in `db/schema.ts` with a
+  generated migration, and is also created on first use until H11.
 
 ### H8. Rate limit per address
 
 - **Status:** todo. **Second reviewer.**
 - **Done when:** the AI routes refuse a burst from one address with a 429. The
   method works on Cloudflare Workers Free. Tests cover the limit and recovery.
+
+### H17. A daily AI budget for the whole app
+
+- **Status:** todo. **Second reviewer.** Found in H7.
+- **Done when:** the AI routes refuse once the whole app has made a set number
+  of AI requests in a UTC day, with its own message, and the local planner
+  keeps working. The number is a server setting whose default the owner
+  confirms. Tests cover the count across owners and the next-day reset.
+- **Why:** the allowance per browser (H7) only binds browsers that keep their
+  cookie. A script can drop the cookie or invent a new id for every request,
+  and the limit per address (H8) can be spread over many addresses. Only a
+  total per day caps what the Claude key can spend.
 
 ### H9. Origin check and smaller bodies
 
@@ -399,7 +424,8 @@ deployment before this phase is done.
 
 - **Status:** todo. **Second reviewer.**
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
-  request, and a missing table gives a clear server log line.
+  request, and a missing table gives a clear server log line. Since H7 the
+  same goes for `ai_usage` in `lib/server/ai-allowance.ts`.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 
@@ -715,3 +741,7 @@ expect more gates.
   `lib/loadlens/claude-schedule.ts` runs once for the planning context and
   once per model attempt. Found in H6. A prepared schedule request could
   compute them once, which lowers CPU time on Cloudflare further.
+- **A schedule request costs several times a Coach message, but both count
+  as one AI request.** Found in H7. If the daily allowance turns out to be
+  too loose or too tight, count a schedule request as more than one.
+
