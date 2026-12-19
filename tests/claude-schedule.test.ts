@@ -137,7 +137,15 @@ test("the schedule output format is the same for every request", () => {
       assert.equal(block.candidateStartAts.some((startAt) => text.includes(startAt)), false, block.id);
     }
   }
-  const placements = CLAUDE_SCHEDULE_SCHEMA.properties.placements;
+  // To the type system the schema is plain JSON; this test reads the parts it checks.
+  const { placements } = (CLAUDE_SCHEDULE_SCHEMA as {
+    properties: {
+      placements: {
+        type: string;
+        items: { required: string[]; additionalProperties: boolean; properties: object };
+      };
+    };
+  }).properties;
   assert.equal(placements.type, "array");
   assert.deepEqual(placements.items.required, ["blockId", "startAt"]);
   assert.equal(placements.items.additionalProperties, false);
@@ -387,4 +395,71 @@ test("the schedule route leaves every scheduler run to the prepared request", ()
   assert.match(source, /prepareClaudeSchedule\(/);
   assert.match(source, /validate: prepared\.validate/);
   assert.doesNotMatch(source, /buildPlan|buildClaudePlanningContext|validateClaudeSchedule/);
+});
+
+test("the schedule output format comes from its one definition, unchanged for the model", () => {
+  // The format the model received before S3, copied here so a change to it is deliberate.
+  assert.deepEqual(CLAUDE_SCHEDULE_SCHEMA, {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      placements: {
+        type: "array",
+        description:
+          "One entry for every required block ID in the planning context, each exactly once.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            blockId: {
+              type: "string",
+              description: "A required block ID from the planning context.",
+            },
+            startAt: {
+              type: "string",
+              description: "One of that block's candidateStartAts, copied exactly.",
+            },
+          },
+          required: ["blockId", "startAt"],
+        },
+      },
+      headline: { type: "string" },
+      summary: { type: "string" },
+      whyThisPlan: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
+      },
+      tradeoffs: {
+        type: "array",
+        items: { type: "string" },
+        description: "Return no more than three material tradeoffs, or an empty array.",
+      },
+      nextStep: { type: "string" },
+    },
+    required: ["placements", "headline", "summary", "whyThisPlan", "tradeoffs", "nextStep"],
+  });
+});
+
+test("the schedule check names each wrong shape and keeps the length checks", () => {
+  const input = demoInput();
+  const candidate = validCandidate(input);
+  const [first, ...rest] = candidate.placements;
+  const cases: Array<[unknown, RegExp]> = [
+    [{ ...candidate, extra: 1 }, /unexpected schedule shape: extra is not part of the contract$/],
+    [{ ...candidate, headline: 5 }, /unexpected schedule shape: headline must be a string$/],
+    [{ ...candidate, whyThisPlan: [1, 2] }, /unexpected schedule shape: whyThisPlan\[0\] must be a string$/],
+    [
+      { ...candidate, placements: [{ blockId: first.blockId }, ...rest] },
+      /invalid placement: placements\[0\]\.startAt is missing$/,
+    ],
+    [{ ...candidate, headline: "ab" }, /Invalid schedule headline$/],
+    [{ ...candidate, whyThisPlan: ["Only one reason given."] }, /Invalid plan reasons: received 1;/],
+    [{ ...candidate, tradeoffs: ["short"] }, /Invalid tradeoffs: received 1;/],
+  ];
+  for (const [value, message] of cases) {
+    // assert.throws matches a RegExp against the error's name and message together.
+    assert.throws(() => validateClaudeSchedule(input, value), message);
+  }
 });

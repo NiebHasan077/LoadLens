@@ -759,6 +759,18 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
   checks for title length, dates and minutes stay. No new dependency: zod is
   only a transitive package here, and the builders cover what structured
   outputs allow. Checks: tests failed first; five deliberate breaks caught.
+- **Pass 2, schedule (done):** the schedule contract is defined once with the
+  same builders, and a test pins its output format to the one S1 made. Shape
+  problems keep the wording the logs know ("unexpected schedule shape",
+  "invalid placement") followed by the contract's path. The checks for text
+  lengths, list sizes, legal starts and the quantifier rule stay. Checks:
+  tests failed first; three deliberate breaks caught.
+- **Pass 3, Coach (next):** the route still accepts two formats, the live
+  envelope and the older branch format that the evaluation fixtures, the
+  route tests and seven rendered tests send. Plan: define the envelope and
+  the change fields once, have the fixtures and tests write the branch format
+  and turn it into the envelope with one helper, and delete the branch parser.
+  That also removes the repeated field checks S2 found.
 - **Done when:** each contract is defined once and yields the TypeScript type,
   the request validation and the model output format. The hand-written parser
   it replaces is deleted. Range and length checks stay in local validation.
