@@ -69,6 +69,17 @@ async function post(
 
 const claudeKey = { ANTHROPIC_API_KEY: "sk-ant-test" } as const;
 
+// A Coach answer in the envelope form the model sends.
+const coachStub = {
+  type: "limitation",
+  message: "Stub.",
+  citedFactIds: [],
+  operation: "none",
+  itemKind: "none",
+  targetId: "none",
+  changes: [],
+};
+
 const taskDraftRequest = {
   text: "Study for the database exam for three hours before Thursday morning",
   context: {
@@ -709,7 +720,7 @@ test("time budget: schedule attempts share one budget", async () => {
 
 test("time budget: the Coach and the task draft each send their own budget", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
-  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  const fetchStub = stubFetch(() => claudeReply(coachStub));
   try {
     await post("/api/claude/coach", coachRequest());
     await post("/api/claude/task-draft", taskDraftRequest);
@@ -731,7 +742,7 @@ test("coach: answers 503 and calls no model unless the selected provider has a k
   ];
   for (const environment of environments) {
     const restoreEnvironment = withEnvironment(environment);
-    const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+    const fetchStub = stubFetch(() => claudeReply(coachStub));
     try {
       const result = await post("/api/claude/coach", coachRequest());
       const label = JSON.stringify(Object.keys(environment));
@@ -751,7 +762,7 @@ test("coach: answers 503 and calls no model when AI_PROVIDER is not a known prov
     ANTHROPIC_API_KEY: "sk-ant-test",
     OPENROUTER_API_KEY: "sk-or-test",
   });
-  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  const fetchStub = stubFetch(() => claudeReply(coachStub));
   try {
     const result = await post("/api/claude/coach", coachRequest());
     assert.equal(result.status, 503);
@@ -808,7 +819,7 @@ test("usage log: each route names itself, and the schedule route numbers its att
     } finally {
       taskDraft.restore();
     }
-    const coach = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+    const coach = stubFetch(() => claudeReply(coachStub));
     try {
       await post("/api/claude/coach", coachRequest());
     } finally {
@@ -842,7 +853,7 @@ test("fallback: an overloaded Claude is covered by OpenRouter on every route", a
   const routes: Array<[string, unknown, unknown]> = [
     ["/api/claude/plan-proposal", { input }, validSchedule(input)],
     ["/api/claude/task-draft", taskDraftRequest, validTaskDraft],
-    ["/api/claude/coach", coachRequest(), { type: "limitation", message: "Stub." }],
+    ["/api/claude/coach", coachRequest(), coachStub],
   ];
   const restoreEnvironment = withEnvironment(claudeWithFallback);
   try {
@@ -962,7 +973,7 @@ function aiRouteCalls(): Array<[string, unknown, () => Response]> {
   return [
     ["/api/claude/task-draft", taskDraftRequest, () => claudeReply(validTaskDraft)],
     ["/api/claude/plan-proposal", { input }, () => claudeReply(validSchedule(input))],
-    ["/api/claude/coach", coachRequest(), () => claudeReply({ type: "limitation", message: "Stub." })],
+    ["/api/claude/coach", coachRequest(), () => claudeReply(coachStub)],
   ];
 }
 
@@ -1215,7 +1226,7 @@ const browser = (letter: string) => `loadlens_owner=owner-${letter.repeat(16)}`;
 test("app budget: once the whole app's daily AI requests are used, every browser is refused without a model call", async () => {
   const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_TOTAL: "2" });
   const database = createFakeD1();
-  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  const fetchStub = stubFetch(() => claudeReply(coachStub));
   try {
     const first = await post("/api/claude/coach", coachRequest(), { cookie: browser("a"), database, address: "203.0.113.1" });
     const second = await post("/api/claude/coach", coachRequest(), { cookie: browser("b"), database, address: "203.0.113.2" });

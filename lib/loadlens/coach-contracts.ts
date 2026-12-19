@@ -1,3 +1,15 @@
+import {
+  anyOf,
+  arrayOf,
+  boolean,
+  ContractError,
+  integer,
+  object,
+  oneOf,
+  string,
+  type Contract,
+  type Infer,
+} from "./contract.ts";
 import type { FixedEvent, LocationKind, Priority } from "./types.ts";
 import type { WeeklyEffort, WeekdayIndex } from "./course-planner.ts";
 
@@ -27,63 +39,59 @@ export type CoachEditableItemKind = Extract<
 
 export type CoachOperation = "create" | "update" | "delete";
 
-export type CoachChanges = {
-  title: string | null;
-  startAt: string | null;
-  endAt: string | null;
-  category: FixedEvent["category"] | null;
-  location: LocationKind | null;
-  earliestStartAt: string | null;
-  deadlineAt: string | null;
-  estimatedMinutes: number | null;
-  priority: Priority | null;
-  splittingAllowed: boolean | null;
-  minimumBlockMinutes: number | null;
-  preferredLocation: LocationKind | null;
-  days: WeekdayIndex[] | null;
-  startMinute: number | null;
-  endMinute: number | null;
-  effort: WeeklyEffort | null;
+const CATEGORIES = [
+  "class",
+  "work",
+  "exam",
+  "meeting",
+  "personal",
+  "travel",
+] as const satisfies readonly FixedEvent["category"][];
+const LOCATIONS = ["campus", "home", "off-campus", "online"] as const satisfies readonly LocationKind[];
+const PRIORITIES = ["must", "should", "could"] as const satisfies readonly Priority[];
+const EFFORTS = ["light", "moderate", "high"] as const satisfies readonly WeeklyEffort[];
+
+const WEEKDAY: Contract<WeekdayIndex> = {
+  schema: { type: "integer" },
+  check(value, path = "") {
+    const day = integer().check(value, path);
+    if (day < 0 || day > 4) throw new ContractError(path, "must be a weekday from 0 to 4");
+    return day as WeekdayIndex;
+  },
 };
 
-export const COACH_CHANGE_KEYS = [
-  "title",
-  "startAt",
-  "endAt",
-  "category",
-  "location",
-  "earliestStartAt",
-  "deadlineAt",
-  "estimatedMinutes",
-  "priority",
-  "splittingAllowed",
-  "minimumBlockMinutes",
-  "preferredLocation",
-  "days",
-  "startMinute",
-  "endMinute",
-  "effort",
-] as const satisfies readonly (keyof CoachChanges)[];
+// What each change field holds when a proposal sets it, defined once: the
+// field names in the output format, the CoachChanges type and each value's
+// check all come from here.
+const COACH_CHANGE_VALUES = object({
+  title: string(),
+  startAt: string(),
+  endAt: string(),
+  category: oneOf(CATEGORIES),
+  location: oneOf(LOCATIONS),
+  earliestStartAt: string(),
+  deadlineAt: string(),
+  estimatedMinutes: integer(),
+  priority: oneOf(PRIORITIES),
+  splittingAllowed: boolean(),
+  minimumBlockMinutes: integer(),
+  preferredLocation: oneOf(LOCATIONS),
+  days: arrayOf(WEEKDAY),
+  startMinute: integer(),
+  endMinute: integer(),
+  effort: oneOf(EFFORTS),
+});
+
+type CoachChangeValues = Infer<typeof COACH_CHANGE_VALUES>;
+
+export type CoachChangeKey = keyof CoachChangeValues;
+
+export type CoachChanges = { [K in CoachChangeKey]: CoachChangeValues[K] | null };
+
+export const COACH_CHANGE_KEYS = COACH_CHANGE_VALUES.keys;
 
 export function emptyCoachChanges(): CoachChanges {
-  return {
-    title: null,
-    startAt: null,
-    endAt: null,
-    category: null,
-    location: null,
-    earliestStartAt: null,
-    deadlineAt: null,
-    estimatedMinutes: null,
-    priority: null,
-    splittingAllowed: null,
-    minimumBlockMinutes: null,
-    preferredLocation: null,
-    days: null,
-    startMinute: null,
-    endMinute: null,
-    effort: null,
-  };
+  return Object.fromEntries(COACH_CHANGE_KEYS.map((key) => [key, null])) as CoachChanges;
 }
 
 export type CoachAnswer = {
@@ -130,16 +138,63 @@ export type CoachImpactMetric = {
   after: string | number;
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const COACH_RESPONSE_TYPES = ["answer", "clarification", "change_proposal", "limitation"] as const;
+const COACH_OPERATIONS = ["create", "update", "delete"] as const satisfies readonly CoachOperation[];
+const COACH_EDITABLE_ITEM_KINDS = [
+  "fixed-event",
+  "flexible-task",
+  "weekly-commitment",
+] as const satisfies readonly CoachEditableItemKind[];
 
-function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]) {
-  const actual = Object.keys(value).sort();
-  const expected = [...keys].sort();
-  return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
-}
+// The Coach output contract, defined once. The model always answers with
+// every key; "none" and empty lists fill the keys a response type does not
+// use, and changes lists only the fields a proposal sets (S2), which keeps
+// the format to one union-typed parameter.
+const COACH_ENVELOPE = object({
+  type: oneOf(COACH_RESPONSE_TYPES),
+  message: string(),
+  citedFactIds: arrayOf(string()),
+  operation: oneOf(["none", ...COACH_OPERATIONS]),
+  itemKind: oneOf(["none", ...COACH_EDITABLE_ITEM_KINDS]),
+  targetId: string(),
+  changes: arrayOf(
+    object({
+      field: oneOf(COACH_CHANGE_KEYS),
+      value: anyOf(
+        [string(), integer(), boolean(), arrayOf(integer())],
+        "The new value, of the type that field takes.",
+      ),
+    }),
+    "Only the fields a create or update proposal sets, each once. Empty for every other response.",
+  ),
+});
 
+export type CoachEnvelope = Infer<typeof COACH_ENVELOPE>;
+
+export const COACH_MODEL_OUTPUT_SCHEMA = COACH_ENVELOPE.schema;
+
+const CHANGE_PROBLEMS: { [K in CoachChangeKey]: string } = {
+  title: "Coach title is invalid",
+  startAt: "Coach event time is invalid",
+  endAt: "Coach event time is invalid",
+  category: "Coach event category is invalid",
+  location: "Coach event location is invalid",
+  earliestStartAt: "Coach task window is invalid",
+  deadlineAt: "Coach task window is invalid",
+  estimatedMinutes: "Coach task duration is invalid",
+  priority: "Coach priority is invalid",
+  splittingAllowed: "Coach splitting choice is invalid",
+  minimumBlockMinutes: "Coach minimum block is invalid",
+  preferredLocation: "Coach task location is invalid",
+  days: "Coach weekdays are invalid",
+  startMinute: "Coach meeting time is invalid",
+  endMinute: "Coach meeting time is invalid",
+  effort: "Coach effort is invalid",
+};
+
+const FACT_ID = /^[a-z0-9.-]{1,120}$/i;
+
+// Also checks the messages of a Coach request, which arrive unchecked.
 function parseMessage(value: unknown) {
   if (
     typeof value !== "string" ||
@@ -151,250 +206,108 @@ function parseMessage(value: unknown) {
   return value.trim();
 }
 
-function nullableString(value: unknown, maximum = 160): value is string | null {
-  return value === null || (
-    typeof value === "string" && value.trim().length > 0 && value.length <= maximum
-  );
+function setChange<K extends CoachChangeKey>(changes: CoachChanges, field: K, value: unknown) {
+  try {
+    changes[field] = COACH_CHANGE_VALUES.fields[field].check(value) as CoachChanges[K];
+  } catch (error) {
+    if (error instanceof ContractError) throw new Error(CHANGE_PROBLEMS[field]);
+    throw error;
+  }
 }
 
-function nullableIso(value: unknown): value is string | null {
-  return value === null || (
-    typeof value === "string" && Number.isFinite(Date.parse(value))
-  );
+// The checks the output format cannot express: lengths, dates and ranges.
+function checkChangeRanges(changes: CoachChanges) {
+  const problem = (field: CoachChangeKey) => new Error(CHANGE_PROBLEMS[field]);
+  if (changes.title !== null && (changes.title.trim().length === 0 || changes.title.length > 120)) {
+    throw problem("title");
+  }
+  for (const field of ["startAt", "endAt", "earliestStartAt", "deadlineAt"] as const) {
+    const value = changes[field];
+    if (value !== null && !Number.isFinite(Date.parse(value))) throw problem(field);
+  }
+  const minutes = changes.estimatedMinutes;
+  if (minutes !== null && (minutes < 15 || minutes > 1_440)) throw problem("estimatedMinutes");
+  const block = changes.minimumBlockMinutes;
+  if (block !== null && (block < 15 || block > 720)) throw problem("minimumBlockMinutes");
+  const days = changes.days;
+  if (days !== null && (days.length === 0 || days.length > 5 || new Set(days).size !== days.length)) {
+    throw problem("days");
+  }
+  for (const field of ["startMinute", "endMinute"] as const) {
+    const minute = changes[field];
+    if (minute !== null && (minute < 0 || minute > 1_440)) throw problem(field);
+  }
 }
 
-function parseChanges(value: unknown): CoachChanges {
-  if (!isRecord(value) || !hasExactKeys(value, COACH_CHANGE_KEYS)) {
-    throw new Error("Coach changes have an unexpected shape");
-  }
-  if (!nullableString(value.title, 120)) throw new Error("Coach title is invalid");
-  if (!nullableIso(value.startAt) || !nullableIso(value.endAt)) {
-    throw new Error("Coach event time is invalid");
-  }
-  if (!nullableIso(value.earliestStartAt) || !nullableIso(value.deadlineAt)) {
-    throw new Error("Coach task window is invalid");
-  }
-  const categories = new Set(["class", "work", "exam", "meeting", "personal", "travel"]);
-  if (value.category !== null && !categories.has(value.category as string)) {
-    throw new Error("Coach event category is invalid");
-  }
-  const locations = new Set(["campus", "home", "off-campus", "online"]);
-  if (value.location !== null && !locations.has(value.location as string)) {
-    throw new Error("Coach event location is invalid");
-  }
-  if (value.preferredLocation !== null && !locations.has(value.preferredLocation as string)) {
-    throw new Error("Coach task location is invalid");
-  }
-  if (
-    value.estimatedMinutes !== null &&
-    (!Number.isInteger(value.estimatedMinutes) || Number(value.estimatedMinutes) < 15 || Number(value.estimatedMinutes) > 1_440)
-  ) {
-    throw new Error("Coach task duration is invalid");
-  }
-  const priorities = new Set(["must", "should", "could"]);
-  if (value.priority !== null && !priorities.has(value.priority as string)) {
-    throw new Error("Coach priority is invalid");
-  }
-  if (value.splittingAllowed !== null && typeof value.splittingAllowed !== "boolean") {
-    throw new Error("Coach splitting choice is invalid");
-  }
-  if (
-    value.minimumBlockMinutes !== null &&
-    (!Number.isInteger(value.minimumBlockMinutes) || Number(value.minimumBlockMinutes) < 15 || Number(value.minimumBlockMinutes) > 720)
-  ) {
-    throw new Error("Coach minimum block is invalid");
-  }
-  if (
-    value.days !== null &&
-    (!Array.isArray(value.days) ||
-      value.days.length === 0 ||
-      value.days.length > 5 ||
-      !value.days.every((day) => Number.isInteger(day) && Number(day) >= 0 && Number(day) <= 4) ||
-      new Set(value.days).size !== value.days.length)
-  ) {
-    throw new Error("Coach weekdays are invalid");
-  }
-  for (const key of ["startMinute", "endMinute"] as const) {
-    const minute = value[key];
-    if (minute !== null && (!Number.isInteger(minute) || Number(minute) < 0 || Number(minute) > 1_440)) {
-      throw new Error("Coach meeting time is invalid");
-    }
-  }
-  const efforts = new Set(["light", "moderate", "high"]);
-  if (value.effort !== null && !efforts.has(value.effort as string)) {
-    throw new Error("Coach effort is invalid");
-  }
-  return value as CoachChanges;
-}
-
-const COACH_CHANGE_KEY_SET = new Set<string>(COACH_CHANGE_KEYS);
-
-/**
- * The live model output lists only the fields a proposal sets, as field and
- * value pairs (S2), which keeps its schema to one union-typed parameter. This
- * turns the list into the full changes object and runs each field's checks.
- */
-function parseChangeList(value: unknown): CoachChanges {
-  if (!Array.isArray(value) || value.length > COACH_CHANGE_KEYS.length) {
-    throw new Error("Coach changes have an unexpected shape");
-  }
-  const changes: Record<string, unknown> = emptyCoachChanges();
-  const named = new Set<string>();
-  for (const entry of value as unknown[]) {
-    if (!isRecord(entry) || !hasExactKeys(entry, ["field", "value"])) {
-      throw new Error("Coach changes have an unexpected shape");
-    }
-    if (typeof entry.field !== "string" || !COACH_CHANGE_KEY_SET.has(entry.field)) {
-      throw new Error("Coach change field is invalid");
-    }
+function changesFromList(entries: CoachEnvelope["changes"]): CoachChanges {
+  const changes = emptyCoachChanges();
+  const named = new Set<CoachChangeKey>();
+  for (const entry of entries) {
     if (named.has(entry.field)) throw new Error("Coach changes name a field twice");
-    if (entry.value === null || entry.value === undefined) {
-      throw new Error("Coach change value is missing");
-    }
     named.add(entry.field);
-    changes[entry.field] = entry.value;
+    setChange(changes, entry.field, entry.value);
   }
-  return parseChanges(changes);
+  checkChangeRanges(changes);
+  return changes;
 }
 
-export function parseCoachModelOutput(value: unknown): CoachModelOutput {
-  if (!isRecord(value) || typeof value.type !== "string") {
-    throw new Error("Claude returned an invalid Coach response");
+function checkEnvelope(value: unknown): CoachEnvelope {
+  try {
+    return COACH_ENVELOPE.check(value);
+  } catch (error) {
+    if (!(error instanceof ContractError)) throw error;
+    // The path names the problem; the message never carries a value.
+    throw new Error(`Coach response has an unexpected shape: ${error.message}`);
   }
-  if (value.type === "answer") {
-    if (!hasExactKeys(value, ["type", "message", "citedFactIds"])) {
-      throw new Error("Coach answer has an unexpected shape");
-    }
-    if (
-      !Array.isArray(value.citedFactIds) ||
-      value.citedFactIds.length === 0 ||
-      value.citedFactIds.length > COACH_MAX_FACT_CITATIONS ||
-      !value.citedFactIds.every((id) => typeof id === "string" && /^[a-z0-9.-]{1,120}$/i.test(id))
-    ) {
-      throw new Error("Coach fact citations are invalid");
-    }
-    return {
-      type: "answer",
-      message: parseMessage(value.message),
-      citedFactIds: [...new Set(value.citedFactIds)],
-    };
+}
+
+/** Checks the model's envelope and turns it into one strict response branch. */
+export function parseCoachStructuredModelOutput(value: unknown): CoachModelOutput {
+  const envelope = checkEnvelope(value);
+  const message = parseMessage(envelope.message);
+  const citedFactIds = envelope.citedFactIds;
+  if (citedFactIds.length > COACH_MAX_FACT_CITATIONS || !citedFactIds.every((id) => FACT_ID.test(id))) {
+    throw new Error("Coach fact citations are invalid");
   }
-  if (value.type === "clarification" || value.type === "limitation") {
-    if (!hasExactKeys(value, ["type", "message"])) {
-      throw new Error("Coach response has an unexpected shape");
-    }
-    return { type: value.type, message: parseMessage(value.message) };
-  }
-  if (value.type !== "change_proposal") {
-    throw new Error("Claude returned an unsupported Coach response");
-  }
-  if (!hasExactKeys(value, ["type", "message", "operation", "itemKind", "targetId", "changes"])) {
-    throw new Error("Coach proposal has an unexpected shape");
-  }
-  const operations = new Set<CoachOperation>(["create", "update", "delete"]);
-  const itemKinds = new Set<CoachEditableItemKind>(["fixed-event", "flexible-task", "weekly-commitment"]);
-  if (!operations.has(value.operation as CoachOperation)) throw new Error("Coach operation is invalid");
-  if (!itemKinds.has(value.itemKind as CoachEditableItemKind)) throw new Error("Coach item kind is invalid");
-  if (
-    value.targetId !== null &&
-    (typeof value.targetId !== "string" || value.targetId.length === 0 || value.targetId.length > 120)
-  ) {
+  if (envelope.targetId.length === 0 || envelope.targetId.length > 120) {
     throw new Error("Coach target is invalid");
   }
-  if (value.operation === "create" && value.targetId !== null) {
-    throw new Error("Coach create intent cannot target an existing item");
-  }
-  if (value.operation !== "create" && typeof value.targetId !== "string") {
-    throw new Error("Coach update or delete intent needs one target");
-  }
-  const changes = parseChanges(value.changes);
-  const changedValues = Object.values(changes).filter((candidate) => candidate !== null);
-  if (value.operation === "update" && changedValues.length === 0) {
-    throw new Error("Coach update intent contains no changes");
-  }
-  if (value.operation === "delete" && changedValues.length > 0) {
-    throw new Error("Coach delete intent cannot contain changes");
-  }
-  return {
-    type: "change_proposal",
-    message: parseMessage(value.message),
-    operation: value.operation as CoachOperation,
-    itemKind: value.itemKind as CoachEditableItemKind,
-    targetId: value.targetId as string | null,
-    changes,
-  };
-}
+  const targetId = envelope.targetId === "none" ? null : envelope.targetId;
+  const changes = changesFromList(envelope.changes);
+  const changed = envelope.changes.length > 0;
+  const { type, operation, itemKind } = envelope;
 
-const COACH_WIRE_KEYS = [
-  "type",
-  "message",
-  "citedFactIds",
-  "operation",
-  "itemKind",
-  "targetId",
-  "changes",
-] as const;
-
-export function parseCoachStructuredModelOutput(value: unknown): CoachModelOutput {
-  if (!isRecord(value) || !hasExactKeys(value, COACH_WIRE_KEYS)) {
-    // Keep the strict branch parser available for deterministic fixtures and
-    // backwards-compatible server tests. Live structured output is constrained
-    // by COACH_MODEL_OUTPUT_SCHEMA to use the unified envelope below.
-    return parseCoachModelOutput(value);
-  }
-  const responseTypes = new Set(["answer", "clarification", "change_proposal", "limitation"]);
-  if (!responseTypes.has(value.type as string)) {
-    throw new Error("Coach structured response type is invalid");
-  }
-  if (
-    !Array.isArray(value.citedFactIds) ||
-    value.citedFactIds.length > COACH_MAX_FACT_CITATIONS ||
-    !value.citedFactIds.every((id) => typeof id === "string" && /^[a-z0-9.-]{1,120}$/i.test(id))
-  ) {
-    throw new Error("Coach structured fact citations are invalid");
-  }
-  if (typeof value.targetId !== "string" || value.targetId.length === 0 || value.targetId.length > 120) {
-    throw new Error("Coach structured target is invalid");
-  }
-  const normalizedTargetId = value.targetId === "none" ? null : value.targetId;
-  const changes = parseChangeList(value.changes);
-  const changedValues = Object.values(changes).filter((candidate) => candidate !== null);
-  if (value.type === "answer") {
-    if (value.citedFactIds.length === 0) {
+  if (type === "answer") {
+    if (citedFactIds.length === 0) {
       throw new Error("Coach answer requires at least one fact citation");
     }
-    if (
-      value.operation !== "none" || value.itemKind !== "none" ||
-      normalizedTargetId !== null || changedValues.length > 0
-    ) {
+    if (operation !== "none" || itemKind !== "none" || targetId !== null || changed) {
       throw new Error("Coach answer contains mutation fields");
     }
-    return parseCoachModelOutput({
-      type: "answer",
-      message: value.message,
-      citedFactIds: value.citedFactIds,
-    });
+    return { type, message, citedFactIds: [...new Set(citedFactIds)] };
   }
-  if (value.type === "clarification" || value.type === "limitation") {
-    if (
-      value.citedFactIds.length > 0 || value.operation !== "none" ||
-      value.itemKind !== "none" || normalizedTargetId !== null || changedValues.length > 0
-    ) {
+  if (type === "clarification" || type === "limitation") {
+    if (citedFactIds.length > 0 || operation !== "none" || itemKind !== "none" || targetId !== null || changed) {
       throw new Error("Coach non-action response contains proposal fields");
     }
-    return parseCoachModelOutput({ type: value.type, message: value.message });
+    return { type, message };
   }
-  if (value.citedFactIds.length > 0 || value.operation === "none" || value.itemKind === "none") {
+  if (citedFactIds.length > 0 || operation === "none" || itemKind === "none") {
     throw new Error("Coach proposal envelope is inconsistent");
   }
-  return parseCoachModelOutput({
-    type: "change_proposal",
-    message: value.message,
-    operation: value.operation,
-    itemKind: value.itemKind,
-    targetId: normalizedTargetId,
-    changes,
-  });
+  if (operation === "create" && targetId !== null) {
+    throw new Error("Coach create intent cannot target an existing item");
+  }
+  if (operation !== "create" && targetId === null) {
+    throw new Error("Coach update or delete intent needs one target");
+  }
+  if (operation === "update" && !changed) {
+    throw new Error("Coach update intent contains no changes");
+  }
+  if (operation === "delete" && changed) {
+    throw new Error("Coach delete intent cannot contain changes");
+  }
+  return { type, message, operation, itemKind, targetId, changes };
 }
 
 export function trimCoachMessages(messages: readonly CoachMessage[]) {
@@ -406,48 +319,3 @@ export function trimCoachMessages(messages: readonly CoachMessage[]) {
   });
   return normalized.slice(-COACH_MAX_MESSAGES);
 }
-
-export const COACH_MODEL_OUTPUT_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    type: {
-      type: "string",
-      enum: ["answer", "clarification", "change_proposal", "limitation"],
-    },
-    message: { type: "string" },
-    citedFactIds: {
-      type: "array",
-      items: { type: "string" },
-    },
-    operation: { type: "string", enum: ["none", "create", "update", "delete"] },
-    itemKind: {
-      type: "string",
-      enum: ["none", "fixed-event", "flexible-task", "weekly-commitment"],
-    },
-    targetId: { type: "string" },
-    changes: {
-      type: "array",
-      description:
-        "Only the fields a create or update proposal sets, each once. Empty for every other response.",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          field: { type: "string", enum: [...COACH_CHANGE_KEYS] },
-          value: {
-            description: "The new value, of the type that field takes.",
-            anyOf: [
-              { type: "string" },
-              { type: "integer" },
-              { type: "boolean" },
-              { type: "array", items: { type: "integer" } },
-            ],
-          },
-        },
-        required: ["field", "value"],
-      },
-    },
-  },
-  required: [...COACH_WIRE_KEYS],
-} as const;

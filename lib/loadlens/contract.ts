@@ -112,11 +112,34 @@ export function arrayOf<T>(items: Contract<T>, description?: string): Contract<T
   };
 }
 
+// The first option that accepts the value decides its type. A value that no
+// option accepts fails with one message rather than one per option.
+export function anyOf<const O extends readonly Contract<unknown>[]>(
+  options: O,
+  description?: string,
+): Contract<Infer<O[number]>> {
+  return {
+    schema: described({ anyOf: options.map((option) => option.schema) }, description),
+    check(value, path = "") {
+      for (const option of options) {
+        try {
+          return option.check(value, path) as Infer<O[number]>;
+        } catch (error) {
+          if (!(error instanceof ContractError)) throw error;
+        }
+      }
+      throw new ContractError(path, "does not match any allowed type");
+    },
+  };
+}
+
 type Fields = Record<string, Contract<unknown>>;
 
 export type ObjectContract<F extends Fields> = Contract<{ [K in keyof F]: Infer<F[K]> }> & {
   /** The field names, in the order the schema lists them. */
   readonly keys: readonly (keyof F & string)[];
+  /** Each field's own contract, to check one field's value on its own. */
+  readonly fields: F;
 };
 
 // Structured outputs need every property required and no others allowed, so
@@ -125,6 +148,7 @@ export function object<F extends Fields>(fields: F, description?: string): Objec
   const keys = Object.keys(fields) as (keyof F & string)[];
   return {
     keys,
+    fields,
     schema: described(
       {
         type: "object",

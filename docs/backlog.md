@@ -750,7 +750,7 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
 ### S3. One definition per contract
 
-- **Status:** in progress. One pass per contract: task draft, Coach, schedule.
+- **Status:** done. One pass per contract: task draft, schedule, Coach. Its second review is batched with S1 and S2.
 - **Pass 1, task draft (done):** `lib/loadlens/contract.ts` holds small
   builders (string, integer, boolean, oneOf, nullable, arrayOf, object). The
   task draft contract and the planning context of its request are each defined
@@ -765,12 +765,17 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
   "invalid placement") followed by the contract's path. The checks for text
   lengths, list sizes, legal starts and the quantifier rule stay. Checks:
   tests failed first; three deliberate breaks caught.
-- **Pass 3, Coach (next):** the route still accepts two formats, the live
-  envelope and the older branch format that the evaluation fixtures, the
-  route tests and seven rendered tests send. Plan: define the envelope and
-  the change fields once, have the fixtures and tests write the branch format
-  and turn it into the envelope with one helper, and delete the branch parser.
-  That also removes the repeated field checks S2 found.
+- **Pass 3, Coach (done):** the envelope and the change fields are each
+  defined once; the output format is pinned to the one S2 made. The branch
+  parser and the route's second way in are deleted: the evaluation fixtures,
+  the route tests and seven rendered tests write the branch form and send it
+  through `tests/helpers/coach-envelope.ts`, which keeps unknown keys so a
+  malformed fixture stays malformed. The field checks now run once, which
+  closes the gap S2's deliberate break found. Field problems keep their old
+  wording ("Coach weekdays are invalid"), and shape problems read "Coach
+  response has an unexpected shape" with the path. Existing assertions are
+  unchanged; the tests that called the branch parser now call the one parser
+  through the helper. Checks: tests failed first; six deliberate breaks caught.
 - **Done when:** each contract is defined once and yields the TypeScript type,
   the request validation and the model output format. The hand-written parser
   it replaces is deleted. Range and length checks stay in local validation.

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  anyOf,
   arrayOf,
   boolean,
   ContractError,
@@ -100,4 +101,24 @@ test("a failed check names the path of the problem and never the value", () => {
     () => sample.check(missing),
     (error: unknown) => error instanceof ContractError && error.message === "count is missing",
   );
+});
+
+test("anyOf takes the first option that accepts the value", () => {
+  const value = anyOf([string(), integer(), arrayOf(integer())], "Any value");
+  assert.deepEqual(value.schema, {
+    anyOf: [{ type: "string" }, { type: "integer" }, { type: "array", items: { type: "integer" } }],
+    description: "Any value",
+  });
+  assert.equal(value.check("Shop"), "Shop");
+  assert.equal(value.check(3), 3);
+  assert.deepEqual(value.check([1, 2]), [1, 2]);
+  for (const wrong of [null, true, 1.5, ["a"], { secret: "Weekly groceries" }]) {
+    assert.throws(
+      () => value.check(wrong, "changes[0].value"),
+      (error: unknown) =>
+        error instanceof ContractError &&
+        error.message === "changes[0].value does not match any allowed type",
+    );
+  }
+  assert.equal(sample.fields.count.check(4), 4);
 });

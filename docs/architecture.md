@@ -83,8 +83,11 @@ flowchart LR
   `lib/loadlens/contract.ts`: one definition yields the output format sent to
   the provider, the TypeScript type and the shape check, whose errors name a
   path and never a value. Range, length and cross-field checks stay in each
-  contract's own validation. The task draft contract, its request context and
-  the schedule contract use it; the Coach contract moves to it next.
+  contract's own validation. The task draft contract, its request context, the
+  schedule contract and the Coach contract use it. The Coach route accepts
+  only the envelope the model sends; tests and evaluation fixtures write the
+  readable branch form and turn it into the envelope with
+  `tests/helpers/coach-envelope.ts`.
 - Must not receive or emit an instruction that directly accepts a plan
 
 The implemented gateway uses three POST-only server routes. Their legacy

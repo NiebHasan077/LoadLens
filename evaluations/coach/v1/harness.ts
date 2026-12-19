@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { asCoachEnvelope } from "../../../tests/helpers/coach-envelope.ts";
 import {
   applyCourseCoachProposal,
 } from "../../../lib/loadlens/coach-courses.ts";
@@ -239,15 +240,16 @@ async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
       });
     }
     if (testCase.execution === "malformed-output") {
-      return {
+      return asCoachEnvelope({
         type: "answer",
         message: "This output contains an extra property.",
         citedFactIds: [],
         hiddenMutation: true,
-      };
+      });
     }
     if (!testCase.fixtureOutput) throw new Error(`Missing fixture output for ${testCase.id}`);
-    return structuredClone(testCase.fixtureOutput);
+    // Fixtures are written in the readable branch form; the model sends the envelope.
+    return asCoachEnvelope(structuredClone(testCase.fixtureOutput));
   };
   return handleCoachRequest(request(body), {
     callClaude,
