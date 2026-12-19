@@ -62,16 +62,18 @@ test("owner cookie: a first visit with no cookie is given one", async () => {
   ownerIn(result.setCookie);
 });
 
-test("owner cookie: a valid cookie is kept and finds its own data", async () => {
+test("owner cookie: a valid cookie is kept, renewed for another year, and finds its own data", async () => {
   const database = createFakeD1();
   const cookie = "theme=dark; loadlens_owner=0123456789abcdef-valid; other=1";
 
+  // Each visit sends the same id back with a fresh Max-Age, so the cookie
+  // runs a year from the last visit, not the first.
   const write = await call(database, "PUT", { cookie, body: saved });
   assert.equal(write.status, 200);
-  assert.equal(write.setCookie, null);
+  assert.equal(ownerIn(write.setCookie), "0123456789abcdef-valid");
 
   const read = await call(database, "GET", { cookie });
-  assert.equal(read.setCookie, null);
+  assert.equal(ownerIn(read.setCookie), "0123456789abcdef-valid");
   assert.deepEqual(read.body?.state, saved.state);
 
   const stranger = await call(database, "GET", { cookie: "loadlens_owner=fedcba9876543210-other" });
@@ -94,7 +96,7 @@ test("owner cookie: a malformed cookie is replaced, and the data saved with it c
 
     // The browser now holds the new cookie, so the next visit finds the data.
     const read = await call(database, "GET", { cookie: `loadlens_owner=${ownerId}` });
-    assert.equal(read.setCookie, null, cookie);
+    assert.equal(ownerIn(read.setCookie), ownerId, cookie);
     assert.deepEqual(read.body?.state, saved.state, cookie);
   }
 });
@@ -123,7 +125,7 @@ test("owner cookie: on https it is a __Host- cookie, and a plain one another sit
   assert.ok(ownerId, `unexpected Set-Cookie: ${write.setCookie}`);
 
   const own = await call(database, "GET", { origin, cookie: `__Host-loadlens_owner=${ownerId}` });
-  assert.equal(own.setCookie, null);
+  assert.ok(own.setCookie?.startsWith(`__Host-loadlens_owner=${ownerId}; `), "renewed under the same name and id");
   assert.deepEqual(own.body?.state, saved.state);
 
   // The same id in a plain cookie, as another site under the same parent
@@ -194,4 +196,50 @@ test("planner state: a database without the migrations answers a plain 500 and l
   const hints = warnings.lines.filter((line) =>
     /^Planner state storage failed: the database has no planner_states table\. Apply the migrations in drizzle\//.test(line));
   assert.equal(hints.length, 1);
+});
+
+test("planner state: a save whose body is null is refused as invalid, not logged as a storage failure", async () => {
+  const warnings = captureWarnings();
+  let result;
+  try {
+    result = await call(createFakeD1(), "PUT", { cookie: "loadlens_owner=0123456789abcdef-valid", body: null });
+  } finally {
+    warnings.restore();
+  }
+  assert.equal(result.status, 400);
+  assert.equal(result.body?.message, "Planner state is invalid.");
+  assert.deepEqual(warnings.lines.filter((line) => /storage failed/.test(line)), []);
+});
+
+test("planner state: an upload that breaks off is refused, not logged as a storage failure", async () => {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"schemaVersion":1,'));
+      controller.error(new Error("connection reset"));
+    },
+  });
+  const warnings = captureWarnings();
+  let response: Response;
+  try {
+    response = await worker.fetch(
+      new Request("http://localhost/api/planner-state?scope=weekly", {
+        method: "PUT",
+        headers: { "content-type": "application/json", cookie: "loadlens_owner=0123456789abcdef-valid" },
+        body,
+        duplex: "half",
+      } as RequestInit),
+      {
+        ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+        DB: createFakeD1(),
+      },
+      { waitUntil() {}, passThroughOnException() {} },
+    );
+  } finally {
+    warnings.restore();
+  }
+  assert.equal(response.status, 400);
+  assert.equal(((await response.json()) as Record<string, unknown>).message, "Planner state did not arrive in full.");
+  assert.deepEqual(warnings.lines.filter((line) => /storage failed/.test(line)), []);
 });

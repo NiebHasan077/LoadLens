@@ -195,14 +195,24 @@ The server log names the missing table and says how to apply the migrations:
 `pnpm db:migrate:local` for the dev server, or
 `wrangler d1 migrations apply DB --remote` for a deployed database.
 
-A local database that an older LoadLens set up already has the
-`planner_states` table, so the first migration stops with
-`table planner_states already exists`. Record that migration as applied, then
-run `pnpm db:migrate:local` again:
+A local database that an older LoadLens set up already has some of the
+tables, so a migration stops with `table <name> already exists`. Record the
+migration that creates that table as applied, run `pnpm db:migrate:local`
+again, and repeat until it finishes:
+
+| Table | Migration |
+| --- | --- |
+| `planner_states` | `0000_magenta_dark_phoenix.sql` |
+| `ai_usage` | `0001_icy_vivisector.sql` |
+| `ai_rate` | `0002_elite_stingray.sql` |
+| `ai_budget` | `0003_dazzling_talon.sql` |
 
 ```bash
 pnpm exec wrangler d1 execute DB --local --command "INSERT INTO d1_migrations (name) VALUES ('0000_magenta_dark_phoenix.sql')"
 ```
+
+The local database holds only what your own runs saved. To start it fresh
+instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 
 ### Saved sample changes are inconvenient
 

@@ -7,6 +7,10 @@
 // site under the same parent domain cannot plant an id that LoadLens would
 // then save the student's data under. Plain http, as in local development,
 // keeps the plain name, because the prefix needs Secure.
+//
+// The cookie lasts a year. The planner-state route renews it on each visit,
+// so it runs a year from the last visit, not the first, and saved data stays
+// reachable for as long as the student keeps using LoadLens.
 
 const OWNER_COOKIE = "loadlens_owner";
 const SECURE_OWNER_COOKIE = `__Host-${OWNER_COOKIE}`;
@@ -14,11 +18,12 @@ const OWNER_PATTERN = /^[a-zA-Z0-9-]{16,64}$/;
 
 export type Owner = {
   ownerId: string;
-  /** The cookie to send back, or null when the browser already holds it. */
+  /** The cookie to send back, or null when the browser already holds it and no renewal was asked for. */
   setCookie: string | null;
 };
 
-export function ownerFromRequest(request: Request): Owner {
+/** `renew` sends a valid cookie back with a fresh Max-Age. */
+export function ownerFromRequest(request: Request, options: { renew?: boolean } = {}): Owner {
   const secure = new URL(request.url).protocol === "https:";
   const name = secure ? SECURE_OWNER_COOKIE : OWNER_COOKIE;
   const values = (request.headers.get("cookie") ?? "")
@@ -35,7 +40,7 @@ export function ownerFromRequest(request: Request): Owner {
     ownerId,
     // A missing cookie and a malformed one both get a new owner id, and the
     // browser must be told that id, or what is kept under it is lost.
-    setCookie: valid
+    setCookie: valid && !options.renew
       ? null
       : `${name}=${ownerId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
   };

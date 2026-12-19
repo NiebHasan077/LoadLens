@@ -39,7 +39,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request);
+    const owner = ownerFromRequest(request, { renew: true });
     const row = await readPlannerState(owner.ownerId, scope);
     return Response.json(
       {
@@ -61,17 +61,28 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request);
-    const body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerState);
+    const owner = ownerFromRequest(request, { renew: true });
+    let body: string | null;
+    try {
+      body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerState);
+    } catch {
+      // The upload broke off, usually because the browser went away. Nothing
+      // was stored, and storage did not fail.
+      return Response.json({ message: "Planner state did not arrive in full." }, { status: 400 });
+    }
     if (body === null) {
       return Response.json({ message: "Planner state is too large to save." }, { status: 413 });
     }
-    const parsed = JSON.parse(body) as { schemaVersion?: unknown; state?: unknown };
+    const parsed: unknown = JSON.parse(body);
+    const save = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as { schemaVersion?: unknown; state?: unknown }
+      : null;
     if (
-      parsed.schemaVersion !== 1 ||
-      !parsed.state ||
-      typeof parsed.state !== "object" ||
-      Array.isArray(parsed.state)
+      !save ||
+      save.schemaVersion !== 1 ||
+      !save.state ||
+      typeof save.state !== "object" ||
+      Array.isArray(save.state)
     ) {
       return Response.json({ message: "Planner state is invalid." }, { status: 400 });
     }
@@ -79,8 +90,8 @@ export async function PUT(request: Request) {
     const row = await writePlannerState(
       owner.ownerId,
       scope,
-      parsed.schemaVersion,
-      JSON.stringify(parsed.state),
+      save.schemaVersion,
+      JSON.stringify(save.state),
     );
     return Response.json(
       { saved: true, updatedAt: row?.updated_at ?? null },
@@ -101,7 +112,7 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request);
+    const owner = ownerFromRequest(request, { renew: true });
     await deletePlannerState(owner.ownerId, scope);
     return new Response(null, {
       status: 204,

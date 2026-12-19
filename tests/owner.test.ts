@@ -59,3 +59,14 @@ test("on plain http, as in local development, the cookie keeps its plain name", 
   assert.equal(kept.ownerId, "0123456789abcdef-valid");
   assert.equal(kept.setCookie, null);
 });
+
+test("asked to renew, a valid owner cookie is sent again for another year", () => {
+  const secure = ownerFromRequest(
+    from("https://loadlens.example", "__Host-loadlens_owner=0123456789abcdef-valid"),
+    { renew: true },
+  );
+  assert.equal(secure.ownerId, "0123456789abcdef-valid");
+  assert.equal(SECURE_COOKIE.exec(secure.setCookie ?? "")?.[1], "0123456789abcdef-valid");
+  const plain = ownerFromRequest(from("http://localhost", "loadlens_owner=0123456789abcdef-valid"), { renew: true });
+  assert.equal(PLAIN_COOKIE.exec(plain.setCookie ?? "")?.[1], "0123456789abcdef-valid");
+});

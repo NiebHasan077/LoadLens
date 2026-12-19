@@ -461,6 +461,10 @@ deployment before this phase is done.
   before any live numbers. The coarser /48 tier was left out: with the total in
   place it only changes who runs out first. The table is in `db/schema.ts`
   with a generated migration, and is also created on first use until H11.
+- **Second review:** no request gets past the limits, is counted twice, or
+  reaches the model uncounted. Its point that one address or one browser can
+  use up the whole day's budget is in the findings, for the owner to settle
+  before H14.
 
 ### H18. An owner cookie other sites cannot plant
 
@@ -488,6 +492,11 @@ deployment before this phase is done.
   case, and a test against the built planner-state route shows the planted
   cookie reading nothing. Two deliberate breaks were caught: accepting the
   plain name on https, and trusting the first of two cookies.
+- **Second review:** found that a valid cookie was never sent again, so it
+  expired a year after the first visit and took the saved data with it, a
+  bug older than H18. Since the review fixes, the planner-state route renews
+  it on each visit. Its point about plain http on a custom domain is in the
+  findings.
 
 ### H9. Origin check and smaller bodies
 
@@ -511,6 +520,10 @@ deployment before this phase is done.
   same fix in the same file. Three deliberate breaks were caught: comparing
   host names only, checking only the declared length, and the Coach route
   skipping the origin check.
+- **Second review:** found that a planner save whose body is `null`, or an
+  upload that breaks off, was answered 500 and logged as a storage failure.
+  Since the review fixes, both get a 400 and no storage log line. Its point
+  about a proxy in front of the dev server is in the findings.
 
 ### H10. No internal detail in error responses
 
@@ -527,6 +540,9 @@ deployment before this phase is done.
   logs the reason next to the type it already logged. The tests capture the
   server log and check the detail is there and not in the response. Three
   deliberate breaks were caught, one for each kind of leak or gap.
+- **Second review:** no internal detail is left in a response, and no log
+  line carries a key, a cookie, an owner id or an address. Its point that
+  the schedule warning can name a student's tasks is in the findings.
 
 ### H11. Rely on the migration
 
@@ -564,6 +580,10 @@ deployment before this phase is done.
   first migration with `table planner_states already exists`; QUICKSTART
   gives the one command that records that migration as applied, which was
   tried on such a database.
+- **Second review:** found that the QUICKSTART note covered only the first
+  migration, while a database that also counted AI requests has more old
+  tables. It now lists which migration creates which table, and the steps
+  were tried on a local database with two old tables.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 
@@ -594,6 +614,8 @@ deployment before this phase is done.
   follow the build's copy, whose `migrations_dir` would point inside `dist/`.
   The build used to name the database `site-creator-d1` for ChatGPT Sites;
   a Sites deployment of this code is untested.
+- **Second review:** no config mistake. Its points about leftovers from the
+  Sites hosting are in the findings.
 
 ### H13. Secret scan in CI
 
@@ -852,6 +874,32 @@ expect more gates.
   rows are small, so this is far from the D1 limits, but a cleanup belongs
   with the deployment work. Found in H8.
 
+- **One source can use up the whole day's AI budget.** One address at 10 a
+  minute spends the 50 requests in 5 minutes, an IPv6 /48 sooner, and one
+  browser can take 30. AI then stops for everyone until midnight UTC. The cap
+  also counts route requests, not provider calls. Options are a daily cap per
+  address and per /48 well under the total, or Cloudflare Turnstile on AI
+  requests. The owner settles it before H14. Found in the second review of
+  H17.
+- **Plain http on a custom domain keeps the plain cookie name.** There
+  another site under the parent domain can still plant it, http and https
+  give one browser two owners, and a planted duplicate never clears. Use the
+  plain name only on localhost and redirect other http to https. Found in
+  the second review of H18.
+- **A proxy in front of the dev server can trip the origin check.** A tunnel
+  or preview proxy that ends TLS may send an https Origin to an http URL, so
+  every AI call gets 403. An optional `ALLOWED_ORIGINS` setting would fix it.
+  Found in the second review of H9.
+- **The AI routes answer a broken-off upload with vinext's generic 500.**
+  `readBodyText` throws when the request stream fails, and those routes call
+  it outside any `try`. The browser is gone by then, so only the log sees it.
+  Found while fixing the planner route after the second review.
+- **The schedule warning can name a student's tasks.** "AI schedule failed
+  deterministic validation" logs the validator's text, and Workers Logs keeps
+  it since H12. Log a reason code instead. Found in the second review of
+  H10.
+- **`db/index.ts` is unused and still points at `.openai/hosting.json`.**
+  Nothing imports `getDb()`. Found in the second review of H12.
 - **The build copies `.env.local` into `dist/server/.dev.vars`.** The
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
