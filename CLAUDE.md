@@ -78,7 +78,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
   refusal it returns. It applies the rate limit per address, the daily
-  allowance per browser and the whole app's daily budget, in that order.
+  allowance per browser, the daily cap per address and the whole app's daily
+  budget, in that order.
 - Tables come only from the migrations in `drizzle/`; the app never creates
   them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
   server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.

@@ -39,7 +39,12 @@ export class AiPlanRequestError extends Error {
 }
 
 /** Refusals whose server message says when AI comes back. */
-const LIMIT_CODES = new Set(["daily_ai_limit", "rate_limited", "app_daily_ai_limit"]);
+const LIMIT_CODES = new Set([
+  "daily_ai_limit",
+  "rate_limited",
+  "address_daily_ai_limit",
+  "app_daily_ai_limit",
+]);
 
 /**
  * What the plan view says after an AI plan request fails. When an AI request

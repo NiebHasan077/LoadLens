@@ -1233,6 +1233,107 @@ test("app budget: requests refused by a browser's allowance do not use the whole
   }
 });
 
+function storedAddressDay(database: FakeD1, address: string) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_address_day'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite
+    .prepare("SELECT requests FROM ai_address_day WHERE address = ?")
+    .get(address) as { requests: number } | undefined;
+  return row?.requests ?? 0;
+}
+
+test("address cap: each AI route refuses past the address's daily cap without calling the model, and another address still gets through", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_ADDRESS: "1" });
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const first = await post(path, body, { cookie: browser("a"), database, address: "203.0.113.7" });
+        assert.equal(first.status, 200, path);
+
+        // Another browser on the same address is refused too: the cap follows the address.
+        const refused = await post(path, body, { cookie: browser("b"), database, address: "203.0.113.7" });
+        assert.equal(refused.status, 429, path);
+        assert.equal(refused.body.type, "error", path);
+        assert.equal(refused.body.code, "address_daily_ai_limit", path);
+        assert.match(String(refused.body.message), /this network/, path);
+        assert.match(String(refused.body.message), /local planner still works/, path);
+        assert.ok(Number(refused.headers.get("retry-after")) > 0, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+
+        const elsewhere = await post(path, body, { cookie: browser("b"), database, address: "198.51.100.20" });
+        assert.equal(elsewhere.status, 200, path);
+        assert.equal(fetchStub.calls.length, 2, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("address cap: requests a browser's allowance refuses do not use the address's day", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_DAILY_REQUESTS_PER_OWNER: "1",
+    AI_DAILY_REQUESTS_PER_ADDRESS: "2",
+  });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const statuses: number[] = [];
+    for (const cookie of [browser("a"), browser("a"), browser("a"), browser("b")]) {
+      statuses.push(
+        (await post("/api/claude/task-draft", taskDraftRequest, { cookie, database, address: "203.0.113.7" })).status,
+      );
+    }
+    assert.deepEqual(statuses, [200, 429, 429, 200]);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAddressDay(database, "203.0.113.7"), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("address cap: requests the address's cap refuses do not use the whole app's budget", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_DAILY_REQUESTS_PER_ADDRESS: "1",
+    AI_DAILY_REQUESTS_TOTAL: "2",
+  });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const calls: Array<[string, string]> = [
+      [browser("a"), "203.0.113.7"],
+      [browser("b"), "203.0.113.7"],
+      [browser("c"), "203.0.113.7"],
+      [browser("d"), "198.51.100.20"],
+    ];
+    const answers: string[] = [];
+    for (const [cookie, address] of calls) {
+      const answer = await post("/api/claude/task-draft", taskDraftRequest, { cookie, database, address });
+      answers.push(answer.status === 200 ? "200" : `${answer.status} ${String(answer.body.code)}`);
+    }
+    assert.deepEqual(answers, [
+      "200",
+      "429 address_daily_ai_limit",
+      "429 address_daily_ai_limit",
+      "200",
+    ]);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAppBudget(database), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("origin: each AI route refuses a request from another site before any model call, cookie or count", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
   try {

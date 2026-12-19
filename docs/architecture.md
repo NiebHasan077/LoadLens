@@ -132,13 +132,24 @@ address is Cloudflare's `CF-Connecting-IP`, and an IPv6 client counts by its
 /64 network. A burst past the limit gets status 429 for the rest of the minute
 and does not use up the browser's allowance.
 
-After the allowance comes the whole app's daily budget, kept in D1
+After the allowance comes a daily cap per client address, kept in D1
+(`ai_address_day`, one row per address reused each day, so it keeps only each
+address's latest day; 20 requests by default, set with
+`AI_DAILY_REQUESTS_PER_ADDRESS`). The address is the one the rate limit
+counts by. Past the cap the address gets status 429 until midnight UTC, so one
+place cannot use up the day's requests for everyone. With the defaults, a
+browser that stays on one network meets this cap before its own allowance;
+the allowance binds a browser that moves between networks. The cap comes
+after the allowance so that a browser past its own allowance cannot use up
+the day for others on its network.
+
+Last comes the whole app's daily budget, kept in D1
 (`ai_budget`, one row per UTC day, 50 requests by default, set with
 `AI_DAILY_REQUESTS_TOTAL`). It is what caps the provider bill, since a script
 can drop its cookie and spread its requests over addresses. Once it is used,
 every AI request gets status 503 until midnight UTC. It counts only requests
 the narrower limits let through, so those refusals cannot use it up. All
-three checks run through `admitAiRequest` (`lib/server/ai-admission.ts`),
+four checks run through `admitAiRequest` (`lib/server/ai-admission.ts`),
 count nothing when no AI provider is configured, and fail closed the same
 way.
 
@@ -191,6 +202,7 @@ command that applies the migrations (`db/storage-error.ts`).
 - AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
 - Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
 - Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
+- One address's daily AI requests used: refuse that address before any model call until midnight UTC, say so, and keep the local planner.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.

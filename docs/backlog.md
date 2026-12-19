@@ -463,8 +463,8 @@ deployment before this phase is done.
   with a generated migration, and is also created on first use until H11.
 - **Second review:** no request gets past the limits, is counted twice, or
   reaches the model uncounted. Its point that one address or one browser can
-  use up the whole day's budget is in the findings, for the owner to settle
-  before H14.
+  use up the whole day's budget went to the owner, who chose a daily cap per
+  address (H19).
 
 ### H18. An owner cookie other sites cannot plant
 
@@ -632,6 +632,52 @@ deployment before this phase is done.
   Anthropic one. The current history, 33 commits across every loop branch,
   passes. The job runs on GitHub once pushes work; it needs no secrets.
 
+### H19. A daily AI cap per address
+
+- **Status:** done. **Second reviewer.** Found in the second review of H17.
+  The owner chose a daily cap per address over Cloudflare Turnstile and over
+  leaving it until after launch, on a decision card on 2026-12-18.
+- **Done when:** each client address, counted as the rate limit counts it
+  (IPv4 address, or IPv6 /64 network), may make a set number of AI requests
+  per UTC day, 20 by default (`AI_DAILY_REQUESTS_PER_ADDRESS`), under the
+  whole app's 50. Past it every AI route answers 429 with its own code and a
+  message that says when AI comes back, and calls no model; another address
+  still gets through. `admitAiRequest` checks it after the browser's
+  allowance and before the app's budget, so a request the browser's
+  allowance refuses does not use its address's day, and a request the cap
+  refuses does not use the app's budget. The table keeps no day-by-day
+  history of addresses. The plan view shows the server's message. Tests cover
+  the cap, the next-day reset, the order, a database without the migration
+  and the setting.
+- **Why:** one address at 10 a minute spends the whole day's 50 requests in 5
+  minutes, and AI then stops for everyone until midnight UTC.
+- **Result:** `spendAddressDailyAiRequest` in `lib/server/ai-allowance.ts`
+  counts AI requests per client address and UTC day in the new
+  `ai_address_day` table (migration `0004_naive_hitman.sql`), one row per
+  address reused each day, with the rate limit's one-statement count: a later
+  day starts again, and an earlier day (clocks that disagree) counts toward
+  the stored one. The address is the rate limit's (`clientAddressKey`).
+  `admitAiRequest` checks the cap third, after the browser's allowance and
+  before the app's budget. Past it every AI route answers 429
+  `address_daily_ai_limit` with `resetAt` and `Retry-After` and calls no
+  model. The plan view shows the server's message; the Coach and the task
+  draft already show any refusal's message. The cap is
+  `AI_DAILY_REQUESTS_PER_ADDRESS`, 20 by default. With the defaults, a
+  browser that stays on one network meets the cap before its own 30, so the
+  allowance now binds browsers that move between networks. The new unit
+  tests and three rendered tests failed first. Five deliberate breaks were
+  caught: no cap within the day, no reset on a new day, IPv6 counted per full
+  address, the cap checked before the allowance, and the budget checked
+  before the cap.
+- **Second review:** no bugs. It ran the upsert in SQLite and found that the
+  rendered tests allow only the intended order. Its three risks went to the
+  docs: IPv6 still counts by /64, so a holder of a /48 can spend the day's 50
+  (kept open in the findings); rows are never deleted, so the table keeps
+  each address's latest day (added to the old-rows finding, and the comments
+  now say so); and both address limits trust `CF-Connecting-IP`, which H14
+  now checks gives each visitor their own address. Its nit, that the docs
+  promised 30 requests a browser where one network now stops at 20, is fixed.
+
 ### H14. Accounts, keys and the first deployment
 
 - **Status:** gate. It touches accounts, secrets and a deployment.
@@ -641,9 +687,12 @@ deployment before this phase is done.
   and the secrets set in their own Cloudflare account. The app is deployed
   there, and the AI routes are measured against the 10 ms CPU limit of Workers
   Free before the public link changes. Requests reach the worker with
-  `CF-Connecting-IP`, which the rate limit counts by (it logs "AI rate limit
-  found no client address" when they do not). The loop prepares the exact
-  steps. The owner runs or approves each one.
+  `CF-Connecting-IP` set from the real visitor, since the rate limit and the
+  daily cap per address count by it: requests from two networks must count
+  under two addresses, or every visitor shares one count of 20 a day (the
+  rate limit logs "AI rate limit found no client address" when the header is
+  missing). The loop prepares the exact steps. The owner runs or approves
+  each one.
 
 ## Phase 3. Schemas and prompts
 
@@ -869,18 +918,23 @@ expect more gates.
 ## Findings not yet scheduled
 
 - **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
-  and day, and `ai_rate` keeps a row per address ever seen. A script that
+  and day, and `ai_rate` and `ai_address_day` keep a row per address ever
+  seen, with its latest minute or day. A script that
   drops its cookie adds an `ai_usage` row for every admitted request. The
   rows are small, so this is far from the D1 limits, but a cleanup belongs
   with the deployment work. Found in H8.
 
-- **One source can use up the whole day's AI budget.** One address at 10 a
-  minute spends the 50 requests in 5 minutes, an IPv6 /48 sooner, and one
-  browser can take 30. AI then stops for everyone until midnight UTC. The cap
-  also counts route requests, not provider calls. Options are a daily cap per
-  address and per /48 well under the total, or Cloudflare Turnstile on AI
-  requests. The owner settles it before H14. Found in the second review of
-  H17.
+- **An IPv6 network can still use up the whole day's AI budget.** H19 caps
+  each address at 20 a day, but IPv6 counts by /64, and one /56 or /48 holds
+  hundreds or thousands of /64 networks; tunnel brokers give out /48s for
+  free. Such a holder, or anyone with three IPv4 addresses, can still spend
+  the day's 50 requests within minutes, and AI then stops for everyone until
+  midnight UTC. The budget also counts route requests, not provider calls.
+  Options: count IPv6 by /48 for the daily cap as well (it would group
+  unrelated phone users whose carrier hands out /64s from one /48, much as
+  IPv4 carrier NAT does), or Cloudflare Turnstile on AI requests, the option
+  the owner did not pick for H19. Found in the second review of H17; the /48
+  part stayed open in the second review of H19.
 - **Plain http on a custom domain keeps the plain cookie name.** There
   another site under the parent domain can still plant it, http and https
   give one browser two owners, and a planted duplicate never clears. Use the

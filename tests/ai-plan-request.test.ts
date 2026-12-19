@@ -134,6 +134,11 @@ test("when the whole app's daily budget is used the plan view shows the server's
   assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "app_daily_ai_limit")), message);
 });
 
+test("when the address's daily cap refuses the request the plan view shows the server's message", () => {
+  const message = "Today's AI requests for this network are used up.";
+  assert.equal(aiPlanFailureMessage(new AiPlanRequestError(message, "address_daily_ai_limit")), message);
+});
+
 test("any other failure of an AI plan request shows the usual message", () => {
   for (const error of [
     new AiPlanRequestError("The AI provider is temporarily unavailable.", "claude_unavailable"),

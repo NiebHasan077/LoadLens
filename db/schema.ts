@@ -35,3 +35,11 @@ export const aiRate = sqliteTable("ai_rate", {
   requests: integer("requests").notNull(),
 });
 
+// AI requests per client address in the current UTC day (YYYY-MM-DD), for the
+// daily cap per address in lib/server/ai-allowance.ts. One row per address,
+// reused each day, so it keeps only each address's latest day, not a history.
+export const aiAddressDay = sqliteTable("ai_address_day", {
+  address: text("address").primaryKey().notNull(),
+  day: text("day").notNull(),
+  requests: integer("requests").notNull(),
+});

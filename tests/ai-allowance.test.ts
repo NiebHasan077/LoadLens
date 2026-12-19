@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AI_DAILY_REQUESTS_DEFAULT,
+  AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT,
   AI_DAILY_REQUESTS_TOTAL_DEFAULT,
+  addressDailyAiRequestLimit,
   appDailyAiRequestLimit,
   dailyAiRequestLimit,
+  spendAddressDailyAiRequest,
   spendAppDailyAiRequest,
   spendDailyAiRequest,
 } from "../lib/server/ai-allowance.ts";
@@ -201,11 +204,132 @@ test("without a database the whole app's budget refuses the AI request", async (
   assert.equal((await refusal?.json() as Record<string, unknown>).code, "ai_limit_unavailable");
 });
 
+// The daily cap per address (H19): one count per client address and UTC day,
+// with the address taken as the rate limit takes it, so one place cannot use
+// up the whole app's budget.
+
+function storedAddressDay(database: ReturnType<typeof createFakeD1>, address: string) {
+  const row = database.sqlite
+    .prepare("SELECT day, requests FROM ai_address_day WHERE address = ?")
+    .get(address) as { day: string; requests: number } | undefined;
+  return row ? { day: row.day, requests: row.requests } : undefined;
+}
+
+function requestFrom(address: string) {
+  return new Request("https://loadlens.example/api/claude/coach", {
+    method: "POST",
+    headers: { "cf-connecting-ip": address },
+  });
+}
+
+async function spendAddress(
+  database: ReturnType<typeof createFakeD1>,
+  address: string,
+  now: Date,
+  limit = "3",
+) {
+  return spendAddressDailyAiRequest(requestFrom(address), {
+    d1: database,
+    env: { AI_DAILY_REQUESTS_PER_ADDRESS: limit },
+    now,
+  });
+}
+
+test("each address may make the daily number of AI requests, and the next one is refused", async () => {
+  const database = createFakeD1();
+  for (let request = 1; request <= 3; request += 1) {
+    assert.equal(await spendAddress(database, "203.0.113.7", MORNING), null);
+  }
+  const refusal = await spendAddress(database, "203.0.113.7", LATE);
+  assert.ok(refusal);
+  assert.equal(refusal.status, 429);
+  const body = await refusal.json() as Record<string, unknown>;
+  assert.equal(body.type, "error");
+  assert.equal(body.code, "address_daily_ai_limit");
+  assert.equal(body.retryable, false);
+  assert.equal(body.resetAt, "2026-09-16T00:00:00.000Z");
+  assert.match(String(body.message), /this network/);
+  assert.match(String(body.message), /local planner still works/);
+  assert.equal(refusal.headers.get("retry-after"), "1");
+  assert.equal(refusal.headers.get("cache-control"), "no-store");
+  assert.deepEqual(storedAddressDay(database, "203.0.113.7"), { day: "2026-09-15", requests: 3 });
+});
+
+test("a refused request does not raise the address's count", async () => {
+  const database = createFakeD1();
+  for (let request = 1; request <= 6; request += 1) {
+    await spendAddress(database, "203.0.113.7", MORNING);
+  }
+  assert.equal(storedAddressDay(database, "203.0.113.7")?.requests, 3);
+});
+
+test("another address keeps its own count, and one IPv6 /64 network counts as one address", async () => {
+  const database = createFakeD1();
+  for (const address of ["2001:db8:aa:1::7", "2001:db8:aa:1::8", "2001:db8:aa:1:ffff::1"]) {
+    assert.equal(await spendAddress(database, address, MORNING), null);
+  }
+  assert.ok(await spendAddress(database, "2001:db8:aa:1::9", MORNING));
+  assert.equal(await spendAddress(database, "2001:db8:aa:2::7", MORNING), null);
+  assert.equal(await spendAddress(database, "203.0.113.7", MORNING), null);
+  assert.equal(storedAddressDay(database, "2001:db8:aa:1::/64")?.requests, 3);
+});
+
+test("the address's count starts again on the next UTC day, in the same row", async () => {
+  const database = createFakeD1();
+  for (let request = 1; request <= 3; request += 1) {
+    await spendAddress(database, "203.0.113.7", MORNING);
+  }
+  assert.ok(await spendAddress(database, "203.0.113.7", LATE));
+  assert.equal(await spendAddress(database, "203.0.113.7", NEXT_DAY), null);
+  assert.deepEqual(storedAddressDay(database, "203.0.113.7"), { day: "2026-09-16", requests: 1 });
+  // One row per address, reused each day: no record of the days it used AI.
+  const rows = database.sqlite.prepare("SELECT COUNT(*) AS rows FROM ai_address_day").get() as
+    { rows: number };
+  assert.equal(rows.rows, 1);
+});
+
+test("a request stamped with an earlier day counts toward the stored day instead of resetting it", async () => {
+  // Two worker instances whose clocks disagree around midnight.
+  const database = createFakeD1();
+  assert.equal(await spendAddress(database, "203.0.113.7", NEXT_DAY), null);
+  for (let request = 1; request <= 2; request += 1) {
+    assert.equal(await spendAddress(database, "203.0.113.7", LATE), null);
+  }
+  assert.ok(await spendAddress(database, "203.0.113.7", LATE));
+  assert.deepEqual(storedAddressDay(database, "203.0.113.7"), { day: "2026-09-16", requests: 3 });
+});
+
+test("the daily cap per address comes from AI_DAILY_REQUESTS_PER_ADDRESS and sits under the app's budget", () => {
+  assert.equal(AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT, 20);
+  assert.ok(AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT < AI_DAILY_REQUESTS_TOTAL_DEFAULT);
+  assert.equal(addressDailyAiRequestLimit({}), AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT);
+  assert.equal(addressDailyAiRequestLimit({ AI_DAILY_REQUESTS_PER_ADDRESS: "8" }), 8);
+  for (const unusable of ["", "0", "-3", "2.5", "many"]) {
+    assert.equal(
+      addressDailyAiRequestLimit({ AI_DAILY_REQUESTS_PER_ADDRESS: unusable }),
+      AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT,
+      unusable,
+    );
+  }
+});
+
+test("without a database the daily cap per address refuses the AI request", async () => {
+  const refusal = await spendAddressDailyAiRequest(requestFrom("203.0.113.7"), {
+    d1: undefined,
+    env: {},
+    now: MORNING,
+    warn: () => {},
+  });
+  assert.equal(refusal?.status, 503);
+  assert.equal((await refusal?.json() as Record<string, unknown>).code, "ai_limit_unavailable");
+});
+
 // The tables come only from the migrations in drizzle/ (H11).
 
-test("the allowance and the daily budget use the migrated tables and create none", async () => {
+test("the allowance, the cap per address and the daily budget use the migrated tables and create none", async () => {
   const database = createFakeD1();
   assert.equal(await spend(database, "owner-aaaaaaaaaaaaaaaa", MORNING), null);
+  assert.equal(await spendAddress(database, "203.0.113.7", MORNING), null);
   assert.equal(await spendApp(database, MORNING), null);
   assert.deepEqual(database.statements.filter((sql) => /CREATE\s+TABLE/i.test(sql)), []);
 });
@@ -222,13 +346,15 @@ test("a database without the migrations refuses the request and logs how to appl
   };
   const refusals = [
     await spendDailyAiRequest("owner-aaaaaaaaaaaaaaaa", options),
+    await spendAddressDailyAiRequest(requestFrom("203.0.113.7"), options),
     await spendAppDailyAiRequest(options),
   ];
   for (const refusal of refusals) {
     assert.equal(refusal?.status, 503);
     assert.equal((await refusal?.json() as Record<string, unknown>).code, "ai_limit_unavailable");
   }
-  assert.equal(warnings.length, 2);
+  assert.equal(warnings.length, 3);
   assert.match(warnings[0], /^AI allowance check failed: the database has no ai_usage table\. Apply the migrations in drizzle\//);
-  assert.match(warnings[1], /^AI daily budget check failed: the database has no ai_budget table\. Apply the migrations in drizzle\//);
+  assert.match(warnings[1], /^AI daily cap per address check failed: the database has no ai_address_day table\. Apply the migrations in drizzle\//);
+  assert.match(warnings[2], /^AI daily budget check failed: the database has no ai_budget table\. Apply the migrations in drizzle\//);
 });

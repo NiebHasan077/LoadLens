@@ -1,11 +1,12 @@
 import { getLoadLensRuntimeEnv } from "../../db/runtime-env.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 
-// What the AI request limits share: the daily allowance per browser
-// (ai-allowance.ts) and the rate limit per address (ai-rate-limit.ts). Each
-// limit keeps its count in one D1 table and changes it with one statement,
-// so two requests at once cannot both take the last place. The tables come
-// from the migrations in drizzle/, never from this code.
+// What the AI request limits share: the daily allowance per browser, the
+// daily cap per address and the whole app's daily budget (ai-allowance.ts),
+// and the rate limit per address (ai-rate-limit.ts). Each limit keeps its
+// count in one D1 table and changes it with one statement, so two requests at
+// once cannot both take the last place. The tables come from the migrations
+// in drizzle/, never from this code.
 //
 // The limits fail closed: when a count cannot be read or written, the AI
 // request is refused rather than let through uncounted.
