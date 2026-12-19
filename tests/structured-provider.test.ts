@@ -64,7 +64,9 @@ test("sends Claude one structured-output request built from the call options", a
     assert.equal(call.headers.get("anthropic-version"), "2026-10-21");
     assert.doesNotMatch(JSON.stringify(call.body), /sk-ant-test/);
     assert.equal(call.body.model, "claude-opus-5-5");
-    assert.equal(call.body.system, "Return the requested fixture.");
+    assert.deepEqual(call.body.system, [
+      { type: "text", text: "Return the requested fixture.", cache_control: { type: "ephemeral" } },
+    ]);
     assert.deepEqual(call.body.messages, [
       { role: "user", content: JSON.stringify({ request: "fixture" }) },
     ]);
@@ -82,6 +84,29 @@ test("sends Claude one structured-output request built from the call options", a
       "system",
       "thinking",
     ]);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("two requests share an identical cacheable prefix and differ only after it", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  try {
+    await callClaudeStructured(callOptions);
+    await callClaudeStructured({ ...callOptions, payload: { request: "another week" } });
+    const [first, second] = fetchStub.calls.map((call) => call.body);
+    // Claude reads tools, then system, then messages, so everything before
+    // the messages is the prefix the cache can serve. The fixed system prompt
+    // carries the cache marker, and the student's data comes after it.
+    const prefix = (body: Record<string, unknown>) =>
+      JSON.stringify([body.model, body.thinking, body.output_config, body.system]);
+    assert.equal(prefix(first), prefix(second));
+    assert.deepEqual(first.system, [
+      { type: "text", text: callOptions.system, cache_control: { type: "ephemeral" } },
+    ]);
+    assert.notDeepEqual(first.messages, second.messages);
   } finally {
     fetchStub.restore();
     restoreEnvironment();

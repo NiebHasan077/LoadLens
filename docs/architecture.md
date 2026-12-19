@@ -76,6 +76,8 @@ flowchart LR
 - Writes one usage line per model request to the server log, with counts,
   names and timings only
 - Requests structured JSON for task parsing and schedule generation
+- Marks each route's fixed system prompt for the prompt cache; the student's
+  data follows it in the user message, so the shared prefix can be reused
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, and legal start choices
 - Validates structured output before returning it to the UI

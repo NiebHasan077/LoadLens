@@ -301,7 +301,7 @@ test("task draft: returns the validated draft and sends the student text as data
     assert.equal(messages.length, 1);
     const payload = JSON.parse(messages[0].content) as Json;
     assert.equal(payload.studentText, taskDraftRequest.text);
-    assert.doesNotMatch(String(call.body.system), /database exam/);
+    assert.doesNotMatch(JSON.stringify(call.body.system), /database exam/);
   } finally {
     fetchStub.restore();
     restoreEnvironment();

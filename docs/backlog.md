@@ -794,7 +794,20 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
 ### S4. Prompt caching
 
-- **Status:** todo. The live confirmation is a gate.
+- **Status:** code done; the live confirmation is a gate, and the second
+  review is batched with the next items.
+- **Result (code):** the Claude adapter sends each route's fixed system prompt
+  as one text block with an ephemeral cache marker, and the student's data
+  stays in the user message after it. A test sends two requests with different
+  data and checks that everything before the messages is byte-identical. The
+  usage log already records cache reads (`cachedInputTokens`). Notes: the task
+  draft prompt is under the 512-token minimum of Claude Opus 5.5, so it will
+  not be cached; the Coach and schedule prompts are well over it. The
+  OpenRouter adapter is unchanged: whether its route to Claude honours the
+  marker needs its current documentation, so that is a follow-up. A rendered
+  test that read the system prompt with `String()` now uses `JSON.stringify`,
+  so it still checks the text. Checks: two tests failed first; all six pass;
+  two deliberate breaks caught.
 - **Done when:** static system prompts are marked cacheable, and everything
   that changes per request sits after them. A test checks that two requests
   share an identical prefix. A live run shows cached tokens in the usage log.
