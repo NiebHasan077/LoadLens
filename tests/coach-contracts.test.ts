@@ -216,17 +216,17 @@ test("rejects malformed, extra-key, batch, and incomplete model output", () => {
   assert.throws(() => parseBranch({
     type: "answer",
     message: "Monday is busiest.",
-    citedFactIds: [],
+    citedFactIds: ["weekly.busiest-day"],
     hiddenAction: "move everything",
-  }));
+  }), /hiddenAction is not part of the contract$/);
   assert.throws(() => parseBranch({
     type: "change_proposal",
     message: "Move both tasks.",
     operation: "update",
     itemKind: "flexible-task",
     targetId: ["groceries", "portfolio"],
-    changes: emptyCoachChanges(),
-  }));
+    changes: { ...emptyCoachChanges(), title: "Moved" },
+  }), /targetId must be a string$/);
   assert.throws(() => parseBranch({
     type: "clarification",
   }));

@@ -197,7 +197,8 @@ export function parseClaudeScheduleOutput(
     const startAt = new Date(start).toISOString();
     if (!requiredBlock.candidateStartAts.includes(startAt)) {
       throw new Error(
-        `Claude chose ${requestedStart} for ${requiredBlock.id}, which is not one of its candidateStartAts`,
+        // The normalised time, never the model's text, which may reach the logs.
+        `Claude chose ${startAt} for ${requiredBlock.id}, which is not one of its candidateStartAts`,
       );
     }
     return {

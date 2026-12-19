@@ -458,6 +458,15 @@ test("the schedule check names each wrong shape and keeps the length checks", ()
     [{ ...candidate, whyThisPlan: ["Only one reason given."] }, /Invalid plan reasons: received 1;/],
     [{ ...candidate, tradeoffs: ["short"] }, /Invalid tradeoffs: received 1;/],
   ];
+  const offGrid = new Date(Date.parse(first.startAt) + 7 * 60_000).toISOString();
+  const disguised = `${new Date(offGrid).toUTCString()} (private text the student typed)`;
+  assert.throws(
+    () => validateClaudeSchedule(input, { ...candidate, placements: [{ ...first, startAt: disguised }, ...rest] }),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes(offGrid) &&
+      !error.message.includes("private text"),
+  );
   for (const [value, message] of cases) {
     // assert.throws matches a RegExp against the error's name and message together.
     assert.throws(() => validateClaudeSchedule(input, value), message);

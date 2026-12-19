@@ -243,7 +243,8 @@ async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
       return asCoachEnvelope({
         type: "answer",
         message: "This output contains an extra property.",
-        citedFactIds: [],
+        // A valid citation, so the extra property is the only problem.
+        citedFactIds: ["weekly.busiest-day"],
         hiddenMutation: true,
       });
     }

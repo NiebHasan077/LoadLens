@@ -73,6 +73,8 @@ test("a failed check names the path of the problem and never the value", () => {
     [{ ...validSample(), extra: "Weekly groceries" }, /^extra is not part of the contract$/],
     [JSON.parse('{"__proto__": 1}'), /^__proto__ is not part of the contract$/],
     [{ ...validSample(), toString: "x" }, /^toString is not part of the contract$/],
+    [{ ...validSample(), "Weekly groceries\nand more": 1 }, /^output has a property that is not part of the contract$/],
+    [{ ...validSample(), inner: { title: "Shop", ["x".repeat(42)]: 1 } }, /^inner has a property that is not part of the contract$/],
     [{ ...validSample(), name: { secret: "Weekly groceries" } }, /^name must be a string$/],
     [{ ...validSample(), count: 1.5 }, /^count must be an integer$/],
     [{ ...validSample(), count: "2" }, /^count must be an integer$/],

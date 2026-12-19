@@ -759,6 +759,8 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
   checks for title length, dates and minutes stay. No new dependency: zod is
   only a transitive package here, and the builders cover what structured
   outputs allow. Checks: tests failed first; five deliberate breaks caught.
+  Deliberate change: the planning context of a task draft request now refuses
+  extra keys (the old route ignored them). The client sends exactly the three.
 - **Pass 2, schedule (done):** the schedule contract is defined once with the
   same builders, and a test pins its output format to the one S1 made. Shape
   problems keep the wording the logs know ("unexpected schedule shape",
@@ -768,14 +770,23 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 - **Pass 3, Coach (done):** the envelope and the change fields are each
   defined once; the output format is pinned to the one S2 made. The branch
   parser and the route's second way in are deleted: the evaluation fixtures,
-  the route tests and seven rendered tests write the branch form and send it
-  through `tests/helpers/coach-envelope.ts`, which keeps unknown keys so a
-  malformed fixture stays malformed. The field checks now run once, which
+  and the route tests write the branch form and send it through
+  `tests/helpers/coach-envelope.ts`, which keeps unknown keys and wrong values
+  (keys a branch leaves out get the envelope's empty values); seven rendered
+  tests send a literal envelope. The field checks now run once, which
   closes the gap S2's deliberate break found. Field problems keep their old
   wording ("Coach weekdays are invalid"), and shape problems read "Coach
   response has an unexpected shape" with the path. Existing assertions are
   unchanged; the tests that called the branch parser now call the one parser
   through the helper. Checks: tests failed first; six deliberate breaks caught.
+- **Second review (S1 to S3, batched):** no bugs. Fixed: the illegal-start
+  message printed the model's own text, which `Date.parse` can accept around a
+  real time and which the route logs; it now prints the normalised time. An
+  unknown key is named only when it looks like an identifier. Two rejection
+  tests and the malformed evaluation fixture now fail only for the reason they
+  name. Recorded: the schemas match before and after S3 in content, but
+  `description` now comes after `items` or `anyOf` in two places, so the first
+  request after a deploy may compile the format once more.
 - **Done when:** each contract is defined once and yields the TypeScript type,
   the request validation and the model output format. The hand-written parser
   it replaces is deleted. Range and length checks stay in local validation.

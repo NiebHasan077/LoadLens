@@ -135,6 +135,8 @@ export function anyOf<const O extends readonly Contract<unknown>[]>(
 
 type Fields = Record<string, Contract<unknown>>;
 
+const PRINTABLE_KEY = /^[A-Za-z_$][A-Za-z0-9_$]{0,40}$/;
+
 export type ObjectContract<F extends Fields> = Contract<{ [K in keyof F]: Infer<F[K]> }> & {
   /** The field names, in the order the schema lists them. */
   readonly keys: readonly (keyof F & string)[];
@@ -163,9 +165,13 @@ export function object<F extends Fields>(fields: F, description?: string): Objec
         throw new ContractError(path, "must be an object");
       }
       for (const key of Object.keys(value)) {
-        if (!Object.hasOwn(fields, key)) {
+        if (Object.hasOwn(fields, key)) continue;
+        // An unknown key is untrusted text: name it only when it looks like
+        // an identifier, so the message never carries free text.
+        if (PRINTABLE_KEY.test(key)) {
           throw new ContractError(childPath(path, key), "is not part of the contract");
         }
+        throw new ContractError(path, "has a property that is not part of the contract");
       }
       const checked: Record<string, unknown> = {};
       for (const key of keys) {
