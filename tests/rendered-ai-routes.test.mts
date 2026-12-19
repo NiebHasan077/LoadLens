@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildClaudePlanningContext } from "../lib/loadlens/claude-schedule.ts";
+import { buildClaudePlanningContext, CLAUDE_SCHEDULE_SCHEMA } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
@@ -107,20 +107,18 @@ function validSchedule(input: SchedulingInput) {
   const baseline = buildPlan(input);
   const context = buildClaudePlanningContext(input);
   const unusedBlocks = [...baseline.blocks];
-  const placements = Object.fromEntries(
-    context.tasks.flatMap((task) =>
-      task.requiredBlocks.map((requiredBlock) => {
-        const matchingIndex = unusedBlocks.findIndex(
-          (block) =>
-            block.taskId === task.id &&
-            (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
-              requiredBlock.durationMinutes,
-        );
-        assert.notEqual(matchingIndex, -1);
-        const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
-        return [requiredBlock.id, { startAt: matchingBlock.startAt }];
-      }),
-    ),
+  const placements = context.tasks.flatMap((task) =>
+    task.requiredBlocks.map((requiredBlock) => {
+      const matchingIndex = unusedBlocks.findIndex(
+        (block) =>
+          block.taskId === task.id &&
+          (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
+            requiredBlock.durationMinutes,
+      );
+      assert.notEqual(matchingIndex, -1);
+      const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
+      return { blockId: requiredBlock.id, startAt: matchingBlock.startAt };
+    }),
   );
   return {
     placements,
@@ -471,6 +469,32 @@ test("schedule proposal: tries three times, then answers 502 with a plain messag
   } finally {
     warnings.restore();
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: two different weeks get the same output format, and the legal starts travel in the prompt", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const sentSchemas: unknown[] = [];
+    const fullWeek = demoInput();
+    for (const input of [fullWeek, { ...fullWeek, tasks: fullWeek.tasks.slice(1) }]) {
+      const fetchStub = stubFetch(() => claudeReply(validSchedule(input)));
+      try {
+        const result = await post("/api/claude/plan-proposal", { input });
+        assert.equal(result.status, 200);
+        const call = fetchStub.calls[0];
+        sentSchemas.push((call.body.output_config as { format: { schema: unknown } }).format.schema);
+        const firstBlock = buildClaudePlanningContext(input).tasks[0].requiredBlocks[0];
+        const prompt = (call.body.messages as Array<{ content: string }>)[0].content;
+        assert.ok(prompt.includes(firstBlock.candidateStartAts[0]));
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    assert.deepEqual(sentSchemas[0], CLAUDE_SCHEDULE_SCHEMA);
+    assert.deepEqual(sentSchemas[1], CLAUDE_SCHEDULE_SCHEMA);
+  } finally {
     restoreEnvironment();
   }
 });

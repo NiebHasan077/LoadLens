@@ -103,55 +103,51 @@ export type ValidatedClaudeSchedule = {
   quality: ClaudeScheduleQuality;
 };
 
-export function buildClaudeScheduleSchema(context: ClaudePlanningContext) {
-  const blockIds = context.tasks.flatMap((task) =>
-    task.requiredBlocks.map((block) => block.id)
-  );
-  const requiredBlocks = context.tasks.flatMap((task) => task.requiredBlocks);
-  return {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      placements: {
+/**
+ * The schedule output format, the same for every request, so the provider
+ * compiles it once and can cache it (S1). The block IDs and each block's legal
+ * start times travel in the prompt's planning context instead, and
+ * parseClaudeScheduleOutput rejects any start that is not one of them.
+ */
+export const CLAUDE_SCHEDULE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    placements: {
+      type: "array",
+      description: "One entry for every required block ID in the planning context, each exactly once.",
+      items: {
         type: "object",
-        description: "A start-time placement for every required block ID.",
         additionalProperties: false,
-        properties: Object.fromEntries(
-          requiredBlocks.map((block) => [
-            block.id,
-            {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                startAt: {
-                  type: "string",
-                  enum: block.candidateStartAts,
-                  description: "Choose one supplied legal start timestamp.",
-                },
-              },
-              required: ["startAt"],
-            },
-          ]),
-        ),
-        required: blockIds,
+        properties: {
+          blockId: {
+            type: "string",
+            description: "A required block ID from the planning context.",
+          },
+          startAt: {
+            type: "string",
+            description: "One of that block's candidateStartAts, copied exactly.",
+          },
+        },
+        required: ["blockId", "startAt"],
       },
-      headline: { type: "string" },
-      summary: { type: "string" },
-      whyThisPlan: {
-        type: "array",
-        items: { type: "string" },
-        description: "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
-      },
-      tradeoffs: {
-        type: "array",
-        items: { type: "string" },
-        description: "Return no more than three material tradeoffs, or an empty array.",
-      },
-      nextStep: { type: "string" },
     },
-    required: ["placements", "headline", "summary", "whyThisPlan", "tradeoffs", "nextStep"],
-  } as const;
-}
+    headline: { type: "string" },
+    summary: { type: "string" },
+    whyThisPlan: {
+      type: "array",
+      items: { type: "string" },
+      description: "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
+    },
+    tradeoffs: {
+      type: "array",
+      items: { type: "string" },
+      description: "Return no more than three material tradeoffs, or an empty array.",
+    },
+    nextStep: { type: "string" },
+  },
+  required: ["placements", "headline", "summary", "whyThisPlan", "tradeoffs", "nextStep"],
+} as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -208,11 +204,10 @@ export function parseClaudeScheduleOutput(
       "tradeoffs",
       "nextStep",
     ]) ||
-    !isRecord(value.placements)
+    !Array.isArray(value.placements)
   ) {
     throw new Error("Claude returned an unexpected schedule shape");
   }
-  const placements = value.placements;
 
   const requiredBlocks = context.tasks.flatMap((task) =>
     task.requiredBlocks.map((block) => ({
@@ -220,24 +215,44 @@ export function parseClaudeScheduleOutput(
       taskId: task.id,
     }))
   );
-  if (!hasExactKeys(placements, requiredBlocks.map((block) => block.id))) {
+  const placements = new Map<string, Record<string, unknown>>();
+  value.placements.forEach((placement: unknown) => {
+    const blockId = isRecord(placement) ? placement.blockId : undefined;
+    if (typeof blockId !== "string" || !isRecord(placement)) {
+      throw new Error("Claude returned a placement without a block ID");
+    }
+    if (placements.has(blockId)) {
+      throw new Error("Claude did not place every required block exactly once");
+    }
+    placements.set(blockId, placement);
+  });
+  if (
+    placements.size !== requiredBlocks.length ||
+    !requiredBlocks.every((block) => placements.has(block.id))
+  ) {
     throw new Error("Claude did not place every required block exactly once");
   }
   const blocks = requiredBlocks.map((requiredBlock) => {
-    const placement = placements[requiredBlock.id];
+    const placement = placements.get(requiredBlock.id);
     if (
-      !isRecord(placement) ||
-      !hasExactKeys(placement, ["startAt"]) ||
+      !placement ||
+      !hasExactKeys(placement, ["blockId", "startAt"]) ||
       typeof placement.startAt !== "string" ||
       !Number.isFinite(Date.parse(placement.startAt))
     ) {
       throw new Error(`Claude returned an invalid placement for ${requiredBlock.id}`);
     }
     const start = Date.parse(placement.startAt);
+    const startAt = new Date(start).toISOString();
+    if (!requiredBlock.candidateStartAts.includes(startAt)) {
+      throw new Error(
+        `Claude chose ${placement.startAt} for ${requiredBlock.id}, which is not one of its candidateStartAts`,
+      );
+    }
     return {
       blockId: requiredBlock.id,
       taskId: requiredBlock.taskId,
-      startAt: new Date(start).toISOString(),
+      startAt,
       endAt: new Date(
         start + requiredBlock.durationMinutes * 60_000,
       ).toISOString(),

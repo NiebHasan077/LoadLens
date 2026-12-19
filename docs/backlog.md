@@ -700,11 +700,28 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
 ### S1. One fixed schedule schema
 
-- **Status:** todo
+- **Status:** done. Its second review is batched with the next items.
 - **Done when:** the schedule output format is the same for every request: a
   list of block id and start time pairs plus the narrative fields. Legal start
   times move into the prompt. `validateClaudeSchedule()` still rejects every
   illegal start, shown by tests.
+- **Result:** `CLAUDE_SCHEDULE_SCHEMA` in `lib/loadlens/claude-schedule.ts` is
+  one fixed schema: `placements` is a list of `{ blockId, startAt }`, plus the
+  narrative fields. It names no block ID and no time, so the provider compiles
+  it once and caches it for 24 hours, where each request used to send a new
+  schema with an enum of legal starts for every block. The legal starts were
+  already in the prompt's planning context (`candidateStartAts`); the prompt's
+  rules and example now describe the list. `parseClaudeScheduleOutput` rejects
+  a repeated, unknown or missing block ID, a placement with extra properties,
+  a malformed time, and any start that is not one of that block's
+  `candidateStartAts`, with an error naming the block that the repair attempt
+  receives. Tests cover five kinds of illegal start: off the 15-minute grid,
+  before the task may start, ending after the deadline, during a fixed event
+  and after the horizon. A rendered test shows two different weeks get the
+  same schema. Three deliberate breaks were caught: no candidate check, a
+  repeated block accepted, and a schema that changes per request. The prompt
+  version label is unchanged until S5 settles prompt versions, and the live
+  run is S9. `docs/claude-plan-evaluation.md` describes the new format.
 
 ### S2. Coach changes as a list
 

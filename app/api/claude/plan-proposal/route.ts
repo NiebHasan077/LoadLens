@@ -1,5 +1,5 @@
 import {
-  buildClaudeScheduleSchema,
+  CLAUDE_SCHEDULE_SCHEMA,
   prepareClaudeSchedule,
 } from "@/lib/loadlens/claude-schedule";
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
@@ -225,7 +225,7 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
             alternativeRequest,
             repair,
           ),
-          schema: buildClaudeScheduleSchema(context),
+          schema: CLAUDE_SCHEDULE_SCHEMA,
           openRouterMaxTokens: 10_000,
           attempt,
           timeoutMs,

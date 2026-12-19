@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   buildClaudePlanningContext,
+  CLAUDE_SCHEDULE_SCHEMA,
   prepareClaudeSchedule,
   validateClaudeSchedule,
 } from "../lib/loadlens/claude-schedule.ts";
@@ -24,20 +25,18 @@ function validCandidate(input: SchedulingInput) {
   const baseline = buildPlan(input);
   const context = buildClaudePlanningContext(input);
   const unusedBlocks = [...baseline.blocks];
-  const placements = Object.fromEntries(
-    context.tasks.flatMap((task) =>
-      task.requiredBlocks.map((requiredBlock) => {
-        const matchingIndex = unusedBlocks.findIndex(
-          (block) =>
-            block.taskId === task.id &&
-            (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
-              requiredBlock.durationMinutes,
-        );
-        assert.notEqual(matchingIndex, -1);
-        const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
-        return [requiredBlock.id, { startAt: matchingBlock.startAt }];
-      }),
-    ),
+  const placements = context.tasks.flatMap((task) =>
+    task.requiredBlocks.map((requiredBlock) => {
+      const matchingIndex = unusedBlocks.findIndex(
+        (block) =>
+          block.taskId === task.id &&
+          (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
+            requiredBlock.durationMinutes,
+      );
+      assert.notEqual(matchingIndex, -1);
+      const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
+      return { blockId: requiredBlock.id, startAt: matchingBlock.startAt };
+    }),
   );
   return {
     placements,
@@ -121,12 +120,82 @@ test("does not let Claude narrate an incomplete must-do schedule as complete", (
 test("rejects a generated schedule with incomplete task coverage", () => {
   const input = demoInput();
   const candidate = validCandidate(input);
-  delete candidate.placements[Object.keys(candidate.placements)[0]];
+  candidate.placements.shift();
 
   assert.throws(
     () => validateClaudeSchedule(input, candidate),
     /unexpected schedule shape|place every required block/,
   );
+});
+
+test("the schedule output format is the same for every request", () => {
+  // Block IDs and legal start times travel in the prompt, never in the schema.
+  const text = JSON.stringify(CLAUDE_SCHEDULE_SCHEMA);
+  for (const input of [demoInput(), { ...demoInput(), tasks: demoInput().tasks.slice(1) }]) {
+    for (const block of buildClaudePlanningContext(input).tasks.flatMap((task) => task.requiredBlocks)) {
+      assert.equal(text.includes(block.id), false, block.id);
+      assert.equal(block.candidateStartAts.some((startAt) => text.includes(startAt)), false, block.id);
+    }
+  }
+  const placements = CLAUDE_SCHEDULE_SCHEMA.properties.placements;
+  assert.equal(placements.type, "array");
+  assert.deepEqual(placements.items.required, ["blockId", "startAt"]);
+  assert.equal(placements.items.additionalProperties, false);
+  assert.deepEqual(Object.keys(placements.items.properties), ["blockId", "startAt"]);
+});
+
+test("rejects every start that is not one of the block's legal starts", () => {
+  const input = demoInput();
+  const context = buildClaudePlanningContext(input);
+  const task = context.tasks[0];
+  const block = task.requiredBlocks[0];
+  const legal = new Set(context.tasks.flatMap((entry) => entry.requiredBlocks)
+    .find((entry) => entry.id === block.id)?.candidateStartAts);
+  const minutes = (count: number) => count * 60_000;
+  const illegalStarts: Record<string, string> = {
+    "off the 15-minute grid": new Date(Date.parse(block.candidateStartAts[0]) + minutes(5)).toISOString(),
+    "before the task may start": new Date(Date.parse(task.earliestStartAt) - minutes(15)).toISOString(),
+    "ending after the deadline": new Date(
+      Date.parse(task.deadlineAt) - minutes(block.durationMinutes) + minutes(15),
+    ).toISOString(),
+    "during a fixed event": new Date(Date.parse(input.fixedEvents[0].startAt)).toISOString(),
+    "after the planning horizon": new Date(Date.parse(context.horizonEndAt) + minutes(60)).toISOString(),
+  };
+  for (const [reason, startAt] of Object.entries(illegalStarts)) {
+    assert.equal(legal.has(startAt), false, `${reason} must be illegal for this test`);
+    const candidate = validCandidate(input);
+    candidate.placements = candidate.placements.map((entry) =>
+      entry.blockId === block.id ? { ...entry, startAt } : entry
+    );
+    assert.throws(
+      () => validateClaudeSchedule(input, candidate),
+      new RegExp(`${block.id}.*not one of its candidateStartAts`),
+      reason,
+    );
+  }
+
+  const malformed = validCandidate(input);
+  malformed.placements[0] = { ...malformed.placements[0], startAt: "tomorrow morning" };
+  assert.throws(() => validateClaudeSchedule(input, malformed), /invalid placement/);
+});
+
+test("rejects a placement list that repeats, invents or pads a block", () => {
+  const input = demoInput();
+  const repeated = validCandidate(input);
+  repeated.placements[1] = { ...repeated.placements[1], blockId: repeated.placements[0].blockId };
+  const invented = validCandidate(input);
+  invented.placements[0] = { ...invented.placements[0], blockId: "made-up-block" };
+  const extra = validCandidate(input);
+  extra.placements.push({ ...extra.placements[0] });
+  for (const candidate of [repeated, invented, extra]) {
+    assert.throws(() => validateClaudeSchedule(input, candidate), /place every required block exactly once/);
+  }
+
+  const padded = validCandidate(input);
+  const withEnd = { ...padded, placements: padded.placements.map((entry, index) =>
+    index === 0 ? { ...entry, endAt: entry.startAt } : entry
+  ) };
+  assert.throws(() => validateClaudeSchedule(input, withEnd), /invalid placement/);
 });
 
 test("rejects an unchanged schedule for an alternative request", () => {
@@ -209,7 +278,9 @@ test("rejects a Claude schedule that concentrates work beyond the balanced fallb
       Date.parse(startAt),
       Date.parse(startAt) + block.durationMinutes * 60_000,
     ]);
-    candidate.placements[block.id] = { startAt };
+    const placement = candidate.placements.find((entry) => entry.blockId === block.id);
+    assert.ok(placement);
+    placement.startAt = startAt;
   });
 
   assert.throws(
@@ -249,7 +320,7 @@ test("a prepared schedule request runs the scheduler once for any number of cand
   if (!prepared.feasible) return;
   assert.throws(() => prepared.validate({}));
   assert.throws(
-    () => prepared.validate({ ...candidate, placements: {} }),
+    () => prepared.validate({ ...candidate, placements: [] }),
     /Claude/,
   );
   const result = prepared.validate(candidate);

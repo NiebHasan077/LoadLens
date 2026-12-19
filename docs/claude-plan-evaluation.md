@@ -32,15 +32,17 @@ schedule rather than selecting or copying a pre-generated arrangement.
 
 ## Required output
 
-The server creates a schema whose `placements` keys are the exact required block
-IDs for the current request:
+The output format is the same for every request (`CLAUDE_SCHEDULE_SCHEMA` in
+`lib/loadlens/claude-schedule.ts`), so the provider compiles it once and can
+cache it. The required block IDs and each block's legal start times
+(`candidateStartAts`) travel in the prompt's planning context:
 
 ```json
 {
-  "placements": {
-    "essay-block-1": { "startAt": "2026-09-14T14:00:00.000Z" },
-    "essay-block-2": { "startAt": "2026-09-15T19:00:00.000Z" }
-  },
+  "placements": [
+    { "blockId": "essay-block-1", "startAt": "2026-09-14T14:00:00.000Z" },
+    { "blockId": "essay-block-2", "startAt": "2026-09-15T19:00:00.000Z" }
+  ],
   "headline": "Required work finishes before its deadlines",
   "summary": "Concise explanation of the generated schedule.",
   "whyThisPlan": ["Reason grounded in capacity and deadlines."],
@@ -49,9 +51,10 @@ IDs for the current request:
 }
 ```
 
-The schema requires every block ID exactly once, forbids unknown IDs and extra
-properties, and restricts each `startAt` to that block's legal candidate list.
-Task IDs, durations, and end times are derived server-side.
+The schema forbids extra properties. Local validation requires every block ID
+exactly once, rejects unknown and repeated IDs, and rejects any `startAt` that
+is not one of that block's `candidateStartAts`, before the scheduler's own
+checks run. Task IDs, durations, and end times are derived server-side.
 
 ## Prompt structure
 
