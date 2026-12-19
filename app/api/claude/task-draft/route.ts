@@ -1,4 +1,5 @@
 import {
+  parseTaskDraftContext,
   parseTaskDraftOutput,
   TASK_DRAFT_SCHEMA,
   type TaskDraftContext,
@@ -30,26 +31,6 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function parseContext(value: unknown): TaskDraftContext {
-  if (typeof value !== "object" || value === null) throw new Error();
-  const record = value as Record<string, unknown>;
-  if (
-    typeof record.timezone !== "string" ||
-    typeof record.horizonStartAt !== "string" ||
-    typeof record.horizonEndAt !== "string" ||
-    !Number.isFinite(Date.parse(record.horizonStartAt)) ||
-    !Number.isFinite(Date.parse(record.horizonEndAt)) ||
-    Date.parse(record.horizonStartAt) >= Date.parse(record.horizonEndAt)
-  ) {
-    throw new Error();
-  }
-  return {
-    timezone: record.timezone.slice(0, 80),
-    horizonStartAt: record.horizonStartAt,
-    horizonEndAt: record.horizonEndAt,
-  };
-}
-
 export async function POST(request: Request) {
   const refused = crossSiteRefusal(request);
   if (refused) return refused;
@@ -79,7 +60,7 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
 
   let context: TaskDraftContext;
   try {
-    context = parseContext(body.context);
+    context = parseTaskDraftContext(body.context);
   } catch {
     return json({ code: "invalid_input", message: "Planning context is invalid." }, 400);
   }

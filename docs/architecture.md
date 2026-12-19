@@ -79,6 +79,12 @@ flowchart LR
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, and legal start choices
 - Validates structured output before returning it to the UI
+- Defines each output contract once, with the builders in
+  `lib/loadlens/contract.ts`: one definition yields the output format sent to
+  the provider, the TypeScript type and the shape check, whose errors name a
+  path and never a value. Range, length and cross-field checks stay in each
+  contract's own validation. The task draft contract and its request context
+  use it; the Coach and schedule contracts move to it next.
 - Must not receive or emit an instruction that directly accepts a plan
 
 The implemented gateway uses three POST-only server routes. Their legacy

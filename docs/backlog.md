@@ -750,7 +750,15 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
 ### S3. One definition per contract
 
-- **Status:** todo. One pass per contract: task draft, Coach, schedule.
+- **Status:** in progress. One pass per contract: task draft, Coach, schedule.
+- **Pass 1, task draft (done):** `lib/loadlens/contract.ts` holds small
+  builders (string, integer, boolean, oneOf, nullable, arrayOf, object). The
+  task draft contract and the planning context of its request are each defined
+  once with them; the output format is the same one the model received before,
+  which a test pins. The hand-written shape checks are deleted, and the range
+  checks for title length, dates and minutes stay. No new dependency: zod is
+  only a transitive package here, and the builders cover what structured
+  outputs allow. Checks: tests failed first; five deliberate breaks caught.
 - **Done when:** each contract is defined once and yields the TypeScript type,
   the request validation and the model output format. The hand-written parser
   it replaces is deleted. Range and length checks stay in local validation.
