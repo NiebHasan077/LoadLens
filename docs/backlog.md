@@ -725,10 +725,28 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
 ### S2. Coach changes as a list
 
-- **Status:** todo
+- **Status:** done. Its second review is batched with S1 and the next items.
 - **Done when:** Coach changes are a list of field and value pairs with an
   enumerated field name. The schema has far fewer than 16 union-typed
   parameters, checked by a test that counts them. All 30 fixture cases pass.
+- **Result:** the live Coach output lists changes as `{ field, value }`
+  pairs: `field` is an enum of the 16 change keys, and `value` is one union of
+  string, integer, boolean or a list of integers. `COACH_MODEL_OUTPUT_SCHEMA`
+  went from 16 union-typed parameters, the provider's whole limit per
+  request, to one. A test counts them: at most two for the Coach and schedule
+  schemas, and the task draft's eight stay under the limit (S3 revisits it).
+  `parseCoachStructuredModelOutput` turns the list into the same changes
+  object as before and rejects an unknown field, a field named twice, a
+  missing value and extra keys; every field keeps its type and range checks.
+  The prompt, now `loadlens-coach-v9`, says to list only the fields a
+  proposal sets, and its examples show lists. The fixture cases use the
+  branch format, so all 30 pass unchanged. Three of four deliberate breaks
+  were caught: a field named twice, an unknown field, and unions back in the
+  schema. The fourth, skipping the field checks in the new list parser, was
+  not, because `parseCoachModelOutput` repeats those checks for every
+  proposal; S3, which replaces the hand-written parser, removes the
+  duplication. The OpenRouter fallback gets the same schema, and the live
+  check of both providers is S9.
 
 ### S3. One definition per contract
 

@@ -227,6 +227,36 @@ function parseChanges(value: unknown): CoachChanges {
   return value as CoachChanges;
 }
 
+const COACH_CHANGE_KEY_SET = new Set<string>(COACH_CHANGE_KEYS);
+
+/**
+ * The live model output lists only the fields a proposal sets, as field and
+ * value pairs (S2), which keeps its schema to one union-typed parameter. This
+ * turns the list into the full changes object and runs each field's checks.
+ */
+function parseChangeList(value: unknown): CoachChanges {
+  if (!Array.isArray(value) || value.length > COACH_CHANGE_KEYS.length) {
+    throw new Error("Coach changes have an unexpected shape");
+  }
+  const changes: Record<string, unknown> = emptyCoachChanges();
+  const named = new Set<string>();
+  for (const entry of value as unknown[]) {
+    if (!isRecord(entry) || !hasExactKeys(entry, ["field", "value"])) {
+      throw new Error("Coach changes have an unexpected shape");
+    }
+    if (typeof entry.field !== "string" || !COACH_CHANGE_KEY_SET.has(entry.field)) {
+      throw new Error("Coach change field is invalid");
+    }
+    if (named.has(entry.field)) throw new Error("Coach changes name a field twice");
+    if (entry.value === null || entry.value === undefined) {
+      throw new Error("Coach change value is missing");
+    }
+    named.add(entry.field);
+    changes[entry.field] = entry.value;
+  }
+  return parseChanges(changes);
+}
+
 export function parseCoachModelOutput(value: unknown): CoachModelOutput {
   if (!isRecord(value) || typeof value.type !== "string") {
     throw new Error("Claude returned an invalid Coach response");
@@ -327,7 +357,7 @@ export function parseCoachStructuredModelOutput(value: unknown): CoachModelOutpu
     throw new Error("Coach structured target is invalid");
   }
   const normalizedTargetId = value.targetId === "none" ? null : value.targetId;
-  const changes = parseChanges(value.changes);
+  const changes = parseChangeList(value.changes);
   const changedValues = Object.values(changes).filter((candidate) => candidate !== null);
   if (value.type === "answer") {
     if (value.citedFactIds.length === 0) {
@@ -377,9 +407,6 @@ export function trimCoachMessages(messages: readonly CoachMessage[]) {
   return normalized.slice(-COACH_MAX_MESSAGES);
 }
 
-const nullableStringSchema = { type: ["string", "null"] } as const;
-const nullableIntegerSchema = { type: ["integer", "null"] } as const;
-
 export const COACH_MODEL_OUTPUT_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -400,27 +427,26 @@ export const COACH_MODEL_OUTPUT_SCHEMA = {
     },
     targetId: { type: "string" },
     changes: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        title: nullableStringSchema,
-        startAt: nullableStringSchema,
-        endAt: nullableStringSchema,
-        category: { anyOf: [{ type: "string", enum: ["class", "work", "exam", "meeting", "personal", "travel"] }, { type: "null" }] },
-        location: { anyOf: [{ type: "string", enum: ["campus", "home", "off-campus", "online"] }, { type: "null" }] },
-        earliestStartAt: nullableStringSchema,
-        deadlineAt: nullableStringSchema,
-        estimatedMinutes: nullableIntegerSchema,
-        priority: { anyOf: [{ type: "string", enum: ["must", "should", "could"] }, { type: "null" }] },
-        splittingAllowed: { type: ["boolean", "null"] },
-        minimumBlockMinutes: nullableIntegerSchema,
-        preferredLocation: { anyOf: [{ type: "string", enum: ["campus", "home", "off-campus", "online"] }, { type: "null" }] },
-        days: { anyOf: [{ type: "array", items: { type: "integer" } }, { type: "null" }] },
-        startMinute: nullableIntegerSchema,
-        endMinute: nullableIntegerSchema,
-        effort: { anyOf: [{ type: "string", enum: ["light", "moderate", "high"] }, { type: "null" }] },
+      type: "array",
+      description:
+        "Only the fields a create or update proposal sets, each once. Empty for every other response.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          field: { type: "string", enum: [...COACH_CHANGE_KEYS] },
+          value: {
+            description: "The new value, of the type that field takes.",
+            anyOf: [
+              { type: "string" },
+              { type: "integer" },
+              { type: "boolean" },
+              { type: "array", items: { type: "integer" } },
+            ],
+          },
+        },
+        required: ["field", "value"],
       },
-      required: [...COACH_CHANGE_KEYS],
     },
   },
   required: [...COACH_WIRE_KEYS],
