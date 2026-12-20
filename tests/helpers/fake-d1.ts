@@ -12,14 +12,14 @@ import { DatabaseSync } from "node:sqlite";
 type Value = string | number | null;
 
 const MIGRATIONS = new URL("../../drizzle/", import.meta.url);
-let migrationSql: string[] | undefined;
+let migrationFiles: Array<{ name: string; sql: string }> | undefined;
 
 function migrations() {
-  migrationSql ??= readdirSync(MIGRATIONS)
+  migrationFiles ??= readdirSync(MIGRATIONS)
     .filter((name) => name.endsWith(".sql"))
     .sort()
-    .map((name) => readFileSync(new URL(name, MIGRATIONS), "utf8"));
-  return migrationSql;
+    .map((name) => ({ name, sql: readFileSync(new URL(name, MIGRATIONS), "utf8") }));
+  return migrationFiles;
 }
 
 function statement(database: DatabaseSync, sql: string, values: Value[]) {
@@ -41,12 +41,20 @@ function statement(database: DatabaseSync, sql: string, values: Value[]) {
 /**
  * A migrated database with the D1 surface, plus `sqlite` for direct checks.
  * `{ migrated: false }` gives one with no tables, like a database that never
- * got the migrations.
+ * got the migrations. `{ migratedBefore: "0005" }` stops before the migration
+ * whose file name starts so, like a database deployed with older code, and
+ * `migrateFrom("0005")` then applies the rest, as the next deploy would.
  */
-export function createFakeD1(options: { migrated?: boolean } = {}) {
+export function createFakeD1(options: { migrated?: boolean; migratedBefore?: string } = {}) {
   const sqlite = new DatabaseSync(":memory:");
+  const apply = (wanted: (name: string) => boolean) => {
+    for (const migration of migrations()) {
+      if (wanted(migration.name)) sqlite.exec(migration.sql);
+    }
+  };
   if (options.migrated !== false) {
-    for (const sql of migrations()) sqlite.exec(sql);
+    const before = options.migratedBefore;
+    apply((name) => before === undefined || name < before);
   }
   const statements: string[] = [];
   return {
@@ -56,6 +64,10 @@ export function createFakeD1(options: { migrated?: boolean } = {}) {
     prepare(sql: string) {
       statements.push(sql);
       return statement(sqlite, sql, []);
+    },
+    /** Applies the migrations from the one whose file name starts with `first`. */
+    migrateFrom(first: string) {
+      apply((name) => name >= first);
     },
   };
 }

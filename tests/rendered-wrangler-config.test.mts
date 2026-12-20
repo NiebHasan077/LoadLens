@@ -16,6 +16,7 @@ type DeployConfig = {
   d1_databases?: D1Entry[];
   account_id?: string;
   vars?: Record<string, unknown>;
+  triggers?: { crons?: string[] };
 };
 
 async function deployConfig(): Promise<DeployConfig> {
@@ -49,4 +50,10 @@ test("deploy config: no account id and no secret in plain text", async () => {
   assert.equal(config.account_id, undefined);
   const secretNames = Object.keys(config.vars ?? {}).filter((name) => /(KEY|TOKEN|SECRET)$/.test(name));
   assert.deepEqual(secretNames, []);
+});
+
+test("deploy config: the daily cleanup of unused plans is scheduled", async () => {
+  const crons = (await deployConfig()).triggers?.crons ?? [];
+  assert.equal(crons.length, 1);
+  assert.match(crons[0], /^\d{1,2} \d{1,2} \* \* \*$/);
 });

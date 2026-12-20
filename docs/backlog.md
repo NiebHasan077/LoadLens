@@ -1185,9 +1185,55 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T10. Planner-state storage shape
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer.**
 - **Done when:** owner and scope are separate columns with an index, old rows
   are migrated, and stale rows have a cleanup rule.
+- **Result:** `planner_states` has `owner_id` and `scope` columns, whose
+  primary key is the index, plus `opened_at`. Opening a plan sets
+  `opened_at` at most once a day, and saving sets it every time. The owner
+  chose the cleanup rule on a decision card: a plan nobody opens for a year
+  is deleted. A daily Cron Trigger at 09:30 UTC, one of the five Workers
+  Free allows, runs a new scheduled handler in `worker/index.ts`. It deletes
+  up to 2,000 such plans a run and logs only the count. It waits a day past
+  the year, because the open mark can lag by up to a day, so it never
+  deletes a plan opened within the last year. Old rows keep their data: the owner id is the part of the key before the first colon,
+  and a key with no owner part gets an empty owner id, which no browser has,
+  so the cleanup removes it after a year. drizzle-kit 0.31.10 wrote SQL for
+  this change that copies `owner_id` and `opened_at` from the old table,
+  which has neither. SQLite in the tests refused it, and D1, which reads an
+  unknown double-quoted name as text, would have stored the words
+  `owner_id` and `opened_at` in every row. Migration 0005 is therefore
+  hand-written in a `pnpm db:generate --custom` file, the only hand-written
+  SQL in `drizzle/`. Migration 0006, generated after it, copies the finished
+  table once more so that drizzle/meta records the new shape. The new
+  `tests/migrations.test.ts` compares the tables the migrations build with
+  that record, and it failed with 0006 removed. CLAUDE.md now says how to
+  make such a change. On a database that already holds plans, 0005 and 0006
+  each write about two D1 rows per plan, so past about 20,000 plans the pair
+  passes the free 100,000 writes a day: check the count before migrating
+  such a database.
+- **Checks:** 14 new tests failed first: 5 on the migration of old rows, 7
+  through the built worker, and the Cron Trigger in both Wrangler configs.
+  Wrangler's local D1 applied 0005 and 0006 to a database with four old rows
+  and split them as the tests expect, accepted the `PRAGMA` lines in 0006,
+  and ran the open and cleanup statements. Lint 0, typecheck 0, 291 unit
+  tests, build, 82 rendered tests, Coach evaluation 30/30. The tests caught
+  14 deliberate breaks: opening that never marked a plan, opening that wrote
+  every time, a save that did not mark it, a cleanup without the extra day,
+  one without the batch limit, reads that ignored the owner, a worker
+  without the scheduled handler, a failed run that ended as a success, a
+  split that kept the colon, one that gave ":courses" an owner, a key of
+  scope alone, no Cron Trigger, an hourly one, and a missing 0006.
+- **Second review:** found no bugs. It showed that drizzle-kit's SQL would
+  have run on D1 and stored wrong values rather than fail, which the notes
+  now say, and that the year holds for each plan on its own, since the
+  course draft loads only with the Course Planner. Following its points,
+  opening a plan now reads first and writes the mark only when it is due,
+  a failed mark no longer fails the load, and a reset with two browsers and
+  both planners is tested. The two new tests caught three more breaks: a
+  failed mark that failed the load, and a reset by planner alone or by
+  browser alone. After the changes: lint 0, typecheck 0, 291 unit tests,
+  build, 84 rendered tests. It also found a bug older than T10, now T13.
 
 ### T11. Accessibility and small-screen audit
 
@@ -1229,6 +1275,21 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   break, failed the browser test. A week saved before the fix, for example
   in the public demo, may already hold two tasks with one id; nothing
   repairs it, and deleting one of the pair there still removes both.
+
+### T13. Do not save over a plan that failed to load
+
+- **Status:** todo. Found by T10's second review; the bug is older than T10.
+- **Why:** `app/usePlannerPersistence.ts` starts saving after the first load
+  even when that load failed. The planner then shows the sample week and,
+  350 ms later, saves it over the student's saved plan, so one failed request
+  can replace a saved week or course draft. It also makes T10's migration
+  risky to deploy: whichever goes first, the worker or the migration, a page
+  loaded in between can save the sample over a migrated plan.
+- **Done when:** after a failed load the planner saves nothing until a load
+  succeeds, tells the student that their saved plan did not load, and a
+  browser test shows that no save follows a failed load. Until then, migrate
+  a database that holds plans right after deploying the worker, at a quiet
+  hour.
 
 ## Phase 5. Product
 
@@ -1312,6 +1373,12 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The AI limit tables keep their rows forever.** `ai_usage` gains a row for
+  each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
+  row for each network address, and nothing deletes them, although only the
+  current UTC day and minute count. The daily job from T10 could also delete
+  counts from earlier days, with the same batch limit. It deletes data, so
+  it needs the owner's go-ahead. Found in T10.
 - **Planner dialogs leave keyboard focus behind them.** None of the editor
   dialogs keeps Tab inside it while open, and the task editor, the event
   editor, the add-task dialog, the empty-slot dialog and the course details

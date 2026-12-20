@@ -15,6 +15,7 @@ type SourceConfig = {
   account_id?: unknown;
   vars?: Record<string, unknown>;
   d1_databases?: Array<{ binding: string; migrations_dir?: string }>;
+  triggers?: { crons?: string[] };
 };
 
 function sourceConfig(): SourceConfig {
@@ -38,4 +39,12 @@ test("wrangler.jsonc: no account id and no secret", () => {
   assert.equal(config.account_id, undefined);
   const secretNames = Object.keys(config.vars ?? {}).filter((name) => /(KEY|TOKEN|SECRET)$/.test(name));
   assert.deepEqual(secretNames, []);
+});
+
+test("wrangler.jsonc: one Cron Trigger runs the cleanup of unused plans once a day", () => {
+  // Workers Free allows five Cron Triggers per account. LoadLens uses one,
+  // at a fixed minute and hour (UTC) every day. worker/index.ts handles it.
+  const crons = sourceConfig().triggers?.crons ?? [];
+  assert.equal(crons.length, 1);
+  assert.match(crons[0], /^\d{1,2} \d{1,2} \* \* \*$/);
 });

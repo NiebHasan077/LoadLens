@@ -211,6 +211,11 @@ again, and repeat until it finishes:
 pnpm exec wrangler d1 execute DB --local --command "INSERT INTO d1_migrations (name) VALUES ('0000_magenta_dark_phoenix.sql')"
 ```
 
+The later migrations then run as usual. Never record them as applied by
+hand: `0005_planner_owner_columns.sql` moves the saved weeks and course drafts
+to the current table and keeps them, and without it `0006` would leave them
+unreadable.
+
 The local database holds only what your own runs saved. To start it fresh
 instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 
