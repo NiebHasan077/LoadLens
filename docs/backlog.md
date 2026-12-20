@@ -698,6 +698,10 @@ deployment before this phase is done.
 
 Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
+Paused after S4 on December 19, when the owner moved on to phase 4. S1 to S4
+are on the branch, S4's second review is batched with phase 4's, and S5 to S9
+stay todo.
+
 ### S1. One fixed schedule schema
 
 - **Status:** done. Its second review is batched with the next items.
