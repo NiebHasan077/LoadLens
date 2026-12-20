@@ -967,8 +967,8 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 ### T6. Split `app/LoadLensApp.tsx`
 
 - **Status:** done, in eight passes. The second review of the saving and
-  state hooks (passes 5 to 7) is batched with T7, which moves the Course
-  Planner onto the same saving hook.
+  state hooks (passes 5 to 7), batched with T7, found no bugs and two gaps
+  in the tests, which the commit after T7 closes.
 - **Done when:** state lives in a hook or reducer, persistence in its own hook,
   and the week grid, task editor, plan summary and rhythm settings are separate
   components. No file is over about 400 lines. Behaviour is unchanged.
@@ -1044,8 +1044,9 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
-- **Status:** done, in seven passes (0 to 6). The second review of the
-  saving and state hooks of T6 and T7 is owed and comes next.
+- **Status:** done, in seven passes (0 to 6). The second review, batched
+  with T6's saving and state hooks, found no bugs and two gaps in the
+  tests, now closed.
 - **Done when:** it follows the same pattern as T6, and its saving uses
   `usePlannerPersistence` from T6 pass 5.
 - **How each pass is checked:** all six checks, and the Course Planner's
@@ -1116,6 +1117,16 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   removed nothing and a quick-start task that opened nothing, by the
   browser tests, and a heatmap button that showed the schedule, by the
   markup comparison.
+- **Second review (T6 passes 5 to 7 and T7 passes 3 to 5):** no bugs.
+  It found two gaps in the tests: no browser test checked that the saved
+  plan itself came back after a reload, and none checked that a render
+  that changes nothing saves nothing. The saving tests of both planners
+  now compare the save that follows a reload with the save before it, and
+  the weekly one confirms a Canvas estimate as well as changing the rhythm
+  before it reloads. Both check that switching to the heatmap and back
+  sends no save. The new checks caught five deliberate breaks: a weekly
+  restore that dropped the plan, the tasks or the drafts, and a saved
+  snapshot rebuilt on every render in each planner.
 
 ### T8. Split the stylesheet
 
@@ -1225,6 +1236,12 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The weekly saving test leaves the events and the Claude fields as
+  they are.** It changes the rhythm and confirms an estimate before its
+  reload, but changes no fixed event and no Claude review field, so a
+  restore that dropped those would still pass it. Changing an event
+  before the reload would cover the events; the Claude fields need the
+  AI stub. Found by the second review of T6 and T7.
 - **`app/LoadLensCoach.tsx` is 531 lines.** The Coach drawer is over the
   400-line size that T6 and T7 hold the planners to. Its transcript, its
   proposal card and its composer could be components of their own, in the

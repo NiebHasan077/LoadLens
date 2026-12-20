@@ -11,7 +11,11 @@ function stateRequests(app: OpenApp, method: string) {
   return app.requests.filter((request) => request.method === method && request.path === STATE);
 }
 
-type SavedWeek = { settings: { workRhythm: string }; acceptedPlan: { id: string } | null };
+type SavedWeek = {
+  settings: { workRhythm: string };
+  acceptedPlan: { id: string } | null;
+  drafts: unknown[];
+};
 
 async function waitForSave(app: OpenApp, after: number, matches: (state: SavedWeek) => boolean) {
   // The planner saves 350 ms after the last change, and once after it loads,
@@ -40,9 +44,14 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
     assert.equal(await rhythm.inputValue(), "flexible");
     assert.equal(stateRequests(app, "GET").length, 1, "the planner loads its saved data once");
 
-    // A change is saved without any button.
+    // A change is saved without any button. Confirming a Canvas estimate
+    // also moves it from the drafts into the tasks, and both replan the week.
     await rhythm.selectOption("night-owl");
-    await waitForSave(app, 0, nightOwl);
+    const estimates = page.locator(".estimate-card");
+    const estimatesBefore = await estimates.count();
+    assert.ok(estimatesBefore > 0, "the demo week has Canvas estimates to confirm");
+    await estimates.first().getByRole("button", { name: "Confirm estimate and replan" }).click();
+    await waitForSave(app, 0, (state) => nightOwl(state) && state.drafts.length === estimatesBefore - 1);
     await page.getByText("Changes saved").waitFor();
 
     // A reload brings it back. The save that follows every load must finish
@@ -54,6 +63,19 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
     await waitForSave(app, savesBeforeReload, nightOwl);
     assert.equal(await rhythm.inputValue(), "night-owl");
     assert.equal(await card.textContent(), "Night owl · evenings");
+    assert.equal(await estimates.count(), estimatesBefore - 1);
+    // The whole week comes back, its plan, tasks and drafts with it: the save
+    // that follows the load holds exactly what was saved before the reload.
+    const saves = stateRequests(app, "PUT").map((request) => (JSON.parse(request.body) as { state: unknown }).state);
+    assert.deepEqual(saves[savesBeforeReload], saves[savesBeforeReload - 1]);
+
+    // A change outside the saved week, such as the calendar view, saves nothing.
+    const savesBeforeViewChange = stateRequests(app, "PUT").length;
+    await page.getByTestId("heatmap-toggle").click();
+    await page.getByRole("button", { name: "Schedule", exact: true }).click();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await app.idle();
+    assert.equal(stateRequests(app, "PUT").length, savesBeforeViewChange);
 
     // Reset weekly data deletes it and reloads the sample week.
     const reloaded = page.waitForEvent("load");

@@ -75,6 +75,16 @@ test("the Course Planner saves its draft, restores it after a reload, and Reset 
     await waitForDraftSave(app, savesBeforeReload, (draft) => hasClub(draft) && withoutDataStructures(draft));
     assert.equal(await dataStructures.isChecked(), false);
     await club.waitFor();
+    // The save that follows the load holds exactly what was saved before it.
+    assert.deepEqual(draftSaves(app)[savesBeforeReload], draftSaves(app)[savesBeforeReload - 1]);
+
+    // Changing the view saves nothing, since the draft did not change.
+    const savesBeforeViewChange = draftSaves(app).length;
+    await planner.getByTestId("course-heatmap-toggle").click();
+    await planner.getByRole("button", { name: "Schedule", exact: true }).click();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await app.idle();
+    assert.equal(draftSaves(app).length, savesBeforeViewChange);
 
     // Reset course draft deletes it and reloads the sample draft.
     const reloaded = page.waitForEvent("load");
