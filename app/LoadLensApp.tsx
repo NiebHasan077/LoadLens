@@ -13,10 +13,7 @@ import {
 } from "@/lib/loadlens/fixtures";
 import { buildPlan } from "@/lib/loadlens/scheduler";
 import {
-  clearPlannerState,
   isWeeklyPlannerSnapshot,
-  loadPlannerState,
-  savePlannerState,
   type PersistenceStatus,
   type WeeklyPlannerSnapshot,
 } from "@/lib/loadlens/persistence";
@@ -80,6 +77,7 @@ import { type AiPlanState, ClaudeScheduleCard } from "./weekly-planner/ClaudeSch
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
 import { WorkRhythmCard, WorkRhythmSelect } from "./weekly-planner/WorkRhythm";
+import { usePlannerPersistence } from "./usePlannerPersistence";
 
 const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
@@ -145,8 +143,6 @@ export function LoadLensApp() {
   const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
   const [editingTarget, setEditingTarget] = useState<CalendarEditTarget | null>(null);
   const [proposalAttempt, setProposalAttempt] = useState(0);
-  const [persistenceReady, setPersistenceReady] = useState(false);
-  const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus>("loading");
   const [aiPlanRequested, setAiPlanRequested] = useState(false);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
   const [coachOpen, setCoachOpen] = useState(false);
@@ -282,52 +278,56 @@ export function LoadLensApp() {
     }
   }
 
-  useEffect(() => {
-    let cancelled = false;
+  function restoreSavedPlanner(saved: WeeklyPlannerSnapshot) {
+    const savedPlanNeedsAChange = saved.plan.feasibility === "infeasible";
+    setSettings(saved.settings);
+    setCoreFixedEvents(saved.coreFixedEvents);
+    setRoutineExceptions(saved.routineExceptions);
+    setTasks(saved.tasks);
+    setDrafts(saved.drafts);
+    setPlan(saved.plan);
+    setAcceptedPlan(saved.acceptedPlan);
+    setPlanSource(savedPlanNeedsAChange ? "deterministic" : saved.planSource);
+    setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
+    setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
+    setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
+    setWorkspaceView(saved.workspaceView ?? "week");
+    const savedClaudePlanIsReady =
+      !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
+    setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
+    setClaudeMessage(
+      savedPlanNeedsAChange
+        ? INFEASIBLE_PLAN_MESSAGE
+        : savedClaudePlanIsReady
+          ? ""
+          : LOCAL_PLAN_MESSAGE,
+    );
+  }
 
-    async function restoreSavedState() {
-      try {
-        const saved = await loadPlannerState<WeeklyPlannerSnapshot>("weekly");
-        if (cancelled) return;
-        if (isWeeklyPlannerSnapshot(saved)) {
-          const savedPlanNeedsAChange = saved.plan.feasibility === "infeasible";
-          setSettings(saved.settings);
-          setCoreFixedEvents(saved.coreFixedEvents);
-          setRoutineExceptions(saved.routineExceptions);
-          setTasks(saved.tasks);
-          setDrafts(saved.drafts);
-          setPlan(saved.plan);
-          setAcceptedPlan(saved.acceptedPlan);
-          setPlanSource(savedPlanNeedsAChange ? "deterministic" : saved.planSource);
-          setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
-          setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
-          setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
-          setWorkspaceView(saved.workspaceView ?? "week");
-          const savedClaudePlanIsReady =
-            !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
-          setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
-          setClaudeMessage(
-            savedPlanNeedsAChange
-              ? INFEASIBLE_PLAN_MESSAGE
-              : savedClaudePlanIsReady
-                ? ""
-                : LOCAL_PLAN_MESSAGE,
-          );
-        }
-        setPersistenceStatus("saved");
-      } catch {
-        if (cancelled) return;
-        setPersistenceStatus("error");
-      } finally {
-        if (!cancelled) setPersistenceReady(true);
-      }
-    }
-
-    restoreSavedState();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const savedSnapshot = useMemo<WeeklyPlannerSnapshot>(() => ({
+    settings,
+    coreFixedEvents,
+    routineExceptions,
+    tasks,
+    drafts,
+    plan,
+    acceptedPlan,
+    planSource,
+    claudeExplanation,
+    claudeQualityScore,
+    claudeGenerationAttempts,
+    workspaceView,
+  }), [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, plan, planSource, routineExceptions, settings, tasks, workspaceView]);
+  const {
+    ready: persistenceReady,
+    reset: resetWeeklyPlanner,
+    status: persistenceStatus,
+  } = usePlannerPersistence({
+    isSnapshot: isWeeklyPlannerSnapshot,
+    restore: restoreSavedPlanner,
+    scope: "weekly",
+    snapshot: savedSnapshot,
+  });
 
   function replan(
     nextTasks = tasks,
@@ -483,31 +483,6 @@ export function LoadLensApp() {
     };
   }, [aiPlanRequested, alternativeReferenceBlocks, fixedEvents, persistenceReady, proposalAttempt, scenario.availability, settings, tasks]);
 
-  useEffect(() => {
-    if (!persistenceReady) return;
-    const snapshot: WeeklyPlannerSnapshot = {
-      settings,
-      coreFixedEvents,
-      routineExceptions,
-      tasks,
-      drafts,
-      plan,
-      acceptedPlan,
-      planSource,
-      claudeExplanation,
-      claudeQualityScore,
-      claudeGenerationAttempts,
-      workspaceView,
-    };
-    const timeout = window.setTimeout(() => {
-      setPersistenceStatus("saving");
-      savePlannerState("weekly", snapshot)
-        .then(() => setPersistenceStatus("saved"))
-        .catch(() => setPersistenceStatus("error"));
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, persistenceReady, plan, planSource, routineExceptions, settings, tasks, workspaceView]);
-
   function confirmDraft(task: FlexibleTask) {
     const nextTasks = [...tasks, task];
     setTasks(nextTasks);
@@ -613,16 +588,6 @@ export function LoadLensApp() {
       setProposalAttempt((current) => current + 1);
     }
     setAiPlanRequested(true);
-  }
-
-  async function resetWeeklyPlanner() {
-    try {
-      setPersistenceStatus("saving");
-      await clearPlannerState("weekly");
-      window.location.reload();
-    } catch {
-      setPersistenceStatus("error");
-    }
   }
 
   const weeklyContextualCard = useMemo(

@@ -998,6 +998,18 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   and the tradeoffs card became `AcceptPlanCard`, `TaskEstimatesCard` and
   `TradeoffsCard` (`ReviewRail.tsx`), each working out what only it shows.
   `app/LoadLensApp.tsx` is down to 903 lines. The page matched.
+- **Pass 5, saving:** loading, saving and resetting the saved week moved to
+  `usePlannerPersistence` (`app/usePlannerPersistence.ts`), written so the
+  Course Planner can use it in T7. The planner builds the saved snapshot
+  with `useMemo` over the same values the save used to watch, so it saves
+  exactly when it did before, and applies a loaded snapshot in
+  `restoreSavedPlanner`. A new browser test,
+  `tests/rendered-ui-saved-planner.test.mts`, checks that a change is
+  saved, comes back after a reload, and is cleared by Reset weekly data.
+  It passed on the code before the move, and it caught four deliberate
+  breaks after it: no restore, no save, a reset that keeps the data, and a
+  snapshot that misses the work rhythm change. `app/LoadLensApp.tsx` is
+  down to 868 lines. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
@@ -1111,6 +1123,17 @@ expect more gates.
 - **Done when:** a student can keep a plan across browsers.
 
 ## Findings not yet scheduled
+
+- **Reset can lose to a pending save.** Both planners save 350 ms after
+  the last change, and once after they load. Reset deletes the saved state
+  and reloads the page, but it does not cancel a save that is still waiting.
+  When Reset is pressed just before that save fires, the save can reach the
+  server after the delete, and the reload brings the old week back. The new
+  saving test showed it in about half of its runs when it pressed Reset
+  300 ms after a load, with the same rate before and after T6 pass 5, so
+  that pass did not cause it. The test now waits for the save first. Fix
+  in `usePlannerPersistence`: once a reset starts, cancel the pending save
+  and send no more. Found in T6.
 
 - **Two Weekly Planner buttons share the name "Ask LoadLens".** The
   planner's own button opens the Coach, and the contextual card's button
