@@ -1069,6 +1069,16 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   `task-templates.ts`, and the course meeting summary to `calendar.ts`.
   `app/CoursePlanner.tsx` is down to 627 lines. The markup matched in all
   ten states.
+- **Pass 3, saving:** the Course Planner's own load and save effects gave
+  way to `usePlannerPersistence`. The saved draft is built with `useMemo`,
+  so the save timer restarts only when the chosen courses or the tasks
+  change, and Reset course draft still clears the Coach's undo first.
+  `app/CoursePlanner.tsx` is down to 596 lines. The markup matched in all
+  ten states and the server page was unchanged. The tests caught three
+  deliberate breaks: a restore that dropped the tasks, a saved draft that
+  went stale when only the tasks changed, and saving under the weekly
+  scope. The pass also spaced out the React import that T6 pass 6 left
+  squeezed in `app/weekly-planner/useWeeklyPlanner.ts`.
 
 ### T8. Split the stylesheet
 

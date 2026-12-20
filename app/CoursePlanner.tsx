@@ -2,13 +2,13 @@
 
 import {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
+import { usePlannerPersistence } from "./usePlannerPersistence";
 import {
   analyzeCoursePlan,
   defaultSelectedCourseIds,
@@ -19,10 +19,7 @@ import {
   type WeekdayIndex,
 } from "@/lib/loadlens/course-planner";
 import {
-  clearPlannerState,
   isCoursePlannerSnapshot,
-  loadPlannerState,
-  savePlannerState,
   type CoursePlannerSnapshot,
   type PersistenceStatus,
 } from "@/lib/loadlens/persistence";
@@ -89,48 +86,26 @@ export function CoursePlanner({
   );
   const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
   const [calendarTarget, setCalendarTarget] = useState<CourseCalendarTarget | null>(null);
-  const [persistenceReady, setPersistenceReady] = useState(false);
-  const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus>("loading");
   const [coachOpen, setCoachOpen] = useState(false);
   const coachOriginRef = useRef<HTMLButtonElement | null>(null);
   const courseCoachButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  function restoreSavedDraft(saved: CoursePlannerSnapshot) {
+    setSelectedIds(saved.selectedIds);
+    setCommitments(saved.commitments);
+  }
 
-    async function restoreSavedState() {
-      try {
-        const saved = await loadPlannerState<CoursePlannerSnapshot>("courses");
-        if (cancelled) return;
-        if (isCoursePlannerSnapshot(saved)) {
-          setSelectedIds(saved.selectedIds);
-          setCommitments(saved.commitments);
-        }
-        setPersistenceStatus("saved");
-      } catch {
-        if (!cancelled) setPersistenceStatus("error");
-      } finally {
-        if (!cancelled) setPersistenceReady(true);
-      }
-    }
+  const savedDraft = useMemo<CoursePlannerSnapshot>(
+    () => ({ selectedIds, commitments }),
+    [commitments, selectedIds],
+  );
+  const { reset: resetSavedDraft, status: persistenceStatus } = usePlannerPersistence({
+    isSnapshot: isCoursePlannerSnapshot,
+    restore: restoreSavedDraft,
+    scope: "courses",
+    snapshot: savedDraft,
+  });
 
-    restoreSavedState();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!persistenceReady) return;
-    const snapshot: CoursePlannerSnapshot = { selectedIds, commitments };
-    const timeout = window.setTimeout(() => {
-      setPersistenceStatus("saving");
-      savePlannerState("courses", snapshot)
-        .then(() => setPersistenceStatus("saved"))
-        .catch(() => setPersistenceStatus("error"));
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [commitments, persistenceReady, selectedIds]);
   const selectedCourses = useMemo(
     () => demoCourseSections.filter((course) => selectedIds.includes(course.id)),
     [selectedIds],
@@ -368,15 +343,9 @@ export function CoursePlanner({
     setCalendarTarget(null);
   }
 
-  async function resetCoursePlanner() {
-    try {
-      clearCourseCoachUndo();
-      setPersistenceStatus("saving");
-      await clearPlannerState("courses");
-      window.location.reload();
-    } catch {
-      setPersistenceStatus("error");
-    }
+  function resetCoursePlanner() {
+    clearCourseCoachUndo();
+    return resetSavedDraft();
   }
 
   const studentTasks = commitments.filter((commitment) => commitment.source === "student");
