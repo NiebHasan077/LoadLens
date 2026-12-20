@@ -185,3 +185,28 @@ test("Cancel and Edit set a Coach proposal aside without changing the week", asy
     restoreEnvironment();
   }
 });
+
+test("Ask LoadLens about this closes an item's editor and opens the Coach on that item", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await page.getByRole("button", { name: /^Groceries, .* task$/ }).first().click();
+    const editor = page.getByRole("dialog").filter({
+      has: page.getByRole("button", { name: "Save task and replan" }),
+    });
+    await editor.getByRole("button", { name: "Ask LoadLens about this" }).click();
+    await editor.waitFor({ state: "detached" });
+    await panel.composer.waitFor();
+    await panel.drawer.getByLabel("Discussing Groceries", { exact: true }).waitFor();
+
+    // The editor that opened the Coach is gone, so closing the Coach puts
+    // focus on the planner's own Coach button.
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await panel.drawer.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.classList.contains("coach-open-button"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

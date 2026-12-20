@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { CoursePlanner } from "./CoursePlanner";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { LoadLensCoach } from "./LoadLensCoach";
@@ -11,33 +11,12 @@ import type {
 } from "@/lib/loadlens/types";
 import {
   createCoachSessions,
-  reconcileCoachSelectedTarget,
-  resolveCoachConversationTarget,
   reduceCoachSession,
-  type CoachSession,
   type CoachSessionAction,
-  type CoachUndoOpportunity,
 } from "@/lib/loadlens/coach-session";
-import type {
-  CoachError,
-  CoachPlanner,
-} from "@/lib/loadlens/coach-contracts";
-import type {
-  CoachChangeProposal,
-  CoachSuccessfulResponse,
-} from "@/lib/loadlens/coach-response";
+import type { CoachPlanner } from "@/lib/loadlens/coach-contracts";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
-import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
-import {
-  applyWeeklyCoachProposal as applyValidatedWeeklyCoachProposal,
-  undoWeeklyCoachProposal,
-} from "@/lib/loadlens/coach-weekly";
-import {
-  contextualPromptSessionActions,
-  selectWeeklyContextualPrompt,
-} from "@/lib/loadlens/contextual-prompts";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
+import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { sourceLabels } from "./weekly-planner/calendar";
 import { WeekGrid } from "./weekly-planner/WeekGrid";
 import { WorkloadHeatmap } from "./weekly-planner/WorkloadHeatmap";
@@ -54,6 +33,7 @@ import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
 import { WorkRhythmCard, WorkRhythmSelect } from "./weekly-planner/WorkRhythm";
 import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
+import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
   loading: "Loading saved data…",
@@ -69,9 +49,6 @@ export function LoadLensApp() {
   const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
   const [editingTarget, setEditingTarget] = useState<CalendarEditTarget | null>(null);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
-  const [coachOpen, setCoachOpen] = useState(false);
-  const coachOriginRef = useRef<HTMLButtonElement | null>(null);
-  const weeklyCoachButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const dispatchCoach = useCallback((
     planner: CoachPlanner,
@@ -81,15 +58,6 @@ export function LoadLensApp() {
       ...current,
       [planner]: reduceCoachSession(current[planner], action),
     }));
-  }, []);
-
-  const closeCoach = useCallback(() => {
-    setCoachOpen(false);
-    window.setTimeout(() => {
-      const origin = coachOriginRef.current;
-      if (origin?.isConnected) origin.focus();
-      else weeklyCoachButtonRef.current?.focus();
-    }, 0);
   }, []);
 
   const {
@@ -124,130 +92,26 @@ export function LoadLensApp() {
     onReplan: () => dispatchCoach("weekly", { type: "set-undo", undo: null }),
   });
 
-  function reconcileWeeklyCoachTarget() {
-    const current = coachSessions.weekly.selectedTarget;
-    const reconciled = reconcileCoachSelectedTarget(
-      current,
-      buildWeeklyCoachContext(currentWeeklyCoachState()).items,
-    );
-    if (
-      reconciled?.id !== current?.id ||
-      reconciled?.kind !== current?.kind ||
-      reconciled?.name !== current?.name
-    ) {
-      dispatchCoach("weekly", { type: "select-target", target: reconciled });
-    }
-    return reconciled;
-  }
+  const {
+    applyCoachProposal,
+    closeCoach,
+    coachOpen,
+    openCoach,
+    openCoachForTarget,
+    openCoachFromContextualPrompt,
+    requestWeeklyCoach,
+    undoCoachChange,
+    weeklyCoachButtonRef,
+  } = useWeeklyCoach({
+    commitWeeklyCoachAction,
+    currentWeeklyCoachState,
+    dispatch: (action) => dispatchCoach("weekly", action),
+    weeklySession: coachSessions.weekly,
+  });
 
-  function openCoach(trigger: HTMLButtonElement) {
-    reconcileWeeklyCoachTarget();
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
-  }
-
-  function openCoachFromContextualPrompt(
-    trigger: HTMLButtonElement,
-    prompt: string,
-  ) {
-    reconcileWeeklyCoachTarget();
-    contextualPromptSessionActions(prompt).forEach((action) =>
-      dispatchCoach("weekly", action),
-    );
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
-  }
-
-  function openCoachForTarget(target: CalendarEditTarget) {
-    const item = target.kind === "event" ? target.event : target.task;
-    dispatchCoach("weekly", {
-      type: "select-target",
-      target: {
-        id: item.id,
-        kind: target.kind === "event" ? "fixed-event" : "flexible-task",
-        name: item.title,
-      },
-    });
-    coachOriginRef.current = weeklyCoachButtonRef.current;
+  function discussCalendarItem(target: CalendarEditTarget) {
     setEditingTarget(null);
-    setCoachOpen(true);
-  }
-
-  async function requestWeeklyCoach(
-    message: string,
-    session: CoachSession,
-  ): Promise<CoachSuccessfulResponse | CoachError> {
-    try {
-      const state = currentWeeklyCoachState();
-      const contextItems = buildWeeklyCoachContext(state).items;
-      const selectedTarget = resolveCoachConversationTarget(
-        session.selectedTarget,
-        message,
-        session.messages,
-        contextItems,
-      );
-      if (
-        selectedTarget?.id !== session.selectedTarget?.id ||
-        selectedTarget?.kind !== session.selectedTarget?.kind ||
-        selectedTarget?.name !== session.selectedTarget?.name
-      ) {
-        dispatchCoach("weekly", { type: "select-target", target: selectedTarget });
-      }
-      const response = await fetchWithTimeout("/api/claude/coach", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          planner: "weekly",
-          message,
-          recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
-          selectedTarget: selectedTarget
-            ? { id: selectedTarget.id, kind: selectedTarget.kind }
-            : null,
-          state,
-        }),
-      }, browserWaitMs("coach"));
-      const result = await response.json() as CoachSuccessfulResponse | CoachError;
-      if (
-        !result ||
-        !["answer", "clarification", "change_proposal", "limitation", "error"].includes(result.type)
-      ) {
-        throw new Error("Invalid Coach response");
-      }
-      return result;
-    } catch {
-      return {
-        type: "error",
-        message: "LoadLens Coach could not reach the AI service. Your calendar is unchanged, and the local scheduler remains available.",
-        retryable: true,
-      };
-    }
-  }
-
-  function applyCoachProposal(
-    proposal: CoachChangeProposal,
-  ): CoachUndoOpportunity {
-    const applied = applyValidatedWeeklyCoachProposal(
-      currentWeeklyCoachState(),
-      proposal,
-    );
-    commitWeeklyCoachAction(applied.nextState, proposal.action as WeeklyCoachAction);
-    return {
-      id: `undo-${proposal.id}`,
-      label: `Undo ${proposal.target.displayName}`,
-      action: applied.undoAction,
-    };
-  }
-
-  function undoCoachChange(undo: CoachUndoOpportunity) {
-    if (!undo.action || undo.action.planner !== "weekly") {
-      throw new Error("No Weekly Planner action is available to undo");
-    }
-    const nextState = undoWeeklyCoachProposal(
-      currentWeeklyCoachState(),
-      undo.action,
-    );
-    commitWeeklyCoachAction(nextState, undo.action);
+    openCoachForTarget(target);
   }
 
   function addPersonalTask(task: FlexibleTask) {
@@ -375,7 +239,7 @@ export function LoadLensApp() {
           key={`${editingTarget.kind}-${editingTarget.kind === "event" ? editingTarget.event.id : editingTarget.task.id}`}
           onClose={() => setEditingTarget(null)}
           onDeleteTask={deleteFlexibleTask}
-          onDiscuss={openCoachForTarget}
+          onDiscuss={discussCalendarItem}
           onSaveEvent={saveCalendarEvent}
           onSaveTask={saveFlexibleTask}
           target={editingTarget}

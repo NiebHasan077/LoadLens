@@ -1022,6 +1022,15 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   caught four deliberate breaks: no `onReplan`, a Save schedule that does
   nothing, a snapshot without the saved plan, and no replacement offer.
   `app/LoadLensApp.tsx` is down to 593 lines. The page matched.
+- **Pass 7, the Coach:** opening and closing the Coach drawer, sending a
+  message about the week, and applying or undoing a confirmed change moved
+  to `useWeeklyCoach` (`app/weekly-planner/useWeeklyCoach.ts`). The
+  sessions of both planners stay in the screen, which passes the weekly
+  one in. A new browser test checks that Ask LoadLens about this closes
+  the item's editor, opens the Coach on that item, and returns focus to
+  the planner's Coach button on close. It caught three deliberate breaks:
+  the editor left open, the wrong item selected, and no focus return.
+  `app/LoadLensApp.tsx` is down to 457 lines. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
