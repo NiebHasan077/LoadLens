@@ -22,7 +22,7 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm typecheck` | `tsc --noEmit`, which must report 0 errors |
 | `pnpm test` | Unit tests, about 3 seconds |
 | `pnpm build` | Production build |
-| `pnpm test:rendered` | Tests against the built worker, so build first |
+| `pnpm test:rendered` | Tests against the built worker, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
 | `pnpm eval:coach` | Coach evaluation in fixture mode, which is free |
 | `pnpm dev` | Local development server |
 

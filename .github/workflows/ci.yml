@@ -53,6 +53,10 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Some rendered tests click through the screens in Chromium.
+      - name: Install the test browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
       # These tests load the built worker, so they run after the build.
       - name: Rendered page tests
         run: pnpm test:rendered

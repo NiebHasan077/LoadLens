@@ -920,10 +920,25 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T5. Tests that exercise the UI
 
-- **Status:** todo. One pass per area.
+- **Status:** in progress, one pass per area. Pass 1 of 3 (task editor) is
+  done.
 - **Done when:** the task editor, the Coach panel and the planning method
   switch each have a rendered test that fails when the behaviour breaks. The
   matching test that only searched source text is deleted.
+- **Pass 1, task editor:** `tests/rendered-ui-task-editor.test.mts` opens the
+  built app in Chromium through `tests/helpers/browser-app.ts`: a local server
+  in front of the built worker with a fresh in-memory D1, where the page may
+  reach nothing else. It shows that a task imported from Canvas offers no
+  Delete, that a task the student entered can be deleted, and that the week
+  is replanned without it. Three deliberate breaks each failed it: Delete
+  offered for imported tasks, a Delete that skips the replan, and a Delete
+  button that does nothing. The second one passed at first, because the grid
+  hides the blocks of a deleted task even in a stale plan, so the test also
+  checks the plan's own "Flexible work placed" total.
+  `tests/weekly-task-editor-ui.test.ts`, which only searched source text, is
+  deleted. Chromium comes from Playwright 1.63.0, a new dev dependency pinned
+  to the browser build of the development container, and CI installs the
+  browser before the rendered tests.
 
 ### T6. Split `app/LoadLensApp.tsx`
 

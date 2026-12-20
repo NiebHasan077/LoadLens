@@ -1,0 +1,186 @@
+// Runs the built worker behind a local HTTP server and opens it in Chromium,
+// so a test can click through the real screens. Run `pnpm build` first.
+//
+// Static files come from dist/client before the worker sees the request, as
+// Cloudflare serves assets first. Everything else goes to the worker with a
+// fresh in-memory D1. The page may reach only this server, and the worker's
+// own outgoing calls still meet the network guard, so a test that lets the
+// page ask for AI stubs the provider with stubFetch.
+
+import { readFile, stat } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname } from "node:path";
+import { chromium, type Browser, type Page } from "playwright";
+import { createFakeD1 } from "./fake-d1.ts";
+
+const CLIENT_ROOT = new URL("../../dist/client/", import.meta.url);
+const WORKER_URL = new URL("../../dist/server/index.js", import.meta.url);
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+
+type Worker = {
+  fetch(request: Request, env: unknown, context: unknown): Promise<Response>;
+};
+
+/** A request the page sent to the worker. Static files are left out. */
+export type SeenRequest = { method: string; path: string; body: string };
+
+export type OpenApp = {
+  page: Page;
+  /** Every request the page sent to the worker so far, oldest first. */
+  requests: SeenRequest[];
+  /** Uncaught errors in the page, and failures of the server itself. */
+  errors: string[];
+  close(): Promise<void>;
+};
+
+async function staticFile(pathname: string) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  const file = new URL(`.${decoded}`, CLIENT_ROOT);
+  if (!file.href.startsWith(CLIENT_ROOT.href) || file.href === CLIENT_ROOT.href) return null;
+  try {
+    if (!(await stat(file)).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return {
+    body: await readFile(file),
+    type: CONTENT_TYPES[extname(file.pathname)] ?? "application/octet-stream",
+  };
+}
+
+async function bodyOf(message: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of message) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+function headersOf(message: IncomingMessage) {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(message.headers)) {
+    if (Array.isArray(value)) for (const item of value) headers.append(name, item);
+    else if (value !== undefined) headers.set(name, value);
+  }
+  // On Cloudflare every request carries its client address.
+  headers.set("cf-connecting-ip", "127.0.0.1");
+  return headers;
+}
+
+async function send(response: Response, out: ServerResponse) {
+  const body = Buffer.from(await response.arrayBuffer());
+  const headers: Record<string, string | string[]> = {};
+  response.headers.forEach((value, name) => {
+    if (name !== "set-cookie" && name !== "content-length") headers[name] = value;
+  });
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) headers["set-cookie"] = cookies;
+  headers["content-length"] = String(body.length);
+  out.writeHead(response.status, headers);
+  out.end(body);
+}
+
+/**
+ * Starts the built app and opens its planner in a new Chromium page, then
+ * waits until the page has hydrated and finished loading saved data.
+ */
+export async function openApp(): Promise<OpenApp> {
+  const { default: worker } = (await import(WORKER_URL.href)) as { default: Worker };
+  const requests: SeenRequest[] = [];
+  const errors: string[] = [];
+  const pending: Promise<unknown>[] = [];
+  const env = {
+    ASSETS: {
+      async fetch(input: Request | string) {
+        const file = await staticFile(new URL(input instanceof Request ? input.url : input).pathname);
+        return file
+          ? new Response(file.body, { headers: { "content-type": file.type } })
+          : new Response("Not found", { status: 404 });
+      },
+    },
+    DB: createFakeD1(),
+  };
+  const context = {
+    waitUntil(promise: Promise<unknown>) {
+      pending.push(promise.catch(() => undefined));
+    },
+    passThroughOnException() {},
+  };
+
+  let origin = "";
+  const server = createServer((message, out) => {
+    void (async () => {
+      const url = new URL(message.url ?? "/", origin);
+      const method = message.method ?? "GET";
+      if (method === "GET" || method === "HEAD") {
+        const file = await staticFile(url.pathname);
+        if (file) {
+          out.writeHead(200, { "content-type": file.type, "content-length": String(file.body.length) });
+          out.end(method === "HEAD" ? undefined : file.body);
+          return;
+        }
+      }
+      const body = await bodyOf(message);
+      requests.push({ method, path: `${url.pathname}${url.search}`, body: body.toString("utf8") });
+      const response = await worker.fetch(
+        new Request(url, {
+          method,
+          headers: headersOf(message),
+          body: method === "GET" || method === "HEAD" ? undefined : body,
+        }),
+        env,
+        context,
+      );
+      await send(response, out);
+    })().catch((error: unknown) => {
+      errors.push(`server: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+      if (!out.headersSent) out.writeHead(500);
+      out.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  let browser: Browser | null = null;
+  const close = async () => {
+    await browser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await Promise.all(pending);
+  };
+  try {
+    browser = await chromium.launch();
+    const browserContext = await browser.newContext({
+      locale: "en-US",
+      timezoneId: "America/Chicago",
+      viewport: { width: 1280, height: 900 },
+    });
+    // The page may load nothing from outside this server.
+    await browserContext.route("**/*", (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+    );
+    const page = await browserContext.newPage();
+    // A screen answers a click in milliseconds, so a test that waits this long
+    // has found a break; it fails now rather than after the 30 s default.
+    page.setDefaultTimeout(10_000);
+    page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
+    await page.goto(origin);
+    await page.getByText("Changes saved").waitFor();
+    return { page, requests, errors, close };
+  } catch (error) {
+    // Without this the server would keep the test process alive.
+    await close();
+    throw error;
+  }
+}
