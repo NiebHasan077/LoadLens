@@ -1059,6 +1059,10 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   opens the Coach on it; and a Coach change applies only on Apply and
   comes back out on Undo. On the code before T7 the tests passed and
   caught eight deliberate breaks, one per behaviour.
+- **Pass 1, week views:** `CourseWeek` and `CourseWorkloadHeatmap` moved to
+  `app/course-planner/`, with the layout constants and time formatting
+  they share in `app/course-planner/calendar.ts`. `app/CoursePlanner.tsx`
+  went from 1,190 to 908 lines. The markup matched in all ten states.
 
 ### T8. Split the stylesheet
 
