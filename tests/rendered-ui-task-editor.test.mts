@@ -141,3 +141,45 @@ test("a task added in the Weekly Planner is planned into the week, saved, and st
     await app.close();
   }
 });
+
+test("a task added after a delete gets an id of its own, so deleting it leaves the other added task", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await page.getByText("Changes saved").waitFor();
+    await app.idle();
+    const editor = page.getByRole("dialog");
+    async function addTask(title: string) {
+      await page.getByTestId("weekly-planner").getByRole("button", { name: "+ Add task" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add task and replan" });
+      await dialog.getByLabel("Task name").fill(title);
+      await dialog.getByLabel("Duration (minutes)").fill("30");
+      await dialog.getByLabel("Can be split?").selectOption("false");
+      await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
+      await dialog.waitFor({ state: "detached" });
+    }
+    async function deleteTask(title: string) {
+      await page.getByRole("button", { name: new RegExp(`^${title}, .* task$`) }).first().click();
+      await editor.getByRole("button", { name: `Delete ${title}` }).click();
+      await editor.waitFor({ state: "detached" });
+    }
+    const first = page.getByRole("button", { name: /^First errand, .* task$/ });
+
+    // Deleting a task between two additions once gave the second task the
+    // first one's id, and deleting the second then took the first with it.
+    await addTask("First errand");
+    await deleteTask("Groceries");
+    await addTask("Second errand");
+    const savesBefore = savedWeeks(app).length;
+    await deleteTask("Second errand");
+    const saved = await waitForSave(app, savesBefore, (week) => !week.tasks.some((task) => task.title === "Second errand"));
+    const ids = saved.tasks.map((task) => task.id);
+    assert.deepEqual(ids, [...new Set(ids)], "every task in the saved week has its own id");
+    assert.ok(saved.tasks.some((task) => task.title === "First errand"), "the first added task is still saved");
+    assert.ok((await first.count()) > 0, "the first added task is still on the grid");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+

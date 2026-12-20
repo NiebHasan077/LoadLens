@@ -12,6 +12,7 @@ import type {
 } from "@/lib/loadlens/types";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
+import { newManualTaskId } from "@/lib/loadlens/task-ids";
 import { toLocalInput, demoLocalIso } from "./date-inputs";
 
 export type EditableTask = {
@@ -53,12 +54,12 @@ function editableFromClaude(draft: ClaudeTaskDraft): EditableTask {
 function TaskComposer({
   context,
   initialEditable,
-  taskNumber,
+  takenTaskIds,
   onAdd,
 }: {
   context: TaskDraftContext;
   initialEditable?: EditableTask;
-  taskNumber: number;
+  takenTaskIds: readonly string[];
   onAdd: (task: FlexibleTask) => void;
 }) {
   const [studentText, setStudentText] = useState(
@@ -131,7 +132,7 @@ function TaskComposer({
     }
 
     onAdd({
-      id: `manual-${taskNumber}`,
+      id: newManualTaskId(takenTaskIds),
       title: editable.title,
       earliestStartAt: editable.earliestStartAt
         ? demoLocalIso(editable.earliestStartAt)
@@ -292,13 +293,13 @@ export function TaskComposerDialog({
   initialEditable,
   onAdd,
   onClose,
-  taskNumber,
+  takenTaskIds,
 }: {
   context: TaskDraftContext;
   initialEditable?: EditableTask;
   onAdd: (task: FlexibleTask) => void;
   onClose: () => void;
-  taskNumber: number;
+  takenTaskIds: readonly string[];
 }) {
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -333,7 +334,7 @@ export function TaskComposerDialog({
           context={context}
           initialEditable={initialEditable}
           onAdd={onAdd}
-          taskNumber={taskNumber}
+          takenTaskIds={takenTaskIds}
         />
       </section>
     </div>

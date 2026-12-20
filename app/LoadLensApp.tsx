@@ -252,7 +252,7 @@ export function LoadLensApp() {
             initialEditable={taskFormSeed ?? undefined}
             onAdd={addPersonalTask}
             onClose={() => setShowTaskForm(false)}
-            taskNumber={tasks.length + 1}
+            takenTaskIds={tasks.map((task) => task.id)}
           />
         )}
 

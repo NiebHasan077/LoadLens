@@ -1198,7 +1198,7 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T12. Give every added task its own id
 
-- **Status:** todo. Taken before T10, because the bug loses a student's task.
+- **Status:** done. Taken before T10, because the bug lost a student's task.
 - **Done when:** a task added in the Weekly Planner never takes the id of a
   task already in the week, and a browser test shows that deleting one added
   task leaves another in place.
@@ -1207,6 +1207,16 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   deletes another, the next task gets the same id as the first one. In the
   built app, adding Task A, deleting Groceries and adding Task B saved two
   tasks named `manual-6`, and deleting Task B then removed Task A as well.
+- **Result:** a new task is named `manual-` and the time it was added, moved
+  on past any id the week already uses (`lib/loadlens/task-ids.ts`), the way
+  the Course Planner names its tasks. The task form gets the week's ids
+  instead of the task count. A new browser test adds a task, deletes
+  Groceries, adds a second task and deletes it, then checks that the first
+  one is still on the grid and saved; it failed on the old code and passes
+  now, and unit tests cover the naming. Counting tasks again, as a deliberate
+  break, failed the browser test. A week saved before the fix, for example
+  in the public demo, may already hold two tasks with one id; nothing
+  repairs it, and deleting one of the pair there still removes both.
 
 ## Phase 5. Product
 
@@ -1290,6 +1300,10 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The browser suite failed once without a trace.** During T12 one run of
+  `pnpm test:rendered` had one failure among its 74 tests, and seven full
+  reruns passed. That run's output was not kept, so the test is unknown. If
+  CI fails the same way, its log names the test. Found in T12.
 - **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
   pixels wide, every captured Course Planner screen is about 875 pixels wide,
   so the whole page scrolls sideways; the Weekly Planner fits. For T11.
