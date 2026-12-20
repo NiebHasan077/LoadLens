@@ -1,28 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { CoursePlanner } from "./CoursePlanner";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { LoadLensCoach } from "./LoadLensCoach";
-import type { ClaudeScheduleNarrative } from "@/lib/loadlens/claude-schedule";
-import {
-  createDemoScenario,
-  deriveDemoFixedEvents,
-  isRoutineEvent,
-  type RoutineExceptions,
-} from "@/lib/loadlens/fixtures";
-import { buildPlan } from "@/lib/loadlens/scheduler";
-import {
-  isWeeklyPlannerSnapshot,
-  type PersistenceStatus,
-  type WeeklyPlannerSnapshot,
-} from "@/lib/loadlens/persistence";
+import { type PersistenceStatus } from "@/lib/loadlens/persistence";
 import type {
   FixedEvent,
   FlexibleTask,
-  Plan,
-  SchedulingInput,
-  WorkRhythm,
 } from "@/lib/loadlens/types";
 import {
   createCoachSessions,
@@ -41,10 +26,7 @@ import type {
   CoachChangeProposal,
   CoachSuccessfulResponse,
 } from "@/lib/loadlens/coach-response";
-import {
-  buildWeeklyCoachContext,
-  type WeeklyCoachState,
-} from "@/lib/loadlens/coach-context";
+import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import {
   applyWeeklyCoachProposal as applyValidatedWeeklyCoachProposal,
@@ -55,12 +37,6 @@ import {
   selectWeeklyContextualPrompt,
 } from "@/lib/loadlens/contextual-prompts";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import {
-  AiPlanRequestError,
-  aiPlanFailureMessage,
-  createAiPlanRequester,
-  type AiPlanResponse,
-} from "@/lib/loadlens/ai-plan-request";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { sourceLabels } from "./weekly-planner/calendar";
 import { WeekGrid } from "./weekly-planner/WeekGrid";
@@ -73,34 +49,11 @@ import {
   TaskComposerDialog,
 } from "./weekly-planner/TaskComposer";
 import { CalendarEditTarget, CalendarItemEditor } from "./weekly-planner/CalendarItemEditor";
-import { type AiPlanState, ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
+import { ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
 import { WorkRhythmCard, WorkRhythmSelect } from "./weekly-planner/WorkRhythm";
-import { usePlannerPersistence } from "./usePlannerPersistence";
-
-const LOCAL_PLAN_MESSAGE =
-  "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
-const INFEASIBLE_PLAN_MESSAGE =
-  "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
-
-const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
-  // The browser waits a little longer than the server's whole time budget
-  // for this route, so it never gives up on a request the server still runs.
-  const response = await fetchWithTimeout("/api/claude/plan-proposal", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  }, browserWaitMs("schedule"));
-  const result = await response.json() as AiPlanResponse & { message?: string; code?: string };
-  if (!response.ok) {
-    throw new AiPlanRequestError(
-      result.message ?? "Claude could not prepare a schedule.",
-      result.code ?? null,
-    );
-  }
-  return result;
-});
+import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
   loading: "Loading saved data…",
@@ -110,40 +63,11 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
 };
 
 export function LoadLensApp() {
-  const scenario = useMemo(() => createDemoScenario(), []);
-  const [settings, setSettings] = useState(scenario.settings);
-  const [coreFixedEvents, setCoreFixedEvents] = useState(scenario.coreFixedEvents);
-  const [routineExceptions, setRoutineExceptions] = useState<RoutineExceptions>({});
-  const fixedEvents = useMemo(
-    () => deriveDemoFixedEvents(coreFixedEvents, routineExceptions),
-    [coreFixedEvents, routineExceptions],
-  );
-  const [tasks, setTasks] = useState(scenario.tasks);
-  const [drafts, setDrafts] = useState(scenario.drafts);
-  const [plan, setPlan] = useState(() =>
-    buildPlan({
-      fixedEvents: scenario.fixedEvents,
-      tasks: scenario.tasks,
-      availability: scenario.availability,
-      settings: scenario.settings,
-    }),
-  );
-  const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
-  const [claudeState, setClaudeState] = useState<AiPlanState>("idle");
-  const [claudeExplanation, setClaudeExplanation] = useState<ClaudeScheduleNarrative | null>(null);
-  const [claudeMessage, setClaudeMessage] = useState(LOCAL_PLAN_MESSAGE);
-  const [claudeQualityScore, setClaudeQualityScore] = useState<number | null>(null);
-  const [claudeGenerationAttempts, setClaudeGenerationAttempts] = useState<number | null>(null);
-  const [alternativeReferenceBlocks, setAlternativeReferenceBlocks] = useState<Plan["blocks"]>([]);
-  const [planSource, setPlanSource] = useState<"deterministic" | "claude">("deterministic");
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskFormSeed, setTaskFormSeed] = useState<EditableTask | null>(null);
   const [taskFormVersion, setTaskFormVersion] = useState(0);
-  const [workspaceView, setWorkspaceView] = useState<"week" | "courses">("week");
   const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
   const [editingTarget, setEditingTarget] = useState<CalendarEditTarget | null>(null);
-  const [proposalAttempt, setProposalAttempt] = useState(0);
-  const [aiPlanRequested, setAiPlanRequested] = useState(false);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
   const [coachOpen, setCoachOpen] = useState(false);
   const coachOriginRef = useRef<HTMLButtonElement | null>(null);
@@ -167,6 +91,38 @@ export function LoadLensApp() {
       else weeklyCoachButtonRef.current?.focus();
     }, 0);
   }, []);
+
+  const {
+    acceptedPlan,
+    acceptPlan,
+    addTask,
+    availability,
+    changeWorkRhythm,
+    claudeExplanation,
+    claudeGenerationAttempts,
+    claudeMessage,
+    claudeQualityScore,
+    claudeState,
+    commitWeeklyCoachAction,
+    confirmDraft,
+    currentWeeklyCoachState,
+    deleteTask,
+    drafts,
+    fixedEvents,
+    persistenceStatus,
+    plan,
+    planSource,
+    requestAiPlan,
+    resetWeeklyPlanner,
+    saveEvent,
+    saveTask,
+    setWorkspaceView,
+    settings,
+    tasks,
+    workspaceView,
+  } = useWeeklyPlanner({
+    onReplan: () => dispatchCoach("weekly", { type: "set-undo", undo: null }),
+  });
 
   function reconcileWeeklyCoachTarget() {
     const current = coachSessions.weekly.selectedTarget;
@@ -215,16 +171,6 @@ export function LoadLensApp() {
     coachOriginRef.current = weeklyCoachButtonRef.current;
     setEditingTarget(null);
     setCoachOpen(true);
-  }
-
-  function currentWeeklyCoachState(): WeeklyCoachState {
-    return {
-      fixedEvents,
-      tasks,
-      availability: scenario.availability,
-      settings,
-      plan,
-    };
   }
 
   async function requestWeeklyCoach(
@@ -278,120 +224,6 @@ export function LoadLensApp() {
     }
   }
 
-  function restoreSavedPlanner(saved: WeeklyPlannerSnapshot) {
-    const savedPlanNeedsAChange = saved.plan.feasibility === "infeasible";
-    setSettings(saved.settings);
-    setCoreFixedEvents(saved.coreFixedEvents);
-    setRoutineExceptions(saved.routineExceptions);
-    setTasks(saved.tasks);
-    setDrafts(saved.drafts);
-    setPlan(saved.plan);
-    setAcceptedPlan(saved.acceptedPlan);
-    setPlanSource(savedPlanNeedsAChange ? "deterministic" : saved.planSource);
-    setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
-    setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
-    setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
-    setWorkspaceView(saved.workspaceView ?? "week");
-    const savedClaudePlanIsReady =
-      !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
-    setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
-    setClaudeMessage(
-      savedPlanNeedsAChange
-        ? INFEASIBLE_PLAN_MESSAGE
-        : savedClaudePlanIsReady
-          ? ""
-          : LOCAL_PLAN_MESSAGE,
-    );
-  }
-
-  const savedSnapshot = useMemo<WeeklyPlannerSnapshot>(() => ({
-    settings,
-    coreFixedEvents,
-    routineExceptions,
-    tasks,
-    drafts,
-    plan,
-    acceptedPlan,
-    planSource,
-    claudeExplanation,
-    claudeQualityScore,
-    claudeGenerationAttempts,
-    workspaceView,
-  }), [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, plan, planSource, routineExceptions, settings, tasks, workspaceView]);
-  const {
-    ready: persistenceReady,
-    reset: resetWeeklyPlanner,
-    status: persistenceStatus,
-  } = usePlannerPersistence({
-    isSnapshot: isWeeklyPlannerSnapshot,
-    restore: restoreSavedPlanner,
-    scope: "weekly",
-    snapshot: savedSnapshot,
-  });
-
-  function replan(
-    nextTasks = tasks,
-    nextEvents = fixedEvents,
-    nextSettings = settings,
-  ) {
-    dispatchCoach("weekly", { type: "set-undo", undo: null });
-    const proposal = buildPlan({
-      fixedEvents: nextEvents,
-      tasks: nextTasks,
-      availability: scenario.availability,
-      settings: nextSettings,
-    });
-    setPlan(proposal);
-    setPlanSource("deterministic");
-    setClaudeState("idle");
-    setClaudeExplanation(null);
-    setClaudeMessage(
-      proposal.feasibility === "infeasible"
-        ? INFEASIBLE_PLAN_MESSAGE
-        : LOCAL_PLAN_MESSAGE,
-    );
-    setClaudeQualityScore(null);
-    setClaudeGenerationAttempts(null);
-    setAlternativeReferenceBlocks([]);
-    setProposalAttempt(0);
-    setAiPlanRequested(false);
-  }
-
-  function commitWeeklyCoachAction(
-    nextState: WeeklyCoachState,
-    action: WeeklyCoachAction,
-  ) {
-    if (action.itemKind === "flexible-task") {
-      setTasks(nextState.tasks);
-      replan(nextState.tasks, fixedEvents);
-      return;
-    }
-
-    let nextEvents: FixedEvent[];
-    if (action.targetId.startsWith("routine-")) {
-      const nextExceptions: RoutineExceptions = {
-        ...routineExceptions,
-        [action.targetId]: action.after,
-      };
-      setRoutineExceptions(nextExceptions);
-      nextEvents = deriveDemoFixedEvents(coreFixedEvents, nextExceptions);
-    } else {
-      const existingIndex = coreFixedEvents.findIndex(
-        (event) => event.id === action.targetId,
-      );
-      const nextCoreEvents = action.after === null
-        ? coreFixedEvents.filter((event) => event.id !== action.targetId)
-        : existingIndex >= 0
-          ? coreFixedEvents.map((event, index) =>
-              index === existingIndex ? action.after as FixedEvent : event,
-            )
-          : [...coreFixedEvents, action.after];
-      setCoreFixedEvents(nextCoreEvents);
-      nextEvents = deriveDemoFixedEvents(nextCoreEvents, routineExceptions);
-    }
-    replan(tasks, nextEvents);
-  }
-
   function applyCoachProposal(
     proposal: CoachChangeProposal,
   ): CoachUndoOpportunity {
@@ -418,83 +250,9 @@ export function LoadLensApp() {
     commitWeeklyCoachAction(nextState, undo.action);
   }
 
-  function changeWorkRhythm(workRhythm: WorkRhythm) {
-    const nextSettings = { ...settings, workRhythm };
-    setSettings(nextSettings);
-    replan(tasks, fixedEvents, nextSettings);
-  }
-
-  useEffect(() => {
-    if (!persistenceReady || !aiPlanRequested) return;
-    let cancelled = false;
-    const input: SchedulingInput = {
-      fixedEvents,
-      tasks,
-      availability: scenario.availability,
-      settings,
-    };
-    const fallback = buildPlan(input);
-    if (fallback.feasibility === "infeasible") {
-      Promise.resolve().then(() => {
-        if (cancelled) return;
-        setPlan(fallback);
-        setPlanSource("deterministic");
-        setClaudeExplanation(null);
-        setClaudeQualityScore(null);
-        setClaudeGenerationAttempts(null);
-        setClaudeState("idle");
-        setClaudeMessage(INFEASIBLE_PLAN_MESSAGE);
-        setAiPlanRequested(false);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    requestAiPlanForWeek(
-      input,
-      fallback.inputFingerprint,
-      proposalAttempt,
-      alternativeReferenceBlocks,
-    )
-      .then((result) => {
-        if (cancelled) return;
-        setPlan(result.plan);
-        setPlanSource("claude");
-        setClaudeExplanation(result.explanation);
-        setClaudeQualityScore(result.quality.score);
-        setClaudeGenerationAttempts(result.generationAttempts);
-        setClaudeState("ready");
-        setAiPlanRequested(false);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setPlan(fallback);
-        setPlanSource("deterministic");
-        setClaudeExplanation(null);
-        setClaudeQualityScore(null);
-        setClaudeGenerationAttempts(null);
-        setClaudeMessage(aiPlanFailureMessage(error));
-        setClaudeState("failed");
-        setAiPlanRequested(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [aiPlanRequested, alternativeReferenceBlocks, fixedEvents, persistenceReady, proposalAttempt, scenario.availability, settings, tasks]);
-
-  function confirmDraft(task: FlexibleTask) {
-    const nextTasks = [...tasks, task];
-    setTasks(nextTasks);
-    setDrafts((current) => current.filter((draft) => draft.id !== task.id));
-    replan(nextTasks, fixedEvents);
-  }
-
   function addPersonalTask(task: FlexibleTask) {
-    const nextTasks = [...tasks, task];
-    setTasks(nextTasks);
+    addTask(task);
     setShowTaskForm(false);
-    replan(nextTasks, fixedEvents);
   }
 
   function openTaskForm(initialEditable?: EditableTask) {
@@ -540,65 +298,32 @@ export function LoadLensApp() {
   }
 
   function saveCalendarEvent(updated: FixedEvent) {
-    let nextEvents: FixedEvent[];
-    if (isRoutineEvent(updated)) {
-      const nextExceptions = { ...routineExceptions, [updated.id]: updated };
-      setRoutineExceptions(nextExceptions);
-      nextEvents = deriveDemoFixedEvents(coreFixedEvents, nextExceptions);
-    } else {
-      const nextCoreEvents = coreFixedEvents.map((event) =>
-        event.id === updated.id ? updated : event,
-      );
-      setCoreFixedEvents(nextCoreEvents);
-      nextEvents = deriveDemoFixedEvents(nextCoreEvents, routineExceptions);
-    }
+    saveEvent(updated);
     setEditingTarget(null);
-    replan(tasks, nextEvents);
   }
 
   function saveFlexibleTask(updated: FlexibleTask) {
-    const nextTasks = tasks.map((task) => task.id === updated.id ? updated : task);
-    setTasks(nextTasks);
+    saveTask(updated);
     setEditingTarget(null);
-    replan(nextTasks, fixedEvents);
   }
 
   function deleteFlexibleTask(id: string) {
-    const task = tasks.find((candidate) => candidate.id === id);
-    if (!task || task.source.kind !== "manual") return;
-
-    const nextTasks = tasks.filter((candidate) => candidate.id !== id);
-    setTasks(nextTasks);
+    if (!deleteTask(id)) return;
     setEditingTarget(null);
     if (coachSessions.weekly.selectedTarget?.id === id) {
       dispatchCoach("weekly", { type: "select-target", target: null });
     }
-    replan(nextTasks, fixedEvents);
-  }
-
-  // The only place an AI plan request starts. When the plan on screen already
-  // came from the AI, the request asks for one that differs from it.
-  // The review of an AI plan stays in state while a different one is prepared,
-  // so a snapshot saved meanwhile still describes the plan it holds.
-  function requestAiPlan() {
-    setClaudeState("loading");
-    setClaudeMessage("");
-    if (planSource === "claude") {
-      setAlternativeReferenceBlocks(plan.blocks);
-      setProposalAttempt((current) => current + 1);
-    }
-    setAiPlanRequested(true);
   }
 
   const weeklyContextualCard = useMemo(
     () => selectWeeklyContextualPrompt(buildWeeklyCoachContext({
       fixedEvents,
       tasks,
-      availability: scenario.availability,
+      availability,
       settings,
       plan,
     })),
-    [fixedEvents, plan, scenario.availability, settings, tasks],
+    [availability, fixedEvents, plan, settings, tasks],
   );
 
   return (
@@ -840,7 +565,7 @@ export function LoadLensApp() {
             />
             <AcceptPlanCard
               acceptedPlan={acceptedPlan}
-              onAccept={() => setAcceptedPlan({ ...plan, status: "accepted" })}
+              onAccept={acceptPlan}
               plan={plan}
             />
             <WorkRhythmCard plan={plan} workRhythm={settings.workRhythm} />

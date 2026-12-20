@@ -11,7 +11,7 @@ function stateRequests(app: OpenApp, method: string) {
   return app.requests.filter((request) => request.method === method && request.path === STATE);
 }
 
-type SavedWeek = { settings: { workRhythm: string } };
+type SavedWeek = { settings: { workRhythm: string }; acceptedPlan: { id: string } | null };
 
 async function waitForSave(app: OpenApp, after: number, matches: (state: SavedWeek) => boolean) {
   // The planner saves 350 ms after the last change, and once after it loads,
@@ -64,6 +64,36 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
     assert.equal(stateRequests(app, "DELETE").length, 1);
     assert.equal(await rhythm.inputValue(), "flexible");
     assert.equal(await card.textContent(), "Flexible · no strong preference");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Save schedule keeps the plan as the student's choice after a reload, and a replan offers a replacement", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const choice = page.locator(".accept-card");
+    await app.idle();
+    assert.equal(await choice.locator("h2").textContent(), "Save this schedule?");
+
+    await choice.getByRole("button", { name: "Save schedule" }).click();
+    assert.equal(await choice.locator("h2").textContent(), "Current schedule saved");
+    const saved = choice.getByRole("button", { name: "✓ Saved" });
+    assert.ok(await saved.isDisabled());
+    await waitForSave(app, 0, (state) => state.acceptedPlan !== null);
+
+    const savesBeforeReload = stateRequests(app, "PUT").length;
+    await page.reload();
+    await page.getByText("Changes saved").waitFor();
+    await waitForSave(app, savesBeforeReload, (state) => state.acceptedPlan !== null);
+    assert.equal(await choice.locator("h2").textContent(), "Current schedule saved");
+
+    // A new plan does not replace the saved one until the student says so.
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    assert.equal(await choice.locator("h2").textContent(), "Save this replacement?");
+    await choice.getByRole("button", { name: "Save replacement" }).waitFor();
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

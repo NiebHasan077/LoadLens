@@ -136,6 +136,16 @@ test("a Coach proposal opens in view and its Apply, Edit and Cancel stay usable 
     await panel.actions.waitFor({ state: "detached" });
     await blocksOf(page, "Weekly groceries").first().waitFor({ state: "attached" });
     assert.equal(await blocksOf(page, "Groceries").count(), 0);
+
+    // The change can be undone until the week is planned again for any
+    // other reason; after that, an undo would restore a stale week.
+    const undo = panel.drawer.getByRole("button", { name: "↶ Undo last change" });
+    await undo.waitFor();
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await panel.drawer.waitFor({ state: "detached" });
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await panel.open();
+    assert.equal(await undo.count(), 0);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

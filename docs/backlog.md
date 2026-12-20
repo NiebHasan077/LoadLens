@@ -1010,6 +1010,18 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   breaks after it: no restore, no save, a reset that keeps the data, and a
   snapshot that misses the work rhythm change. `app/LoadLensApp.tsx` is
   down to 868 lines. The page matched.
+- **Pass 6, the week's state:** the week's commitments, tasks, plan, AI plan
+  request and saving moved to `useWeeklyPlanner`
+  (`app/weekly-planner/useWeeklyPlanner.ts`), which uses
+  `usePlannerPersistence`. Every change still replans with the local
+  scheduler; the hook calls `onReplan` first, which the screen uses to drop
+  the Coach's undo. The screen keeps what only it shows: the open dialogs,
+  the calendar view and the Coach. Two browser checks were added: Save
+  schedule keeps the plan after a reload and a replan offers a
+  replacement, and a replan removes the Coach's undo. With them, the tests
+  caught four deliberate breaks: no `onReplan`, a Save schedule that does
+  nothing, a snapshot without the saved plan, and no replacement offer.
+  `app/LoadLensApp.tsx` is down to 593 lines. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
