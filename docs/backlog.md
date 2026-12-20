@@ -894,7 +894,17 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T4. Scheduler property tests
 
-- **Status:** todo
+- **Status:** done.
+- **Result:** `tests/scheduler-properties.test.ts` builds 100 seeded weeks
+  with random classes, availability, tasks, windows, splitting rules, reserves
+  and rhythms, and checks every plan: no block overlaps another block or a
+  fixed event, every block sits inside its task's window and the available
+  time, each task's placed and unplaced minutes add up to its estimate, a task
+  that may not be split gets at most one block, and the scheduled-minutes
+  metric matches the blocks. A failure names its seed. It adds about two
+  seconds. No dependency: the generator is ten lines. Checks: all six pass;
+  three deliberate breaks of the scheduler were caught (ignoring fixed events,
+  inventing minutes, stretching a deadline).
 - **Done when:** generated inputs never produce overlapping blocks, a block
   outside its window, or lost or invented minutes.
 
