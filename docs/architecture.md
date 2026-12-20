@@ -199,6 +199,12 @@ the migrations in `drizzle/`, which `pnpm db:generate` writes from
 fails with the usual plain error and the server log names the table and the
 command that applies the migrations (`db/storage-error.ts`).
 
+The app reaches D1 one way: prepared statements written in SQL, in
+`db/planner-state.ts` and `lib/server/ai-limits.ts`. Drizzle is only the tool
+that writes the migrations from `db/schema.ts`; no runtime code uses its
+client (T3). The limit counts depend on single conditional upserts with
+`RETURNING`, which read most plainly as SQL, and the Worker stays smaller.
+
 ## Security boundaries
 
 - Never prefix a provider key with a browser-exposed environment convention.

@@ -880,7 +880,15 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T3. One way to reach the database
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done; its second review is batched with S4's.
+- **Choice:** prepared statements written in SQL everywhere, and the unused
+  Drizzle client (`db/index.ts`, imported by nothing) is deleted. Reasons: the
+  two modules that use D1 already work this way; the limit counts rely on
+  single conditional upserts with `RETURNING`, which read most plainly as SQL;
+  and the Worker carries less code under the 10 ms CPU limit. Drizzle stays as
+  the tool that writes migrations from `db/schema.ts`, which is why
+  `drizzle-orm` stays a dependency. A test fails if runtime code imports
+  Drizzle again. Checks: the test failed first; all six pass.
 - **Done when:** the routes either use Drizzle everywhere or the unused Drizzle
   runtime code is removed. The choice and its reason are recorded.
 
