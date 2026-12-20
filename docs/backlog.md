@@ -966,7 +966,9 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T6. Split `app/LoadLensApp.tsx`
 
-- **Status:** in progress. Several passes, one extraction each.
+- **Status:** done, in eight passes. The second review of the saving and
+  state hooks (passes 5 to 7) is batched with T7, which moves the Course
+  Planner onto the same saving hook.
 - **Done when:** state lives in a hook or reducer, persistence in its own hook,
   and the week grid, task editor, plan summary and rhythm settings are separate
   components. No file is over about 400 lines. Behaviour is unchanged.
@@ -1031,11 +1033,20 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   the planner's Coach button on close. It caught three deliberate breaks:
   the editor left open, the wrong item selected, and no focus return.
   `app/LoadLensApp.tsx` is down to 457 lines. The page matched.
+- **Pass 8, top bar and calendar card:** the top bar became `AppHeader`
+  (`app/AppHeader.tsx`) and the calendar card with its toolbar became
+  `CalendarCard` (`app/weekly-planner/CalendarCard.tsx`). The calendar
+  view stays in the screen's state, so it still survives a trip to the
+  Course Planner and back. `app/LoadLensApp.tsx` is down to 323 lines, and
+  no file from the split is over 375. The page matched.
+- **Left for later:** `app/LoadLensCoach.tsx` (531 lines) was never part
+  of `app/LoadLensApp.tsx`, so T6 does not cover it; see the finding.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
 - **Status:** todo
-- **Done when:** it follows the same pattern as T6.
+- **Done when:** it follows the same pattern as T6, and its saving uses
+  `usePlannerPersistence` from T6 pass 5.
 
 ### T8. Split the stylesheet
 
@@ -1144,6 +1155,11 @@ expect more gates.
 - **Done when:** a student can keep a plan across browsers.
 
 ## Findings not yet scheduled
+
+- **`app/LoadLensCoach.tsx` is 531 lines.** The Coach drawer is over the
+  400-line size that T6 and T7 hold the planners to. Its transcript, its
+  proposal card and its composer could be components of their own, in the
+  same way, with the browser tests from T5 as the check. Found in T6.
 
 - **Reset can lose to a pending save.** Both planners save 350 ms after
   the last change, and once after they load. Reset deletes the saved state

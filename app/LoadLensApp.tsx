@@ -4,7 +4,6 @@ import { useCallback, useMemo, useState } from "react";
 import { CoursePlanner } from "./CoursePlanner";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { LoadLensCoach } from "./LoadLensCoach";
-import { type PersistenceStatus } from "@/lib/loadlens/persistence";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -18,9 +17,6 @@ import type { CoachPlanner } from "@/lib/loadlens/coach-contracts";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { sourceLabels } from "./weekly-planner/calendar";
-import { WeekGrid } from "./weekly-planner/WeekGrid";
-import { WorkloadHeatmap } from "./weekly-planner/WorkloadHeatmap";
-import { ScheduleList } from "./weekly-planner/ScheduleList";
 import { toLocalInput, demoLocalIso } from "./weekly-planner/date-inputs";
 import {
   EditableTask,
@@ -31,22 +27,17 @@ import { CalendarEditTarget, CalendarItemEditor } from "./weekly-planner/Calenda
 import { ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
-import { WorkRhythmCard, WorkRhythmSelect } from "./weekly-planner/WorkRhythm";
+import { WorkRhythmCard } from "./weekly-planner/WorkRhythm";
 import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
-
-const persistenceLabels: Record<PersistenceStatus, string> = {
-  loading: "Loading saved data…",
-  saving: "Saving…",
-  saved: "Changes saved",
-  error: "Storage unavailable",
-};
+import { type CalendarView, CalendarCard } from "./weekly-planner/CalendarCard";
+import { AppHeader } from "./AppHeader";
 
 export function LoadLensApp() {
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskFormSeed, setTaskFormSeed] = useState<EditableTask | null>(null);
   const [taskFormVersion, setTaskFormVersion] = useState(0);
-  const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
+  const [calendarView, setCalendarView] = useState<CalendarView>("schedule");
   const [editingTarget, setEditingTarget] = useState<CalendarEditTarget | null>(null);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
 
@@ -192,47 +183,12 @@ export function LoadLensApp() {
 
   return (
     <main>
-      <header className="topbar">
-        <a className="brand" href="#top" aria-label="LoadLens home">
-          <span className="brand-mark" aria-hidden="true">
-            <span className="brand-lens">
-              <i /><i /><i /><i />
-            </span>
-          </span>
-          <span className="brand-wordmark"><span>Load</span><strong>Lens</strong></span>
-        </a>
-        <nav className="workspace-switcher" aria-label="Planner views">
-          <button
-            aria-pressed={workspaceView === "week"}
-            className={workspaceView === "week" ? "active" : ""}
-            onClick={() => setWorkspaceView("week")}
-            type="button"
-          >
-            Weekly planner
-          </button>
-          <button
-            aria-pressed={workspaceView === "courses"}
-            className={workspaceView === "courses" ? "active" : ""}
-            onClick={() => setWorkspaceView("courses")}
-            type="button"
-          >
-            Course planner
-          </button>
-        </nav>
-        <div className="topbar-actions">
-          {workspaceView === "week" && (
-            <>
-              <span className={`storage-status ${persistenceStatus}`} role="status">
-                <i /> {persistenceLabels[persistenceStatus]}
-              </span>
-              <button className="reset-data-button" onClick={resetWeeklyPlanner} type="button">
-                Reset weekly data
-              </button>
-            </>
-          )}
-          <span className="demo-badge"><i /> Sample data</span>
-        </div>
-      </header>
+      <AppHeader
+        onResetWeek={resetWeeklyPlanner}
+        onWorkspaceViewChange={setWorkspaceView}
+        persistenceStatus={persistenceStatus}
+        workspaceView={workspaceView}
+      />
 
       {editingTarget && (
         <CalendarItemEditor
@@ -301,115 +257,25 @@ export function LoadLensApp() {
         )}
 
         <div className="workspace-grid">
-          <section className="calendar-card">
-            <div className="section-heading">
-              <div>
-                <span className="section-kicker">
-                    {calendarView === "heatmap"
-                      ? "30-minute effort signal"
-                      : planSource === "claude"
-                      ? "AI-generated · constraints validated"
-                      : "Local scheduler · constraints validated"}
-                </span>
-                <h2>{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
-                {calendarView === "heatmap" ? (
-                  <p className="section-description">
-                    Weekdays remain in columns and time runs vertically. Darker half-hour cells indicate greater workload intensity.
-                  </p>
-                ) : (
-                  <p className="section-description">
-                    Click an open half-hour space to add a flexible task. LoadLens replans after you confirm it.
-                  </p>
-                )}
-              </div>
-              <div className="calendar-controls">
-                <div className="calendar-toolbar">
-                  <div className="calendar-action-row">
-                    <WorkRhythmSelect onChange={changeWorkRhythm} value={settings.workRhythm} />
-                    <button
-                      aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
-                      className="ghost-button"
-                      disabled={claudeState === "loading"}
-                      onClick={requestAiPlan}
-                      type="button"
-                    >
-                      {claudeState === "loading"
-                        ? "Planning…"
-                        : planSource === "claude"
-                          ? "↻ Try another AI plan"
-                          : "✦ Plan with AI"}
-                    </button>
-                    <button
-                      className="coach-open-button"
-                      onClick={(event) => openCoach(event.currentTarget)}
-                      ref={weeklyCoachButtonRef}
-                      type="button"
-                    >
-                      <span aria-hidden="true">✦</span> Ask LoadLens
-                    </button>
-                    <button className="primary-button" onClick={() => openTaskForm()} type="button">
-                      + Add task
-                    </button>
-                  </div>
-                  <div className="view-toggle" aria-label="Calendar display">
-                    <button
-                      aria-pressed={calendarView === "schedule"}
-                      className={calendarView === "schedule" ? "active" : ""}
-                      onClick={() => setCalendarView("schedule")}
-                      type="button"
-                    >
-                      Schedule
-                    </button>
-                    <button
-                      aria-pressed={calendarView === "heatmap"}
-                      className={calendarView === "heatmap" ? "active" : ""}
-                      data-testid="heatmap-toggle"
-                      onClick={() => setCalendarView("heatmap")}
-                      type="button"
-                    >
-                      Workload heatmap
-                    </button>
-                  </div>
-                </div>
-                {calendarView === "schedule" ? (
-                  <div className="legend" aria-label="Calendar legend">
-                    <span><i className="legend-fixed" /> Fixed</span>
-                    <span><i className="legend-must" /> Must</span>
-                    <span><i className="legend-should" /> Should</span>
-                    <span><i className="legend-could" /> Could</span>
-                  </div>
-                ) : (
-                  <div className="heat-scale" role="img" aria-label="Continuous workload intensity scale from 0 rest to 255 peak effort">
-                    <div className="heat-scale-bar" aria-hidden="true" />
-                    <div className="heat-scale-labels">
-                      <span><b>0</b> Rest</span>
-                      <span><b>128</b> Focus</span>
-                      <span><b>255</b> Peak</span>
-                    </div>
-                    <small>Duration × effort</small>
-                  </div>
-                )}
-              </div>
-            </div>
-            {calendarView === "heatmap" ? (
-              <WorkloadHeatmap
-                events={fixedEvents}
-                plan={plan}
-                tasks={tasks}
-              />
-            ) : (
-              <WeekGrid
-                canCreateAt={canCreateTaskAt}
-                events={fixedEvents}
-                onCreateAt={startTaskAtCalendarSlot}
-                onEditEvent={(event) => setEditingTarget({ kind: "event", event })}
-                onEditTask={(task) => setEditingTarget({ kind: "task", task })}
-                plan={plan}
-                tasks={tasks}
-              />
-            )}
-            <ScheduleList events={fixedEvents} tasks={tasks} plan={plan} />
-          </section>
+          <CalendarCard
+            aiPlanState={claudeState}
+            calendarView={calendarView}
+            canCreateAt={canCreateTaskAt}
+            coachButtonRef={weeklyCoachButtonRef}
+            events={fixedEvents}
+            onAddTask={() => openTaskForm()}
+            onAskCoach={openCoach}
+            onCalendarViewChange={setCalendarView}
+            onCreateAt={startTaskAtCalendarSlot}
+            onEditEvent={(event) => setEditingTarget({ kind: "event", event })}
+            onEditTask={(task) => setEditingTarget({ kind: "task", task })}
+            onPlanWithAi={requestAiPlan}
+            onWorkRhythmChange={changeWorkRhythm}
+            plan={plan}
+            planSource={planSource}
+            tasks={tasks}
+            workRhythm={settings.workRhythm}
+          />
 
           <section className="planning-rail" aria-labelledby="plan-review-title">
             <div className="plan-review-heading">
