@@ -1191,10 +1191,22 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T11. Accessibility and small-screen audit
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** keyboard use in the week grid, colour contrast, screen reader
   labels and phone layout have been checked in a browser, and each problem is a
   new backlog item.
+- **Result:** scripted checks in Chromium at 1280 and 390 pixels wide, of both
+  planners, their dialogs and the Coach drawer; no screen reader session.
+  Enter opens an item's editor from the grid and Escape closes every dialog.
+  Every button, link and field checked has a name; the one clash is the known
+  pair of "Ask LoadLens" buttons. Contrast was measured for 571 of the Weekly
+  Planner's 643 pieces of text, all but those over patterned backgrounds, and
+  202 of the Course Planner's 239. Four problems are new findings under
+  "Findings not yet scheduled", marked "Found in T11": dialogs that leave
+  keyboard focus behind them, grids that take hundreds of Tab presses, hour
+  labels below the contrast minimum, and very small text on phones. The
+  sideways scrolling of the Course Planner on phones, found in T8, now names
+  its cause.
 
 ### T12. Give every added task its own id
 
@@ -1300,14 +1312,42 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **Planner dialogs leave keyboard focus behind them.** None of the editor
+  dialogs keeps Tab inside it while open, and the task editor, the event
+  editor, the add-task dialog, the empty-slot dialog and the course details
+  dialog do not move focus into themselves, so a keyboard or screen reader
+  user stays on the page behind the dialog. The course add and slot dialogs do
+  move focus in. The Coach drawer does both, so its handling can be reused:
+  focus into the dialog on open, Tab kept inside, focus back to the opener on
+  close. Found in T11.
+- **The week grids take hundreds of Tab presses.** Every empty half hour is a
+  button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
+  its first task block is the 44th stop; the Course Planner has 221, 180 of
+  them slots. One tab stop per grid, with arrow keys moving between days and
+  hours, or a link that skips the grid, would fix it. The slots are also 23
+  pixels tall on a phone, one under the 24-pixel minimum target size of
+  WCAG 2.2. Found in T11.
+- **The hour labels are below the contrast minimum.** `.time-label` is
+  rgb(138, 145, 139) on white, 3.2:1 at 9 pixels, in both planners; WCAG AA
+  asks for 4.5:1. The muted text colour, `#626d66`, gives about 5.4:1. Found
+  in T11.
+- **Much of the text is very small on a phone.** At 390 pixels, 581 pieces of
+  text in the Weekly Planner are under 12 pixels: block details at 8, hour
+  labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
+  this is a readability call for the owner. Found in T11.
 - **The browser suite failed once without a trace.** During T12 one run of
   `pnpm test:rendered` had one failure among its 74 tests, and seven full
   reruns passed. That run's output was not kept, so the test is unknown. If
   CI fails the same way, its log names the test. Found in T12.
 - **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
   pixels wide, every captured Course Planner screen is about 875 pixels wide,
-  so the whole page scrolls sideways; the Weekly Planner fits. For T11.
-  Found in T8.
+  so the whole page scrolls sideways; the Weekly Planner fits. T11 found the
+  cause: `.course-plan-main` sizes its one column to the schedule card's
+  content, and the card's row of controls (Ask LoadLens, + Add weekly task,
+  the view toggle and the legend) does not wrap, so the column is 853 pixels
+  wide in a 390-pixel window. Letting that row wrap and giving the column
+  `minmax(0, 1fr)` should keep the grid scrolling inside its own box, as in
+  the Weekly Planner. Found in T8.
 - **Three rule sets in the stylesheet style nothing.** `.weekly-task-form`,
   `.weekly-task-form-heading` and `.weekly-task-submit` match no component;
   they are left from an older task form. T8 moved them unchanged into
