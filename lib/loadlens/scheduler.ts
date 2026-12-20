@@ -12,10 +12,15 @@ import type {
   UnscheduledWork,
   WorkRhythm,
 } from "./types.ts";
-
-const SLOT_MINUTES = 15;
-const SLOT_MS = SLOT_MINUTES * 60 * 1000;
-const MAX_SPLIT_BLOCK_MINUTES = 120;
+import {
+  localDayKey,
+  MAX_SPLIT_BLOCK_MINUTES,
+  overlaps,
+  roundUpToSlot,
+  SLOT_MINUTES,
+  SLOT_MS,
+  stableHash,
+} from "./scheduling-helpers.ts";
 
 type WorkingSlot = {
   start: number;
@@ -51,31 +56,6 @@ function toMs(value: string) {
 
 function toIso(value: number) {
   return new Date(value).toISOString();
-}
-
-function roundUpToSlot(value: number) {
-  return Math.ceil(value / SLOT_MS) * SLOT_MS;
-}
-
-function overlaps(
-  startA: number,
-  endA: number,
-  startB: number,
-  endB: number,
-) {
-  return startA < endB && startB < endA;
-}
-
-function dayKey(value: number, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(value));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? "";
-  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function localMinuteOfDay(value: number, timezone: string) {
@@ -118,7 +98,7 @@ export function calculateLoadBalance(
 ) {
   const dailyMinutes = new Map(eligibleDates.map((date) => [date, 0]));
   blocks.forEach((block) => {
-    const date = dayKey(toMs(block.startAt), timezone);
+    const date = localDayKey(toMs(block.startAt), timezone);
     const minutes = (toMs(block.endAt) - toMs(block.startAt)) / 60_000;
     dailyMinutes.set(date, (dailyMinutes.get(date) ?? 0) + minutes);
   });
@@ -136,15 +116,6 @@ export function calculateLoadBalance(
       : 0,
     activeFlexibleDays: values.filter((minutes) => minutes > 0).length,
   };
-}
-
-function stableHash(value: string) {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
 }
 
 function validateInput(input: SchedulingInput) {
@@ -214,7 +185,7 @@ function buildSlots(
       slotsByStart.set(cursor, {
         start: cursor,
         end: cursor + SLOT_MS,
-        dayKey: dayKey(cursor, input.settings.timezone),
+        dayKey: localDayKey(cursor, input.settings.timezone),
         preferred: false,
         occupied: false,
       });

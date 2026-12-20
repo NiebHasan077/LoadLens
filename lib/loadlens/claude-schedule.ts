@@ -11,10 +11,16 @@ import type {
   ScheduledTaskBlock,
   SchedulingInput,
 } from "./types.ts";
+import {
+  localDayKey,
+  MAX_SPLIT_BLOCK_MINUTES,
+  overlaps,
+  roundUpToSlot,
+  SLOT_MINUTES,
+  SLOT_MS,
+  stableHash,
+} from "./scheduling-helpers.ts";
 
-const SLOT_MINUTES = 15;
-const SLOT_MS = SLOT_MINUTES * 60 * 1000;
-const MAX_SPLIT_BLOCK_MINUTES = 120;
 
 export type ClaudeFreeWindow = {
   id: string;
@@ -238,31 +244,6 @@ export function parseClaudeScheduleOutput(
   };
 }
 
-function overlaps(startA: number, endA: number, startB: number, endB: number) {
-  return startA < endB && startB < endA;
-}
-
-function localDayKey(value: number, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(value));
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
-}
-
-function candidateHash(value: string) {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-}
-
 type FreeSlot = {
   start: number;
   end: number;
@@ -280,7 +261,7 @@ function buildFreeSlots(input: SchedulingInput) {
   allowed.forEach((window) => {
     const windowStart = Date.parse(window.startAt);
     const windowEnd = Date.parse(window.endAt);
-    const start = Math.ceil(Math.max(windowStart, horizonStart) / SLOT_MS) * SLOT_MS;
+    const start = roundUpToSlot(Math.max(windowStart, horizonStart));
     const endAt = Math.min(windowEnd, horizonEnd);
     for (let cursor = start; cursor + SLOT_MS <= endAt; cursor += SLOT_MS) {
       const end = cursor + SLOT_MS;
@@ -748,7 +729,7 @@ function validateAgainstBaseline(
   else if (issues.some((issue) => issue.severity === "warning")) feasibility = "at-risk";
 
   const plan: Plan = {
-    id: `claude-proposal-${baseline.inputFingerprint}-${candidateHash(JSON.stringify(blocks))}`,
+    id: `claude-proposal-${baseline.inputFingerprint}-${stableHash(JSON.stringify(blocks))}`,
     status: "proposed",
     generatedAt: input.settings.horizonStartAt,
     inputFingerprint: baseline.inputFingerprint,

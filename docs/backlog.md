@@ -865,7 +865,15 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T2. Shared scheduling helpers
 
-- **Status:** todo
+- **Status:** done.
+- **Result:** `lib/loadlens/scheduling-helpers.ts` holds the slot size, the
+  longest split block, rounding up to a slot, the overlap rule, the local day
+  key and the hash. The scheduler and the AI planning context import them, and
+  so does the Coach context, which had a third identical copy of the hash. A
+  test pins the hash's output, because plan and Coach fingerprints depend on
+  it, and a source check fails if a copy comes back. The shared slot-building
+  rule itself is S7. Checks: tests failed first; all six pass; two deliberate
+  breaks caught.
 - **Done when:** slot size, local day key, hashing and overlap logic exist once
   and are imported by both `lib/loadlens/scheduler.ts` and
   `lib/loadlens/claude-schedule.ts`.
