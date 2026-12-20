@@ -1,9 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openApp } from "./helpers/browser-app.ts";
+import { openApp, type OpenApp } from "./helpers/browser-app.ts";
 
 // These tests click through the Weekly Planner of the built app in Chromium,
 // so run `pnpm build` first. No AI is involved.
+
+const STATE = "/api/planner-state?scope=weekly";
+
+type SavedWeek = {
+  tasks: { id: string; title: string; estimatedMinutes: number; priority: string; splitting: { allowed: boolean } }[];
+  plan: { blocks: { taskId: string; startAt: string; endAt: string }[] };
+};
+
+/** The saved weeks the planner sent, oldest first. */
+function savedWeeks(app: OpenApp) {
+  return app.requests
+    .filter((request) => request.method === "PUT" && request.path === STATE)
+    .map((request) => (JSON.parse(request.body) as { state: SavedWeek }).state);
+}
+
+/** Waits for a save after the first `after` ones that `matches`, and returns it. */
+async function waitForSave(app: OpenApp, after: number, matches: (week: SavedWeek) => boolean) {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const week = savedWeeks(app).slice(after).find(matches);
+    if (week) {
+      await app.idle();
+      return week;
+    }
+    if (Date.now() > deadline) throw new Error("the planner never saved the change");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
 
 test("the task editor deletes only tasks the student entered, and the week is replanned without them", async () => {
   const app = await openApp();
@@ -44,6 +72,70 @@ test("the task editor deletes only tasks the student entered, and the week is re
     assert.ok((await algorithms.count()) > 0);
     const placedAfter = await placed.textContent();
     assert.notEqual(placedAfter, placedBefore, `flexible work placed stayed at ${placedBefore}`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a task added in the Weekly Planner is planned into the week, saved, and still there after a reload", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await page.getByText("Changes saved").waitFor();
+    await app.idle();
+    const blocks = page.getByRole("button", { name: /^Write lab report, .* task$/ });
+    assert.equal(await blocks.count(), 0);
+    const placed = page
+      .getByRole("region", { name: "Planning metrics" })
+      .locator("article", { hasText: "Flexible work placed" })
+      .locator("strong");
+    const placedBefore = await placed.textContent();
+    const savesBefore = savedWeeks(app).length;
+
+    await page.getByTestId("weekly-planner").getByRole("button", { name: "+ Add task" }).click();
+    const dialog = page.getByRole("dialog", { name: "Add task and replan" });
+    await dialog.getByLabel("Task name").fill("Write lab report");
+    await dialog.getByLabel("Duration (minutes)").fill("90");
+    await dialog.getByLabel("Priority").selectOption("must");
+
+    // A rule the browser cannot check itself stops the form and adds
+    // nothing: a minimum block longer than the task.
+    await dialog.getByLabel("Can be split?").selectOption("true");
+    await dialog.getByLabel("Minimum block (minutes)").fill("120");
+    await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
+    assert.equal(
+      await dialog.getByRole("alert").textContent(),
+      "Minimum block must be a 15-minute multiple no longer than the task.",
+    );
+    assert.equal(await blocks.count(), 0);
+
+    // Confirmed, the task is planned into the week in one 90-minute block,
+    // as it may not be split, and the dialog closes.
+    await dialog.getByLabel("Can be split?").selectOption("false");
+    await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await blocks.first().waitFor();
+    assert.equal(await blocks.count(), 1);
+    assert.match((await blocks.first().getAttribute("aria-label")) ?? "", /, must task$/);
+    assert.notEqual(await placed.textContent(), placedBefore, `flexible work placed stayed at ${placedBefore}`);
+
+    // The saved week holds the task as entered and its one block.
+    const saved = await waitForSave(app, savesBefore, (week) => week.tasks.some((task) => task.title === "Write lab report"));
+    const task = saved.tasks.find((entry) => entry.title === "Write lab report");
+    assert.ok(task);
+    assert.equal(task.estimatedMinutes, 90);
+    assert.equal(task.priority, "must");
+    assert.deepEqual(task.splitting, { allowed: false });
+    const taskBlocks = saved.plan.blocks.filter((block) => block.taskId === task.id);
+    assert.equal(taskBlocks.length, 1);
+    assert.equal(Date.parse(taskBlocks[0].endAt) - Date.parse(taskBlocks[0].startAt), 90 * 60_000);
+
+    // A reload brings the task and its block back.
+    await page.reload();
+    await page.getByText("Changes saved").waitFor();
+    await blocks.first().waitFor();
+    assert.equal(await blocks.count(), 1);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

@@ -1166,9 +1166,22 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T9. Browser flows
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** two or three end-to-end flows run in CI: load the week, add a
   task, apply a Coach change.
+- **Result:** each of the three flows has a browser test that CI runs with
+  `pnpm test:rendered`. Loading the week is in
+  `tests/rendered-ui-plan-with-ai.test.mts` and
+  `tests/rendered-ui-saved-planner.test.mts`, and applying a Coach change in
+  `tests/rendered-ui-coach.test.mts`, both from T5 and T6. Adding a task had
+  no test, so `tests/rendered-ui-task-editor.test.mts` gained one: it adds a
+  task through the Weekly Planner's task form, checks that a minimum block
+  longer than the task stops the form, and that the task is planned in one
+  90-minute block, saved as entered and back after a reload. It passed three
+  runs in a row and caught four deliberate breaks: a form that added nothing,
+  one that ignored "Can be split?", one without the minimum-block rule, and a
+  reload that dropped the tasks the student entered. Writing it turned up a
+  bug, now T12.
 
 ### T10. Planner-state storage shape
 
@@ -1182,6 +1195,18 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 - **Done when:** keyboard use in the week grid, colour contrast, screen reader
   labels and phone layout have been checked in a browser, and each problem is a
   new backlog item.
+
+### T12. Give every added task its own id
+
+- **Status:** todo. Taken before T10, because the bug loses a student's task.
+- **Done when:** a task added in the Weekly Planner never takes the id of a
+  task already in the week, and a browser test shows that deleting one added
+  task leaves another in place.
+- **Found in T9:** the task form names a new task `manual-` plus one more than
+  the number of tasks in the week. After a student adds a task and then
+  deletes another, the next task gets the same id as the first one. In the
+  built app, adding Task A, deleting Groceries and adding Task B saved two
+  tasks named `manual-6`, and deleting Task B then removed Task A as well.
 
 ## Phase 5. Product
 
