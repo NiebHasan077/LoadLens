@@ -920,8 +920,8 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T5. Tests that exercise the UI
 
-- **Status:** in progress, one pass per area. Pass 1 of 3 (task editor) is
-  done.
+- **Status:** in progress, one pass per area. Passes 1 and 2 of 3 (task
+  editor, Coach panel) are done.
 - **Done when:** the task editor, the Coach panel and the planning method
   switch each have a rendered test that fails when the behaviour breaks. The
   matching test that only searched source text is deleted.
@@ -939,6 +939,16 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   deleted. Chromium comes from Playwright 1.63.0, a new dev dependency pinned
   to the browser build of the development container, and CI installs the
   browser before the rendered tests.
+- **Pass 2, Coach panel:** `tests/rendered-ui-coach.test.mts` stubs the model
+  and fills the transcript until it scrolls. It shows that a change proposal
+  is scrolled into view, below the transcript's scroll padding; that Apply,
+  Edit and Cancel sit outside the transcript and stay clickable after it is
+  scrolled to the top; that the week changes only on Apply; that Cancel
+  leaves the week as it was; and that Edit hands the request back in the
+  composer with focus. Four deliberate breaks each failed it: no scroll to
+  the proposal, the decisions moved into the transcript, an Apply that
+  cancels, and an Edit that drops the request. `tests/coach-ui.test.ts`,
+  which only searched source and CSS text, is deleted.
 
 ### T6. Split `app/LoadLensApp.tsx`
 
@@ -1059,6 +1069,12 @@ expect more gates.
 - **Done when:** a student can keep a plan across browsers.
 
 ## Findings not yet scheduled
+
+- **Two Weekly Planner buttons share the name "Ask LoadLens".** The
+  planner's own button opens the Coach, and the contextual card's button
+  sends the card's suggested question. A screen reader that lists buttons
+  shows two identical names. Give the card's button a name that says what
+  it asks. Found in T5.
 
 - **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
   and day, and `ai_rate` and `ai_address_day` keep a row per address ever
