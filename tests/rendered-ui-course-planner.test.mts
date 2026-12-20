@@ -181,7 +181,22 @@ test("a Coach change to the course draft applies only on Apply, and Undo puts it
     await drawer.getByRole("button", { name: "↶ Undo last change" }).click();
     await blocksOf(planner, "TA office hours").first().waitFor({ state: "attached" });
     assert.equal(await blocksOf(planner, "TA hours").count(), 0);
-    assert.equal(fetchStub.calls.length, 1);
+
+    // A change can be undone until the draft changes for any other reason;
+    // after that, an undo would put back a stale draft.
+    await composer.fill(RENAME);
+    await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    await actions.getByRole("button", { name: "Apply", exact: true }).click();
+    await actions.waitFor({ state: "detached" });
+    const undo = drawer.getByRole("button", { name: "↶ Undo last change" });
+    await undo.waitFor();
+    await drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await drawer.waitFor({ state: "detached" });
+    await courseOption(planner, "CS 2500").click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await composer.waitFor();
+    assert.equal(await undo.count(), 0);
+    assert.equal(fetchStub.calls.length, 2);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

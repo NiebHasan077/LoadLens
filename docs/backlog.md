@@ -1093,6 +1093,18 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   caught five deliberate breaks: details that stayed open, a Coach that
   opened without the course, an Apply that changed nothing, an Undo that
   changed nothing, and focus that did not come back to Ask LoadLens.
+- **Pass 5, draft:** the chosen sections, the weekly tasks, what they add
+  up to and their saving moved to `app/course-planner/useCourseDraft.ts`,
+  shaped like T6's `useWeeklyPlanner`. Every change calls `onChange`
+  first, which the screen uses to drop the Coach's undo. The screen keeps
+  the view, the open dialog and the wiring, and is down to 375 lines. The
+  Coach test now also checks that a change to the draft after Apply takes
+  the undo away: it passed on the code before this pass and failed when a
+  course toggle kept the undo. The markup matched in all ten states and
+  the server page was unchanged. The tests caught five deliberate breaks:
+  a toggle that kept the undo, a toggle that did nothing, an edit that
+  added a new task instead, a delete that did nothing, and a reset that
+  kept the draft.
 
 ### T8. Split the stylesheet
 

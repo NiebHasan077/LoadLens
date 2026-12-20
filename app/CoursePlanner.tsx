@@ -3,26 +3,14 @@
 import { useMemo, useState } from "react";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
-import { usePlannerPersistence } from "./usePlannerPersistence";
 import {
-  analyzeCoursePlan,
-  defaultSelectedCourseIds,
   demoCourseSections,
-  demoWeeklyCommitments,
   WEEKDAY_NAMES,
-  type WeeklyCommitment,
   type WeekdayIndex,
 } from "@/lib/loadlens/course-planner";
-import {
-  isCoursePlannerSnapshot,
-  type CoursePlannerSnapshot,
-  type PersistenceStatus,
-} from "@/lib/loadlens/persistence";
+import type { PersistenceStatus } from "@/lib/loadlens/persistence";
 import type { CoachSession, CoachSessionAction } from "@/lib/loadlens/coach-session";
-import {
-  buildCourseCoachContext,
-  type CourseCoachState,
-} from "@/lib/loadlens/coach-context";
+import { buildCourseCoachContext } from "@/lib/loadlens/coach-context";
 import { selectCourseContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { LATEST_EDITABLE_MINUTE } from "@/lib/loadlens/calendar-display";
 import { DAY_SHORT, formatMinute, meetingSummary } from "./course-planner/calendar";
@@ -33,11 +21,11 @@ import {
   type WeeklyTaskDraft,
   type CourseCalendarTarget,
   minuteToTimeInput,
-  timeToMinute,
 } from "./course-planner/task-draft";
 import { commonTaskTemplates } from "./course-planner/task-templates";
 import { CourseCalendarDialog } from "./course-planner/CourseCalendarDialog";
 import { useCourseCoach } from "./course-planner/useCourseCoach";
+import { useCourseDraft } from "./course-planner/useCourseDraft";
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
   loading: "Loading saved draft…",
@@ -53,39 +41,24 @@ export function CoursePlanner({
   coachSession: CoachSession;
   onCoachDispatch: (action: CoachSessionAction) => void;
 }) {
-  const [selectedIds, setSelectedIds] = useState<string[]>([
-    ...defaultSelectedCourseIds,
-  ]);
-  const [commitments, setCommitments] = useState<WeeklyCommitment[]>(
-    demoWeeklyCommitments.map((commitment) => ({ ...commitment })),
-  );
+  const {
+    analysis,
+    commitCourseCoachChange,
+    commitments,
+    currentCourseCoachState,
+    deleteTask,
+    persistenceStatus,
+    resetDraft,
+    saveTask,
+    selectedCourses,
+    selectedIds,
+    toggleCourse,
+  } = useCourseDraft({
+    onChange: () => onCoachDispatch({ type: "set-undo", undo: null }),
+  });
   const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
   const [calendarTarget, setCalendarTarget] = useState<CourseCalendarTarget | null>(null);
 
-  function restoreSavedDraft(saved: CoursePlannerSnapshot) {
-    setSelectedIds(saved.selectedIds);
-    setCommitments(saved.commitments);
-  }
-
-  const savedDraft = useMemo<CoursePlannerSnapshot>(
-    () => ({ selectedIds, commitments }),
-    [commitments, selectedIds],
-  );
-  const { reset: resetSavedDraft, status: persistenceStatus } = usePlannerPersistence({
-    isSnapshot: isCoursePlannerSnapshot,
-    restore: restoreSavedDraft,
-    scope: "courses",
-    snapshot: savedDraft,
-  });
-
-  const selectedCourses = useMemo(
-    () => demoCourseSections.filter((course) => selectedIds.includes(course.id)),
-    [selectedIds],
-  );
-  const analysis = useMemo(
-    () => analyzeCoursePlan(selectedCourses, commitments),
-    [selectedCourses, commitments],
-  );
   const allNames = new Map([
     ...demoCourseSections.map((course) => [course.id, `${course.code} ${course.title}`] as const),
     ...commitments.map((item) => [item.id, item.title] as const),
@@ -104,19 +77,6 @@ export function CoursePlanner({
     })),
     [commitments, selectedCourses],
   );
-
-  function clearCourseCoachUndo() {
-    onCoachDispatch({ type: "set-undo", undo: null });
-  }
-
-  function currentCourseCoachState(): CourseCoachState {
-    return { selectedCourses, commitments };
-  }
-
-  function commitCourseCoachChange(nextState: CourseCoachState) {
-    clearCourseCoachUndo();
-    setCommitments(nextState.commitments);
-  }
 
   const {
     applyCoachProposal,
@@ -142,15 +102,6 @@ export function CoursePlanner({
     openCoachForTarget(target);
   }
 
-  function toggleCourse(id: string) {
-    clearCourseCoachUndo();
-    setSelectedIds((current) =>
-      current.includes(id)
-        ? current.filter((courseId) => courseId !== id)
-        : [...current, id],
-    );
-  }
-
   function startFromTemplate(template: WeeklyTaskDraft) {
     setCalendarTarget({
       kind: "create",
@@ -171,44 +122,13 @@ export function CoursePlanner({
   }
 
   function saveCalendarTask(draft: WeeklyTaskDraft) {
-    clearCourseCoachUndo();
-    const startMinute = timeToMinute(draft.startTime);
-    const endMinute = timeToMinute(draft.endTime);
-    if (calendarTarget?.kind === "commitment") {
-      setCommitments((current) => current.map((commitment) =>
-        commitment.id === calendarTarget.commitment.id
-          ? {
-              ...commitment,
-              title: draft.title,
-              effort: draft.effort,
-              meetings: draft.days.map((day) => ({ day, startMinute, endMinute })),
-            }
-          : commitment,
-      ));
-    } else {
-      setCommitments((current) => [
-        ...current,
-        {
-          id: `student-task-${Date.now()}`,
-          title: draft.title,
-          effort: draft.effort,
-          source: "student",
-          meetings: draft.days.map((day) => ({ day, startMinute, endMinute })),
-        },
-      ]);
-    }
+    saveTask(draft, calendarTarget?.kind === "commitment" ? calendarTarget.commitment.id : null);
     setCalendarTarget(null);
   }
 
   function deleteCalendarTask(id: string) {
-    clearCourseCoachUndo();
-    setCommitments((current) => current.filter((commitment) => commitment.id !== id));
+    deleteTask(id);
     setCalendarTarget(null);
-  }
-
-  function resetCoursePlanner() {
-    clearCourseCoachUndo();
-    return resetSavedDraft();
   }
 
   const studentTasks = commitments.filter((commitment) => commitment.source === "student");
@@ -270,7 +190,7 @@ export function CoursePlanner({
           <i /> {persistenceLabels[persistenceStatus]}
         </span>
         <span>Course selections and weekly tasks are kept after refresh.</span>
-        <button className="reset-data-button" onClick={resetCoursePlanner} type="button">
+        <button className="reset-data-button" onClick={resetDraft} type="button">
           Reset course draft
         </button>
       </div>
@@ -386,10 +306,7 @@ export function CoursePlanner({
               <div className="student-weekly-tasks" aria-label="Student-added weekly tasks">
                 <span>Your tasks</span>
                 {studentTasks.map((task) => (
-                  <span className="student-task-chip" key={task.id}>{task.title} · {task.meetings.map((meeting) => DAY_SHORT[meeting.day]).join("/")}<button aria-label={`Remove ${task.title}`} onClick={() => {
-                    clearCourseCoachUndo();
-                    setCommitments((current) => current.filter((item) => item.id !== task.id));
-                  }} type="button">×</button></span>
+                  <span className="student-task-chip" key={task.id}>{task.title} · {task.meetings.map((meeting) => DAY_SHORT[meeting.day]).join("/")}<button aria-label={`Remove ${task.title}`} onClick={() => deleteTask(task.id)} type="button">×</button></span>
                 ))}
               </div>
             )}
