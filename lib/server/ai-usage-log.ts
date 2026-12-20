@@ -12,10 +12,17 @@ export type AiRequestUsage = {
   latencyMs: number;
   /** The model that answered. It differs from `model` after a refusal fallback. */
   servedModel: string | null;
+  /**
+   * Claude: only the uncached tokens after the last cache marker, so the whole
+   * prompt is inputTokens + cacheWriteInputTokens + cachedInputTokens.
+   * OpenRouter: every prompt token, cached ones included.
+   */
   inputTokens: number | null;
   outputTokens: number | null;
   /** Input tokens read from the provider's prompt cache. */
   cachedInputTokens: number | null;
+  /** Input tokens written to Claude's prompt cache, billed at 1.25 times. OpenRouter reports none. */
+  cacheWriteInputTokens: number | null;
   stopReason: string | null;
   /** HTTP status, when the provider answered with an error. */
   status: number | null;
@@ -43,6 +50,7 @@ export function emptyRequestUsage(retry = 0): AiRequestUsage {
     inputTokens: null,
     outputTokens: null,
     cachedInputTokens: null,
+    cacheWriteInputTokens: null,
     stopReason: null,
     status: null,
     error: null,

@@ -93,6 +93,7 @@ function replyUsage(message: ClaudeMessage, usage: AiRequestUsage) {
   usage.inputTokens = tokenCount(message.usage?.input_tokens);
   usage.outputTokens = tokenCount(message.usage?.output_tokens);
   usage.cachedInputTokens = tokenCount(message.usage?.cache_read_input_tokens);
+  usage.cacheWriteInputTokens = tokenCount(message.usage?.cache_creation_input_tokens);
 }
 
 async function sendOnce(

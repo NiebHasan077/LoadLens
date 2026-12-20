@@ -812,6 +812,12 @@ stay todo.
   test that read the system prompt with `String()` now uses `JSON.stringify`,
   so it still checks the text. Checks: two tests failed first; all six pass;
   two deliberate breaks caught.
+- **Second review (with T3):** no bugs. Fixed: the usage line now has
+  `cacheWriteInputTokens`, and says what `inputTokens` counts for each
+  provider, so the live run can show what caching saves; the prefix test now
+  compares every field before the messages. Open: a rendered test per route
+  that two requests with different data send the same system prompt, format
+  and thinking settings.
 - **Done when:** static system prompts are marked cacheable, and everything
   that changes per request sits after them. A test checks that two requests
   share an identical prefix. A live run shows cached tokens in the usage log.
@@ -889,6 +895,10 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   the tool that writes migrations from `db/schema.ts`, which is why
   `drizzle-orm` stays a dependency. A test fails if runtime code imports
   Drizzle again. Checks: the test failed first; all six pass.
+- **Second review (with S4):** no bugs. Fixed: the test now also catches
+  single quotes, bare and dynamic imports, and a value import of the schema.
+  Left as is: `drizzle-orm` could move to devDependencies, with no effect at
+  runtime.
 - **Done when:** the routes either use Drizzle everywhere or the unused Drizzle
   runtime code is removed. The choice and its reason are recorded.
 
@@ -1071,7 +1081,8 @@ expect more gates.
   it since H12. Log a reason code instead. Found in the second review of
   H10.
 - **`db/index.ts` is unused and still points at `.openai/hosting.json`.**
-  Nothing imports `getDb()`. Found in the second review of H12.
+  Nothing imports `getDb()`. Found in the second review of H12. Resolved by
+  T3, which deleted it.
 - **The build copies `.env.local` into `dist/server/.dev.vars`.** The
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
