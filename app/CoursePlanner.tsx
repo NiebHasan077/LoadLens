@@ -3,27 +3,25 @@
 import { useMemo, useState } from "react";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
-import {
-  demoCourseSections,
-  WEEKDAY_NAMES,
-  type WeekdayIndex,
-} from "@/lib/loadlens/course-planner";
+import { WEEKDAY_NAMES, type WeekdayIndex } from "@/lib/loadlens/course-planner";
 import type { PersistenceStatus } from "@/lib/loadlens/persistence";
 import type { CoachSession, CoachSessionAction } from "@/lib/loadlens/coach-session";
 import { buildCourseCoachContext } from "@/lib/loadlens/coach-context";
 import { selectCourseContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { LATEST_EDITABLE_MINUTE } from "@/lib/loadlens/calendar-display";
-import { DAY_SHORT, formatMinute, meetingSummary } from "./course-planner/calendar";
-import { CourseWeek } from "./course-planner/CourseWeek";
-import { CourseWorkloadHeatmap } from "./course-planner/CourseWorkloadHeatmap";
 import {
   emptyTaskDraft,
   type WeeklyTaskDraft,
   type CourseCalendarTarget,
   minuteToTimeInput,
 } from "./course-planner/task-draft";
-import { commonTaskTemplates } from "./course-planner/task-templates";
 import { CourseCalendarDialog } from "./course-planner/CourseCalendarDialog";
+import { CourseInsightsCard } from "./course-planner/CourseInsightsCard";
+import { CoursePicker } from "./course-planner/CoursePicker";
+import {
+  type CourseCalendarView,
+  CourseScheduleCard,
+} from "./course-planner/CourseScheduleCard";
 import { useCourseCoach } from "./course-planner/useCourseCoach";
 import { useCourseDraft } from "./course-planner/useCourseDraft";
 
@@ -56,20 +54,9 @@ export function CoursePlanner({
   } = useCourseDraft({
     onChange: () => onCoachDispatch({ type: "set-undo", undo: null }),
   });
-  const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
+  const [calendarView, setCalendarView] = useState<CourseCalendarView>("schedule");
   const [calendarTarget, setCalendarTarget] = useState<CourseCalendarTarget | null>(null);
 
-  const allNames = new Map([
-    ...demoCourseSections.map((course) => [course.id, `${course.code} ${course.title}`] as const),
-    ...commitments.map((item) => [item.id, item.title] as const),
-  ]);
-  const conflictingIds = new Set(
-    analysis.conflicts.flatMap((conflict) => [conflict.leftId, conflict.rightId]),
-  );
-  const maximumLoad = Math.max(
-    1,
-    ...analysis.dailyLoad.map((day) => day.occupiedMinutes),
-  );
   const courseContextualCard = useMemo(
     () => selectCourseContextualPrompt(buildCourseCoachContext({
       selectedCourses,
@@ -130,8 +117,6 @@ export function CoursePlanner({
     deleteTask(id);
     setCalendarTarget(null);
   }
-
-  const studentTasks = commitments.filter((commitment) => commitment.source === "student");
 
   return (
     <section className="course-planner-page" data-testid="course-planner">
@@ -207,168 +192,29 @@ export function CoursePlanner({
       </section>
 
       <div className="course-planner-grid">
-        <aside className="course-picker-card">
-          <section className="common-task-library" aria-labelledby="common-task-heading">
-            <div>
-              <span className="section-kicker">Quick start</span>
-              <h3 id="common-task-heading">Common weekly tasks</h3>
-              <p>Choose one, then edit the days and time before adding it.</p>
-            </div>
-            <div className="common-task-options">
-              {commonTaskTemplates.map((template) => (
-                <button
-                  key={template.label}
-                  onClick={() => startFromTemplate(template.draft)}
-                  type="button"
-                >
-                  <i aria-hidden="true">{template.accent}</i>
-                  <span><strong>{template.label}</strong><small>{template.description}</small></span>
-                </button>
-              ))}
-            </div>
-          </section>
-          <div className="section-heading compact">
-            <div>
-              <span className="section-kicker">Mock registration data</span>
-              <h2>Candidate sections</h2>
-            </div>
-            <span className="count-badge">{selectedIds.length} selected</span>
-          </div>
-          <div className="course-options">
-            {demoCourseSections.map((course) => {
-              const selected = selectedIds.includes(course.id);
-              return (
-                <label className={`course-option ${selected ? "selected" : ""}`} key={course.id}>
-                  <input
-                    checked={selected}
-                    data-testid={`course-toggle-${course.id}`}
-                    onChange={() => toggleCourse(course.id)}
-                    type="checkbox"
-                  />
-                  <span className="course-check" aria-hidden="true">{selected ? "✓" : "+"}</span>
-                  <span className="course-option-copy">
-                    <span><b>{course.code}</b> · Section {course.section}</span>
-                    <strong>{course.title}</strong>
-                    <small>{meetingSummary(course)}</small>
-                  </span>
-                  <span className="credit-pill">{course.credits} cr</span>
-                </label>
-              );
-            })}
-          </div>
-          <p className="mock-note">Scroll to explore more sample sections. Course records remain mock data for the prototype.</p>
-        </aside>
+        <CoursePicker
+          onStartFromTemplate={startFromTemplate}
+          onToggleCourse={toggleCourse}
+          selectedIds={selectedIds}
+        />
 
         <div className="course-plan-main">
-          <section className="course-schedule-card">
-            <div className="section-heading">
-              <div>
-                <span className="section-kicker">{calendarView === "schedule" ? "Immediate visual check" : "30-minute effort signal"}</span>
-                <h2>{calendarView === "schedule" ? "Draft weekly schedule" : "Draft workload heatmap"}</h2>
-                <p className="section-description">
-                  {calendarView === "heatmap"
-                    ? "The axes match the schedule. Darker cells combine time occupied with task effort."
-                    : "Click an open time to add a task, or select any block to see its details."}
-                </p>
-              </div>
-              <div className="course-calendar-controls">
-                <button
-                  className="coach-open-button"
-                  onClick={(event) => openCoach(event.currentTarget)}
-                  ref={courseCoachButtonRef}
-                  type="button"
-                >
-                  <span aria-hidden="true">✦</span> Ask LoadLens
-                </button>
-                <button className="primary-button" onClick={() => startFromTemplate(emptyTaskDraft)} type="button">
-                  + Add weekly task
-                </button>
-                <div className="view-toggle" aria-label="Course planner display">
-                  <button aria-pressed={calendarView === "schedule"} className={calendarView === "schedule" ? "active" : ""} onClick={() => setCalendarView("schedule")} type="button">Schedule</button>
-                  <button aria-pressed={calendarView === "heatmap"} className={calendarView === "heatmap" ? "active" : ""} data-testid="course-heatmap-toggle" onClick={() => setCalendarView("heatmap")} type="button">Workload heatmap</button>
-                </div>
-                {calendarView === "schedule" ? (
-                  <div className="legend" aria-label="Course schedule legend">
-                    <span><i className="legend-fixed" /> Weekly task</span>
-                    <span><i className="legend-should" /> Selected course</span>
-                    <span><i className="legend-conflict" /> Conflict</span>
-                  </div>
-                ) : (
-                  <div className="heat-scale" role="img" aria-label="Continuous course-plan workload intensity from 0 to 255">
-                    <div className="heat-scale-bar" aria-hidden="true" />
-                    <div className="heat-scale-labels"><span><b>0</b> Rest</span><span><b>128</b> Focus</span><span><b>255</b> Peak</span></div>
-                  </div>
-                )}
-              </div>
-            </div>
+          <CourseScheduleCard
+            calendarView={calendarView}
+            coachButtonRef={courseCoachButtonRef}
+            commitments={commitments}
+            conflicts={analysis.conflicts}
+            onAddTask={() => startFromTemplate(emptyTaskDraft)}
+            onAskCoach={openCoach}
+            onCalendarViewChange={setCalendarView}
+            onCreateAt={startAtCalendarSlot}
+            onOpenCommitment={(commitment) => setCalendarTarget({ kind: "commitment", commitment })}
+            onOpenCourse={(course, meeting) => setCalendarTarget({ kind: "course", course, meeting })}
+            onRemoveTask={deleteTask}
+            selectedCourses={selectedCourses}
+          />
 
-            {studentTasks.length > 0 && (
-              <div className="student-weekly-tasks" aria-label="Student-added weekly tasks">
-                <span>Your tasks</span>
-                {studentTasks.map((task) => (
-                  <span className="student-task-chip" key={task.id}>{task.title} · {task.meetings.map((meeting) => DAY_SHORT[meeting.day]).join("/")}<button aria-label={`Remove ${task.title}`} onClick={() => deleteTask(task.id)} type="button">×</button></span>
-                ))}
-              </div>
-            )}
-
-            {calendarView === "heatmap" ? (
-              <CourseWorkloadHeatmap commitments={commitments} selectedCourses={selectedCourses} />
-            ) : (
-              <CourseWeek
-                commitments={commitments}
-                conflictingIds={conflictingIds}
-                onCreateAt={startAtCalendarSlot}
-                onOpenCommitment={(commitment) => setCalendarTarget({ kind: "commitment", commitment })}
-                onOpenCourse={(course, meeting) => setCalendarTarget({ kind: "course", course, meeting })}
-                selectedCourses={selectedCourses}
-              />
-            )}
-          </section>
-
-          <section className="course-insights-card">
-            <div>
-              <span className="section-kicker">Capacity and tradeoffs</span>
-              <h2>What this selection means</h2>
-            </div>
-            <div className="daily-load-list">
-              {analysis.dailyLoad.map((day) => (
-                <div className="daily-load-row" key={day.day}>
-                  <span>{DAY_SHORT[day.day]}</span>
-                  <div><i style={{ width: `${day.occupiedMinutes / maximumLoad * 100}%` }} /></div>
-                  <strong>{Math.round(day.occupiedMinutes / 6) / 10}h</strong>
-                </div>
-              ))}
-            </div>
-            <div className="course-issues">
-              {analysis.conflicts.length > 0 ? (
-                analysis.conflicts.map((conflict, index) => (
-                  <article className="course-issue error" key={`${conflict.leftId}-${conflict.rightId}-${index}`}>
-                    <strong>{WEEKDAY_NAMES[conflict.day]} overlap</strong>
-                    <p>
-                      {allNames.get(conflict.leftId)} conflicts with {allNames.get(conflict.rightId)} from {formatMinute(conflict.startMinute)} to {formatMinute(conflict.endMinute)}.
-                    </p>
-                  </article>
-                ))
-              ) : (
-                <article className="course-issue good">
-                  <strong>No meeting overlaps</strong>
-                  <p>All selected sections fit around the sample work and commute commitments.</p>
-                </article>
-              )}
-              <article className={analysis.lunchPressureDays.length ? "course-issue warning" : "course-issue good"}>
-                <strong>Lunch window</strong>
-                <p>
-                  {analysis.lunchPressureDays.length
-                    ? `Less than 30 free minutes on ${analysis.lunchPressureDays.map((day) => WEEKDAY_NAMES[day]).join(", ")}.`
-                    : "Every class day keeps at least 30 free minutes between 11:30 AM and 2:00 PM."}
-                </p>
-              </article>
-              <article className="course-issue neutral">
-                <strong>Tight transitions</strong>
-                <p>{analysis.tightTransitions} transition{analysis.tightTransitions === 1 ? "" : "s"} leave less than 30 minutes between commitments.</p>
-              </article>
-            </div>
-          </section>
+          <CourseInsightsCard analysis={analysis} commitments={commitments} />
         </div>
       </div>
     </section>

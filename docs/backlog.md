@@ -1044,7 +1044,8 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
-- **Status:** in progress. Several passes, one extraction each.
+- **Status:** done, in seven passes (0 to 6). The second review of the
+  saving and state hooks of T6 and T7 is owed and comes next.
 - **Done when:** it follows the same pattern as T6, and its saving uses
   `usePlannerPersistence` from T6 pass 5.
 - **How each pass is checked:** all six checks, and the Course Planner's
@@ -1105,6 +1106,16 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   a toggle that kept the undo, a toggle that did nothing, an edit that
   added a new task instead, a delete that did nothing, and a reset that
   kept the draft.
+- **Pass 6, page parts:** the course picker, the schedule card and the
+  insights card moved to `CoursePicker`, `CourseScheduleCard` and
+  `CourseInsightsCard` in `app/course-planner/`, each working out what it
+  shows from the draft it is given. `app/CoursePlanner.tsx` is down to
+  222 lines, and none of its parts in `app/course-planner/` is over 200.
+  The markup matched in all ten states and the server page was
+  unchanged. Three deliberate breaks were caught: a task chip that
+  removed nothing and a quick-start task that opened nothing, by the
+  browser tests, and a heatmap button that showed the schedule, by the
+  markup comparison.
 
 ### T8. Split the stylesheet
 
