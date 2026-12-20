@@ -77,8 +77,9 @@ import {
   TaskComposerDialog,
 } from "./weekly-planner/TaskComposer";
 import { CalendarEditTarget, CalendarItemEditor } from "./weekly-planner/CalendarItemEditor";
-
-type AiPlanState = "idle" | "loading" | "ready" | "failed";
+import { replacementSummary } from "./weekly-planner/plan-text";
+import { type AiPlanState, ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
+import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 
 const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
@@ -103,28 +104,6 @@ const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
   return result;
 });
 
-function planSummary(plan: Plan) {
-  if (plan.feasibility === "infeasible") {
-    return `${formatDuration(plan.metrics.unscheduledMustMinutes)} of must-do work cannot fit before its deadline.`;
-  }
-  if (plan.feasibility === "at-risk") {
-    const reserve = plan.issues.find(
-      (issue) => issue.code === "capacity-reserve-consumed",
-    )?.minutes;
-    if (reserve) {
-      return `Required work fits, but it uses ${formatDuration(reserve)} of your protected reserve.`;
-    }
-    return "Required work fits, but at least one preference or should-do task needs attention.";
-  }
-  return "All must-do and should-do work fits while preserving your protected capacity.";
-}
-
-function statusLabel(plan: Plan) {
-  if (plan.feasibility === "at-risk") return "At risk";
-  if (plan.feasibility === "infeasible") return "Needs a change";
-  return plan.feasibility[0].toUpperCase() + plan.feasibility.slice(1);
-}
-
 const workRhythmLabels: Record<WorkRhythm, string> = {
   "early-bird": "Early bird · mornings",
   flexible: "Flexible · no strong preference",
@@ -137,92 +116,6 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
   saved: "Changes saved",
   error: "Storage unavailable",
 };
-
-function loadBalanceSummary(plan: Plan) {
-  return `Flexible-work peak ${formatDuration(plan.metrics.peakDailyFlexibleMinutes)}; daily spread ${formatDuration(plan.metrics.dailyFlexibleLoadSpreadMinutes)} across ${plan.metrics.activeFlexibleDays} active days.`;
-}
-
-function replacementSummary(current: Plan, accepted: Plan) {
-  const scheduledDelta =
-    current.metrics.scheduledMinutes - accepted.metrics.scheduledMinutes;
-  const unscheduledMustDelta =
-    current.metrics.unscheduledMustMinutes -
-    accepted.metrics.unscheduledMustMinutes;
-
-  const scheduledText = scheduledDelta
-    ? `${formatDuration(Math.abs(scheduledDelta))} ${scheduledDelta > 0 ? "more" : "less"} flexible work is placed`
-    : "The same amount of flexible work is placed";
-  const riskText = unscheduledMustDelta
-    ? `${formatDuration(Math.abs(unscheduledMustDelta))} ${unscheduledMustDelta > 0 ? "more" : "less"} must-do work is unscheduled`
-    : "must-do shortfall is unchanged";
-  return `${scheduledText}; ${riskText}.`;
-}
-
-function ClaudeScheduleCard({
-  generationAttempts,
-  plan,
-  explanation,
-  message,
-  qualityScore,
-  state,
-}: {
-  generationAttempts: number | null;
-  plan: Plan;
-  explanation: ClaudeScheduleNarrative | null;
-  message: string;
-  qualityScore: number | null;
-  state: AiPlanState;
-}) {
-  return (
-    <section className="rail-card explanation-card" data-testid="claude-schedule-card">
-      <div className="claude-card-heading">
-        <span className="section-kicker">
-          {state === "ready"
-            ? "AI-generated · constraints validated"
-            : state === "loading"
-              ? "Preparing AI proposal"
-              : "Local scheduler · constraints validated"}
-        </span>
-        {qualityScore !== null && <span className="quality-score">Quality {qualityScore}</span>}
-      </div>
-      <h2>How does this plan fit your week?</h2>
-      <p className="deterministic-summary">{planSummary(plan)}</p>
-      <p className="deterministic-summary"><b>Load balance:</b> {loadBalanceSummary(plan)}</p>
-      {explanation && state !== "loading" ? (
-        <div className="claude-explanation">
-          <span className={`explanation-verdict ${plan.feasibility}`}>
-            {statusLabel(plan)}
-          </span>
-          <strong>{explanation.headline}</strong>
-          <p>{explanation.summary}</p>
-          <h3>Plan checks</h3>
-          <ul>{explanation.whyThisPlan.map((item) => <li key={item}>{item}</li>)}</ul>
-          {explanation.tradeoffs.length > 0 && (
-            <>
-              <h3>Tradeoffs</h3>
-              <ul>{explanation.tradeoffs.map((item) => <li key={item}>{item}</li>)}</ul>
-            </>
-          )}
-          <p><b>Consider:</b> {explanation.nextStep}</p>
-        </div>
-      ) : state === "loading" ? (
-        <div className="claude-loading" role="status">
-          <i aria-hidden="true" />
-          <p>The AI service is generating the schedule and its plan review. LoadLens will show it only after every block passes validation.</p>
-        </div>
-      ) : (
-        <p className={`inline-message ${state === "failed" || plan.feasibility === "infeasible" ? "error" : "local"}`} role="status">{message}</p>
-      )}
-      <small>
-        {state === "ready" && generationAttempts
-          ? `The AI generated every placement. LoadLens validated the complete result${generationAttempts > 1 ? " after one guided repair" : " on the first pass"}.`
-          : state === "loading"
-            ? "The AI service receives confirmed tasks and derived free windows. LoadLens validates every returned placement before display."
-            : "The local scheduler works without an AI call and validates deadlines, availability, non-overlap, daily limits, and workload balance."}
-      </small>
-    </section>
-  );
-}
 
 export function LoadLensApp() {
   const scenario = useMemo(() => createDemoScenario(), []);
@@ -840,13 +733,7 @@ export function LoadLensApp() {
             </p>
           </div>
           <div className="intro-side-stack">
-            <div className={`status-panel ${plan.feasibility}`}>
-              <div>
-                <span className="status-kicker">Weekly feasibility</span>
-                <strong>{statusLabel(plan)}</strong>
-              </div>
-              <p>{planSummary(plan)}</p>
-            </div>
+            <PlanStatus plan={plan} />
             <ContextualCoachCard
               card={weeklyContextualCard}
               onAsk={openCoachFromContextualPrompt}
@@ -854,28 +741,7 @@ export function LoadLensApp() {
           </div>
         </div>
 
-        <section className="metric-grid" aria-label="Planning metrics">
-          <article>
-            <span>Flexible work placed</span>
-            <strong>{formatDuration(plan.metrics.scheduledMinutes)}</strong>
-            <small>Across confirmed tasks</small>
-          </article>
-          <article>
-            <span>Weekly breathing room</span>
-            <strong>{formatDuration(plan.metrics.reservedMinutes)}</strong>
-            <small>{settings.capacityReservePercent}% intentionally left open for delays</small>
-          </article>
-          <article>
-            <span>Must-do unscheduled</span>
-            <strong>{formatDuration(plan.metrics.unscheduledMustMinutes)}</strong>
-            <small>{plan.metrics.unscheduledMustMinutes ? "Needs a tradeoff" : "Nothing hidden"}</small>
-          </article>
-          <article>
-            <span>Workload balance gap</span>
-            <strong>{formatDuration(plan.metrics.dailyFlexibleLoadSpreadMinutes)}</strong>
-            <small>Between the heaviest and lightest planned days · peak {formatDuration(plan.metrics.peakDailyFlexibleMinutes)}</small>
-          </article>
-        </section>
+        <PlanMetrics plan={plan} settings={settings} />
 
         {showTaskForm && (
           <TaskComposerDialog

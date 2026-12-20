@@ -986,6 +986,12 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   every AI request from the browser takes its waiting time from the shared
   budgets, now reads every Weekly Planner file, because the task draft
   request moved with the form. The page matched.
+- **Pass 3, plan summary and review:** the feasibility panel and the
+  planning metrics became `PlanStatus` and `PlanMetrics`
+  (`PlanSummary.tsx`), the plan review card moved to
+  `ClaudeScheduleCard.tsx` with its `AiPlanState` type, and the sentences
+  that describe a plan moved to `plan-text.ts`. `app/LoadLensApp.tsx` is
+  down to 1,014 lines. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
