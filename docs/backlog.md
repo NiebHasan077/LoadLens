@@ -1063,6 +1063,12 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   `app/course-planner/`, with the layout constants and time formatting
   they share in `app/course-planner/calendar.ts`. `app/CoursePlanner.tsx`
   went from 1,190 to 908 lines. The markup matched in all ten states.
+- **Pass 2, task dialog:** `CourseCalendarDialog` moved to
+  `app/course-planner/CourseCalendarDialog.tsx`, the task draft and its
+  conversions to `task-draft.ts`, the quick-start list to
+  `task-templates.ts`, and the course meeting summary to `calendar.ts`.
+  `app/CoursePlanner.tsx` is down to 627 lines. The markup matched in all
+  ten states.
 
 ### T8. Split the stylesheet
 
