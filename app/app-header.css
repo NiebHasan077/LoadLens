@@ -101,6 +101,12 @@
   width: 7px;
 }
 
+/* The longest save message wraps rather than crowd the top bar. */
+.topbar .storage-status.load-failed {
+  max-width: 11rem;
+  white-space: normal;
+}
+
 @media (max-width: 1020px) {
   .topbar {
     display: grid;
@@ -144,6 +150,16 @@
   }
 }
 
+@media (max-width: 640px) {
+  /* The brand and the week's save status and reset no longer fit on one line. */
+  .topbar-actions:has(.storage-status) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-content: space-between;
+    justify-self: stretch;
+  }
+}
+
 @media (max-width: 560px) {
   .workspace-switcher {
     width: 100%;
@@ -151,10 +167,6 @@
 
   .workspace-switcher button {
     flex: 1;
-  }
-
-  .topbar-actions {
-    justify-content: space-between;
   }
 
   .brand-mark {

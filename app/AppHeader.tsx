@@ -5,6 +5,7 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
   saving: "Saving…",
   saved: "Changes saved",
   error: "Storage unavailable",
+  "load-failed": "Saved week did not load. Changes are not saved; reload to try again.",
 };
 
 /**

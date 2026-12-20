@@ -141,6 +141,7 @@ a:focus-visible {
 .storage-status i {
   background: #6d776f;
   border-radius: 50%;
+  flex: none;
   height: 7px;
   width: 7px;
 }
@@ -150,9 +151,11 @@ a:focus-visible {
 .storage-status.saving i,
 .storage-status.loading i { background: #d59a4e; }
 
-.storage-status.error { color: #a64c3e; }
+.storage-status.error,
+.storage-status.load-failed { color: #a64c3e; }
 
-.storage-status.error i { background: #c85c4b; }
+.storage-status.error i,
+.storage-status.load-failed i { background: #c85c4b; }
 
 .reset-data-button {
   background: transparent;

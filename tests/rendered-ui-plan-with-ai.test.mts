@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Page } from "playwright";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
 import { type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
 
@@ -85,6 +86,39 @@ test("the week starts on the local scheduler, and only Plan with AI asks for an 
     assert.equal(fetchStub.calls.length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("after the saved week fails to load, Plan with AI still answers, and nothing is saved", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const fetchStub = stubFetch(() => claudeReply(validSchedule(lastWeekSent(app))));
+  const database = withFailingPlanReads();
+  const restoreWarnings = quietServerWarnings();
+  try {
+    app = await openApp({ database });
+    const { page } = app;
+    const view = planner(page);
+    await app.idle();
+
+    // The planner waits for its load to finish before it asks for an AI
+    // plan, and a failed load finishes it too.
+    database.failing.add("weekly");
+    await page.reload();
+    await page.getByText("Saved week did not load. Changes are not saved; reload to try again.").waitFor();
+    const saves = app.requests.filter((request) => request.method === "PUT").length;
+    await view.planWithAi.click();
+    await view.review.getByText("Required work fits while capacity stays protected").waitFor();
+    assert.equal(await view.engine(), "ai");
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await app.idle();
+    assert.equal(app.requests.filter((request) => request.method === "PUT").length, saves);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    restoreWarnings();
     await app?.close();
     fetchStub.restore();
     restoreEnvironment();

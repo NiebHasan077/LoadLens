@@ -1278,7 +1278,7 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T13. Do not save over a plan that failed to load
 
-- **Status:** todo. Found by T10's second review; the bug is older than T10.
+- **Status:** done. Found by T10's second review; the bug is older than T10.
 - **Why:** `app/usePlannerPersistence.ts` starts saving after the first load
   even when that load failed. The planner then shows the sample week and,
   350 ms later, saves it over the student's saved plan, so one failed request
@@ -1290,6 +1290,41 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   browser test shows that no save follows a failed load. Until then, migrate
   a database that holds plans right after deploying the worker, at a quiet
   hour.
+- **Result:** `usePlannerPersistence` saves only after a load succeeds. After
+  a failed load the new status `load-failed` keeps the sample on screen, and
+  the top bar or the Course Planner's storage bar says "Saved week did not
+  load. Changes are not saved; reload to try again." (or "Saved draft").
+  The next load tries again: a reload, or for the course draft, opening the
+  Course Planner again. `ready` still turns true, because the Weekly Planner
+  waits on it before it asks for an AI plan. Reset still deletes the saved
+  plan, as the way out of a load that keeps failing (Claude's choice); if
+  that delete fails too, the status keeps saying that nothing is saved. The
+  course bar's "kept after refresh" note hides while nothing is saved. Four
+  browser tests fail a plan's load in a fake D1 (`withFailingPlanReads`):
+  each planner shows the message, saves nothing after a change that differs
+  from the saved plan, and shows the saved plan again once a load works;
+  Plan with AI still answers; and a failed Reset keeps the message. The
+  first three failed on the old code at the message, and a probe on the old
+  code saw the sample saved over the week. On screens up to 640 pixels wide
+  the week's status and Reset now take their own row under the planner
+  switch: the longer message covered the LoadLens name, and so did "Changes
+  saved" before (66 pixels at 390). The top bar is 43 pixels taller there.
+  With T13, a page whose load fails while the worker and the migration are
+  out of step saves nothing, which was the risk behind the advice above.
+- **Checks:** lint 0, typecheck 0, 291 unit tests, build, 88 rendered tests,
+  Coach evaluation 30 of 30. Deliberate breaks: saving after a failed load
+  failed the three save checks; the old `error` status failed all three at
+  the message; turning `ready` true only after a successful load failed the
+  Plan with AI test; reporting `error` after a failed Reset failed the new
+  Reset test. In Chromium from 320 to 1280 pixels wide, the top bar's
+  status, Reset and the LoadLens name never overlap, in either state.
+- **Second review:** no logic bugs. Fixed from it: the message overlapped the
+  name on phones; the status dot shrank beside a wrapped message; the wrap
+  rule moved from `globals.css` to `app-header.css`, so the Course Planner's
+  bar no longer wraps; the course test's change matched the saved draft;
+  the fake D1 failed the read after a save as well; a failed Reset said
+  "Storage unavailable"; the labels gained a next step; `docs/ux.md` lists
+  the state. Two new findings below.
 
 ## Phase 5. Product
 
@@ -1414,7 +1449,8 @@ expect more gates.
   the view toggle and the legend) does not wrap, so the column is 853 pixels
   wide in a 390-pixel window. Letting that row wrap and giving the column
   `minmax(0, 1fr)` should keep the grid scrolling inside its own box, as in
-  the Weekly Planner. Found in T8.
+  the Weekly Planner. Found in T8. T13's checks saw it at 1280 pixels too:
+  the schedule and insights cards end 10 pixels past the window.
 - **Three rule sets in the stylesheet style nothing.** `.weekly-task-form`,
   `.weekly-task-form-heading` and `.weekly-task-submit` match no component;
   they are left from an older task form. T8 moved them unchanged into
@@ -1560,4 +1596,17 @@ expect more gates.
 - **A schedule request costs several times a Coach message, but both count
   as one AI request.** Found in H7. If the daily allowance turns out to be
   too loose or too tight, count a schedule request as more than one.
-
+- **Some messages say a change was saved when saving is off or failing.**
+  The plan review says "Current schedule saved" and "✓ Saved"
+  (`app/weekly-planner/ReviewRail.tsx`), the Coach says it "saved the
+  confirmed commitment change" (`app/LoadLensCoach.tsx`), and the Course
+  Planner's note says changes are "kept after refresh" when the status is
+  `error`. After a failed load (T13) or a failed save nothing was saved.
+  Found in T13's second review.
+- **A saved plan the app cannot read counts as empty and is saved over.**
+  `loadPlannerState` returns nothing for a saved state with another schema
+  version, and the hook skips one that `isSnapshot` rejects, so the planner
+  saves its sample over it 350 ms later. It cannot happen today, since the
+  server accepts only version 1, but it could after a version change or a
+  rollback. Treat an unreadable plan like a failed load. Found in T13's
+  second review.

@@ -30,6 +30,7 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
   saving: "Saving…",
   saved: "Draft saved",
   error: "Storage unavailable",
+  "load-failed": "Saved draft did not load. Changes are not saved; reload to try again.",
 };
 
 export function CoursePlanner({
@@ -174,7 +175,9 @@ export function CoursePlanner({
         <span className={`storage-status ${persistenceStatus}`} role="status">
           <i /> {persistenceLabels[persistenceStatus]}
         </span>
-        <span>Course selections and weekly tasks are kept after refresh.</span>
+        {persistenceStatus !== "load-failed" && (
+          <span>Course selections and weekly tasks are kept after refresh.</span>
+        )}
         <button className="reset-data-button" onClick={resetDraft} type="button">
           Reset course draft
         </button>

@@ -71,3 +71,67 @@ export function createFakeD1(options: { migrated?: boolean; migratedBefore?: str
     },
   };
 }
+
+/**
+ * A fake D1 whose load of a saved plan fails for the scopes in `failing`, as
+ * a storage error would. Only the load's read fails (the one that also asks
+ * whether the open mark is due), so saves and the read after a save work.
+ * Deleting a saved plan fails for the scopes in `failingDeletes`.
+ */
+export function withFailingPlanReads(database = createFakeD1()) {
+  const failing = new Set<string>();
+  const failingDeletes = new Set<string>();
+  const failFor = (scopes: Set<string>, values: Value[]) => {
+    if (values.some((value) => typeof value === "string" && scopes.has(value))) {
+      throw new Error("D1_ERROR: storage is busy");
+    }
+  };
+  return {
+    database,
+    failing,
+    failingDeletes,
+    prepare(sql: string) {
+      const prepared = database.prepare(sql);
+      if (/\bAS mark_due\b/.test(sql)) {
+        return {
+          ...prepared,
+          bind: (...values: Value[]) => {
+            const bound = prepared.bind(...values);
+            return {
+              ...bound,
+              async first<T>() {
+                failFor(failing, values);
+                return bound.first<T>();
+              },
+            };
+          },
+        };
+      }
+      if (/^\s*DELETE FROM planner_states WHERE owner_id = \?/.test(sql)) {
+        return {
+          ...prepared,
+          bind: (...values: Value[]) => {
+            const bound = prepared.bind(...values);
+            return {
+              ...bound,
+              async run() {
+                failFor(failingDeletes, values);
+                return bound.run();
+              },
+            };
+          },
+        };
+      }
+      return prepared;
+    },
+  };
+}
+
+/** Keeps the server's warnings about failed loads out of the test output. */
+export function quietServerWarnings() {
+  const original = console.warn;
+  console.warn = () => {};
+  return () => {
+    console.warn = original;
+  };
+}

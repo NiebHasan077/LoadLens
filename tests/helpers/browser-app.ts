@@ -2,8 +2,9 @@
 // so a test can click through the real screens. Run `pnpm build` first.
 //
 // Static files come from dist/client before the worker sees the request, as
-// Cloudflare serves assets first. Everything else goes to the worker with a
-// fresh in-memory D1. The page may reach only this server, and the worker's
+// Cloudflare serves assets first. Everything else goes to the worker with an
+// in-memory D1, a fresh one unless the test passes its own. The page may
+// reach only this server, and the worker's
 // own outgoing calls still meet the network guard, so a test that lets the
 // page ask for AI stubs the provider with stubFetch.
 
@@ -101,9 +102,10 @@ async function send(response: Response, out: ServerResponse) {
 
 /**
  * Starts the built app and opens its planner in a new Chromium page, then
- * waits until the page has hydrated and finished loading saved data.
+ * waits until the page has hydrated and finished loading saved data. The D1
+ * database is a fresh fake unless `options.database` gives one.
  */
-export async function openApp(): Promise<OpenApp> {
+export async function openApp(options: { database?: { prepare(sql: string): unknown } } = {}): Promise<OpenApp> {
   const { default: worker } = (await import(WORKER_URL.href)) as { default: Worker };
   const requests: SeenRequest[] = [];
   const errors: string[] = [];
@@ -117,7 +119,7 @@ export async function openApp(): Promise<OpenApp> {
           : new Response("Not found", { status: 404 });
       },
     },
-    DB: createFakeD1(),
+    DB: options.database ?? createFakeD1(),
   };
   const context = {
     waitUntil(promise: Promise<unknown>) {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator } from "playwright";
 import { openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 
 // These tests click through the Course Planner of the built app in Chromium,
@@ -212,5 +213,43 @@ test("a Coach change to the course draft applies only on Apply, and Undo puts it
     await app.close();
     fetchStub.restore();
     restoreEnvironment();
+  }
+});
+
+test("when its saved draft fails to load, the Course Planner says so, saves nothing over it, and a reload brings it back", async () => {
+  const database = withFailingPlanReads();
+  const app = await openApp({ database });
+  const restoreWarnings = quietServerWarnings();
+  try {
+    const { page } = app;
+    let planner = await openCoursePlanner(app);
+    const dataStructures = planner.getByTestId("course-toggle-cs-2500-a");
+    await courseOption(planner, "CS 2500").click();
+    await waitForDraftSave(app, 0, withoutDataStructures);
+
+    // The app reopens on the Course Planner, whose draft cannot be read.
+    const savesBefore = draftSaves(app).length;
+    database.failing.add("courses");
+    await page.reload();
+    planner = page.getByTestId("course-planner");
+    await planner.getByText("Saved draft did not load. Changes are not saved; reload to try again.").waitFor();
+    assert.ok(await dataStructures.isChecked(), "the planner shows the sample draft");
+    // Unlike the saved draft, this drops CS 5200, so a save would show below.
+    await courseOption(planner, "CS 5200").click();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await app.idle();
+    assert.equal(draftSaves(app).length, savesBefore, "the planner saved over the draft that did not load");
+
+    database.failing.delete("courses");
+    await page.reload();
+    planner = page.getByTestId("course-planner");
+    await planner.getByText("Draft saved").waitFor();
+    await app.idle();
+    assert.equal(await dataStructures.isChecked(), false, "the saved draft did not come back");
+    assert.ok(await planner.getByTestId("course-toggle-cs-5200-a").isChecked(), "a change made while the draft could not load was kept");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    restoreWarnings();
+    await app.close();
   }
 });
