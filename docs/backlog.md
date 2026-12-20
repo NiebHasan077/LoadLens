@@ -920,8 +920,7 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T5. Tests that exercise the UI
 
-- **Status:** in progress, one pass per area. Passes 1 and 2 of 3 (task
-  editor, Coach panel) are done.
+- **Status:** done, in three passes.
 - **Done when:** the task editor, the Coach panel and the planning method
   switch each have a rendered test that fails when the behaviour breaks. The
   matching test that only searched source text is deleted.
@@ -949,6 +948,21 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   the proposal, the decisions moved into the transcript, an Apply that
   cancels, and an Edit that drops the request. `tests/coach-ui.test.ts`,
   which only searched source and CSS text, is deleted.
+- **Pass 3, Plan with AI:** the planning method switch became the Plan with
+  AI button in phase 1, so `tests/rendered-ui-plan-with-ai.test.mts` tests
+  the button. With a stubbed model it shows that the week starts on the
+  local scheduler with no AI request and no switch on screen, that one click
+  sends exactly one plan request and names the AI as the engine, that an
+  edit replans locally and that reloading the saved week asks for nothing,
+  and that while another AI plan is prepared the current AI plan and its
+  review score stay on screen. Four deliberate breaks each failed it: an AI
+  request when saved data loads, a replan that keeps the AI label, an AI
+  request on page load, and a new request that clears the review score.
+  The page's own network-idle signal never settles, because a save leaves
+  its response body unread, so the browser helper waits for its server to
+  go quiet instead. `validSchedule` moved to `tests/helpers/schedule-reply.ts`
+  for both rendered suites. `tests/plan-engine-ui.test.ts`, which only
+  searched source text, is deleted.
 
 ### T6. Split `app/LoadLensApp.tsx`
 
