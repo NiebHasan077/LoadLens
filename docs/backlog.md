@@ -966,10 +966,18 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T6. Split `app/LoadLensApp.tsx`
 
-- **Status:** todo. Several passes, one extraction each.
+- **Status:** in progress. Several passes, one extraction each.
 - **Done when:** state lives in a hook or reducer, persistence in its own hook,
   and the week grid, task editor, plan summary and rhythm settings are separate
   components. No file is over about 400 lines. Behaviour is unchanged.
+- **How each pass is checked:** all six checks, including the browser tests
+  from T5, and the server-rendered planner page compared with the T5 build:
+  it must match byte for byte once asset hashes and the per-build deployment
+  id are masked.
+- **Pass 1, week views:** `WeekGrid`, `WorkloadHeatmap` and `ScheduleList`
+  moved to `app/weekly-planner/`, with the layout constants and the time and
+  duration formatting they share in `app/weekly-planner/calendar.ts`.
+  `app/LoadLensApp.tsx` went from 2,307 to 1,826 lines. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
