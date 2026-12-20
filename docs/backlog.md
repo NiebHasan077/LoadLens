@@ -1079,6 +1079,20 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   went stale when only the tasks changed, and saving under the weekly
   scope. The pass also spaced out the React import that T6 pass 6 left
   squeezed in `app/weekly-planner/useWeeklyPlanner.ts`.
+- **Pass 4, Coach:** the Course Planner's side of the Coach moved to
+  `app/course-planner/useCourseCoach.ts`, shaped like T6's
+  `useWeeklyCoach`. It opens and closes the drawer, sends a message about
+  the draft, and applies or undoes a confirmed change through
+  `commitCourseCoachChange`, which the screen supplies. The screen now
+  closes a course's or task's details before the Coach opens, as the
+  Weekly Planner does. `app/CoursePlanner.tsx` is down to 467 lines. The
+  markup matched in all ten states and the server page was unchanged.
+  The waiting-time test in `tests/ai-time-budgets.test.ts` now also reads
+  `app/course-planner/`, as it reads `app/weekly-planner/` since T6 pass
+  2, and it fails when the new hook uses a fixed wait. The browser tests
+  caught five deliberate breaks: details that stayed open, a Coach that
+  opened without the course, an Apply that changed nothing, an Undo that
+  changed nothing, and focus that did not come back to Ask LoadLens.
 
 ### T8. Split the stylesheet
 

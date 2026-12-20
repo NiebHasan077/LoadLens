@@ -93,13 +93,20 @@ test("every AI request from the browser uses the shared waiting time", async () 
   ];
   const weeklySources = await Promise.all(weeklyFiles.map((file) => readFile(file, "utf8")));
   const weekly = weeklySources.join("\n");
-  const courses = await readFile(new URL("../app/CoursePlanner.tsx", import.meta.url), "utf8");
+  // The Course Planner is app/CoursePlanner.tsx and the parts in app/course-planner/.
+  const courseParts = new URL("../app/course-planner/", import.meta.url);
+  const courseFiles = [
+    new URL("../app/CoursePlanner.tsx", import.meta.url),
+    ...(await readdir(courseParts)).sort().map((name) => new URL(name, courseParts)),
+  ];
+  const courseSources = await Promise.all(courseFiles.map((file) => readFile(file, "utf8")));
+  const courses = courseSources.join("\n");
 
   for (const route of routes) {
     assert.ok(weekly.includes(`browserWaitMs("${route}")`), `Weekly Planner: ${route}`);
   }
   assert.ok(courses.includes('browserWaitMs("coach")'), "Course Planner: coach");
-  for (const source of [...weeklySources, courses]) {
+  for (const source of [...weeklySources, ...courseSources]) {
     assert.doesNotMatch(source, /[^a-zA-Z]fetch\("\/api\/claude\//);
     // Every timed request takes its waiting time from the shared budgets.
     assert.equal(

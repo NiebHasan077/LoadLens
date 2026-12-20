@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useMemo, useState } from "react";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { usePlannerPersistence } from "./usePlannerPersistence";
@@ -23,33 +18,12 @@ import {
   type CoursePlannerSnapshot,
   type PersistenceStatus,
 } from "@/lib/loadlens/persistence";
-import {
-  reconcileCoachSelectedTarget,
-  type CoachSession,
-  type CoachSessionAction,
-  type CoachUndoOpportunity,
-  resolveCoachConversationTarget,
-} from "@/lib/loadlens/coach-session";
-import type { CoachError } from "@/lib/loadlens/coach-contracts";
-import type {
-  CoachChangeProposal,
-  CoachSuccessfulResponse,
-} from "@/lib/loadlens/coach-response";
+import type { CoachSession, CoachSessionAction } from "@/lib/loadlens/coach-session";
 import {
   buildCourseCoachContext,
   type CourseCoachState,
 } from "@/lib/loadlens/coach-context";
-import type { CourseCoachAction } from "@/lib/loadlens/coach-actions";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import {
-  applyCourseCoachProposal,
-  undoCourseCoachProposal,
-} from "@/lib/loadlens/coach-courses";
-import {
-  contextualPromptSessionActions,
-  selectCourseContextualPrompt,
-} from "@/lib/loadlens/contextual-prompts";
+import { selectCourseContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { LATEST_EDITABLE_MINUTE } from "@/lib/loadlens/calendar-display";
 import { DAY_SHORT, formatMinute, meetingSummary } from "./course-planner/calendar";
 import { CourseWeek } from "./course-planner/CourseWeek";
@@ -63,6 +37,7 @@ import {
 } from "./course-planner/task-draft";
 import { commonTaskTemplates } from "./course-planner/task-templates";
 import { CourseCalendarDialog } from "./course-planner/CourseCalendarDialog";
+import { useCourseCoach } from "./course-planner/useCourseCoach";
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
   loading: "Loading saved draft…",
@@ -86,9 +61,6 @@ export function CoursePlanner({
   );
   const [calendarView, setCalendarView] = useState<"schedule" | "heatmap">("schedule");
   const [calendarTarget, setCalendarTarget] = useState<CourseCalendarTarget | null>(null);
-  const [coachOpen, setCoachOpen] = useState(false);
-  const coachOriginRef = useRef<HTMLButtonElement | null>(null);
-  const courseCoachButtonRef = useRef<HTMLButtonElement | null>(null);
 
   function restoreSavedDraft(saved: CoursePlannerSnapshot) {
     setSelectedIds(saved.selectedIds);
@@ -133,150 +105,41 @@ export function CoursePlanner({
     [commitments, selectedCourses],
   );
 
-  const closeCoach = useCallback(() => {
-    setCoachOpen(false);
-    window.setTimeout(() => {
-      const origin = coachOriginRef.current;
-      if (origin?.isConnected) origin.focus();
-      else courseCoachButtonRef.current?.focus();
-    }, 0);
-  }, []);
-
   function clearCourseCoachUndo() {
     onCoachDispatch({ type: "set-undo", undo: null });
-  }
-
-  function reconcileCourseCoachTarget() {
-    const current = coachSession.selectedTarget;
-    const reconciled = reconcileCoachSelectedTarget(
-      current,
-      buildCourseCoachContext(currentCourseCoachState()).items,
-    );
-    if (
-      reconciled?.id !== current?.id ||
-      reconciled?.kind !== current?.kind ||
-      reconciled?.name !== current?.name
-    ) {
-      onCoachDispatch({ type: "select-target", target: reconciled });
-    }
-    return reconciled;
-  }
-
-  function openCoach(trigger: HTMLButtonElement) {
-    reconcileCourseCoachTarget();
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
-  }
-
-  function openCoachFromContextualPrompt(
-    trigger: HTMLButtonElement,
-    prompt: string,
-  ) {
-    reconcileCourseCoachTarget();
-    contextualPromptSessionActions(prompt).forEach(onCoachDispatch);
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
-  }
-
-  function openCoachForTarget(
-    target: Exclude<CourseCalendarTarget, { kind: "create" }>,
-  ) {
-    onCoachDispatch({
-      type: "select-target",
-      target: target.kind === "course"
-        ? {
-            id: target.course.id,
-            kind: "course-section",
-            name: `${target.course.code} ${target.course.title}`,
-          }
-        : {
-            id: target.commitment.id,
-            kind: "weekly-commitment",
-            name: target.commitment.title,
-          },
-    });
-    coachOriginRef.current = courseCoachButtonRef.current;
-    setCalendarTarget(null);
-    setCoachOpen(true);
   }
 
   function currentCourseCoachState(): CourseCoachState {
     return { selectedCourses, commitments };
   }
 
-  async function requestCourseCoach(
-    message: string,
-    session: CoachSession,
-  ): Promise<CoachSuccessfulResponse | CoachError> {
-    try {
-      const state = currentCourseCoachState();
-      const selectedTarget = resolveCoachConversationTarget(
-        session.selectedTarget,
-        message,
-        session.messages,
-        buildCourseCoachContext(state).items,
-      );
-      if (
-        selectedTarget?.id !== session.selectedTarget?.id ||
-        selectedTarget?.kind !== session.selectedTarget?.kind ||
-        selectedTarget?.name !== session.selectedTarget?.name
-      ) {
-        onCoachDispatch({ type: "select-target", target: selectedTarget });
-      }
-      const response = await fetchWithTimeout("/api/claude/coach", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          planner: "courses",
-          message,
-          recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
-          selectedTarget: selectedTarget
-            ? { id: selectedTarget.id, kind: selectedTarget.kind }
-            : null,
-          state,
-        }),
-      }, browserWaitMs("coach"));
-      const result = await response.json() as CoachSuccessfulResponse | CoachError;
-      if (
-        !result ||
-        !["answer", "clarification", "change_proposal", "limitation", "error"].includes(result.type)
-      ) {
-        throw new Error("Invalid Coach response");
-      }
-      return result;
-    } catch {
-      return {
-        type: "error",
-        message: "LoadLens Coach could not reach the AI service. Your calendar is unchanged, and local course-planning tools remain available.",
-        retryable: true,
-      };
-    }
-  }
-
-  function applyCoachProposal(
-    proposal: CoachChangeProposal,
-  ): CoachUndoOpportunity {
-    const applied = applyCourseCoachProposal(currentCourseCoachState(), proposal);
-    clearCourseCoachUndo();
-    setCommitments(applied.nextState.commitments);
-    return {
-      id: `undo-${proposal.id}`,
-      label: `Undo ${proposal.target.displayName}`,
-      action: applied.undoAction,
-    };
-  }
-
-  function undoCoachChange(undo: CoachUndoOpportunity) {
-    if (!undo.action || undo.action.planner !== "courses") {
-      throw new Error("No Course Planner action is available to undo");
-    }
-    const nextState = undoCourseCoachProposal(
-      currentCourseCoachState(),
-      undo.action as CourseCoachAction,
-    );
+  function commitCourseCoachChange(nextState: CourseCoachState) {
     clearCourseCoachUndo();
     setCommitments(nextState.commitments);
+  }
+
+  const {
+    applyCoachProposal,
+    closeCoach,
+    coachOpen,
+    courseCoachButtonRef,
+    openCoach,
+    openCoachForTarget,
+    openCoachFromContextualPrompt,
+    requestCourseCoach,
+    undoCoachChange,
+  } = useCourseCoach({
+    commitCourseCoachChange,
+    courseSession: coachSession,
+    currentCourseCoachState,
+    dispatch: onCoachDispatch,
+  });
+
+  function discussCalendarItem(
+    target: Exclude<CourseCalendarTarget, { kind: "create" }>,
+  ) {
+    setCalendarTarget(null);
+    openCoachForTarget(target);
   }
 
   function toggleCourse(id: string) {
@@ -361,7 +224,7 @@ export function CoursePlanner({
               : `create-${calendarTarget.draft.days.join("-")}-${calendarTarget.draft.startTime}`}
           onClose={() => setCalendarTarget(null)}
           onDelete={deleteCalendarTask}
-          onDiscuss={openCoachForTarget}
+          onDiscuss={discussCalendarItem}
           onSave={saveCalendarTask}
           target={calendarTarget}
         />
