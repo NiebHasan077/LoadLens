@@ -855,7 +855,11 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T1. Delete unused files
 
-- **Status:** todo
+- **Status:** done.
+- **Result:** `app/chatgpt-auth.ts` and `examples/d1/` are deleted. Nothing
+  imported or configured them: only this backlog named them, and lint,
+  typecheck, the tests and the build pass without them. No new test, since the
+  checks themselves prove nothing used the files.
 - **Done when:** `app/chatgpt-auth.ts` and `examples/d1/` are gone and nothing
   referenced them.
 
