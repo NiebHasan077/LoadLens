@@ -1044,9 +1044,21 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
-- **Status:** todo
+- **Status:** in progress. Several passes, one extraction each.
 - **Done when:** it follows the same pattern as T6, and its saving uses
   `usePlannerPersistence` from T6 pass 5.
+- **How each pass is checked:** all six checks, and the Course Planner's
+  markup in the browser compared with the code before T7 in ten states
+  (loaded, heatmap, more courses, the add, template, course, commitment and
+  slot dialogs, a new weekly task, the Coach open). The server does not
+  render the Course Planner, so the T6 page comparison does not cover it.
+- **Pass 0, tests first:** `tests/rendered-ui-course-planner.test.mts`
+  clicks through the Course Planner: the draft is saved, comes back after
+  a reload and goes on Reset course draft; a sample commitment can be
+  renamed and a student task removed; Ask LoadLens about this on a course
+  opens the Coach on it; and a Coach change applies only on Apply and
+  comes back out on Undo. On the code before T7 the tests passed and
+  caught eight deliberate breaks, one per behaviour.
 
 ### T8. Split the stylesheet
 
