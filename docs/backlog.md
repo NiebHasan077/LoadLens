@@ -1130,10 +1130,39 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T8. Split the stylesheet
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `app/globals.css` holds only global rules and each feature has
   its own stylesheet. Tailwind is either used or its import is removed. The
   rendered pages look the same.
+- **Result:** `app/globals.css` went from 3,451 lines to 612. It keeps the
+  design tokens, the element defaults and the components that more than one
+  feature uses. The header, the Weekly Planner, the Course Planner and the
+  Coach each have their own stylesheet: `app/app-header.css`,
+  `app/weekly-planner/weekly-planner.css`,
+  `app/course-planner/course-planner.css` and `app/coach.css`, which
+  `app/layout.tsx` imports in that order after `globals.css`. Every rule kept
+  its text and its order within its file. A media rule whose selectors
+  belonged to different features was split, so that each file's media rules
+  come after the rules they override. Tailwind is now imported only for its
+  reset (Preflight) and the theme values the reset reads, such as the font
+  stack. The app writes no Tailwind classes, but Tailwind used to generate 17
+  utilities from ordinary words in the source, `fixed` and `hidden` among
+  them; those are gone. `tests/contextual-prompts.test.ts` now reads its CSS
+  checks from `app/coach.css`.
+- **Checks:** every rule of the old stylesheet is in exactly one new file, and
+  the built CSS held the same 2,521 declarations, vendor prefixes included,
+  until the Tailwind change. That change removed only the utilities, their
+  `--tw-*` fallbacks and two theme values they used. No two rules that changed
+  order set different values for one property on an element they both match,
+  in any captured screen. The computed style and box of every element and
+  pseudo-element matched in 20 screens at 5 widths, one on each side of every
+  breakpoint, four of them new Coach screens (thinking, reply, proposal and
+  applied); after the Tailwind change they matched apart from the removed
+  custom properties. The server-rendered page and the Course Planner markup
+  did not change. Two deliberate breaks showed up in that comparison: a
+  narrow-screen rule left in `globals.css`, ahead of the rule it overrides,
+  changed 11 screens at 700 pixels, and leaving out `app/coach.css` changed
+  all 20 at 1280.
 
 ### T9. Browser flows
 
@@ -1236,6 +1265,15 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
+  pixels wide, every captured Course Planner screen is about 875 pixels wide,
+  so the whole page scrolls sideways; the Weekly Planner fits. For T11.
+  Found in T8.
+- **Three rule sets in the stylesheet style nothing.** `.weekly-task-form`,
+  `.weekly-task-form-heading` and `.weekly-task-submit` match no component;
+  they are left from an older task form. T8 moved them unchanged into
+  `app/course-planner/course-planner.css`, where they were. Delete them with
+  a check that the screens still match. Found in T8.
 - **The weekly saving test leaves the events and the Claude fields as
   they are.** It changes the rhythm and confirms an estimate before its
   reload, but changes no fixed event and no Claude review field, so a

@@ -66,6 +66,12 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   vinext keeps the `fetch` it finds when the worker loads.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it.
+- Styles that more than one feature uses live in `app/globals.css`, and a
+  feature's own styles in its stylesheet: `app/app-header.css`,
+  `app/weekly-planner/weekly-planner.css`,
+  `app/course-planner/course-planner.css` or `app/coach.css`.
+  `app/layout.tsx` imports them in that order. Each file keeps its media
+  queries after its other rules. Tailwind supplies only the reset.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface
   the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.

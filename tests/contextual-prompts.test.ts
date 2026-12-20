@@ -90,7 +90,7 @@ test("contextual card selection and opening actions stay local until the student
 });
 
 test("mobile decoration and reduced-motion safeguards are present", async () => {
-  const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
+  const css = await readFile(new URL("../app/coach.css", import.meta.url), "utf8");
   const mobile = css.match(/@media \(max-width: 820px\) \{([\s\S]*?)@media \(max-width: 560px\)/)?.[1] ?? "";
   const reducedMotion = css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\}\s*$/)?.[1] ?? "";
   assert.match(mobile, /\.contextual-card-decoration\s*\{\s*display:\s*none;/);
