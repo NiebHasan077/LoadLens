@@ -992,6 +992,12 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   `ClaudeScheduleCard.tsx` with its `AiPlanState` type, and the sentences
   that describe a plan moved to `plan-text.ts`. `app/LoadLensApp.tsx` is
   down to 1,014 lines. The page matched.
+- **Pass 4, work rhythm and review rail:** the toolbar's work rhythm control
+  and the rail's preference card became `WorkRhythmSelect` and
+  `WorkRhythmCard` (`WorkRhythm.tsx`). The save card, the estimates card
+  and the tradeoffs card became `AcceptPlanCard`, `TaskEstimatesCard` and
+  `TradeoffsCard` (`ReviewRail.tsx`), each working out what only it shows.
+  `app/LoadLensApp.tsx` is down to 903 lines. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 

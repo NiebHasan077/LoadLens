@@ -65,21 +65,21 @@ import {
   type AiPlanResponse,
 } from "@/lib/loadlens/ai-plan-request";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
-import { sourceLabels, formatDuration } from "./weekly-planner/calendar";
+import { sourceLabels } from "./weekly-planner/calendar";
 import { WeekGrid } from "./weekly-planner/WeekGrid";
 import { WorkloadHeatmap } from "./weekly-planner/WorkloadHeatmap";
 import { ScheduleList } from "./weekly-planner/ScheduleList";
 import { toLocalInput, demoLocalIso } from "./weekly-planner/date-inputs";
-import { EstimateCard } from "./weekly-planner/EstimateCard";
 import {
   EditableTask,
   defaultEditableTask,
   TaskComposerDialog,
 } from "./weekly-planner/TaskComposer";
 import { CalendarEditTarget, CalendarItemEditor } from "./weekly-planner/CalendarItemEditor";
-import { replacementSummary } from "./weekly-planner/plan-text";
 import { type AiPlanState, ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
+import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
+import { WorkRhythmCard, WorkRhythmSelect } from "./weekly-planner/WorkRhythm";
 
 const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
@@ -103,12 +103,6 @@ const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
   }
   return result;
 });
-
-const workRhythmLabels: Record<WorkRhythm, string> = {
-  "early-bird": "Early bird · mornings",
-  flexible: "Flexible · no strong preference",
-  "night-owl": "Night owl · evenings",
-};
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
   loading: "Loading saved data…",
@@ -631,12 +625,6 @@ export function LoadLensApp() {
     }
   }
 
-  const unscheduledTasks = plan.unscheduled.map((item) => ({
-    ...item,
-    task: tasks.find((task) => task.id === item.taskId),
-  }));
-  const proposalIsAccepted = acceptedPlan?.id === plan.id;
-  const isReplacementProposal = acceptedPlan !== null && !proposalIsAccepted;
   const weeklyContextualCard = useMemo(
     () => selectWeeklyContextualPrompt(buildWeeklyCoachContext({
       fixedEvents,
@@ -783,18 +771,7 @@ export function LoadLensApp() {
               <div className="calendar-controls">
                 <div className="calendar-toolbar">
                   <div className="calendar-action-row">
-                    <label className="work-rhythm-control">
-                      <span>Work rhythm</span>
-                      <select
-                        aria-label="Preferred work rhythm"
-                        onChange={(event) => changeWorkRhythm(event.target.value as WorkRhythm)}
-                        value={settings.workRhythm}
-                      >
-                        <option value="flexible">Flexible</option>
-                        <option value="early-bird">Early bird</option>
-                        <option value="night-owl">Night owl</option>
-                      </select>
-                    </label>
+                    <WorkRhythmSelect onChange={changeWorkRhythm} value={settings.workRhythm} />
                     <button
                       aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
                       className="ghost-button"
@@ -896,100 +873,14 @@ export function LoadLensApp() {
               qualityScore={claudeQualityScore}
               state={claudeState}
             />
-            <section className="accept-card">
-              <div>
-                <span className="section-kicker">Save choice</span>
-                <h2>
-                  {proposalIsAccepted
-                    ? "Current schedule saved"
-                    : isReplacementProposal
-                      ? "Save this replacement?"
-                      : "Save this schedule?"}
-                </h2>
-                <p>
-                  {proposalIsAccepted
-                    ? "LoadLens will keep this as your chosen schedule until you save a different proposal."
-                    : isReplacementProposal
-                      ? `Your saved schedule stays unchanged until you confirm this replacement. ${replacementSummary(plan, acceptedPlan)}`
-                      : "Marks this version as the schedule you chose, so later replans can be compared with it. This does not register courses or update Canvas."}
-                </p>
-              </div>
-              <button
-                className={proposalIsAccepted ? "accepted-button" : "primary-button save-plan-button"}
-                disabled={proposalIsAccepted}
-                onClick={() => setAcceptedPlan({ ...plan, status: "accepted" })}
-                type="button"
-              >
-                {proposalIsAccepted
-                  ? "✓ Saved"
-                  : isReplacementProposal
-                    ? "Save replacement"
-                    : "Save schedule"}
-              </button>
-            </section>
-            <section className="rail-card preference-card">
-              <span className="section-kicker">Personal preference</span>
-              <h2>{workRhythmLabels[settings.workRhythm]}</h2>
-              <p>
-                LoadLens favors this time of day after satisfying deadlines and load balance. It never schedules outside your available hours.
-              </p>
-              {settings.workRhythm !== "flexible" && (
-                <small>
-                  {plan.metrics.workRhythmViolations
-                    ? `${plan.metrics.workRhythmViolations} block${plan.metrics.workRhythmViolations === 1 ? "" : "s"} fall outside this rhythm while remaining within availability and deadline rules.`
-                    : "Every flexible-work block matches this rhythm."}
-                </small>
-              )}
-            </section>
-            <section className="rail-card estimate-review-card">
-              <div className="section-heading compact">
-                <div>
-                  <span className="section-kicker">Estimate needed</span>
-                  <h2>Before planning</h2>
-                </div>
-                <span className="count-badge">{drafts.length}</span>
-              </div>
-              {drafts.length ? (
-                drafts.map((draft) => (
-                  <EstimateCard draft={draft} key={draft.id} onConfirm={confirmDraft} />
-                ))
-              ) : (
-                <div className="empty-state">
-                  <span aria-hidden="true">✓</span>
-                  <strong>All estimates confirmed</strong>
-                  <p>Every imported deadline now has enough information to schedule.</p>
-                </div>
-              )}
-            </section>
-
-            <section className="rail-card tradeoffs-review-card">
-              <div className="section-heading compact">
-                <div>
-                  <span className="section-kicker">Tradeoffs</span>
-                  <h2>What needs attention</h2>
-                </div>
-              </div>
-              {unscheduledTasks.length ? (
-                <div className="unscheduled-list">
-                  {unscheduledTasks.map((item) => (
-                    <article key={item.taskId}>
-                      <span className={`priority-dot ${item.task?.priority}`} />
-                      <div>
-                        <strong>{item.task?.title}</strong>
-                        <p>{formatDuration(item.remainingMinutes)} cannot fit before its deadline.</p>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <div className="empty-state quiet">
-                  <span aria-hidden="true">↗</span>
-                  <strong>No required work is hidden</strong>
-                  <p>Could-do tasks may remain optional, but required work has a place.</p>
-                </div>
-              )}
-            </section>
-
+            <AcceptPlanCard
+              acceptedPlan={acceptedPlan}
+              onAccept={() => setAcceptedPlan({ ...plan, status: "accepted" })}
+              plan={plan}
+            />
+            <WorkRhythmCard plan={plan} workRhythm={settings.workRhythm} />
+            <TaskEstimatesCard drafts={drafts} onConfirm={confirmDraft} />
+            <TradeoffsCard plan={plan} tasks={tasks} />
           </section>
         </div>
 
