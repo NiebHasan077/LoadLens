@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   AI_REQUEST_BUDGET_MS,
@@ -85,14 +85,21 @@ test("the browser waits longer than the server's time budget on every AI route",
 });
 
 test("every AI request from the browser uses the shared waiting time", async () => {
-  const weekly = await readFile(new URL("../app/LoadLensApp.tsx", import.meta.url), "utf8");
+  // The Weekly Planner is app/LoadLensApp.tsx and the parts in app/weekly-planner/.
+  const parts = new URL("../app/weekly-planner/", import.meta.url);
+  const weeklyFiles = [
+    new URL("../app/LoadLensApp.tsx", import.meta.url),
+    ...(await readdir(parts)).sort().map((name) => new URL(name, parts)),
+  ];
+  const weeklySources = await Promise.all(weeklyFiles.map((file) => readFile(file, "utf8")));
+  const weekly = weeklySources.join("\n");
   const courses = await readFile(new URL("../app/CoursePlanner.tsx", import.meta.url), "utf8");
 
   for (const route of routes) {
     assert.ok(weekly.includes(`browserWaitMs("${route}")`), `Weekly Planner: ${route}`);
   }
   assert.ok(courses.includes('browserWaitMs("coach")'), "Course Planner: coach");
-  for (const source of [weekly, courses]) {
+  for (const source of [...weeklySources, courses]) {
     assert.doesNotMatch(source, /[^a-zA-Z]fetch\("\/api\/claude\//);
     // Every timed request takes its waiting time from the shared budgets.
     assert.equal(

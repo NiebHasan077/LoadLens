@@ -978,6 +978,14 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
   moved to `app/weekly-planner/`, with the layout constants and the time and
   duration formatting they share in `app/weekly-planner/calendar.ts`.
   `app/LoadLensApp.tsx` went from 2,307 to 1,826 lines. The page matched.
+- **Pass 2, task editors:** the new-task form (`TaskComposer.tsx`), the
+  calendar item editor (`CalendarItemEditor.tsx`) and the estimate card for
+  imported tasks (`EstimateCard.tsx`) moved to `app/weekly-planner/`, with
+  the date input conversions in `date-inputs.ts`. `app/LoadLensApp.tsx` is
+  down to 1,146 lines. `tests/ai-time-budgets.test.ts`, which checks that
+  every AI request from the browser takes its waiting time from the shared
+  budgets, now reads every Weekly Planner file, because the task draft
+  request moved with the form. The page matched.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
