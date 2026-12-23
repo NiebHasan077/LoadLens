@@ -43,6 +43,7 @@ export type OpenApp = {
   /**
    * Resolves once the server has answered every request and seen no new one
    * for `quietMs`, so a request the page would send on its own has arrived.
+   * The planners save 350 ms after a change, so the default waits longer.
    * The page's own network events cannot tell: a fetch whose body the page
    * never reads stays open there.
    */
@@ -130,7 +131,7 @@ export async function openApp(options: { database?: { prepare(sql: string): unkn
 
   let inFlight = 0;
   let lastActivity = Date.now();
-  const idle = async (quietMs = 300) => {
+  const idle = async (quietMs = 500) => {
     const deadline = Date.now() + 10_000;
     while (inFlight > 0 || Date.now() - lastActivity < quietMs) {
       if (Date.now() > deadline) throw new Error(`the app stayed busy with ${inFlight} request(s)`);

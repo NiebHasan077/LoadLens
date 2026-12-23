@@ -1437,10 +1437,14 @@ expect more gates.
   text in the Weekly Planner are under 12 pixels: block details at 8, hour
   labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
   this is a readability call for the owner. Found in T11.
-- **The browser suite failed once without a trace.** During T12 one run of
-  `pnpm test:rendered` had one failure among its 74 tests, and seven full
-  reruns passed. That run's output was not kept, so the test is unknown. If
-  CI fails the same way, its log names the test. Found in T12.
+- **A change made just before the page closes is lost.** Both planners save
+  350 ms after the last change and show "Changes saved" until that save
+  starts, so a reload or a closed tab within that time drops the change.
+  Sending the pending save on `pagehide` with a `keepalive` request would
+  keep it. Found in P1a, behind a browser test that failed in one full run
+  of two: it reloaded after 300 quiet milliseconds, sometimes before the
+  save. The tests' `idle` now waits 500 ms. That was probably also the
+  failure without a trace that T12 noted here.
 - **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
   pixels wide, every captured Course Planner screen is about 875 pixels wide,
   so the whole page scrolls sideways; the Weekly Planner fits. T11 found the
