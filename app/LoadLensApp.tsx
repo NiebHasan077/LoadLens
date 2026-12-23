@@ -29,7 +29,12 @@ import { ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
 import { WorkRhythmCard } from "./weekly-planner/WorkRhythm";
-import { EmptyWeekCard, OpeningWeek } from "./weekly-planner/StartingWeek";
+import {
+  EmptyWeekCard,
+  EndedWeekCard,
+  NewWeekCard,
+  OpeningWeek,
+} from "./weekly-planner/StartingWeek";
 import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
 import { type CalendarView, CalendarCard } from "./weekly-planner/CalendarCard";
@@ -70,9 +75,12 @@ export function LoadLensApp() {
     deleteTask,
     drafts,
     fixedEvents,
+    handover,
     hasWorkLeft,
+    hideHandover,
     isDemo,
     isEmpty,
+    isOver,
     loadDemoWeek,
     nextSlot,
     persistenceStatus,
@@ -87,6 +95,7 @@ export function LoadLensApp() {
     saveTask,
     setWorkspaceView,
     settings,
+    startNewWeek,
     tasks,
     week,
     workspaceView,
@@ -261,7 +270,10 @@ export function LoadLensApp() {
           </div>
         </div>
 
-        {isEmpty && (
+        {handover && <NewWeekCard handover={handover} onClose={hideHandover} />}
+        {isOver ? (
+          <EndedWeekCard onStartNewWeek={startNewWeek} />
+        ) : isEmpty && (
           <EmptyWeekCard onAddTask={() => openTaskForm()} onLoadDemoWeek={loadDemoWeek} />
         )}
 

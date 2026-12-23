@@ -239,3 +239,26 @@ export async function openApp(options: {
     throw error;
   }
 }
+
+/**
+ * Waits until `find` finds something and returns it, or fails with the message
+ * after ten seconds. `Date` stands still once a test sets the time, so the
+ * deadline must not come from it.
+ */
+export async function eventually<T>(find: () => T | false | undefined, message: string): Promise<T> {
+  const deadline = performance.now() + 10_000;
+  for (;;) {
+    const found = find();
+    if (found) return found;
+    if (performance.now() > deadline) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+/** Makes the page's intervals pass a hundred times faster, from the next load on. */
+export async function speedUpIntervals(app: OpenApp) {
+  await app.page.addInitScript(() => {
+    const interval = window.setInterval.bind(window);
+    Reflect.set(window, "setInterval", (run: () => void, ms: number) => interval(run, ms / 100));
+  });
+}

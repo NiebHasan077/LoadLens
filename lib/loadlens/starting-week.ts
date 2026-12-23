@@ -10,20 +10,23 @@ import { addDays, localDate, mondayOf, toZonedIso, weekDates } from "./zoned-tim
 // The weeks that the Weekly Planner can start with when nothing is saved: the
 // current week, which holds no work yet, and the demo week.
 
-function startingWeek(
-  { coreFixedEvents, drafts, settings, tasks }:
-    Pick<WeeklyPlannerSnapshot, "coreFixedEvents" | "drafts" | "settings" | "tasks">,
+/** A week with these events and tasks, planned by the local scheduler from `now` on. */
+export function startingWeek(
+  { coreFixedEvents, drafts, routineExceptions, settings, tasks }: Pick<
+    WeeklyPlannerSnapshot,
+    "coreFixedEvents" | "drafts" | "routineExceptions" | "settings" | "tasks"
+  >,
   now: number,
 ): WeeklyPlannerSnapshot {
   const week = weekOf(settings);
   return {
     settings,
     coreFixedEvents,
-    routineExceptions: {},
+    routineExceptions,
     tasks,
     drafts,
     plan: planAt({
-      fixedEvents: withRoutines(coreFixedEvents, {}, week),
+      fixedEvents: withRoutines(coreFixedEvents, routineExceptions, week),
       tasks,
       availability: studyHours(week),
       settings,
@@ -44,19 +47,33 @@ function wholeHorizon(monday: string, timeZone: string) {
   return { horizonStartAt: hours[0].startAt, horizonEndAt: hours[hours.length - 1].endAt };
 }
 
-/** The week to plan at `now`: the current one, or the next one once its study hours are over. */
-export function currentWeek(now: number, timeZone: string) {
+/** Whether none of a week's study hours can still be planned at `now`. */
+export function hasEnded({ horizonEndAt }: Pick<PlanningSettings, "horizonEndAt">, now: number) {
+  return roundUpToSlot(now) >= Date.parse(horizonEndAt);
+}
+
+/** The study hours to plan at `now`: the current week's, or the next one's once those are over. */
+export function currentHorizon(now: number, timeZone: string) {
   const monday = mondayOf(localDate(now, timeZone));
   const thisWeek = wholeHorizon(monday, timeZone);
-  const isOver = roundUpToSlot(now) >= Date.parse(thisWeek.horizonEndAt);
-  const horizon = isOver ? wholeHorizon(addDays(monday, 7), timeZone) : thisWeek;
-  const settings = { ...demoSettings, timezone: timeZone, ...horizon };
-  return startingWeek({ coreFixedEvents: [], drafts: [], settings, tasks: [] }, now);
+  return hasEnded(thisWeek, now) ? wholeHorizon(addDays(monday, 7), timeZone) : thisWeek;
+}
+
+/** The current week, without any work yet. */
+export function currentWeek(now: number, timeZone: string) {
+  const settings = { ...demoSettings, timezone: timeZone, ...currentHorizon(now, timeZone) };
+  return startingWeek(
+    { coreFixedEvents: [], drafts: [], routineExceptions: {}, settings, tasks: [] },
+    now,
+  );
 }
 
 export function demoWeek() {
   const { coreFixedEvents, drafts, settings, tasks } = createDemoScenario();
-  return startingWeek({ coreFixedEvents, drafts, settings, tasks }, Date.parse(settings.horizonStartAt));
+  return startingWeek(
+    { coreFixedEvents, drafts, routineExceptions: {}, settings, tasks },
+    Date.parse(settings.horizonStartAt),
+  );
 }
 
 /**

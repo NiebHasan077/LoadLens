@@ -1333,7 +1333,8 @@ expect more gates.
 
 ### P1. Real dates and time zones
 
-- **Status:** in progress, in five passes, one commit each.
+- **Status:** done, in five passes, one commit each. What P1c takes along
+  awaits the owner's confirmation.
 - **Done when:** the planner opens on the current week in the browser's time
   zone, date arithmetic is zone-aware across a daylight saving change, and the
   mock week is behind a "Load demo week" control.
@@ -1473,7 +1474,29 @@ expect more gates.
   ended, the planner opens on the current week, copies class and work events
   to the same weekday and local time, keeps tasks still due, and leaves past
   one-off events and overdue tasks behind. This is Claude's choice, awaiting
-  the owner's confirmation.
+  the owner's confirmation. Done when:
+  - it holds after any time away and across clock changes, in the saved week's
+    own time zone, and changed meals and commutes come along too;
+  - no minute of a task that is still due is lost or planned twice: started
+    work counts as done, and the rest comes along;
+  - the planner says what came along and what stayed behind;
+  - a week that ends while the page is open stays until the student starts the
+    new one, and an AI plan request or an Undo of the old week cannot reach it;
+  - the demo week never ends.
+
+  **Done.** `newWeekAfter` builds the new week from the saved one, and the next
+  save replaces the old week, so what stays behind is gone after that. A test
+  follows 60 random weeks with a new one, up to six months later, and accounts
+  for every task and event. Rereading the code found a gap before the review
+  did: a shift late on Sunday had not begun when the next week opened at 9 PM,
+  so it stayed behind and was missing from the next Sunday. It now comes along.
+  The card's title, its five lists and its hint are new wording for the owner
+  to read.
+  Checks: lint 0, typecheck 0, 358 unit tests, build, 108 rendered tests,
+  Coach evaluation 30 of 30. Thirty-two deliberate breaks, each failed a
+  test. One of them first hung its test for good: the waits in the browser
+  tests took their deadline from `Date`, which stands still in a test that
+  sets the time. They now share one wait that does not.
 
 ### P2. Calendar parser
 
@@ -1548,7 +1571,9 @@ expect more gates.
 - **Status:** todo. Found when specifying P1b.
 - **Why:** the Weekly Planner can add only flexible tasks. A class or a work
   shift comes from the demo week or from the Coach, so a student who starts
-  on an empty week has no free way to enter one before P2 to P4.
+  on an empty week has no free way to enter one before P2 to P4. Since P1c
+  every class and shift comes along into the next week, and one that has ended
+  for good can be removed only through the Coach.
 - **Done when:** a student can add an event with its title, day, times, kind
   and place, and delete one of their own, with no AI.
 
@@ -1577,14 +1602,41 @@ expect more gates.
   five time zones, are identical before and after. H14 still measures the
   routes on Cloudflare.
 
+### P16. A tab left open cannot overwrite newer work
+
+- **Status:** todo. Found when reviewing P1c.
+- **Why:** every tab saves its whole planner and the last save wins. A tab left
+  open since last week, once the student changes anything in it, puts the old
+  week back over the new one that another tab has saved since, and the work in
+  the new one is lost. Tried in the built app, and the Course Planner saves the
+  same way.
+- **Done when:** a save that is based on an older state than the stored one is
+  refused, the planner says so and offers to load the newer state, and a single
+  open tab never sees this, also after a save whose answer was lost.
+
 ## Findings not yet scheduled
 
 - **A deadline after Sunday 9 PM is refused by the AI features only.** The
   planning week ends at 9 PM on Sunday. The task form and the scheduler accept
   a deadline of 11:59 PM, but the task parser refuses it after a paid request
-  ("Deadline is outside the planning horizon"), and the Coach refuses to
-  change such a task. The rest of that Sunday should count as inside the week.
-  Found in P1e.
+  ("Deadline is outside the planning horizon"), and the Coach can delete such a
+  task but not change it, which also shows only after a paid request. Since P1c
+  this is common, because work that comes along into a new week is often due
+  after it. A task should only need to start in the week. Found in P1e.
+- **One task of over 24 hours stops the Coach for the whole week.** The task
+  form and the editor accept any length, but the Coach's request takes at most
+  1,440 minutes for each task, so every message is answered with "The Coach
+  request or active planner context is invalid." Found in P1c.
+- **Work that starts after this week reads as missing work.** A task that can
+  only start next week makes this one "Needs a change", with "6h of must-do
+  work cannot fit before its deadline", although it was never meant for this
+  week. The scheduler should leave it out until its week. Found in P1c.
+- **A deleted meal or commute stays deleted.** The Coach can delete one, and
+  once its Undo is gone, only Reset brings it back. Since P1c it stays away in
+  every new week too. Found in P1c.
+- **A saved week keeps its time zone.** A student who moves, or first opened
+  LoadLens while travelling, stays in the old zone from week to week, and only
+  Reset changes it. Found in P1c.
 - **A clash of events reads as missing work.** A plan that is infeasible only
   because two fixed events overlap says "0m of must-do work cannot fit before
   its deadline." It should name the clash. Found in P1e.
@@ -1637,7 +1689,9 @@ expect more gates.
   user stays on the page behind the dialog. The course add and slot dialogs do
   move focus in. The Coach drawer does both, so its handling can be reused:
   focus into the dialog on open, Tab kept inside, focus back to the opener on
-  close. Found in T11.
+  close. The cards above the week's numbers have the same gap: **Load demo
+  week**, **Start the new week** and **Got it** vanish when pressed, and focus
+  goes to the top of the page. Found in T11 and P1c.
 - **The week grids take hundreds of Tab presses.** Every empty half hour is a
   button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
   its first task block is the 44th stop; the Course Planner has 221, 180 of

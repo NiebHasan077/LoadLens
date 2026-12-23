@@ -4,7 +4,7 @@ import type { AiPlanRequestBody } from "../lib/loadlens/ai-plan-request.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
 import type { FixedEvent, FlexibleTask, Plan } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
-import { type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { type OpenApp, openApp, speedUpIntervals } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
@@ -28,14 +28,6 @@ function blocks(plan: Plan, from: string | null, to: string | null) {
 async function metric(app: OpenApp, label: string) {
   const card = app.page.getByRole("region", { name: "Planning metrics" }).locator("article").filter({ hasText: label });
   return [await card.locator("strong").innerText(), await card.locator("small").innerText()];
-}
-
-/** Makes the page's intervals pass a hundred times faster, from the next load on. */
-async function speedUpIntervals(app: OpenApp) {
-  await app.page.addInitScript(() => {
-    const interval = window.setInterval.bind(window);
-    Reflect.set(window, "setInterval", (run: () => void, ms: number) => interval(run, ms / 100));
-  });
 }
 
 function planRequests(app: OpenApp | null) {

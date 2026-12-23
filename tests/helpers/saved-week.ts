@@ -8,7 +8,7 @@ import type { PlannerWeek } from "../../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../../lib/loadlens/routines.ts";
 import { buildPlan } from "../../lib/loadlens/scheduler.ts";
 import type { FixedEvent, FlexibleTask } from "../../lib/loadlens/types.ts";
-import type { OpenApp } from "./browser-app.ts";
+import { eventually, type OpenApp } from "./browser-app.ts";
 import { demoWeekMovedTo } from "./moved-week.ts";
 
 export const WEEKLY_STATE = "/api/planner-state?scope=weekly";
@@ -51,7 +51,7 @@ function saves(app: OpenApp) {
 /** Saves the week and reloads the page, at `now` when that is given. */
 export async function openSavedWeek(app: OpenApp, state: WeeklyPlannerSnapshot, now?: string) {
   // The planner saves once after it loads, which must not come after this save.
-  while (saves(app).length === 0) await new Promise((resolve) => setTimeout(resolve, 25));
+  await eventually(() => saves(app).length > 0, "the planner never saved the week it opened with");
   await app.idle();
   const status = await app.page.evaluate(
     async ([path, body]) =>

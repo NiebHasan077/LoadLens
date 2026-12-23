@@ -66,7 +66,7 @@
   max-width: 245px;
 }
 
-.empty-week-card {
+.week-card {
   align-items: center;
   background: var(--surface);
   border: 1px dashed #b9c7b1;
@@ -79,11 +79,12 @@
   padding: 20px 24px;
 }
 
-.empty-week-card h2 {
+.week-card h2 {
   font-size: 18px;
 }
 
-.empty-week-card p {
+.week-card p,
+.week-card ul {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.5;
@@ -91,7 +92,11 @@
   max-width: 640px;
 }
 
-.empty-week-actions {
+.week-card li + li {
+  margin-top: 4px;
+}
+
+.week-card-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;

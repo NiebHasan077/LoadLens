@@ -17,6 +17,13 @@ scheduling engine to database queries.
   (`lib/loadlens/starting-week.ts`): the current one, or the next one once the
   current week's study hours are over. The demo week is recognised by its fixed
   dates.
+- A saved week that is over is followed by the current one
+  (`newWeekAfter` in `lib/loadlens/new-week.ts`), in the saved timezone, and the
+  next save puts it in the old week's place. No field says that an event
+  repeats, so the `category` decides: `class` and `work` events move to the same
+  weekday and local time, and any other event that is over stays behind. Routine
+  Exceptions move to the same weekday under new IDs. A task keeps its ID and
+  the minutes that are left, and starts no earlier than the new week.
 - `settings` always describe the whole week. What time it is belongs to a
   replan, not to the week: `planAt` in `lib/loadlens/replan.ts` takes it as an
   argument, and nothing stores it. In a plan made midweek, each block that had

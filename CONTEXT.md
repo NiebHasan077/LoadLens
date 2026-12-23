@@ -70,6 +70,10 @@ _Avoid_: Free time, slack
 The bounded period over which LoadLens evaluates and schedules work.
 _Avoid_: Calendar range
 
+**Week Handover**:
+The step from a saved week that is over to the week that follows it, with what comes along and what stays behind.
+_Avoid_: Rollover, migration, week reset
+
 ## Plan outputs
 
 **Claude Candidate Plan**:

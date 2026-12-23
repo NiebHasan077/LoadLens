@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addDays,
+  daysBetween,
   localDate,
   localMinuteOfDay,
   mondayOf,
@@ -72,6 +73,13 @@ test("a day on which clocks change is 25 or 23 hours long", () => {
   assert.equal(length("2026-10-31"), 24);
   assert.equal(length("2026-11-01"), 25);
   assert.equal(length("2027-03-14"), 23);
+});
+
+test("the days between two dates count across months, years and clock changes", () => {
+  assert.equal(daysBetween("2026-12-21", "2026-12-21"), 0);
+  assert.equal(daysBetween("2026-12-27", "2027-01-03"), 7);
+  assert.equal(daysBetween("2027-03-13", "2027-03-15"), 2);
+  assert.equal(daysBetween("2027-01-03", "2026-12-27"), -7);
 });
 
 test("calendar dates add days across months and years, and weeks start on Monday", () => {

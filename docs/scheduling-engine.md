@@ -127,7 +127,10 @@ Could work may remain unscheduled without changing Feasible to At Risk, but it m
 - Only what is shown is measured again. The plan, its fingerprint and what is
   saved stay the same, so passing time neither saves anything nor makes a
   Coach proposal stale.
-- The demo week has fixed dates, so it is always planned whole.
+- A week that follows a saved one is planned from now on, with what is left of
+  each task: started work counts as done, as in a replan. A task whose deadline
+  comes before the first time that can still be planned stays behind.
+- The demo week has fixed dates, so it is always planned whole and never over.
 - An explicit Alternative Proposal request keeps the inputs unchanged, sends
   the prior proposal as a comparison reference, and requires at least one moved
   placement while preserving every hard constraint.

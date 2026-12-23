@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
 
 // These tests click through the Weekly Planner of the built app in Chromium,
 // so run `pnpm build` first. No AI is involved.
@@ -21,16 +21,12 @@ function savedWeeks(app: OpenApp) {
 
 /** Waits for a save after the first `after` ones that `matches`, and returns it. */
 async function waitForSave(app: OpenApp, after: number, matches: (week: SavedWeek) => boolean) {
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    const week = savedWeeks(app).slice(after).find(matches);
-    if (week) {
-      await app.idle();
-      return week;
-    }
-    if (Date.now() > deadline) throw new Error("the planner never saved the change");
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  const week = await eventually(
+    () => savedWeeks(app).slice(after).find(matches),
+    "the planner never saved the change",
+  );
+  await app.idle();
+  return week;
 }
 
 test("the task editor deletes only tasks the student entered, and the week is replanned without them", async () => {

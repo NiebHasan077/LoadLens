@@ -47,8 +47,8 @@ export function rangeEndMinute(startAt: string, endAt: string, timeZone: string)
     : CALENDAR_END_MINUTE;
 }
 
-/** The week's dates and time zone, such as "September 14–20 · America/Chicago". */
-export function weekRangeLabel({ dates, timeZone }: PlannerWeek) {
+/** The week's dates, such as "September 14–20". */
+export function weekDatesLabel({ dates }: PlannerWeek) {
   const [first, last] = [dates[0], dates[6]].map((date) => {
     const parts = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric" })
       .formatToParts(new Date(`${date}T00:00:00Z`));
@@ -56,10 +56,14 @@ export function weekRangeLabel({ dates, timeZone }: PlannerWeek) {
       parts.find((part) => part.type === type)?.value ?? "";
     return { month: get("month"), day: get("day") };
   });
-  const range = first.month === last.month
+  return first.month === last.month
     ? `${first.month} ${first.day}–${last.day}`
     : `${first.month} ${first.day} – ${last.month} ${last.day}`;
-  return `${range} · ${timeZone.replaceAll("_", " ")}`;
+}
+
+/** The week's dates and time zone, such as "September 14–20 · America/Chicago". */
+export function weekRangeLabel(week: PlannerWeek) {
+  return `${weekDatesLabel(week)} · ${week.timeZone.replaceAll("_", " ")}`;
 }
 
 /** The zone's short name for the calendar, such as "CDT", or "CDT/CST" in a week when clocks change. */

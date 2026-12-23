@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator } from "playwright";
-import { openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 
@@ -20,11 +20,10 @@ function draftSaves(app: OpenApp) {
 
 async function waitForDraftSave(app: OpenApp, after: number, matches: (draft: SavedDraft) => boolean) {
   // The draft is saved 350 ms after the last change, and once after it loads.
-  const deadline = Date.now() + 10_000;
-  while (!draftSaves(app).slice(after).some(matches)) {
-    if (Date.now() > deadline) throw new Error("the Course Planner never saved the change");
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await eventually(
+    () => draftSaves(app).slice(after).some(matches),
+    "the Course Planner never saved the change",
+  );
   await app.idle();
 }
 

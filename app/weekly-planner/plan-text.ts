@@ -3,6 +3,15 @@
 import type { Plan } from "@/lib/loadlens/types";
 import { formatDuration } from "./calendar";
 
+export const LOCAL_PLAN_MESSAGE =
+  "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
+export const REST_PLAN_MESSAGE =
+  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it was and counts as done; only the rest was planned again.`;
+export const INFEASIBLE_PLAN_MESSAGE =
+  "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
+export const NOTHING_TO_PLAN_MESSAGE =
+  "No work is left that still fits this week, so there is nothing for AI to plan.";
+
 export function planSummary(plan: Plan) {
   if (plan.feasibility === "infeasible") {
     return `${formatDuration(plan.metrics.unscheduledMustMinutes)} of must-do work cannot fit before its deadline.`;

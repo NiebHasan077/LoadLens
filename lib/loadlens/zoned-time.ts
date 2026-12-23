@@ -112,6 +112,11 @@ export function addDays(date: string, days: number) {
   return new Date(dateMs(date) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** How many days after the first local date the second one is. */
+export function daysBetween(from: string, to: string) {
+  return (dateMs(to) - dateMs(from)) / DAY_MS;
+}
+
 /** The day of the week of a local date, from 0 for Monday to 6 for Sunday. */
 export function weekdayIndex(date: string) {
   return (new Date(dateMs(date)).getUTCDay() + 6) % 7;

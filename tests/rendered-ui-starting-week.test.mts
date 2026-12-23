@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
 import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
-import { openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
 
 // These tests open the built app in Chromium as a browser with nothing
 // saved, at a set date and in a set time zone, so run `pnpm build` first.
@@ -35,17 +35,13 @@ function screen({ page }: OpenApp) {
 
 /** The last week that the page saved, once a save holds what the test waits for. */
 async function savedWeek(app: OpenApp, matches: (week: WeeklyPlannerSnapshot) => boolean) {
-  const deadline = Date.now() + 10_000;
-  for (;;) {
-    const saves = app.requests.filter((request) => request.method === "PUT" && request.path === STATE);
-    const last = saves.length && (JSON.parse(saves[saves.length - 1].body) as { state: WeeklyPlannerSnapshot }).state;
-    if (last && matches(last)) {
-      await app.idle();
-      return last;
-    }
-    if (Date.now() > deadline) throw new Error("the planner never saved the week the test waits for");
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  const week = await eventually(() => {
+    const save = app.requests.filter((request) => request.method === "PUT" && request.path === STATE).at(-1);
+    const last = save && (JSON.parse(save.body) as { state: WeeklyPlannerSnapshot }).state;
+    return last && matches(last) && last;
+  }, "the planner never saved the week the test waits for");
+  await app.idle();
+  return week;
 }
 
 test("a new student starts on the rest of the current week, in the browser's time zone and empty", async () => {

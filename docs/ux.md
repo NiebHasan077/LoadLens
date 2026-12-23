@@ -99,6 +99,10 @@ semester and **Course planner** for start-of-semester section selection.
   Canvas items
 - **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
+- When the saved week is over, the planner opens on the current week instead,
+  with the classes, the work shifts and what is left of each task that is still
+  due; a card names what came along and what stayed behind, until the student
+  closes it or leaves the page
 - No week shows until the saved one has loaded, turned out not to exist, or
   failed to load
 
@@ -237,6 +241,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   **Plan with AI** is off once no work is left. The verdict, the numbers, the
   card beside the title and the Coach describe the rest of the week and follow
   the clock while the page stays open, without saving anything.
+- **Week over:** A week that ends while the page is open stays on screen, and
+  nothing changes or is saved until the student chooses **Start the new week**.
+  An AI plan request that is still running and the Coach's Undo belong to the
+  week before and end with it. The demo week never ends.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20

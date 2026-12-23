@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 
 // This test clicks through the Weekly Planner of the built app in Chromium,
@@ -22,14 +22,10 @@ async function waitForSave(app: OpenApp, after: number, matches: (state: SavedWe
   // The planner saves 350 ms after the last change, and once after it loads,
   // so wait for a save after the first `after` ones that holds the change,
   // and for it to finish.
-  const deadline = Date.now() + 10_000;
   const saved = () => stateRequests(app, "PUT")
     .slice(after)
     .some((request) => matches((JSON.parse(request.body) as { state: SavedWeek }).state));
-  while (!saved()) {
-    if (Date.now() > deadline) throw new Error("the planner never saved the change");
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await eventually(saved, "the planner never saved the change");
   await app.idle();
 }
 
@@ -181,11 +177,10 @@ test("after its saved week fails to load, a Reset that fails too still says that
     });
     const deletesBefore = stateRequests(app, "DELETE").length;
     await page.getByRole("button", { name: "Reset weekly data", exact: true }).click();
-    const deadline = Date.now() + 10_000;
-    while (stateRequests(app, "DELETE").length === deletesBefore) {
-      if (Date.now() > deadline) throw new Error("Reset weekly data sent no request");
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await eventually(
+      () => stateRequests(app, "DELETE").length > deletesBefore,
+      "Reset weekly data sent no request",
+    );
     await app.idle();
     await message.waitFor();
     assert.equal(questions.length, 1);

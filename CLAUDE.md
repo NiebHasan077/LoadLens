@@ -68,7 +68,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   vinext keeps the `fetch` it finds when the worker loads.
 - A browser test that depends on the date sets it with `openApp({ now })` or
   `app.setTime`, which give the page and the server the same time. A test that
-  reads the real date passes only on some days.
+  reads the real date passes only on some days. `Date` then stands still, so
+  wait with `eventually`, never with a deadline from `Date.now()`.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it.
 - Styles that more than one feature uses live in `app/globals.css`, and a

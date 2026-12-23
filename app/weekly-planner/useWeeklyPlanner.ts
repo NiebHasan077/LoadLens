@@ -1,41 +1,27 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ClaudeScheduleNarrative } from "@/lib/loadlens/claude-schedule";
 import { isDemoWeek } from "@/lib/loadlens/fixtures";
+import { newWeekAfter, weekIsOver, type Handover } from "@/lib/loadlens/new-week";
 import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
 import { planAsOf, planRest, restOfWeek, withStarted } from "@/lib/loadlens/replan";
-import {
-  isRoutineEvent,
-  withRoutines,
-  type RoutineExceptions,
-} from "@/lib/loadlens/routines";
+import { isRoutineEvent, withRoutines, type RoutineExceptions } from "@/lib/loadlens/routines";
 import { currentWeek, demoWeek } from "@/lib/loadlens/starting-week";
 import { knownTimeZone } from "@/lib/loadlens/zoned-time";
-import {
-  isWeeklyPlannerSnapshot,
-  type WeeklyPlannerSnapshot,
-} from "@/lib/loadlens/persistence";
-import type {
-  FixedEvent,
-  FlexibleTask,
-  Plan,
-  WorkRhythm,
-} from "@/lib/loadlens/types";
+import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "@/lib/loadlens/persistence";
+import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { aiPlanFailureMessage } from "@/lib/loadlens/ai-plan-request";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import type { AiPlanState } from "./ClaudeScheduleCard";
+import {
+  INFEASIBLE_PLAN_MESSAGE,
+  LOCAL_PLAN_MESSAGE,
+  NOTHING_TO_PLAN_MESSAGE,
+  REST_PLAN_MESSAGE,
+} from "./plan-text";
 import { requestAiPlanForWeek } from "./request-ai-plan";
 import { useNextSlot } from "./useNextSlot";
-
-const LOCAL_PLAN_MESSAGE =
-  "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
-const REST_PLAN_MESSAGE =
-  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it was and counts as done; only the rest was planned again.`;
-const INFEASIBLE_PLAN_MESSAGE =
-  "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
-const NOTHING_TO_PLAN_MESSAGE =
-  "No work is left that still fits this week, so there is nothing for AI to plan.";
 
 const RESET_QUESTION =
   "Delete your saved week and start again? This cannot be undone.";
@@ -87,6 +73,14 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   const [workspaceView, setWorkspaceView] = useState<"week" | "courses">("week");
   const [proposalAttempt, setProposalAttempt] = useState(0);
   const [aiPlanRequested, setAiPlanRequested] = useState(false);
+  const [handover, setHandover] = useState<Handover | null>(null);
+
+  /** An AI request, and what another one should differ from, belong to the plan they began with. */
+  function dropAiRequest() {
+    setAlternativeReferenceBlocks([]);
+    setProposalAttempt(0);
+    setAiPlanRequested(false);
+  }
 
   function showWeek(saved: WeeklyPlannerSnapshot) {
     const savedPlanNeedsAChange = saved.plan.feasibility === "infeasible";
@@ -106,6 +100,15 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
       !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
     setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
     setClaudeMessage(savedClaudePlanIsReady ? "" : LOCAL_PLAN_MESSAGE);
+    dropAiRequest();
+  }
+
+  /** Shows a saved week or, once that is over, the week that follows it. */
+  function openWeek(saved: WeeklyPlannerSnapshot) {
+    const now = Date.now();
+    const next = weekIsOver(saved.settings, now) ? newWeekAfter(saved, now) : null;
+    showWeek(next?.week ?? saved);
+    setHandover(next?.handover ?? null);
   }
 
   const savedSnapshot = useMemo<WeeklyPlannerSnapshot>(() => ({
@@ -128,7 +131,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     status: persistenceStatus,
   } = usePlannerPersistence({
     isSnapshot: isWeeklyPlannerSnapshot,
-    restore: showWeek,
+    restore: openWeek,
     scope: "weekly",
     snapshot: savedSnapshot,
   });
@@ -140,7 +143,13 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   function loadDemoWeek() {
     if (!isEmpty) return;
     onReplan();
-    showWeek(demoWeek());
+    openWeek(demoWeek());
+  }
+
+  /** Goes on from a week that ended while the page stayed open. */
+  function startNewWeek() {
+    onReplan();
+    openWeek(savedSnapshot);
   }
 
   function resetWeeklyPlanner() {
@@ -169,9 +178,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     setClaudeMessage(nextRest.started.length > 0 ? REST_PLAN_MESSAGE : LOCAL_PLAN_MESSAGE);
     setClaudeQualityScore(null);
     setClaudeGenerationAttempts(null);
-    setAlternativeReferenceBlocks([]);
-    setProposalAttempt(0);
-    setAiPlanRequested(false);
+    dropAiRequest();
   }
 
   function commitWeeklyCoachAction(
@@ -357,9 +364,12 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     deleteTask,
     drafts,
     fixedEvents,
+    handover,
     hasWorkLeft: rest.input.tasks.length > 0,
+    hideHandover: () => setHandover(null),
     isDemo,
     isEmpty,
+    isOver: weekIsOver(settings, nextSlot),
     loadDemoWeek,
     nextSlot,
     persistenceStatus,
@@ -374,6 +384,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     saveTask,
     setWorkspaceView,
     settings,
+    startNewWeek,
     tasks,
     week,
     workspaceView,
