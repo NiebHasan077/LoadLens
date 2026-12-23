@@ -4,7 +4,12 @@ import { isDemoWeek } from "@/lib/loadlens/fixtures";
 import { newWeekAfter, weekIsOver, type Handover } from "@/lib/loadlens/new-week";
 import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
 import { planAsOf, planRest, restOfWeek, withStarted } from "@/lib/loadlens/replan";
-import { isRoutineEvent, withRoutines, type RoutineExceptions } from "@/lib/loadlens/routines";
+import {
+  changeRoutine,
+  isRoutineEvent,
+  withRoutines,
+  type RoutineExceptions,
+} from "@/lib/loadlens/routines";
 import { currentWeek, demoWeek } from "@/lib/loadlens/starting-week";
 import { knownTimeZone } from "@/lib/loadlens/zoned-time";
 import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "@/lib/loadlens/persistence";
@@ -25,6 +30,12 @@ import { useNextSlot } from "./useNextSlot";
 
 const RESET_QUESTION =
   "Delete your saved week and start again? This cannot be undone.";
+
+/** What a student or the Coach can change in a week, each change with a new plan. */
+type WeekContents = Pick<
+  WeeklyPlannerSnapshot,
+  "coreFixedEvents" | "routineExceptions" | "settings" | "tasks"
+>;
 
 function currentWeekInBrowser() {
   const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
@@ -103,10 +114,15 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     dropAiRequest();
   }
 
-  /** Shows a saved week or, once that is over, the week that follows it. */
+  /**
+   * Shows a saved week or, once that is over, the week that follows it. The
+   * Course Planner has no place to say what stayed behind, so a student who
+   * comes back to that view finds the ended week waiting in this one.
+   */
   function openWeek(saved: WeeklyPlannerSnapshot) {
     const now = Date.now();
-    const next = weekIsOver(saved.settings, now) ? newWeekAfter(saved, now) : null;
+    const goesOn = weekIsOver(saved.settings, now) && saved.workspaceView !== "courses";
+    const next = goesOn ? newWeekAfter(saved, now) : null;
     showWeek(next?.week ?? saved);
     setHandover(next?.handover ?? null);
   }
@@ -137,7 +153,8 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   });
 
   const isDemo = isDemoWeek(settings);
-  const isEmpty = tasks.length === 0 && drafts.length === 0 && coreFixedEvents.length === 0;
+  const isEmpty = [tasks, drafts, coreFixedEvents, Object.keys(routineExceptions)]
+    .every((items) => items.length === 0);
 
   /** Shows the demo week in place of an empty week. */
   function loadDemoWeek() {
@@ -158,20 +175,30 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     if (nothingToLose || window.confirm(RESET_QUESTION)) resetSavedPlanner();
   }
 
-  /** Replans from now on. What has started stays as in `followed`, the plan on screen. */
-  function replan(
-    nextTasks = tasks,
-    nextEvents = fixedEvents,
-    nextSettings = settings,
-    followed = plan,
-  ) {
-    onReplan();
+  /**
+   * Changes the week and replans it from now on. The change is stored only
+   * once there is a plan for it, so a week that cannot be planned is never
+   * saved. What has started stays as in `followed`, the plan on screen.
+   */
+  function replan(change: Partial<WeekContents>, followed = plan) {
+    const next = { coreFixedEvents, routineExceptions, settings, tasks, ...change };
     const nextRest = restOfWeek(
-      { ...input, fixedEvents: nextEvents, tasks: nextTasks, settings: nextSettings },
+      {
+        availability,
+        fixedEvents: withRoutines(next.coreFixedEvents, next.routineExceptions, week),
+        settings: next.settings,
+        tasks: next.tasks,
+      },
       followed,
       Date.now(),
     );
-    setPlan(planRest(nextRest));
+    const nextPlan = planRest(nextRest);
+    onReplan();
+    setCoreFixedEvents(next.coreFixedEvents);
+    setRoutineExceptions(next.routineExceptions);
+    setSettings(next.settings);
+    setTasks(next.tasks);
+    setPlan(nextPlan);
     setPlanSource("deterministic");
     setClaudeState("idle");
     setClaudeExplanation(null);
@@ -186,40 +213,16 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     action: WeeklyCoachAction,
   ) {
     if (action.itemKind === "flexible-task") {
-      setTasks(nextState.tasks);
-      replan(nextState.tasks, fixedEvents, settings, nextState.plan);
-      return;
-    }
-
-    let nextEvents: FixedEvent[];
-    if (action.targetId.startsWith("routine-")) {
-      const nextExceptions: RoutineExceptions = {
-        ...routineExceptions,
-        [action.targetId]: action.after,
-      };
-      setRoutineExceptions(nextExceptions);
-      nextEvents = withRoutines(coreFixedEvents, nextExceptions, week);
+      replan({ tasks: nextState.tasks }, nextState.plan);
+    } else if (action.after) {
+      saveEvent(action.after);
     } else {
-      const existingIndex = coreFixedEvents.findIndex(
-        (event) => event.id === action.targetId,
-      );
-      const nextCoreEvents = action.after === null
-        ? coreFixedEvents.filter((event) => event.id !== action.targetId)
-        : existingIndex >= 0
-          ? coreFixedEvents.map((event, index) =>
-              index === existingIndex ? action.after as FixedEvent : event,
-            )
-          : [...coreFixedEvents, action.after];
-      setCoreFixedEvents(nextCoreEvents);
-      nextEvents = withRoutines(nextCoreEvents, routineExceptions, week);
+      deleteEvent(action.targetId);
     }
-    replan(tasks, nextEvents);
   }
 
   function changeWorkRhythm(workRhythm: WorkRhythm) {
-    const nextSettings = { ...settings, workRhythm };
-    setSettings(nextSettings);
-    replan(tasks, fixedEvents, nextSettings);
+    replan({ settings: { ...settings, workRhythm } });
   }
 
   useEffect(() => {
@@ -280,38 +283,36 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   }, [aiPlanRequested, alternativeReferenceBlocks, input, persistenceReady, plan, proposalAttempt]);
 
   function confirmDraft(task: FlexibleTask) {
-    const nextTasks = [...tasks, task];
-    setTasks(nextTasks);
+    replan({ tasks: [...tasks, task] });
     setDrafts((current) => current.filter((draft) => draft.id !== task.id));
-    replan(nextTasks, fixedEvents);
   }
 
   function addTask(task: FlexibleTask) {
-    const nextTasks = [...tasks, task];
-    setTasks(nextTasks);
-    replan(nextTasks, fixedEvents);
+    replan({ tasks: [...tasks, task] });
   }
 
-  function saveEvent(updated: FixedEvent) {
-    let nextEvents: FixedEvent[];
-    if (isRoutineEvent(updated)) {
-      const nextExceptions = { ...routineExceptions, [updated.id]: updated };
-      setRoutineExceptions(nextExceptions);
-      nextEvents = withRoutines(coreFixedEvents, nextExceptions, week);
-    } else {
-      const nextCoreEvents = coreFixedEvents.map((event) =>
-        event.id === updated.id ? updated : event,
-      );
-      setCoreFixedEvents(nextCoreEvents);
-      nextEvents = withRoutines(nextCoreEvents, routineExceptions, week);
+  /** Changes the event with this id, or adds it to the week. */
+  function saveEvent(saved: FixedEvent) {
+    if (isRoutineEvent(saved)) {
+      replan({ routineExceptions: changeRoutine(routineExceptions, saved, coreFixedEvents, week) });
+      return;
     }
-    replan(tasks, nextEvents);
+    const isKnown = coreFixedEvents.some((event) => event.id === saved.id);
+    replan({
+      coreFixedEvents: isKnown
+        ? coreFixedEvents.map((event) => event.id === saved.id ? saved : event)
+        : [...coreFixedEvents, saved],
+    });
+  }
+
+  function deleteEvent(id: string) {
+    replan(isRoutineEvent({ id })
+      ? { routineExceptions: { ...routineExceptions, [id]: null } }
+      : { coreFixedEvents: coreFixedEvents.filter((event) => event.id !== id) });
   }
 
   function saveTask(updated: FlexibleTask) {
-    const nextTasks = tasks.map((task) => task.id === updated.id ? updated : task);
-    setTasks(nextTasks);
-    replan(nextTasks, fixedEvents);
+    replan({ tasks: tasks.map((task) => task.id === updated.id ? updated : task) });
   }
 
   /** Deletes a task the student entered. Any other task stays, and the result is false. */
@@ -319,9 +320,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     const task = tasks.find((candidate) => candidate.id === id);
     if (!task || task.source.kind !== "manual") return false;
 
-    const nextTasks = tasks.filter((candidate) => candidate.id !== id);
-    setTasks(nextTasks);
-    replan(nextTasks, fixedEvents);
+    replan({ tasks: tasks.filter((candidate) => candidate.id !== id) });
     return true;
   }
 

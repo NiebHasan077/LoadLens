@@ -2,6 +2,7 @@ import { isDemoWeek } from "./fixtures.ts";
 import type { WeeklyPlannerSnapshot } from "./persistence.ts";
 import { weekOf, type PlannerWeek } from "./planner-week.ts";
 import { restOfWeek } from "./replan.ts";
+import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { roundUpToSlot } from "./scheduling-helpers.ts";
 import { currentHorizon, hasEnded, startingWeek } from "./starting-week.ts";
 import type { FixedEvent, PlanningSettings } from "./types.ts";
@@ -52,6 +53,32 @@ function onSameWeekday(event: FixedEvent, { dates, timeZone }: PlannerWeek): Fix
 }
 
 /**
+ * The ended week's changed routines on the same weekdays of the new week, for
+ * its events. A meal belongs to its day. A commute belongs to one trip, so its
+ * change comes along only while the new week has that trip at the same time.
+ */
+function changedRoutines(
+  saved: WeeklyPlannerSnapshot,
+  coreFixedEvents: FixedEvent[],
+  week: PlannerWeek,
+): RoutineExceptions {
+  const before = withRoutines(saved.coreFixedEvents, {}, weekOf(saved.settings));
+  const after = withRoutines(coreFixedEvents, {}, week).filter(isRoutineEvent);
+  return Object.fromEntries(
+    Object.entries(saved.routineExceptions).flatMap(([oldId, changed]) => {
+      const template = before.find(({ id }) => id === oldId);
+      if (!template) return [];
+      const { startAt } = onSameWeekday(template, week);
+      const same = after.find((routine) => routine.title === template.title && (isCommute(template)
+        ? Date.parse(routine.startAt) === Date.parse(startAt)
+        : localDate(routine.startAt, week.timeZone) === localDate(startAt, week.timeZone)));
+      if (!same) return [];
+      return [[same.id, changed && { ...onSameWeekday(changed, week), id: same.id }]];
+    }),
+  );
+}
+
+/**
  * The week to plan at `now` for a student whose saved week is over: the
  * current one in the same time zone, with the classes, work shifts and
  * changed routines on their weekdays, and what is left of each task that
@@ -75,17 +102,12 @@ export function newWeekAfter(
   const coreFixedEvents = saved.coreFixedEvents
     .filter((event) => !staysBehind(event))
     .map((event) => comesAlong(event) ? onSameWeekday(event, week) : event);
-  const routineExceptions = Object.fromEntries(
-    Object.entries(saved.routineExceptions).flatMap(([oldId, event]) => {
-      const day = endedWeek.dates.findIndex((date) => oldId.includes(date));
-      if (day < 0) return [];
-      const id = oldId.replace(endedWeek.dates[day], week.dates[day]);
-      return [[id, event && { ...onSameWeekday(event, week), id }]];
-    }),
-  );
+  const routineExceptions = changedRoutines(saved, coreFixedEvents, week);
 
-  const hasTime = ({ deadlineAt }: { deadlineAt?: string }) =>
-    !deadlineAt || Date.parse(deadlineAt) > firstStart;
+  const hasTime = (
+    { deadlineAt, earliestStartAt }: { deadlineAt?: string; earliestStartAt?: string },
+  ) => !deadlineAt
+    || Date.parse(deadlineAt) > Math.max(firstStart, Date.parse(earliestStartAt ?? settings.horizonStartAt));
   const left = restOfWeek(
     { fixedEvents: [], tasks: saved.tasks, availability: [], settings: saved.settings },
     saved.plan,

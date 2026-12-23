@@ -288,6 +288,7 @@ export function LoadLensApp() {
             key={taskFormVersion}
             context={newTaskContext}
             initialEditable={taskFormSeed ?? undefined}
+            isWeekOver={isOver}
             onAdd={addPersonalTask}
             onClose={() => setShowTaskForm(false)}
             takenTaskIds={tasks.map((task) => task.id)}

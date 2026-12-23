@@ -41,12 +41,32 @@ export function applyWeeklyCoachProposal(
   };
 }
 
+/** The block up to where work that has started since took its place, or nothing if that took all of it. */
+function untilReplaced(
+  block: ScheduledTaskBlock,
+  startedSince: ScheduledTaskBlock[],
+): ScheduledTaskBlock[] {
+  const start = Date.parse(block.startAt);
+  const endAt = startedSince
+    .filter((other) => Date.parse(other.endAt) > start)
+    .map((other) => other.startAt)
+    .reduce((first, next) => Date.parse(next) < Date.parse(first) ? next : first, block.endAt);
+  return Date.parse(endAt) > start ? [{ ...block, endAt }] : [];
+}
+
+/**
+ * Takes a change back at `now`. `removedBlocks` are the started blocks of a
+ * task that the change deleted. They return as the work that was done, up to
+ * the moment other work took their place.
+ */
 export function undoWeeklyCoachProposal(
   state: WeeklyCoachState,
   undoAction: WeeklyCoachAction,
   now: number,
   removedBlocks: ScheduledTaskBlock[] = [],
 ) {
-  const plan = { ...state.plan, blocks: [...state.plan.blocks, ...removedBlocks] };
+  const { started } = restOfWeek(state, state.plan, now);
+  const returning = removedBlocks.flatMap((block) => untilReplaced(block, started));
+  const plan = { ...state.plan, blocks: [...state.plan.blocks, ...returning] };
   return compareWeeklyCoachImpact({ ...state, plan }, undoAction, now).nextState;
 }

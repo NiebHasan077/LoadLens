@@ -149,6 +149,43 @@ test("Load demo week shows the sample week, and Reset weekly data returns to the
   }
 });
 
+test("an empty week with a changed meal is the student's own, until the meal is back at its usual time", async () => {
+  const app = await openApp({ start: "new", ...WEDNESDAY });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.message());
+      void dialog.dismiss();
+    });
+    const setThursdayDinner = async (from: string, to: string) => {
+      await view.columns.nth(3).getByRole("button", { name: /^Dinner, / }).click();
+      await view.dialog.getByLabel("Starts").fill(`2026-12-24T${from}`);
+      await view.dialog.getByLabel("Ends").fill(`2026-12-24T${to}`);
+      await view.dialog.getByRole("button", { name: "Save event and replan" }).click();
+      await view.dialog.waitFor({ state: "detached" });
+    };
+    const changes = (week: WeeklyPlannerSnapshot) => Object.keys(week.routineExceptions);
+
+    // The demo week would replace the change, and a reset would delete it.
+    await setThursdayDinner("20:00", "20:45");
+    await savedWeek(app, (week) => changes(week).join() === "routine-dinner-2026-12-24");
+    assert.equal(await view.loadDemo.count(), 0);
+    await view.reset.click();
+    await app.idle();
+    assert.equal(questions.length, 1);
+    assert.equal(app.requests.filter((request) => request.method === "DELETE").length, 0);
+
+    await setThursdayDinner("18:30", "19:00");
+    await savedWeek(app, (week) => changes(week).length === 0);
+    await view.loadDemo.waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("the demo week fills the whole planning workspace", async () => {
   const app = await openApp(WEDNESDAY);
   try {

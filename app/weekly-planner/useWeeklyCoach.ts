@@ -21,6 +21,7 @@ import {
   undoWeeklyCoachProposal,
 } from "@/lib/loadlens/coach-weekly";
 import { contextualPromptSessionActions } from "@/lib/loadlens/contextual-prompts";
+import { weekIsOver } from "@/lib/loadlens/new-week";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
@@ -108,8 +109,16 @@ export function useWeeklyCoach({
     message: string,
     session: CoachSession,
   ): Promise<CoachSuccessfulResponse | CoachError> {
+    const state = currentWeeklyCoachState();
+    // No change fits in a week that is over, so asking would only use up a request.
+    if (weekIsOver(state.settings, Date.now())) {
+      return {
+        type: "error",
+        message: "This week is over. Start the new week, then ask again.",
+        retryable: false,
+      };
+    }
     try {
-      const state = currentWeeklyCoachState();
       const contextItems = weeklyCoachItems(state);
       const selectedTarget = resolveCoachConversationTarget(
         session.selectedTarget,

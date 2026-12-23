@@ -128,7 +128,11 @@ The AI routes refuse, with status 403, a request whose `Origin` is not the
 app's own, so another site cannot make its visitors' browsers spend the AI
 budget. Every route that takes a body reads at most a measured number of bytes
 of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
-413 past that, without reading the rest.
+413 past that, without reading the rest. The Coach and schedule routes answer
+400 to a planning horizon of more than seven days (`isWithinAWeek` in
+`lib/loadlens/planner-week.ts`): they go through each quarter hour of it before
+they check any limit below, so a tiny request for five years of planning would
+cost seconds of CPU time.
 
 Each AI request also counts against a daily allowance per anonymous browser,
 kept in D1 (`ai_usage`, one row per owner and UTC day, 30 requests by default,
@@ -256,7 +260,8 @@ only and are excluded from D1 snapshots.
 Applying a proposal is a browser-to-application action, not a model action. The
 planner first rebuilds the current authoritative context, compares its
 fingerprint with the proposal fingerprint, applies the validated operation, and
-uses the existing persistence route. Cancel discards the preview, and Undo uses
+uses the existing persistence route. The route reads the state exactly as sent,
+spaces included, because the two fingerprints must be of the same state. Cancel discards the preview, and Undo uses
 the deterministic inverse operation held only in memory.
 
 Selected-item context is advisory rather than authoritative. At drawer open and

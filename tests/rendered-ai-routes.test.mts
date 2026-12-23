@@ -317,6 +317,12 @@ test("schedule proposal: rejects bad input before any model call", async () => {
     const missing = await post("/api/claude/plan-proposal", {});
     assert.equal(missing.status, 400);
     assert.equal(missing.body.code, "invalid_input");
+    // Planning five years would take seconds before any limit is checked.
+    const { settings, ...rest } = demoInput();
+    const years = { ...settings, horizonEndAt: "2031-09-20T21:00:00-05:00" };
+    const tooLong = await post("/api/claude/plan-proposal", { input: { ...rest, settings: years } });
+    assert.equal(tooLong.status, 400);
+    assert.equal(tooLong.body.code, "invalid_input");
     assert.equal(fetchStub.calls.length, 0);
   } finally {
     fetchStub.restore();

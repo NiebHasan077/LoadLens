@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mock } from "node:test";
 import { readFileSync } from "node:fs";
 import {
   buildClaudePlanningContext,
@@ -51,6 +52,24 @@ function validCandidate(input: SchedulingInput) {
     nextStep: "Review the proposed blocks before accepting this schedule.",
   };
 }
+
+test("study windows that overlap take no more work than one, since a request may repeat them", () => {
+  // Reading a slot's local date from Intl is what costs time.
+  const datesRead = (windows: number) => {
+    const { availability, ...rest } = demoInput();
+    const { horizonStartAt: startAt, horizonEndAt: endAt } = rest.settings;
+    const repeated = Array.from({ length: windows }, (_, index) =>
+      ({ id: `all-week-${index}`, startAt, endAt, preference: "allowed" as const }));
+    const read = mock.method(Intl.DateTimeFormat.prototype, "formatToParts");
+    try {
+      prepareClaudeSchedule({ ...rest, availability: [...availability, ...repeated] });
+      return read.mock.callCount();
+    } finally {
+      read.mock.restore();
+    }
+  };
+  assert.equal(datesRead(40), datesRead(1));
+});
 
 test("builds a minimized Claude planning context with exact targets", () => {
   const input = demoInput();

@@ -7,6 +7,7 @@ import {
   roundUpToSlot,
   SLOT_MINUTES,
   SLOT_MS,
+  slotStarts,
   stableHash,
 } from "../lib/loadlens/scheduling-helpers.ts";
 
@@ -23,6 +24,13 @@ test("intervals that only touch do not overlap", () => {
   assert.equal(overlaps(0, 10, 10, 20), false);
   assert.equal(overlaps(0, 10, 9, 20), true);
   assert.equal(overlaps(5, 6, 0, 10), true);
+});
+
+test("each quarter hour of overlapping ranges counts once, and only when all of it fits", () => {
+  const minutes = (...values: number[]) => values.map((value) => value * 60_000);
+  const range = (from: number, to: number) => ({ start: from * 60_000, end: to * 60_000 });
+  assert.deepEqual(slotStarts([range(30, 75), range(0, 50), range(10, 40)]), minutes(0, 15, 30, 45, 60));
+  assert.deepEqual(slotStarts([range(1, 29), range(60, 60), range(90, 30)]), []);
 });
 
 test("the hash stays the same, so plan and Coach fingerprints do not change", () => {

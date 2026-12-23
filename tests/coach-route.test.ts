@@ -174,6 +174,41 @@ test("previews a change in the middle of the week as the planner then applies it
   assert.equal(metric("weekly.breathing-room").before, plan.metrics.reservedMinutes);
 });
 
+test("a proposal fits its week when names in it end in a space", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const typed = {
+    ...input,
+    tasks: input.tasks.map((task) => ({ ...task, title: `${task.title} ` })),
+    fixedEvents: input.fixedEvents.map((event) => ({ ...event, title: ` ${event.title}` })),
+  };
+  const state = { ...typed, plan: buildPlan(typed) };
+  const now = Date.parse("2026-12-23T15:07:00-06:00");
+  const { result } = await run(body({ state, message: "Give Groceries two hours." }), {
+    type: "change_proposal",
+    message: "Give Groceries two hours.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: { ...emptyCoachChanges(), estimatedMinutes: 120 },
+  }, { now });
+  assert.equal(result.type, "change_proposal", JSON.stringify(result));
+  const { tasks } = applyWeeklyCoachProposal(state, result, now).nextState;
+  assert.equal(tasks.find((task) => task.id === "groceries")?.estimatedMinutes, 120);
+});
+
+test("takes the longest week there is and refuses a longer horizon before any call", async () => {
+  // The week in which the clocks fall back is an hour longer than any other.
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-10-26"), timeZone: "America/Chicago" });
+  const state = { ...input, plan: buildPlan(input) };
+  const answer = { type: "answer", message: "Tuesday.", citedFactIds: ["weekly.busiest-day"] };
+  assert.equal((await run(body({ state }), answer)).response.status, 200);
+
+  const settings = { ...state.settings, horizonEndAt: "2031-11-01T21:00:00-06:00" };
+  const refused = await run(body({ state: { ...state, settings } }), answer);
+  assert.equal(refused.response.status, 400);
+  assert.equal(refused.calls, 0);
+});
+
 test("tells the model what time it is in the student's week, but not in the demo week", async () => {
   const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
   const now = Date.parse("2026-12-23T15:07:41-06:00");

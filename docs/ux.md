@@ -94,15 +94,17 @@ semester and **Course planner** for start-of-semester section selection.
 - With nothing saved, the Weekly Planner opens on the current week in the
   browser's time zone, from now on, with only the built-in meals; once Sunday's
   study hours are over, it opens on the next week
-- While that week is empty, a card offers a first task and **Load demo week**,
-  which shows recurring classes, a work shift, protected boundaries, and mock
-  Canvas items
+- While that week is empty, without even a changed meal, a card offers a first
+  task and **Load demo week**, which shows recurring classes, a work shift,
+  protected boundaries, and mock Canvas items
 - **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
 - When the saved week is over, the planner opens on the current week instead,
   with the classes, the work shifts and what is left of each task that is still
   due; a card names what came along and what stayed behind, until the student
   closes it or leaves the page
+- A student who left from the Course planner comes back to it, and the week that
+  is over waits in the Weekly planner until they choose **Start the new week**
 - No week shows until the saved one has loaded, turned out not to exist, or
   failed to load
 
@@ -143,7 +145,8 @@ Every visible calendar block is an edit target. Fixed events expose exact start,
 end, category, and location. Flexible-task blocks expose task duration,
 priority, splitting, earliest start, and deadline, then trigger replanning.
 Editing one generated routine occurrence creates a Routine Exception instead of
-changing the entire template.
+changing the entire template. Changing it back to what the template says ends
+the exception. No form accepts a task whose deadline is not after its start.
 
 ### Start-of-semester course planner
 
@@ -244,7 +247,9 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - **Week over:** A week that ends while the page is open stays on screen, and
   nothing changes or is saved until the student chooses **Start the new week**.
   An AI plan request that is still running and the Coach's Undo belong to the
-  week before and end with it. The demo week never ends.
+  week before and end with it. The Coach and the task form send no AI request
+  about a week that is over; a task added to it by hand comes along when its
+  deadline is later. The demo week never ends.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20

@@ -20,7 +20,9 @@ import { planAt } from "../lib/loadlens/replan.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
-import { weekDates } from "../lib/loadlens/zoned-time.ts";
+import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
+import { toZonedIso, weekDates } from "../lib/loadlens/zoned-time.ts";
+import { at, DECEMBER_WEEK, task, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 
 // The demo week is planned whole at any time.
@@ -233,6 +235,36 @@ test("undoing a deletion also brings back the deleted task's started work", () =
     ({ taskId, startAt, endAt }) => ({ taskId, startAt, endAt }),
   ), startedWork(state.plan, wednesday));
   assert.deepEqual(undone.plan.unscheduled, []);
+});
+
+test("a late Undo counts a deleted task's started work only until other work took its place", () => {
+  const window = { earliestStartAt: at(WEDNESDAY, "14:00"), deadlineAt: at(WEDNESDAY, "21:00") };
+  const input = week([task("essay", 120, window), task("reading", 120, { ...window, priority: "should" })]);
+  const state = { ...input, plan: buildPlan(input) };
+  const minutes = (id: string, plan: Plan) => plan.blocks
+    .filter((block) => block.taskId === id)
+    .map((block) => [block.startAt, block.endAt].map((time) => toZonedIso(time, DECEMBER_WEEK.timeZone).slice(11, 16)));
+  assert.deepEqual(minutes("essay", state.plan), [["14:00", "16:00"]]);
+
+  const applied = applyWeeklyCoachProposal(state, proposalFor(state, {
+    type: "change_proposal",
+    message: "Drop the essay.",
+    operation: "delete",
+    itemKind: "flexible-task",
+    targetId: "essay",
+    changes: emptyCoachChanges(),
+  }), Date.parse(at(WEDNESDAY, "14:06")));
+  // The reading moves up, and the student works on it until the Undo.
+  assert.deepEqual(minutes("reading", applied.nextState.plan)[0], ["14:15", "16:15"]);
+  const { plan } = undoWeeklyCoachProposal(
+    applied.nextState,
+    applied.undoAction,
+    Date.parse(at(WEDNESDAY, "15:40")),
+    applied.removedBlocks,
+  );
+  assert.deepEqual(minutes("reading", plan), [["14:15", "16:15"]]);
+  assert.deepEqual(minutes("essay", plan)[0], ["14:00", "14:15"]);
+  assert.equal(minutesOf(plan.blocks.filter((block) => block.taskId === "essay")), 120);
 });
 
 test("routine exceptions can represent a deleted occurrence without recreating it", () => {

@@ -95,20 +95,30 @@ test("a task added in the Weekly Planner is planned into the week, saved, and st
     await dialog.getByLabel("Duration (minutes)").fill("90");
     await dialog.getByLabel("Priority").selectOption("must");
 
-    // A rule the browser cannot check itself stops the form and adds
-    // nothing: a minimum block longer than the task.
+    // Rules the browser cannot check itself stop the form and change
+    // nothing: a minimum block longer than the task, a name of spaces only,
+    // and a deadline that is not after the start.
+    const refusal = async () => {
+      await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
+      return dialog.getByRole("alert").textContent();
+    };
     await dialog.getByLabel("Can be split?").selectOption("true");
     await dialog.getByLabel("Minimum block (minutes)").fill("120");
-    await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
-    assert.equal(
-      await dialog.getByRole("alert").textContent(),
-      "Minimum block must be a 15-minute multiple no longer than the task.",
-    );
+    assert.equal(await refusal(), "Minimum block must be a 15-minute multiple no longer than the task.");
+    await dialog.getByLabel("Can be split?").selectOption("false");
+    await dialog.getByLabel("Task name").fill("   ");
+    assert.equal(await refusal(), "Give the task a name.");
+    await dialog.getByLabel("Task name").fill(" Write lab report ");
+    const earliestStart = await dialog.getByLabel("Earliest start").inputValue();
+    await dialog.getByLabel("Earliest start").fill(await dialog.getByLabel("Deadline").inputValue());
+    assert.equal(await refusal(), "The deadline must be after the earliest start.");
+    await app.idle();
     assert.equal(await blocks.count(), 0);
+    assert.equal(savedWeeks(app).length, savesBefore);
 
     // Confirmed, the task is planned into the week in one 90-minute block,
     // as it may not be split, and the dialog closes.
-    await dialog.getByLabel("Can be split?").selectOption("false");
+    await dialog.getByLabel("Earliest start").fill(earliestStart);
     await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
     await dialog.waitFor({ state: "detached" });
     await blocks.first().waitFor();

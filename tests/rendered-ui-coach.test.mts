@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Locator, Page } from "playwright";
 import { openApp } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+import { lastSavedWeek } from "./helpers/saved-week.ts";
 
 // These tests click through the LoadLens Coach of the built app in Chromium,
 // so run `pnpm build` first. The model is a stub: a request that asks to
@@ -178,6 +179,66 @@ test("Cancel and Edit set a Coach proposal aside without changing the week", asy
     assert.equal(fetchStub.calls.length, 2);
     assert.ok((await blocksOf(page, "Groceries").count()) > 0);
     assert.equal(await blocksOf(page, "Weekly groceries").count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a Coach change adds an event or deletes a routine, and Undo leaves the week as it was", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const change = (rest: object) => ({
+    type: "change_proposal",
+    message: "Done as you asked.",
+    citedFactIds: [],
+    itemKind: "fixed-event",
+    ...rest,
+  });
+  const fetchStub = stubFetch((_call, index) => claudeReply(index === 0
+    ? change({
+        operation: "create",
+        targetId: "none",
+        changes: [
+          { field: "title", value: "Gym" },
+          { field: "startAt", value: "2026-09-16T07:00:00-05:00" },
+          { field: "endAt", value: "2026-09-16T08:00:00-05:00" },
+          { field: "category", value: "personal" },
+          { field: "location", value: "off-campus" },
+        ],
+      })
+    : change({ operation: "delete", targetId: "routine-dinner-2026-09-16", changes: [] })));
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const wednesday = page.getByTestId("weekly-planner").locator(".day-track").nth(2);
+    const gym = wednesday.getByRole("button", { name: /^Gym, / });
+    const dinner = wednesday.getByRole("button", { name: /^Dinner, / });
+    const apply = panel.actions.getByRole("button", { name: "Apply", exact: true });
+    const undo = panel.drawer.getByRole("button", { name: "↶ Undo last change" });
+    const before = await lastSavedWeek(app);
+    await panel.open();
+
+    await panel.send("Add Gym on Wednesday from 7 AM to 8 AM, a personal event off campus.");
+    await apply.click();
+    await gym.waitFor({ state: "attached" });
+    const added = (await lastSavedWeek(app)).coreFixedEvents;
+    assert.deepEqual(added.slice(0, -1), before.coreFixedEvents);
+    assert.equal(added.at(-1)?.title, "Gym");
+    await undo.click();
+    await gym.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).coreFixedEvents, before.coreFixedEvents);
+
+    await panel.send("Delete the dinner on Wednesday.");
+    await apply.click();
+    await dinner.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).routineExceptions, { "routine-dinner-2026-09-16": null });
+    await undo.click();
+    await dinner.waitFor({ state: "attached" });
+    // The dinner follows its template again, not a copy of it.
+    assert.deepEqual((await lastSavedWeek(app)).routineExceptions, {});
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
+import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // This test clicks through the Weekly Planner of the built app in Chromium,
 // so run `pnpm build` first. No AI is involved.
@@ -114,6 +116,31 @@ test("Save schedule keeps the plan as the student's choice after a reload, and a
     await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
     assert.equal(await choice.locator("h2").textContent(), "Save this replacement?");
     await choice.getByRole("button", { name: "Save replacement" }).waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a change that cannot be planned is not kept, so the saved week can still be planned", async () => {
+  const app = await openApp({ now: "2026-12-21T06:30:00-06:00" });
+  try {
+    const { page } = app;
+    // Every form refuses such a task, so the impossible deadline sits in a saved draft.
+    const week = savedWeek({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+    const drafts = week.drafts.map((draft) => ({ ...draft, deadlineAt: "2026-12-20T12:00:00-06:00" }));
+    await openSavedWeek(app, { ...week, drafts });
+    await page.getByRole("button", { name: "Confirm estimate and replan" }).click();
+    await eventually(() => app.errors.length > 0, "the task was planned after all");
+    assert.match(app.errors.splice(0).join(), /has an invalid scheduling window/);
+
+    // The next change is planned and saved without it, and the draft is still there.
+    const savesBefore = stateRequests(app, "PUT").length;
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await waitForSave(app, savesBefore, nightOwl);
+    const saved = await lastSavedWeek(app);
+    assert.deepEqual(saved.tasks, week.tasks);
+    assert.deepEqual(saved.drafts, drafts);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

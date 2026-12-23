@@ -10,6 +10,15 @@ export function roundUpToSlot(value: number) {
   return Math.ceil(value / SLOT_MS) * SLOT_MS;
 }
 
+/** The start of each slot that lies wholly in one of the ranges, once and in order, however they overlap. */
+export function slotStarts(ranges: readonly { start: number; end: number }[]) {
+  const starts = new Set<number>();
+  for (const { start, end } of ranges) {
+    for (let slot = roundUpToSlot(start); slot + SLOT_MS <= end; slot += SLOT_MS) starts.add(slot);
+  }
+  return [...starts].sort((left, right) => left - right);
+}
+
 /** Half-open intervals: two that only touch do not overlap. */
 export function overlaps(startA: number, endA: number, startB: number, endB: number) {
   return startA < endB && startB < endA;

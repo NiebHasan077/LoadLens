@@ -150,6 +150,31 @@ test("changes to meals and commutes come along to the same weekday", () => {
   assert.equal(find("routine-lunch-2026-12-31")?.title, "Lunch");
 });
 
+test("a changed commute comes along only with the trip it belongs to", () => {
+  const campus = (category: FixedEvent["category"], date: string, id: string, from: string, to: string): FixedEvent =>
+    ({ ...kind(category, event(id, at(date, from), at(date, to))), location: "campus" });
+  const events = [
+    campus("meeting", TUESDAY, "Appointment", "09:00", "09:30"),
+    campus("class", TUESDAY, "Seminar", "14:00", "15:15"),
+    campus("class", WEDNESDAY, "Lecture", "10:00", "11:15"),
+  ];
+  const ride = (date: string, from: string, to: string) => ({
+    ...event("Commute by car", at(date, from), at(date, to)),
+    id: `routine-commute-in-${date}-1`,
+  });
+  const { week: next } = newWeekAfter(saved(week([], events), {
+    routineExceptions: {
+      // Both belong to the appointment, which stays behind.
+      [`routine-commute-in-${TUESDAY}-1`]: ride(TUESDAY, "08:45", "09:00"),
+      [`routine-commute-out-${TUESDAY}-1`]: null,
+      [`routine-commute-in-${WEDNESDAY}-1`]: ride(WEDNESDAY, "09:45", "10:00"),
+    },
+  }), NOW);
+  assert.deepEqual(next.routineExceptions, {
+    "routine-commute-in-2026-12-30-1": ride("2026-12-30", "09:45", "10:00"),
+  });
+});
+
 test("what is left of each task comes along while there is time before its deadline", () => {
   const later = { deadlineAt: at("2027-01-15", "17:00") };
   const before = saved(week([
@@ -188,6 +213,17 @@ test("work due before the new week's first study hour stays behind", () => {
   assert.equal(next.settings.horizonStartAt, at("2026-12-28", "08:00"));
   assert.deepEqual(next.tasks.map((left) => left.id), ["due 09:30"]);
   assert.deepEqual(handover.tooLate, ["due 07:30", "due 08:00"]);
+});
+
+test("a task with its deadline before its start stays behind instead of keeping the week closed", () => {
+  const before = saved(week([task("essay", 60)]));
+  const mixedUp = task("mixed up", 60, {
+    earliestStartAt: at("2027-01-06", "12:00"),
+    deadlineAt: at("2027-01-05", "17:00"),
+  });
+  const { handover, week: next } = newWeekAfter({ ...before, tasks: [...before.tasks, mixedUp] }, NOW);
+  assert.deepEqual(next.tasks, []);
+  assert.deepEqual(handover.tooLate, ["mixed up"]);
 });
 
 test("imported drafts come along until their deadline", () => {

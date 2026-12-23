@@ -42,6 +42,14 @@ function screen({ page }: OpenApp) {
     dates: planner.locator(".intro-row .eyebrow"),
     ended: planner.getByRole("region", { name: "Go on to the new week when you are ready" }),
     startNewWeek: planner.getByRole("button", { name: "Start the new week" }),
+    openCoach: () =>
+      planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click(),
+    drawer: page.getByRole("dialog", { name: "LoadLens Coach" }),
+    async askCoach(message: string) {
+      await this.openCoach();
+      await this.drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill(message);
+      await this.drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    },
     notice: planner.getByRole("region", { name: "Your week of December 21–27 is over, so here is a new one to plan" }),
     /** The classes, work shifts and one-off events of each day in the week grid, with their times. */
     async events() {
@@ -167,6 +175,72 @@ test("a week that ends while the page is open stays, and saves nothing, until th
   }
 });
 
+test("a student who comes back to the Course Planner finds their ended week waiting in the Weekly Planner", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const paper = task("term-paper", "Term paper", { earliestStartAt: "2026-12-28T08:00:00-06:00" });
+    const before: WeeklyPlannerSnapshot = { ...savedWeek(WEEK, { tasks: [paper] }), workspaceView: "courses" };
+    await openSavedWeek(app, before, NEXT_WEDNESDAY);
+    assert.equal(await view.planner.count(), 0);
+    // The Course Planner could not say what stayed behind, so nothing has yet.
+    assert.deepEqual(await lastSavedWeek(app), JSON.parse(JSON.stringify(before)));
+
+    await page.getByRole("button", { name: "Weekly planner", exact: true }).click();
+    await view.ended.waitFor();
+    assert.equal(await view.dates.textContent(), ENDED);
+    assert.equal(await view.notice.count(), 0);
+    await view.startNewWeek.click();
+    await view.notice.waitFor();
+    assert.equal(await view.dates.textContent(), NEXT);
+    assert.deepEqual(
+      await lastSavedWeek(app),
+      weekAfter({ ...before, workspaceView: "week" }, NEXT_WEDNESDAY),
+    );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("once a week is over no AI request is spent on it, and a task added then waits for the new week", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const form = page.getByRole("dialog", { name: "Add task and replan" });
+    const taskParser = form.getByRole("button", { name: "Parse into editable fields" });
+    await speedUpIntervals(app);
+    await openSavedWeek(app, savedWeek(WEEK, { tasks: [] }), "2026-12-27T20:40:00-06:00");
+    await view.planner.getByRole("button", { name: "+ Add task" }).click();
+    assert.equal(await taskParser.count(), 1);
+
+    await app.setTime("2026-12-27T21:05:00-06:00");
+    await taskParser.waitFor({ state: "detached" });
+    await form.getByText("This week is over. Give the task a later deadline").waitFor();
+    // Without the AI part beside them, the fields take the whole width.
+    const width = (part: string) => form.locator(part).evaluate((element) => element.getBoundingClientRect().width);
+    assert.ok(await width(".task-fields") > 0.95 * await width(".task-composer"));
+    await form.getByLabel("Task name").fill("Term paper");
+    await form.getByLabel("Deadline").fill("2026-12-30T17:00");
+    await form.getByRole("button", { name: "Confirm task and replan" }).click();
+    await form.waitFor({ state: "detached" });
+
+    await view.askCoach("Move the term paper to Monday.");
+    await view.drawer.getByText("This week is over. Start the new week, then ask again.").waitFor();
+    await view.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    assert.deepEqual(app.requests.filter((request) => request.path.startsWith("/api/claude/")), []);
+
+    await view.startNewWeek.click();
+    await view.notice.getByText("Still to do: Term paper").waitFor();
+    assert.ok(await view.planner.getByRole("button", { name: /^Term paper, .* task$/ }).count() > 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("a new week drops the AI plan request and the Coach's Undo of the week before", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let release = () => {};
@@ -191,9 +265,6 @@ test("a new week drops the AI plan request and the Coach's Undo of the week befo
     const { page } = app;
     const view = screen(app);
     const undo = page.getByRole("button", { name: "↶ Undo last change" });
-    const openCoach = () =>
-      view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
-    const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     const planRequests = () =>
       app.requests.filter((request) => request.path === "/api/claude/plan-proposal").length;
     await speedUpIntervals(app);
@@ -206,12 +277,10 @@ test("a new week drops the AI plan request and the Coach's Undo of the week befo
     const groceries = task("groceries", "Groceries");
     await openSavedWeek(app, savedWeek(WEEK, { tasks: [thesis, groceries] }), "2026-12-27T16:40:00-06:00");
 
-    await openCoach();
-    await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete the groceries.");
-    await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    await view.askCoach("Delete the groceries.");
     await page.getByRole("group", { name: "Proposal actions" }).getByRole("button", { name: "Apply", exact: true }).click();
     await undo.waitFor();
-    await drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await view.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
     const before = await lastSavedWeek(app);
     assert.deepEqual(before.tasks.map((left) => left.id), ["thesis"]);
 
@@ -222,8 +291,8 @@ test("a new week drops the AI plan request and the Coach's Undo of the week befo
     await view.startNewWeek.click();
     await view.notice.waitFor();
     assert.equal(await page.getByText("Preparing AI proposal", { exact: true }).count(), 0);
-    await openCoach();
-    await drawer.waitFor();
+    await view.openCoach();
+    await view.drawer.waitFor();
     assert.equal(await undo.count(), 0);
 
     release();

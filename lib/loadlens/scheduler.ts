@@ -15,9 +15,9 @@ import type {
 import {
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
-  roundUpToSlot,
   SLOT_MINUTES,
   SLOT_MS,
+  slotStarts,
   stableHash,
 } from "./scheduling-helpers.ts";
 import { localDate, localMinuteOfDay } from "./zoned-time.ts";
@@ -168,30 +168,21 @@ function buildSlots(
   const preferred = availability.filter(
     (window) => window.preference === "preferred",
   );
-  const slotsByStart = new Map<number, WorkingSlot>();
-
-  allowed.forEach((window) => {
-    const start = roundUpToSlot(Math.max(horizonStart, toMs(window.startAt)));
-    const end = Math.min(horizonEnd, toMs(window.endAt));
-    for (let cursor = start; cursor + SLOT_MS <= end; cursor += SLOT_MS) {
-      slotsByStart.set(cursor, {
-        start: cursor,
-        end: cursor + SLOT_MS,
-        dayKey: localDate(cursor, input.settings.timezone),
-        preferred: false,
-        occupied: false,
-      });
-    }
-  });
-
-  const slots = [...slotsByStart.values()].sort((a, b) => a.start - b.start);
-  slots.forEach((slot) => {
-    slot.preferred = preferred.some((window) =>
-      overlaps(slot.start, slot.end, toMs(window.startAt), toMs(window.endAt)),
-    );
-    slot.occupied = fixedEvents.some((event) =>
-      overlaps(slot.start, slot.end, toMs(event.startAt), toMs(event.endAt)),
-    );
+  const starts = slotStarts(allowed.map((window) => ({
+    start: Math.max(horizonStart, toMs(window.startAt)),
+    end: Math.min(horizonEnd, toMs(window.endAt)),
+  })));
+  const slots = starts.map((start): WorkingSlot => {
+    const end = start + SLOT_MS;
+    const isIn = ({ startAt, endAt }: { startAt: string; endAt: string }) =>
+      overlaps(start, end, toMs(startAt), toMs(endAt));
+    return {
+      start,
+      end,
+      dayKey: localDate(start, input.settings.timezone),
+      preferred: preferred.some(isIn),
+      occupied: fixedEvents.some(isIn),
+    };
   });
 
   const days = new Map<string, DayCapacity>();

@@ -17,6 +17,7 @@ import type {
   WeeklyMeeting,
   WeekdayIndex,
 } from "./course-planner.ts";
+import { isWithinAWeek } from "./planner-week.ts";
 import type {
   AvailabilityWindow,
   FixedEvent,
@@ -63,11 +64,15 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]) {
   return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
 }
 
+/**
+ * A text that says something, exactly as sent: a proposal carries the
+ * fingerprint of this state, which must stay the browser's own.
+ */
 function text(value: unknown, field: string, maximum = 160) {
   if (typeof value !== "string" || value.trim().length === 0 || value.length > maximum) {
     throw new Error(`${field} is invalid`);
   }
-  return value.trim();
+  return value;
 }
 
 function optionalText(value: unknown, field: string, maximum = 160) {
@@ -210,6 +215,9 @@ function parseSettings(value: unknown): PlanningSettings {
   const horizonStartAt = timestamp(value.horizonStartAt, "Horizon start");
   const horizonEndAt = timestamp(value.horizonEndAt, "Horizon end");
   assertTimeRange(horizonStartAt, horizonEndAt, "Planning horizon");
+  if (!isWithinAWeek({ horizonStartAt, horizonEndAt })) {
+    throw new Error("Planning horizon is longer than a week");
+  }
   return {
     timezone: text(value.timezone, "Timezone", 80),
     horizonStartAt,
@@ -414,7 +422,7 @@ function parseRecentMessages(value: unknown) {
     }
     return {
       role: oneOf(message.role, ["student", "coach"] as const, "Message role"),
-      text: text(message.text, "Message text", 1_000),
+      text: text(message.text, "Message text", 1_000).trim(),
     };
   });
   return trimCoachMessages(messages);
@@ -429,7 +437,7 @@ export function parseCoachRequest(value: unknown): CoachRequest {
   }
   const planner = oneOf(value.planner, ["weekly", "courses"] as const, "Planner") as CoachPlanner;
   const common = {
-    message: text(value.message, "Student message", 1_000),
+    message: text(value.message, "Student message", 1_000).trim(),
     recentMessages: parseRecentMessages(value.recentMessages),
     selectedTarget: parseSelectedTarget(value.selectedTarget),
   };

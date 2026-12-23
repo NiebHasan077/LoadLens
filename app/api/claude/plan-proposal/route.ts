@@ -3,6 +3,7 @@ import {
   prepareClaudeSchedule,
 } from "@/lib/loadlens/claude-schedule";
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
+import { isWithinAWeek } from "@/lib/loadlens/planner-week";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
   callClaudeStructured,
@@ -93,6 +94,9 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
     )
   ) {
     throw new Error("Scheduling input contains invalid records");
+  }
+  if (!isWithinAWeek(input.settings)) {
+    throw new Error("Planning horizon is longer than a week");
   }
 
   input.settings.workRhythm ??= "flexible";

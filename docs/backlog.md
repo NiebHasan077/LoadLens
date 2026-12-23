@@ -844,7 +844,7 @@ stay todo.
 
 ### S8. Validate input dates
 
-- **Status:** todo
+- **Status:** todo. P1f did the oversized horizon.
 - **Done when:** scheduling input with a malformed date, an end before its
   start or an oversized horizon is rejected with a 400. Tests cover each.
 
@@ -1333,7 +1333,7 @@ expect more gates.
 
 ### P1. Real dates and time zones
 
-- **Status:** done, in five passes, one commit each. What P1c takes along
+- **Status:** done, in six passes, one commit each. What P1c takes along
   awaits the owner's confirmation.
 - **Done when:** the planner opens on the current week in the browser's time
   zone, date arithmetic is zone-aware across a daylight saving change, and the
@@ -1497,6 +1497,40 @@ expect more gates.
   test. One of them first hung its test for good: the waits in the browser
   tests took their deadline from `Date`, which stands still in a test that
   sets the time. They now share one wait that does not.
+- **P1f. What the second review found.** A second reviewer went through P1a to
+  P1e with scripts of its own. It followed 340 random planners in nine time
+  zones over about 930 new weeks, and compared 1,500 plans with those of the
+  old scheduler. The dates, the handover and the plans held; it found ten
+  things around them. Eight are fixed here:
+  - A task with its deadline before its start went into the week, and nothing
+    could be planned from then on. The form refuses it now, and the planner
+    stores a change only once there is a plan for it.
+  - A student whose last view was the Course Planner got the new week behind
+    it, and never read what stayed behind. The ended week now waits for them.
+  - A tiny request for five years of planning took seconds of CPU time before
+    any limit was checked, and so did one that repeats a study window 200
+    times. The routes refuse more than seven days, and the scheduler and the
+    AI context go through each quarter hour once. The costliest request found
+    now takes a tenth of a second.
+  - One space at the end of a name made every Coach change "stale", after the
+    request was paid for.
+  - An Undo that came late counted the deleted task's work as done even while
+    other work had its time.
+  - In a week that is over, the Coach and the task form spent requests that
+    could only fail. They send none now.
+  - A week with only a changed meal counted as empty, so **Load demo week** and
+    Reset dropped the change without asking.
+  - A changed commute could land on another trip in the next week, and a ride
+    changed back stayed fixed while its event moved.
+
+  The other two are P17 and the finding about a shift that ends between 2 and
+  3 AM. The fix planned for that one was dropped: the saved event cannot tell a
+  2 AM end from a 3 AM one, so it would have shortened real 3 AM shifts.
+  Checks: lint 0, typecheck 0, 367 unit tests, build, 113 rendered tests,
+  Coach evaluation 30 of 30, and the same plan and AI context as before for
+  600 random weeks. Thirty-eight deliberate breaks: thirty-seven failed a test
+  at once, and the other (changing one meal back dropped the other changes)
+  showed a gap in a test, closed since.
 
 ### P2. Calendar parser
 
@@ -1614,8 +1648,28 @@ expect more gates.
   refused, the planner says so and offers to load the newer state, and a single
   open tab never sees this, also after a save whose answer was lost.
 
+### P17. Open a task that does not fit
+
+- **Status:** todo. Found by the second review of P1.
+- **Why:** a task opens from its blocks in the calendar, so one that got no
+  time has nothing to click. The student sees it under "What needs attention",
+  but can change or delete it only through the paid Coach, or lose the whole
+  week with a reset.
+- **Done when:** each task named there opens in the task editor, where it can
+  be changed or, if the student entered it, deleted, with no AI.
+
 ## Findings not yet scheduled
 
+- **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
+  spring.** In the night when clocks spring forward, a 2 AM end becomes 3 AM,
+  as that hour does not exist, and the weeks after copy the 3 AM. The saved
+  event cannot tell this from a shift that always ends at 3, so the fix is a
+  repeating event that keeps its local times. Found by the second review of
+  P1.
+- **The notice about a new week is gone after a reload.** The card that names
+  what came along and what stayed behind shows once, and the new week is saved
+  by then. It could be saved with the week until the student closes it. Found
+  by the second review of P1.
 - **A deadline after Sunday 9 PM is refused by the AI features only.** The
   planning week ends at 9 PM on Sunday. The task form and the scheduler accept
   a deadline of 11:59 PM, but the task parser refuses it after a paid request

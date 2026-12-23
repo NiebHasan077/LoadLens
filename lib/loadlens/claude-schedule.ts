@@ -14,9 +14,9 @@ import type {
 import {
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
-  roundUpToSlot,
   SLOT_MINUTES,
   SLOT_MS,
+  slotStarts,
   stableHash,
 } from "./scheduling-helpers.ts";
 import { localDate } from "./zoned-time.ts";
@@ -253,35 +253,28 @@ type FreeSlot = {
 function buildFreeSlots(input: SchedulingInput) {
   const allowed = input.availability.filter((window) => window.preference === "allowed");
   const preferred = input.availability.filter((window) => window.preference === "preferred");
-  const slots = new Map<number, FreeSlot>();
   const horizonStart = Date.parse(input.settings.horizonStartAt);
   const horizonEnd = Date.parse(input.settings.horizonEndAt);
+  const starts = slotStarts(allowed.map((window) => ({
+    start: Math.max(horizonStart, Date.parse(window.startAt)),
+    end: Math.min(horizonEnd, Date.parse(window.endAt)),
+  })));
 
-  allowed.forEach((window) => {
-    const windowStart = Date.parse(window.startAt);
-    const windowEnd = Date.parse(window.endAt);
-    const start = roundUpToSlot(Math.max(windowStart, horizonStart));
-    const endAt = Math.min(windowEnd, horizonEnd);
-    for (let cursor = start; cursor + SLOT_MS <= endAt; cursor += SLOT_MS) {
-      const end = cursor + SLOT_MS;
-      const occupied = input.fixedEvents.some((event) =>
-        overlaps(cursor, end, Date.parse(event.startAt), Date.parse(event.endAt)),
-      );
-      if (occupied) continue;
-      slots.set(cursor, {
-        start: cursor,
-        end,
-        day: localDate(cursor, input.settings.timezone),
-        preferred: preferred.some(
-          (candidate) =>
-            cursor >= Date.parse(candidate.startAt) &&
-            end <= Date.parse(candidate.endAt),
-        ),
-      });
-    }
+  return starts.flatMap((start): FreeSlot[] => {
+    const end = start + SLOT_MS;
+    const occupied = input.fixedEvents.some((event) =>
+      overlaps(start, end, Date.parse(event.startAt), Date.parse(event.endAt)),
+    );
+    if (occupied) return [];
+    return [{
+      start,
+      end,
+      day: localDate(start, input.settings.timezone),
+      preferred: preferred.some(
+        (window) => start >= Date.parse(window.startAt) && end <= Date.parse(window.endAt),
+      ),
+    }];
   });
-
-  return [...slots.values()].sort((left, right) => left.start - right.start);
 }
 
 function buildFreeWindows(slots: FreeSlot[]): ClaudeFreeWindow[] {

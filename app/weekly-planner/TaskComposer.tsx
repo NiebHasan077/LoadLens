@@ -68,11 +68,13 @@ function editableFromClaude(draft: ClaudeTaskDraft, timeZone: string): EditableT
 function TaskComposer({
   context,
   initialEditable,
+  isWeekOver,
   takenTaskIds,
   onAdd,
 }: {
   context: TaskDraftContext;
   initialEditable?: EditableTask;
+  isWeekOver: boolean;
   takenTaskIds: readonly string[];
   onAdd: (task: FlexibleTask) => void;
 }) {
@@ -141,13 +143,25 @@ function TaskComposer({
       return;
     }
 
+    const title = editable.title.trim();
+    if (!title) {
+      setFormError("Give the task a name.");
+      return;
+    }
+    const earliestStartAt = editable.earliestStartAt
+      ? fromLocalInput(editable.earliestStartAt, context.timezone)
+      : context.horizonStartAt;
+    const deadlineAt = fromLocalInput(editable.deadlineAt, context.timezone);
+    if (Date.parse(earliestStartAt) >= Date.parse(deadlineAt)) {
+      setFormError("The deadline must be after the earliest start.");
+      return;
+    }
+
     onAdd({
       id: newManualTaskId(takenTaskIds),
-      title: editable.title,
-      earliestStartAt: editable.earliestStartAt
-        ? fromLocalInput(editable.earliestStartAt, context.timezone)
-        : context.horizonStartAt,
-      deadlineAt: fromLocalInput(editable.deadlineAt, context.timezone),
+      title,
+      earliestStartAt,
+      deadlineAt,
       estimatedMinutes: duration,
       priority: editable.priority as Priority,
       splitting:
@@ -162,35 +176,38 @@ function TaskComposer({
 
   return (
     <section className="task-composer">
-      <div className="claude-entry">
-        <div>
-          <span className="section-kicker">Optional AI task parser</span>
-          <h2>Describe the task naturally</h2>
-          <p>The AI extracts only what you say. It cannot estimate effort or choose importance.</p>
+      {/* The AI reads dates only within the week, which has none left once it is over. */}
+      {!isWeekOver && (
+        <div className="claude-entry">
+          <div>
+            <span className="section-kicker">Optional AI task parser</span>
+            <h2>Describe the task naturally</h2>
+            <p>The AI extracts only what you say. It cannot estimate effort or choose importance.</p>
+          </div>
+          <label>
+            Task description
+            <textarea
+              maxLength={1000}
+              onChange={(event) => setStudentText(event.target.value)}
+              placeholder="Study for Thursday's exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks."
+              value={studentText}
+            />
+          </label>
+          <button
+            className="claude-button"
+            disabled={parseState === "loading" || !studentText.trim()}
+            onClick={parseWithClaude}
+            type="button"
+          >
+            {parseState === "loading" ? "Parsing…" : "Parse into editable fields"}
+          </button>
+          {parseMessage && (
+            <p className={`inline-message ${parseState}`} role="status">
+              {parseMessage}
+            </p>
+          )}
         </div>
-        <label>
-          Task description
-          <textarea
-            maxLength={1000}
-            onChange={(event) => setStudentText(event.target.value)}
-            placeholder="Study for Thursday's exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks."
-            value={studentText}
-          />
-        </label>
-        <button
-          className="claude-button"
-          disabled={parseState === "loading" || !studentText.trim()}
-          onClick={parseWithClaude}
-          type="button"
-        >
-          {parseState === "loading" ? "Parsing…" : "Parse into editable fields"}
-        </button>
-        {parseMessage && (
-          <p className={`inline-message ${parseState}`} role="status">
-            {parseMessage}
-          </p>
-        )}
-      </div>
+      )}
 
       <form className="task-fields" onSubmit={submit}>
         <div className="task-fields-heading">
@@ -299,15 +316,26 @@ function TaskComposer({
   );
 }
 
+function formDescription(isPrefilled: boolean, isWeekOver: boolean) {
+  if (isWeekOver) {
+    return "This week is over. Give the task a later deadline, and it comes along when you start the new week.";
+  }
+  return isPrefilled
+    ? "The clicked time is the earliest start. Confirm the effort and deadline; LoadLens will then rebuild the week around the new task."
+    : "Describe a task or complete the fields manually. LoadLens will replan only after you confirm it.";
+}
+
 export function TaskComposerDialog({
   context,
   initialEditable,
+  isWeekOver,
   onAdd,
   onClose,
   takenTaskIds,
 }: {
   context: TaskDraftContext;
   initialEditable?: EditableTask;
+  isWeekOver: boolean;
   onAdd: (task: FlexibleTask) => void;
   onClose: () => void;
   takenTaskIds: readonly string[];
@@ -337,13 +365,12 @@ export function TaskComposerDialog({
           <button aria-label="Close task form" className="editor-close" onClick={onClose} type="button">×</button>
         </div>
         <p className="editor-description">
-          {initialEditable
-            ? "The clicked time is the earliest start. Confirm the effort and deadline; LoadLens will then rebuild the week around the new task."
-            : "Describe a task or complete the fields manually. LoadLens will replan only after you confirm it."}
+          {formDescription(initialEditable !== undefined, isWeekOver)}
         </p>
         <TaskComposer
           context={context}
           initialEditable={initialEditable}
+          isWeekOver={isWeekOver}
           onAdd={onAdd}
           takenTaskIds={takenTaskIds}
         />

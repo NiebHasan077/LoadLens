@@ -704,6 +704,11 @@
   padding: 22px;
 }
 
+/* Without the AI task parser beside it, in a week that is over. */
+.task-fields:only-child {
+  grid-column: 1 / -1;
+}
+
 .weekly-task-editor {
   max-width: 1080px;
 }

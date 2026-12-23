@@ -22,8 +22,13 @@ const ROUTINE_SOURCE = {
 /** A student's change to one routine, by its id: the event as changed, or null once deleted. */
 export type RoutineExceptions = Record<string, FixedEvent | null>;
 
-export function isRoutineEvent(candidate: FixedEvent) {
-  return candidate.id.startsWith("routine-");
+export function isRoutineEvent({ id }: { id: string }) {
+  return id.startsWith("routine-");
+}
+
+/** Whether a routine is one way of a trip to campus. Any other routine is a meal. */
+export function isCommute({ id }: { id: string }) {
+  return id.startsWith("routine-commute-");
 }
 
 function routineEvent({
@@ -170,4 +175,30 @@ export function withRoutines(
     return exception ? [exception] : [];
   });
   return [...events, ...routines];
+}
+
+function isAsInTemplate(routine: FixedEvent, template: FixedEvent) {
+  return routine.title === template.title
+    && routine.category === template.category
+    && routine.location === template.location
+    && Date.parse(routine.startAt) === Date.parse(template.startAt)
+    && Date.parse(routine.endAt) === Date.parse(template.endAt);
+}
+
+/**
+ * The exceptions with one routine of the week changed. A routine changed back
+ * to its template is no exception any more, so it moves with the week's
+ * events again.
+ */
+export function changeRoutine(
+  exceptions: RoutineExceptions,
+  changed: FixedEvent,
+  events: FixedEvent[],
+  week: PlannerWeek,
+): RoutineExceptions {
+  const template = withRoutines(events, {}, week).find(({ id }) => id === changed.id);
+  if (!template || !isAsInTemplate(changed, template)) {
+    return { ...exceptions, [changed.id]: changed };
+  }
+  return Object.fromEntries(Object.entries(exceptions).filter(([id]) => id !== changed.id));
 }

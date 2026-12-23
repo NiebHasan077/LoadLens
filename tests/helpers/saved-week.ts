@@ -61,7 +61,8 @@ export async function openSavedWeek(app: OpenApp, state: WeeklyPlannerSnapshot, 
   assert.equal(status, 200);
   if (now) await app.setTime(now);
   await app.page.reload();
-  await app.page.getByText("Changes saved").waitFor();
+  // Each planner's view shows only its own save status.
+  await app.page.getByText(state.workspaceView === "courses" ? "Draft saved" : "Changes saved").waitFor();
   await app.idle();
 }
 

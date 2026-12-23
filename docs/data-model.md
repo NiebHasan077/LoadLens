@@ -21,9 +21,10 @@ scheduling engine to database queries.
   (`newWeekAfter` in `lib/loadlens/new-week.ts`), in the saved timezone, and the
   next save puts it in the old week's place. No field says that an event
   repeats, so the `category` decides: `class` and `work` events move to the same
-  weekday and local time, and any other event that is over stays behind. Routine
-  Exceptions move to the same weekday under new IDs. A task keeps its ID and
-  the minutes that are left, and starts no earlier than the new week.
+  weekday and local time, and any other event that is over stays behind. A
+  changed meal moves to the same weekday under a new ID, and a changed commute
+  only while the new week has that trip at the same local time. A task keeps
+  its ID and the minutes that are left, and starts no earlier than the new week.
 - `settings` always describe the whole week. What time it is belongs to a
   replan, not to the week: `planAt` in `lib/loadlens/replan.ts` takes it as an
   argument, and nothing stores it. In a plan made midweek, each block that had
@@ -72,7 +73,9 @@ fixed morning and afternoon times. Campus commitments separated by at least two
 hours form separate visits, each with an inbound and outbound commute. Lunch is
 a required thirty-minute Routine Instance placed deterministically within its
 midday window. A student edit creates a Routine Exception for that occurrence;
-the other instances continue to follow the template.
+the other instances continue to follow the template. An edit or an Undo that
+gives the occurrence its template's title, times, category and location again
+removes the exception (`changeRoutine` in `lib/loadlens/routines.ts`).
 
 ## Flexible task
 
