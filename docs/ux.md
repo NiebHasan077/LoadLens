@@ -148,6 +148,9 @@ Editing one generated routine occurrence creates a Routine Exception instead of
 changing the entire template. Changing it back to what the template says ends
 the exception. No form accepts a task whose deadline is not after its start.
 
+A task that got no time has no block. "What needs attention" names it, with an
+**Edit** button that opens the same task editor.
+
 ### Start-of-semester course planner
 
 - Common weekly tasks appear before the registration list so they remain visible

@@ -91,12 +91,23 @@ export function TaskEstimatesCard({
   );
 }
 
-/** Unscheduled Work in the plan, named by task. */
-export function TradeoffsCard({ plan, tasks }: { plan: Plan; tasks: FlexibleTask[] }) {
-  const unscheduledTasks = plan.unscheduled.map((item) => ({
-    ...item,
-    task: tasks.find((task) => task.id === item.taskId),
-  }));
+/**
+ * Unscheduled Work in the plan, named by task. A task that got no time has no
+ * block in the calendar to open it from, so each one can be edited here.
+ */
+export function TradeoffsCard({
+  onEditTask,
+  plan,
+  tasks,
+}: {
+  onEditTask: (task: FlexibleTask) => void;
+  plan: Plan;
+  tasks: FlexibleTask[];
+}) {
+  const unscheduledTasks = plan.unscheduled.flatMap(({ remainingMinutes, taskId }) => {
+    const task = tasks.find((candidate) => candidate.id === taskId);
+    return task ? [{ remainingMinutes, task }] : [];
+  });
   return (
     <section className="rail-card tradeoffs-review-card">
       <div className="section-heading compact">
@@ -107,13 +118,21 @@ export function TradeoffsCard({ plan, tasks }: { plan: Plan; tasks: FlexibleTask
       </div>
       {unscheduledTasks.length ? (
         <div className="unscheduled-list">
-          {unscheduledTasks.map((item) => (
-            <article key={item.taskId}>
-              <span className={`priority-dot ${item.task?.priority}`} />
+          {unscheduledTasks.map(({ remainingMinutes, task }) => (
+            <article key={task.id}>
+              <span className={`priority-dot ${task.priority}`} />
               <div>
-                <strong>{item.task?.title}</strong>
-                <p>{formatDuration(item.remainingMinutes)} cannot fit before its deadline.</p>
+                <strong>{task.title}</strong>
+                <p>{formatDuration(remainingMinutes)} cannot fit before its deadline.</p>
               </div>
+              <button
+                aria-label={`Edit ${task.title}`}
+                className="ghost-button"
+                onClick={() => onEditTask(task)}
+                type="button"
+              >
+                Edit
+              </button>
             </article>
           ))}
         </div>

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { at, DECEMBER_WEEK, FRIDAY, MONDAY, task } from "./helpers/december-week.ts";
+import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests click through the Weekly Planner of the built app in Chromium,
 // so run `pnpm build` first. No AI is involved.
@@ -189,3 +191,44 @@ test("a task added after a delete gets an id of its own, so deleting it leaves t
   }
 });
 
+test("a task that got no time opens from What needs attention, to be changed or deleted without AI", async () => {
+  const app = await openApp({ now: at(MONDAY, "07:00") });
+  try {
+    const { page } = app;
+    const editor = page.getByRole("dialog", { name: "Edit task and replan" });
+    const onGrid = (title: string) => page.getByRole("button", { name: new RegExp(`^${title}, .* task$`) });
+    const edit = (title: string) => page.getByRole("button", { name: `Edit ${title}`, exact: true });
+    // Monday has two hours before 10 AM, so neither task gets a block to click.
+    const dueEarly = { deadlineAt: at(MONDAY, "10:00"), splitting: { allowed: false } } as const;
+    const fileName = "CHEM2100_lab_report_group_seven_final_version_for_submission.docx";
+    await openSavedWeek(app, savedWeek(DECEMBER_WEEK, {
+      tasks: [task("Club poster", 150, dueEarly), task(fileName, 150, dueEarly)],
+    }));
+    for (const title of ["Club poster", fileName]) {
+      assert.equal(await onGrid(title).count(), 0);
+      await edit(title).click();
+      assert.equal(await editor.getByLabel("Title").inputValue(), title);
+      await editor.getByRole("button", { name: "Cancel" }).click();
+    }
+    // The name has no place to break, and must not push its button off the page.
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+
+    await edit("Club poster").click();
+    await editor.getByLabel("Complete by").fill(`${FRIDAY}T17:00`);
+    await editor.getByRole("button", { name: "Save task and replan" }).click();
+    await onGrid("Club poster").waitFor();
+    assert.equal(await edit("Club poster").count(), 0);
+
+    await edit(fileName).click();
+    await editor.getByRole("button", { name: `Delete ${fileName}` }).click();
+    await page.getByText("No required work is hidden").waitFor();
+
+    const saved = await lastSavedWeek(app);
+    assert.deepEqual(saved.tasks.map(({ title }) => title), ["Club poster"]);
+    assert.deepEqual(saved.plan.unscheduled, []);
+    assert.deepEqual(app.requests.filter(({ path }) => path.startsWith("/api/claude/")), []);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

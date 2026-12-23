@@ -341,7 +341,11 @@ export function LoadLensApp() {
             />
             <WorkRhythmCard plan={planNow} workRhythm={settings.workRhythm} />
             <TaskEstimatesCard drafts={drafts} onConfirm={confirmDraft} settings={settings} />
-            <TradeoffsCard plan={plan} tasks={tasks} />
+            <TradeoffsCard
+              onEditTask={(task) => setEditingTarget({ kind: "task", task })}
+              plan={plan}
+              tasks={tasks}
+            />
           </section>
         </div>
 

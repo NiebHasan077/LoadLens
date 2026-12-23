@@ -1650,13 +1650,21 @@ expect more gates.
 
 ### P17. Open a task that does not fit
 
-- **Status:** todo. Found by the second review of P1.
+- **Status:** done. Found by the second review of P1.
 - **Why:** a task opens from its blocks in the calendar, so one that got no
   time has nothing to click. The student sees it under "What needs attention",
   but can change or delete it only through the paid Coach, or lose the whole
   week with a reset.
 - **Done when:** each task named there opens in the task editor, where it can
   be changed or, if the student entered it, deleted, with no AI.
+- **Result:** each task in that card has an **Edit** button, named after its
+  task for a screen reader. No task is missing from both places: the local
+  scheduler lists all the work it cannot place, and an AI plan keeps that list.
+  A long title without spaces wraps there now, where it used to widen the whole
+  page. One browser test changes one such task and deletes another, with no AI
+  request; it failed first, as the button was missing. Lint 0, typecheck 0, 367
+  unit tests, build, 114 rendered tests, Coach evaluation 30 of 30, and four
+  deliberate breaks, all caught.
 
 ## Findings not yet scheduled
 

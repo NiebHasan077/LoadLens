@@ -630,6 +630,11 @@
   margin-top: 5px;
 }
 
+.unscheduled-list article > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
 .unscheduled-list strong {
   font-size: 12px;
 }
@@ -638,6 +643,13 @@
   color: #85645d;
   font-size: 11px;
   margin: 3px 0 0;
+}
+
+.unscheduled-list .ghost-button {
+  flex: 0 0 auto;
+  font-size: 11px;
+  min-height: 32px;
+  padding: 0 12px;
 }
 
 .accept-card {
