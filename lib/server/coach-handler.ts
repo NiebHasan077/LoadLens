@@ -47,6 +47,7 @@ type CoachHandlerDependencies = {
   /** Checks the AI request limits (see ai-admission.ts); a response means refused. */
   admitAiRequest: () => Promise<Response | null>;
   createId?: (prefix: string) => string;
+  now?: () => number;
   warn?: (message: string, details: Record<string, unknown>) => void;
 };
 
@@ -174,6 +175,7 @@ export async function handleCoachRequest(
     const output = parseCoachStructuredModelOutput(rawOutput);
     const result = buildCoachResponse(parsedRequest, context, output, {
       createId: dependencies.createId ?? ((prefix) => `${prefix}-${crypto.randomUUID()}`),
+      now: (dependencies.now ?? Date.now)(),
     });
     return json(result);
   } catch (error) {

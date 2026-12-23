@@ -6,6 +6,9 @@ import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { currentWeek } from "../lib/loadlens/starting-week.ts";
+import { applyWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
+import { weekDates } from "../lib/loadlens/zoned-time.ts";
+import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
 import {
   defaultSelectedCourseIds,
@@ -84,6 +87,7 @@ async function run(
   options: {
     env?: Record<string, string | undefined>;
     inspectCall?: (call: Parameters<CoachClaudeCall>[0]) => void;
+    now?: number;
     warn?: (message: string, details: Record<string, unknown>) => void;
   } = {},
 ) {
@@ -99,6 +103,7 @@ async function run(
     env: options.env ?? {},
     admitAiRequest: async () => null,
     createId: (prefix) => `${prefix}-test-id`,
+    now: () => options.now ?? Date.now(),
     warn: options.warn,
   });
   return { response, result: await response.json(), calls };
@@ -144,8 +149,32 @@ test("returns grounded Answer, Clarification, Limitation, and validated Proposal
   assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
 });
 
+test("previews a change in the middle of the week as the planner then applies it", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const state = { ...input, plan: buildPlan(input) };
+  const now = Date.parse("2026-12-23T15:07:00-06:00");
+  const { result } = await run(body({ state, message: "Give Groceries two hours." }), {
+    type: "change_proposal",
+    message: "Give Groceries two hours.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: { ...emptyCoachChanges(), estimatedMinutes: 120 },
+  }, { now });
+  assert.equal(result.type, "change_proposal", JSON.stringify(result));
+  const after = (id: string) =>
+    result.impact.find((metric: { id: string }) => metric.id === id).after as unknown;
+  const { plan } = applyWeeklyCoachProposal(state, result, now).nextState;
+  assert.equal(after("weekly.scheduled-minutes"), plan.metrics.scheduledMinutes);
+  assert.equal(after("weekly.breathing-room"), plan.metrics.reservedMinutes);
+  assert.equal(after("weekly.peak-load"), plan.metrics.peakDailyFlexibleMinutes);
+  // Some of the week's breathing room has gone by, so these are the numbers of a plan made now.
+  assert.ok(plan.metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
+});
+
 test("answers about an empty week and proposes its first task", async () => {
-  const opened = currentWeek(Date.parse("2026-12-23T04:37:00Z"), "Asia/Kolkata"); // Wednesday, 10:07 AM
+  const now = Date.parse("2026-12-23T04:37:00Z"); // Wednesday, 10:07 AM
+  const opened = currentWeek(now, "Asia/Kolkata");
   const week = weekOf(opened.settings);
   const state = {
     fixedEvents: withRoutines([], {}, week),
@@ -159,7 +188,7 @@ test("answers about an empty week and proposes its first task", async () => {
     type: "answer",
     message: "Nothing is planned yet.",
     citedFactIds: ["weekly.scheduled-minutes"],
-  });
+  }, { now });
   assert.equal(answer.response.status, 200);
   assert.equal(answer.result.facts[0].value, 0);
 
@@ -181,7 +210,7 @@ test("answers about an empty week and proposes its first task", async () => {
     itemKind: "flexible-task",
     targetId: null,
     changes: { ...emptyCoachChanges(), ...task },
-  });
+  }, { now });
   assert.equal(proposal.result.type, "change_proposal", JSON.stringify(proposal.result));
   assert.equal(proposal.result.action.after.title, "Read chapter 4");
   assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));

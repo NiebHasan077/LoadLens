@@ -34,6 +34,7 @@ type DayCapacity = {
   freeSlots: number;
   usableSlots: number;
   scheduledSlots: number;
+  startedMinutes: number;
 };
 
 type PlacementState = {
@@ -197,6 +198,7 @@ function buildSlots(
       freeSlots: 0,
       usableSlots: 0,
       scheduledSlots: 0,
+      startedMinutes: 0,
     };
     current.freeSlots += 1;
     days.set(slot.dayKey, current);
@@ -209,6 +211,11 @@ function buildSlots(
   });
 
   return { slots, days };
+}
+
+/** The local dates on which the input leaves time for flexible work. */
+export function datesWithFreeTime(input: SchedulingInput) {
+  return [...buildSlots(input.availability, input.fixedEvents, input).days.keys()];
 }
 
 function detectFixedConflicts(events: FixedEvent[]) {
@@ -281,7 +288,7 @@ function candidateScore(
     ? 1
     : 0;
   const projectedDailyMinutes =
-    (capacity.scheduledSlots + blockSlots) * SLOT_MINUTES;
+    capacity.startedMinutes + (capacity.scheduledSlots + blockSlots) * SLOT_MINUTES;
   const durationMinutes = blockSlots * SLOT_MINUTES;
   const rhythmDistance = workRhythmDistanceMinutes(
     segment[0].start,
@@ -427,7 +434,12 @@ export function schedulerRunCount(): number {
   return schedulerRuns;
 }
 
-export function buildPlan(input: SchedulingInput): Plan {
+/**
+ * Plans the input's tasks. `started` holds blocks from before the input's
+ * horizon, which are not planned again: they only count in the load of their
+ * day, so a day that already holds work gets less of what is left.
+ */
+export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] = []): Plan {
   schedulerRuns += 1;
   validateInput(input);
   const fixedConflicts = detectFixedConflicts(input.fixedEvents);
@@ -436,6 +448,10 @@ export function buildPlan(input: SchedulingInput): Plan {
     input.fixedEvents,
     input,
   );
+  started.forEach((block) => {
+    const day = days.get(localDate(block.startAt, input.settings.timezone));
+    if (day) day.startedMinutes += (toMs(block.endAt) - toMs(block.startAt)) / 60_000;
+  });
   const state: PlacementState = { slots, days, blocks: [] };
   const horizonStart = toMs(input.settings.horizonStartAt);
   const tasks = [...input.tasks].sort(

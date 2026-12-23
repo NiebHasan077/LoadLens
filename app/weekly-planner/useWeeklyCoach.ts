@@ -161,12 +161,14 @@ export function useWeeklyCoach({
     const applied = applyValidatedWeeklyCoachProposal(
       currentWeeklyCoachState(),
       proposal,
+      Date.now(),
     );
     commitWeeklyCoachAction(applied.nextState, proposal.action as WeeklyCoachAction);
     return {
       id: `undo-${proposal.id}`,
       label: `Undo ${proposal.target.displayName}`,
       action: applied.undoAction,
+      removedBlocks: applied.removedBlocks,
     };
   }
 
@@ -177,6 +179,8 @@ export function useWeeklyCoach({
     const nextState = undoWeeklyCoachProposal(
       currentWeeklyCoachState(),
       undo.action,
+      Date.now(),
+      undo.removedBlocks,
     );
     commitWeeklyCoachAction(nextState, undo.action);
   }

@@ -1333,7 +1333,7 @@ expect more gates.
 
 ### P1. Real dates and time zones
 
-- **Status:** in progress, in four passes, one commit each.
+- **Status:** in progress, in five passes, one commit each.
 - **Done when:** the planner opens on the current week in the browser's time
   zone, date arithmetic is zone-aware across a daylight saving change, and the
   mock week is behind a "Load demo week" control.
@@ -1400,13 +1400,50 @@ expect more gates.
   Coach evaluation 30 of 30. Eighteen deliberate breaks: seventeen failed a
   test at once, and the other (the "records are sample data" sentence on a
   student's own week) showed a gap in the tests, closed since.
-- **P1d. A replan keeps what is already past.** Found when specifying P1b. A
-  replan rebuilds the whole week, so on Wednesday it can move Monday's work,
-  place a new task on Tuesday, or call a task missed because its deadline has
-  passed. Done when a replan keeps every block that has started, counts it as
-  done, and plans only the rest of each task, from now on; the AI plan and
-  the Coach see the same. It comes before P1c, which needs to know what is
-  left of a task. The demo week is exempt.
+- **P1d. A replan keeps the work that has started.** Found when specifying
+  P1b. A replan rebuilds the whole week, so on Wednesday it can move Monday's
+  work, place a new task on Tuesday, or call a task missed because its
+  deadline has passed. P1b avoided the last two for a new week by starting its
+  settings at the current quarter hour, but then the Coach refuses to change
+  any task that could start before it. So the settings describe the whole week
+  again, and the time of a replan is an input of its own. Done when, in every
+  week but the demo's:
+  - a block that has started stays where it is and counts as done, and nothing
+    new is placed before now or beside a block in progress;
+  - only what is left of each task is planned, so a finished task is neither
+    planned again nor missed, and what is left of a split task still divides
+    into blocks;
+  - today's started work counts in today's load, so that replanning several
+    times a day does not pile the week onto today;
+  - the AI gets only what is left and its plan keeps the started blocks too,
+    and no request is spent when nothing is left;
+  - the Coach's preview, the change it applies and Undo keep the started
+    blocks, also when Undo brings a deleted task back;
+  - the free slots and the task form start now, and move on while the page is
+    open;
+  - a replan before the week starts, and any replan of the demo week, gives
+    the same plan as before.
+
+  **Done.** `lib/loadlens/replan.ts` divides a week at a given time into the
+  blocks that have started and what is still to plan, and puts both back
+  together. The planner, the AI request, the Coach's preview, the change it
+  applies and Undo all go through it. The AI route and the prompts are
+  unchanged: the route gets a smaller week. A test replans 40 random weeks
+  again and again until they are over, with a task growing at every step, and
+  checks after each replan that nothing started has moved, that nothing new
+  lies in the past or beside a block in progress, and that no minute is
+  planned twice or lost. Without today's started work in today's load, a
+  replan every hour of a Wednesday put 13 hours of work on it; with it, the
+  day stays at the 5 hours first planned.
+  Checks: lint 0, typecheck 0, 335 unit tests, build, 100 rendered tests,
+  Coach evaluation 30 of 30. Thirty-five deliberate breaks, each failed a
+  test.
+- **P1e. The numbers and the AI know what time it is.** Split off P1d. The
+  numbers on screen describe the moment the plan was made, so on Wednesday the
+  breathing room still counts Monday's, and the Coach compares it with a plan
+  made now. Done when the plan on screen, the Coach's facts and the "before"
+  of its preview are measured as of now, and the Coach's context says what
+  time it is. The prompts stay as they are, so no live check is needed.
 - **P1c. A new week for a returning student.** When the saved week has
   ended, the planner opens on the current week, copies class and work events
   to the same weekday and local time, keeps tasks still due, and leaves past
@@ -1517,6 +1554,23 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **Started work always counts as done.** A student who skipped a block, or
+  needed longer, can only raise the task's estimate, which is then planned
+  from now on. A way to say "I did not do this" would put the block's minutes
+  back. Moving an event onto a block in progress leaves the two overlapping.
+  Found in P1d.
+- **An AI plan made midweek balances only what is left.** The route gets the
+  rest of the week and not today's started work, so the AI may put more on
+  today than the local scheduler would. Sending it needs a new validated field
+  in the request and a line in the prompt, so also a live check. Found in P1d.
+- **A split task with a shortest block over two hours is never planned.** Split
+  blocks last at most 120 minutes, but the task form, the editor and the Coach
+  accept a longer minimum, and all of the task's time is then unscheduled with
+  no hint why. They should refuse it. Found in P1d.
+- **The Coach refuses events outside study hours at the ends of the week.** It
+  takes the study hours, Monday 8 AM to Sunday 9 PM, for the whole week, so an
+  early Monday class or a late Sunday shift is "outside this planning week".
+  Found in P1d.
 - **The fields of the Add task form overlap at 1280 pixels.** In its dialog,
   the four columns of `.task-fields` are narrower than the inputs in them, so
   "Task name" runs under "Earliest start", the two dates cover each other's

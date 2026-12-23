@@ -14,10 +14,14 @@ scheduling engine to database queries.
   from those dates and not stored, so a saved week keeps its own dates and
   timezone wherever it is opened.
 - With nothing saved, the browser starts a week of its own
-  (`lib/loadlens/starting-week.ts`): the current one, whose
-  `settings.horizonStartAt` is the next quarter hour, or the next one once the
+  (`lib/loadlens/starting-week.ts`): the current one, or the next one once the
   current week's study hours are over. The demo week is recognised by its fixed
   dates.
+- `settings` always describe the whole week. What time it is belongs to a
+  replan, not to the week: `planAt` in `lib/loadlens/replan.ts` takes it as an
+  argument, and nothing stores it. In a plan made midweek, each block that had
+  started has an id of the form `<task id>-started-<number>`, and the plan's
+  `inputFingerprint` covers those blocks too.
 - `lib/loadlens/zoned-time.ts` converts between local times and instants. A
   local time that clocks repeat means its first occurrence, and one that they
   skip moves on by the skipped hour.

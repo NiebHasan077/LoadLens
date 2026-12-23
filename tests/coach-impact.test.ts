@@ -41,7 +41,7 @@ test("recomputes Weekly plan metrics after a validated one-item action", () => {
     }),
   };
   const action = validateWeeklyCoachIntent(state, proposal({}));
-  const impact = compareWeeklyCoachImpact(state, action);
+  const impact = compareWeeklyCoachImpact(state, action, Date.now());
   assert.equal(impact.afterPlan.metrics.scheduledMinutes, impact.beforePlan.metrics.scheduledMinutes - 90);
   assert.ok(impact.metrics.some((metric) => metric.id === "weekly.scheduled-minutes"));
   assert.ok(impact.metrics.some((metric) => metric.id === "weekly.balance-gap"));

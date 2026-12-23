@@ -128,6 +128,8 @@ semester and **Course planner** for start-of-semester section selection.
   the current week and asks first when it would delete the student's own week;
   when the saved plan does not load, the indicator says so, the planner shows
   the week it starts with, and nothing is saved until a later load succeeds
+- In the current week, the free slots and the task form begin at the next
+  quarter hour and move on while the page stays open
 
 Short events use a compact one-line label with the exact time retained in the
 accessible name and schedule list.
@@ -228,6 +230,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   which works without AI. An AI plan is requested only from **Plan with AI**.
   The plan heading names the engine that built the plan on screen. A Claude
   failure leaves the local plan in place and never blocks edits or replans.
+- **Week under way:** A replan, an AI plan, a Coach change and its Undo move
+  only work that has not started. Started work stays where it was and counts
+  as done, which the plan review says after a local replan.
+  **Plan with AI** is off once no work is left.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20

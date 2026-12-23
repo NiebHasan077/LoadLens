@@ -92,6 +92,10 @@ _Avoid_: Final plan
 A placement of all or part of a flexible task at a specific time in a proposed or accepted plan.
 _Avoid_: Event
 
+**Started Work**:
+The Scheduled Task Blocks that began before a replan. They stay where they are and count as done, and only the rest of each task is planned again.
+_Avoid_: Completed task, progress, past plan
+
 **Unscheduled Work**:
 Flexible-task duration that the engine cannot place without breaking planning rules.
 _Avoid_: Backlog

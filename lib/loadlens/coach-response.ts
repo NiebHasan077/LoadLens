@@ -55,6 +55,8 @@ export type CoachSuccessfulResponse =
 
 export type CoachResponseBuildOptions = {
   createId: (prefix: string) => string;
+  /** The time that a change to the week is replanned at, in milliseconds. */
+  now: number;
 };
 
 function formatValue(value: unknown) {
@@ -320,7 +322,7 @@ export function buildCoachResponse(
 
   if (request.planner === "weekly") {
     const action = validateWeeklyCoachIntent(request.state, output, { newItemId });
-    const comparison = compareWeeklyCoachImpact(request.state, action);
+    const comparison = compareWeeklyCoachImpact(request.state, action, options.now);
     const displayName = action.before?.title ?? action.after?.title ?? "New item";
     return {
       type: "change_proposal",

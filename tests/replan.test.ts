@@ -1,0 +1,267 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { studyHours, type PlannerWeek } from "../lib/loadlens/planner-week.ts";
+import { planAt, restOfWeek } from "../lib/loadlens/replan.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import type { FixedEvent, FlexibleTask, Plan, SchedulingInput } from "../lib/loadlens/types.ts";
+import { localDate, weekDates, zonedIso } from "../lib/loadlens/zoned-time.ts";
+import { generatedWeek, seeded, SLOT } from "./helpers/generated-week.ts";
+import { demoWeekMovedTo } from "./helpers/moved-week.ts";
+
+const HOUR = 3_600_000;
+const WEEK: PlannerWeek = { dates: weekDates("2026-12-21"), timeZone: "America/Chicago" };
+const [MONDAY, TUESDAY, WEDNESDAY, , FRIDAY, , SUNDAY] = WEEK.dates;
+const source = { kind: "manual", label: "Student entered" } as const;
+
+function at(date: string, time: string) {
+  return zonedIso(date, time, WEEK.timeZone);
+}
+
+function task(id: string, estimatedMinutes: number, changes: Partial<FlexibleTask> = {}): FlexibleTask {
+  return {
+    id,
+    title: id,
+    earliestStartAt: at(MONDAY, "08:00"),
+    deadlineAt: at(SUNDAY, "21:00"),
+    estimatedMinutes,
+    priority: "must",
+    splitting: { allowed: true, minimumBlockMinutes: 60 },
+    source,
+    estimateConfirmed: true,
+    ...changes,
+  };
+}
+
+function event(id: string, startAt: string, endAt: string): FixedEvent {
+  return { id, title: id, startAt, endAt, category: "personal", source };
+}
+
+function week(tasks: FlexibleTask[], fixedEvents: FixedEvent[] = []): SchedulingInput {
+  return {
+    fixedEvents,
+    tasks,
+    availability: studyHours(WEEK),
+    settings: {
+      ...createDemoScenario().settings,
+      timezone: WEEK.timeZone,
+      horizonStartAt: at(MONDAY, "08:00"),
+      horizonEndAt: at(SUNDAY, "21:00"),
+    },
+  };
+}
+
+/** A plan's blocks as task, start and end, which is all that a student sees of them. */
+function placements(plan: Plan, from = -Infinity, to = Infinity) {
+  return plan.blocks
+    .filter((block) => Date.parse(block.startAt) >= from && Date.parse(block.startAt) < to)
+    .map((block) => `${block.taskId} ${Date.parse(block.startAt)} ${Date.parse(block.endAt)}`);
+}
+
+function minutes(plan: Plan, taskId?: string) {
+  return plan.blocks
+    .filter((block) => taskId === undefined || block.taskId === taskId)
+    .reduce((sum, block) => sum + (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000, 0);
+}
+
+test("the demo week, and a week that has not started, are planned whole", () => {
+  const { fixedEvents, tasks, availability, settings } = createDemoScenario();
+  const demo = { fixedEvents, tasks, availability, settings };
+  const demoPlan = buildPlan(demo);
+  assert.deepEqual(planAt(demo, demoPlan, Date.parse("2026-12-23T21:07:00Z")), demoPlan);
+
+  const { input } = demoWeekMovedTo(WEEK);
+  const plan = buildPlan(input);
+  for (const now of [at(MONDAY, "07:52"), at(MONDAY, "08:00")]) {
+    assert.deepEqual(planAt(input, plan, Date.parse(now)), plan, now);
+  }
+});
+
+test("replans all through a week keep what has started and plan only the rest, from then on", () => {
+  let keptBlocks = 0;
+  let movedBlocks = 0;
+  for (let seed = 1; seed <= 40; seed += 1) {
+    let input = generatedWeek(seed);
+    const next = seeded(1_000 + seed);
+    const weekEnd = Date.parse(input.settings.horizonEndAt);
+    let plan = buildPlan(input);
+    let now = Date.parse(input.settings.horizonStartAt);
+    while (now < weekEnd) {
+      now += Math.ceil(next() * 40 * HOUR); // up to 40 hours on, at any millisecond
+      const label = `seed ${seed} at ${new Date(now).toISOString()}`;
+      // Something changes before each replan: a task takes longer than its estimate.
+      const longer = Math.floor(next() * input.tasks.length);
+      input = {
+        ...input,
+        tasks: input.tasks.map((own, index) =>
+          index === longer ? { ...own, estimatedMinutes: own.estimatedMinutes + 15 * Math.ceil(next() * 8) } : own),
+      };
+      const replanned = planAt(input, plan, now);
+      const blocks = replanned.blocks.map((block) => ({
+        ...block,
+        start: Date.parse(block.startAt),
+        end: Date.parse(block.endAt),
+      }));
+
+      // Exactly the started blocks stay, so nothing new is placed in the past.
+      const started = placements(plan, -Infinity, now);
+      assert.deepEqual(placements(replanned, -Infinity, now), started, label);
+      assert.deepEqual(placements({ ...plan, blocks: restOfWeek(input, plan, now).started }), started, label);
+      assert.equal(new Set(blocks.map((block) => block.id)).size, blocks.length, `${label}: block ids repeat`);
+
+      for (const [index, block] of blocks.entries()) {
+        const own = input.tasks.find((candidate) => candidate.id === block.taskId);
+        assert.ok(own && block.start >= Date.parse(own.earliestStartAt) && block.end <= Date.parse(own.deadlineAt), label);
+        for (let slot = block.start; slot < block.end; slot += SLOT) {
+          assert.ok(
+            input.availability.some((open) => slot >= Date.parse(open.startAt) && slot + SLOT <= Date.parse(open.endAt)),
+            `${label}: ${block.id} is outside the available time`,
+          );
+        }
+        for (const other of [
+          ...blocks.slice(index + 1),
+          ...input.fixedEvents.map((item) => ({ id: item.id, start: Date.parse(item.startAt), end: Date.parse(item.endAt) })),
+        ]) {
+          assert.ok(block.end <= other.start || block.start >= other.end, `${label}: ${block.id} overlaps ${other.id}`);
+        }
+      }
+
+      for (const own of input.tasks) {
+        const unscheduled = replanned.unscheduled.find((work) => work.taskId === own.id)?.remainingMinutes ?? 0;
+        assert.equal(minutes(replanned, own.id) + unscheduled, own.estimatedMinutes, `${label}: minutes of ${own.id}`);
+      }
+      assert.equal(replanned.metrics.scheduledMinutes, minutes(replanned), label);
+      // The same moment gives the same plan, however often the student replans.
+      assert.deepEqual(planAt(input, replanned, now), replanned, label);
+
+      keptBlocks += started.length;
+      movedBlocks += placements(plan, now).filter((placement) => !placements(replanned).includes(placement)).length;
+      plan = replanned;
+    }
+  }
+  // The weeks exercise both sides, so the checks above are not vacuous.
+  assert.ok(keptBlocks > 200 && movedBlocks > 50, `${keptBlocks} kept, ${movedBlocks} moved`);
+});
+
+test("finished work is neither planned again nor missed after its deadline", () => {
+  const input = week([task("essay", 240, { deadlineAt: at(TUESDAY, "22:00") }), task("reading", 300)]);
+  const plan = buildPlan(input);
+  const wednesday = Date.parse(at(WEDNESDAY, "15:07"));
+  const replanned = planAt(input, plan, wednesday);
+  assert.deepEqual(placements(replanned).filter((block) => block.startsWith("essay")), placements(plan).filter((block) => block.startsWith("essay")));
+  assert.equal(minutes(replanned, "reading"), 300);
+  assert.deepEqual(replanned.unscheduled, []);
+  assert.notEqual(replanned.feasibility, "infeasible");
+
+  // The rest that the AI gets names only what is left, from now on, in the week's own time.
+  const rest = restOfWeek(input, plan, wednesday);
+  assert.equal(rest.input.settings.horizonStartAt, "2026-12-23T15:15:00-06:00");
+  assert.deepEqual(rest.input.tasks.map((left) => left.id), ["reading"]);
+  assert.equal(rest.input.tasks[0].estimatedMinutes, 300 - minutes({ ...plan, blocks: rest.started }, "reading"));
+  assert.ok(rest.input.availability.every((open) => Date.parse(open.endAt) > wednesday));
+});
+
+test("a block in progress runs to its end before anything else starts", () => {
+  const essay = task("essay", 120, { splitting: { allowed: false }, deadlineAt: at(MONDAY, "22:00") });
+  const plan = buildPlan(week([essay]));
+  const start = Date.parse(plan.blocks[0].startAt);
+  const quiz = task("quiz", 120, { deadlineAt: at(MONDAY, "22:00") });
+  const replanned = planAt(week([essay, quiz]), plan, start + 40 * 60_000);
+  assert.deepEqual(placements(replanned, start, start + 1), placements(plan));
+  const [first] = replanned.blocks.filter((block) => block.taskId === "quiz");
+  assert.ok(Date.parse(first.startAt) >= start + 2 * HOUR, `the quiz starts at ${first.startAt}`);
+  assert.equal(minutes(replanned, "quiz"), 120);
+});
+
+test("what is left of a split task still divides into blocks when its estimate changes", () => {
+  const essay = task("essay", 240, { splitting: { allowed: true, minimumBlockMinutes: 90 } });
+  const plan = buildPlan(week([essay]));
+  const now = Date.parse(plan.blocks[0].startAt) + 60_000;
+  assert.equal(minutes(plan), 240);
+  const started = minutes({ ...plan, blocks: plan.blocks.slice(0, 1) });
+  // 150 minutes are left. No two blocks of 90 to 120 minutes make that, but two shorter ones do.
+  const longer = planAt(week([{ ...essay, estimatedMinutes: started + 150 }]), plan, now);
+  assert.deepEqual(longer.unscheduled, []);
+  assert.equal(minutes(longer), started + 150);
+  // An estimate below the time already spent leaves nothing to plan.
+  const shorter = planAt(week([{ ...essay, estimatedMinutes: 90 }]), plan, now);
+  assert.deepEqual(placements(shorter), placements(plan).slice(0, 1));
+  assert.deepEqual(shorter.unscheduled, []);
+});
+
+test("events that clashed on Monday do not make the rest of the week infeasible", () => {
+  const clash = [
+    event("dentist", at(MONDAY, "10:00"), at(MONDAY, "11:00")),
+    event("call", at(MONDAY, "10:30"), at(MONDAY, "11:30")),
+  ];
+  const input = week([task("essay", 120)], clash);
+  assert.equal(buildPlan(input).feasibility, "infeasible");
+  assert.equal(planAt(input, null, Date.parse(at(MONDAY, "10:20"))).feasibility, "infeasible");
+  assert.equal(planAt(input, null, Date.parse(at(TUESDAY, "09:00"))).feasibility, "feasible");
+});
+
+test("today's started work counts in today's load, so replanning all day does not pile the week onto it", () => {
+  const input = week([task("essay", 900), task("lab", 300)]);
+  const dailyMinutes = (plan: Plan) => {
+    const days = new Map(WEEK.dates.map((date) => [date, 0]));
+    for (const block of plan.blocks) {
+      const date = localDate(block.startAt, WEEK.timeZone);
+      days.set(date, days.get(date)! + minutes({ ...plan, blocks: [block] }));
+    }
+    return [...days.values()];
+  };
+  let plan = planAt(input, null, Date.parse(at(WEDNESDAY, "08:00")));
+  const morning = dailyMinutes(plan);
+  assert.deepEqual(morning, [0, 0, 300, 240, 180, 240, 240]);
+  for (let hour = 9; hour <= 21; hour += 1) {
+    plan = planAt(input, plan, Date.parse(at(WEDNESDAY, `${String(hour).padStart(2, "0")}:01`)));
+    // Without today's started work, Wednesday would hold 13 hours by the evening.
+    assert.deepEqual(dailyMinutes(plan), morning, `at ${hour}:01`);
+  }
+});
+
+test("a plan's numbers count today's started work and leave past days out of the balance", () => {
+  // Monday held two hours; Wednesday held one hour before the replan and gets another.
+  const past = task("past", 120, { deadlineAt: at(MONDAY, "22:00") });
+  const morning = task("morning", 60, { earliestStartAt: at(WEDNESDAY, "08:00"), deadlineAt: at(WEDNESDAY, "10:00") });
+  const evening = task("evening", 60, { earliestStartAt: at(WEDNESDAY, "18:00"), deadlineAt: at(WEDNESDAY, "20:00") });
+  const input = week([past, morning, evening]);
+  const plan = planAt(input, buildPlan(input), Date.parse(at(WEDNESDAY, "15:00")));
+  assert.equal(plan.metrics.scheduledMinutes, 240);
+  assert.deepEqual(
+    [
+      plan.metrics.peakDailyFlexibleMinutes,
+      plan.metrics.dailyFlexibleLoadSpreadMinutes,
+      plan.metrics.dailyFlexibleAverageMinutes,
+      plan.metrics.activeFlexibleDays,
+    ],
+    [120, 120, 24, 1],
+  );
+  // From 3 PM on Wednesday: 7 hours, two weekdays of 14, and a weekend of 12 each.
+  assert.equal(plan.metrics.availableMinutes, (7 + 2 * 14 + 2 * 12) * 60);
+});
+
+test("after the week nothing is planned, and work that never started is named", () => {
+  const input = week([task("essay", 240), task("thesis", 80 * 60, { priority: "should" })]);
+  const plan = buildPlan(input);
+  const after = planAt(input, plan, Date.parse(at("2026-12-28", "09:00")));
+  assert.deepEqual(placements(after), placements(plan));
+  assert.deepEqual(
+    after.unscheduled.map((work) => [work.taskId, work.remainingMinutes]),
+    [["thesis", 80 * 60 - minutes(plan, "thesis")]],
+  );
+  assert.equal(after.metrics.availableMinutes, 0);
+});
+
+test("a plan without a finished task's blocks is another plan", () => {
+  const essay = task("essay", 120, { deadlineAt: at(MONDAY, "22:00") });
+  const reading = task("reading", 120, { earliestStartAt: at(FRIDAY, "08:00") });
+  const plan = buildPlan(week([essay, reading]));
+  const now = Date.parse(at(WEDNESDAY, "12:00"));
+  const kept = planAt(week([essay, reading]), plan, now);
+  const deleted = planAt(week([reading]), plan, now);
+  // What is left to plan is the same, so only the started work tells them apart.
+  assert.deepEqual(placements(deleted), placements(kept, now));
+  assert.notEqual(deleted.id, kept.id);
+  assert.notEqual(deleted.inputFingerprint, kept.inputFingerprint);
+});

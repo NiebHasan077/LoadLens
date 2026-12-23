@@ -6,6 +6,7 @@ import {
 import type { CoachFact } from "./coach-context.ts";
 import type { ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
+import type { ScheduledTaskBlock } from "./types.ts";
 
 export type CoachSessionResponseType =
   | "answer"
@@ -48,6 +49,8 @@ export type CoachUndoOpportunity = {
   id: string;
   label: string;
   action?: ValidatedCoachAction;
+  /** Started work that the change took off the week's plan with a deleted task. */
+  removedBlocks?: ScheduledTaskBlock[];
 };
 
 export type CoachRequestState = "idle" | "loading" | "error";

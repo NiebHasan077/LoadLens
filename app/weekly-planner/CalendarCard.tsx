@@ -24,6 +24,7 @@ export function CalendarCard({
   canCreateAt,
   coachButtonRef,
   events,
+  hasWorkLeft,
   onAddTask,
   onAskCoach,
   onCalendarViewChange,
@@ -43,6 +44,7 @@ export function CalendarCard({
   canCreateAt: (date: string, startMinute: number) => boolean;
   coachButtonRef: RefObject<HTMLButtonElement | null>;
   events: FixedEvent[];
+  hasWorkLeft: boolean;
   onAddTask: () => void;
   onAskCoach: (trigger: HTMLButtonElement) => void;
   onCalendarViewChange: (view: CalendarView) => void;
@@ -86,7 +88,7 @@ export function CalendarCard({
               <button
                 aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
                 className="ghost-button"
-                disabled={aiPlanState === "loading" || tasks.length === 0}
+                disabled={aiPlanState === "loading" || !hasWorkLeft}
                 onClick={onPlanWithAi}
                 type="button"
               >

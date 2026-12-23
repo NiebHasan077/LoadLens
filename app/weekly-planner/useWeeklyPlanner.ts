@@ -1,24 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ClaudeScheduleNarrative } from "@/lib/loadlens/claude-schedule";
+import { isDemoWeek } from "@/lib/loadlens/fixtures";
 import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
+import { planRest, restOfWeek, withStarted } from "@/lib/loadlens/replan";
 import {
   isRoutineEvent,
   withRoutines,
   type RoutineExceptions,
 } from "@/lib/loadlens/routines";
-import { buildPlan } from "@/lib/loadlens/scheduler";
-import { currentWeek, demoWeek, isDemoWeek } from "@/lib/loadlens/starting-week";
+import { currentWeek, demoWeek } from "@/lib/loadlens/starting-week";
 import { knownTimeZone } from "@/lib/loadlens/zoned-time";
 import {
-isWeeklyPlannerSnapshot,
-type WeeklyPlannerSnapshot,
+  isWeeklyPlannerSnapshot,
+  type WeeklyPlannerSnapshot,
 } from "@/lib/loadlens/persistence";
 import type {
-FixedEvent,
-FlexibleTask,
-Plan,
-SchedulingInput,
-WorkRhythm,
+  FixedEvent,
+  FlexibleTask,
+  Plan,
+  WorkRhythm,
 } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
@@ -26,11 +26,16 @@ import { aiPlanFailureMessage } from "@/lib/loadlens/ai-plan-request";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import type { AiPlanState } from "./ClaudeScheduleCard";
 import { requestAiPlanForWeek } from "./request-ai-plan";
+import { useNextSlot } from "./useNextSlot";
 
 const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
+const REST_PLAN_MESSAGE =
+  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it was and counts as done; only the rest was planned again.`;
 const INFEASIBLE_PLAN_MESSAGE =
   "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
+const NOTHING_TO_PLAN_MESSAGE =
+  "No work is left that still fits this week, so there is nothing for AI to plan.";
 
 const RESET_QUESTION =
   "Delete your saved week and start again? This cannot be undone.";
@@ -64,6 +69,11 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   const [tasks, setTasks] = useState(opening.tasks);
   const [drafts, setDrafts] = useState(opening.drafts);
   const [plan, setPlan] = useState(opening.plan);
+  const nextSlot = useNextSlot();
+  const rest = useMemo(
+    () => restOfWeek({ fixedEvents, tasks, availability, settings }, plan, nextSlot),
+    [availability, fixedEvents, nextSlot, plan, settings, tasks],
+  );
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
   const [claudeState, setClaudeState] = useState<AiPlanState>("idle");
   const [claudeExplanation, setClaudeExplanation] = useState<ClaudeScheduleNarrative | null>(null);
@@ -143,18 +153,21 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     if (nothingToLose || window.confirm(RESET_QUESTION)) resetSavedPlanner();
   }
 
+  /** Replans from now on. What has started stays as in `followed`, the plan on screen. */
   function replan(
     nextTasks = tasks,
     nextEvents = fixedEvents,
     nextSettings = settings,
+    followed = plan,
   ) {
     onReplan();
-    const proposal = buildPlan({
+    const nextRest = restOfWeek({
       fixedEvents: nextEvents,
       tasks: nextTasks,
       availability,
       settings: nextSettings,
-    });
+    }, followed, Date.now());
+    const proposal = planRest(nextRest);
     setPlan(proposal);
     setPlanSource("deterministic");
     setClaudeState("idle");
@@ -162,7 +175,9 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     setClaudeMessage(
       proposal.feasibility === "infeasible"
         ? INFEASIBLE_PLAN_MESSAGE
-        : LOCAL_PLAN_MESSAGE,
+        : nextRest.started.length > 0
+          ? REST_PLAN_MESSAGE
+          : LOCAL_PLAN_MESSAGE,
     );
     setClaudeQualityScore(null);
     setClaudeGenerationAttempts(null);
@@ -177,7 +192,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   ) {
     if (action.itemKind === "flexible-task") {
       setTasks(nextState.tasks);
-      replan(nextState.tasks, fixedEvents);
+      replan(nextState.tasks, fixedEvents, settings, nextState.plan);
       return;
     }
 
@@ -215,14 +230,11 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   useEffect(() => {
     if (!persistenceReady || !aiPlanRequested) return;
     let cancelled = false;
-    const input: SchedulingInput = {
-      fixedEvents,
-      tasks,
-      availability,
-      settings,
-    };
-    const fallback = buildPlan(input);
-    if (fallback.feasibility === "infeasible") {
+    // The AI plans only what has not started, and its plan keeps the rest.
+    const toPlan = restOfWeek({ fixedEvents, tasks, availability, settings }, plan, Date.now());
+    const fallback = planRest(toPlan);
+    const isInfeasible = fallback.feasibility === "infeasible";
+    if (isInfeasible || fallback.blocks.length === toPlan.started.length) {
       Promise.resolve().then(() => {
         if (cancelled) return;
         setPlan(fallback);
@@ -231,22 +243,23 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
         setClaudeQualityScore(null);
         setClaudeGenerationAttempts(null);
         setClaudeState("idle");
-        setClaudeMessage(INFEASIBLE_PLAN_MESSAGE);
+        setClaudeMessage(isInfeasible ? INFEASIBLE_PLAN_MESSAGE : NOTHING_TO_PLAN_MESSAGE);
         setAiPlanRequested(false);
       });
       return () => {
         cancelled = true;
       };
     }
+    const firstStart = Date.parse(toPlan.input.settings.horizonStartAt);
     requestAiPlanForWeek(
-      input,
+      toPlan.input,
       fallback.inputFingerprint,
       proposalAttempt,
-      alternativeReferenceBlocks,
+      alternativeReferenceBlocks.filter((block) => Date.parse(block.startAt) >= firstStart),
     )
       .then((result) => {
         if (cancelled) return;
-        setPlan(result.plan);
+        setPlan(withStarted(toPlan, result.plan));
         setPlanSource("claude");
         setClaudeExplanation(result.explanation);
         setClaudeQualityScore(result.quality.score);
@@ -269,7 +282,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, [aiPlanRequested, alternativeReferenceBlocks, availability, fixedEvents, persistenceReady, proposalAttempt, settings, tasks]);
+  }, [aiPlanRequested, alternativeReferenceBlocks, availability, fixedEvents, persistenceReady, plan, proposalAttempt, settings, tasks]);
 
   function confirmDraft(task: FlexibleTask) {
     const nextTasks = [...tasks, task];
@@ -362,12 +375,14 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     deleteTask,
     drafts,
     fixedEvents,
+    hasWorkLeft: rest.input.tasks.length > 0,
     isDemo,
     isEmpty,
     loadDemoWeek,
     persistenceStatus,
     plan,
     planSource,
+    planStartAt: rest.input.settings.horizonStartAt,
     ready: persistenceReady,
     requestAiPlan,
     resetWeeklyPlanner,

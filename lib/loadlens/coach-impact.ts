@@ -10,7 +10,7 @@ import {
   analyzeCoursePlan,
   WEEKDAY_NAMES,
 } from "./course-planner.ts";
-import { buildPlan } from "./scheduler.ts";
+import { planAt } from "./replan.ts";
 
 function metric(
   id: string,
@@ -21,17 +21,19 @@ function metric(
   return { id, label, before, after };
 }
 
+/** Applies the change to the week and replans it at `now`, beside the plan it had. */
 export function compareWeeklyCoachImpact(
   state: WeeklyCoachState,
   action: WeeklyCoachAction,
+  now: number,
 ) {
   const changedState = applyWeeklyCoachAction(state, action);
-  const afterPlan = buildPlan({
+  const afterPlan = planAt({
     fixedEvents: changedState.fixedEvents,
     tasks: changedState.tasks,
     availability: changedState.availability,
     settings: changedState.settings,
-  });
+  }, state.plan, now);
   const beforePlan = state.plan;
   const metrics: CoachImpactMetric[] = [
     metric("weekly.feasibility", "Weekly feasibility", beforePlan.feasibility, afterPlan.feasibility),

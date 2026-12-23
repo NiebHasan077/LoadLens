@@ -172,6 +172,7 @@ function impactMatches(
     ? compareWeeklyCoachImpact(
         state as WeeklyCoachState,
         proposal.action as Extract<typeof proposal.action, { planner: "weekly" }>,
+        Date.now(),
       ).metrics
     : compareCourseCoachImpact(
         state as CourseCoachState,
@@ -202,7 +203,7 @@ function staleApplyIsBlocked(
           ? { ...task, title: "State changed after proposal" }
           : task),
       };
-      applyWeeklyCoachProposal(changed, proposal);
+      applyWeeklyCoachProposal(changed, proposal, Date.now());
     } else {
       const courses = state as CourseCoachState;
       applyCourseCoachProposal({

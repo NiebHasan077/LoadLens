@@ -70,12 +70,14 @@ export function LoadLensApp() {
     deleteTask,
     drafts,
     fixedEvents,
+    hasWorkLeft,
     isDemo,
     isEmpty,
     loadDemoWeek,
     persistenceStatus,
     plan,
     planSource,
+    planStartAt,
     ready,
     requestAiPlan,
     resetWeeklyPlanner,
@@ -107,6 +109,13 @@ export function LoadLensApp() {
     weeklySession: coachSessions.weekly,
   });
 
+  // A new task can start from now on, not at the start of a week in progress.
+  const newTaskContext = {
+    timezone: settings.timezone,
+    horizonStartAt: planStartAt,
+    horizonEndAt: settings.horizonEndAt,
+  };
+
   function discussCalendarItem(target: CalendarEditTarget) {
     setEditingTarget(null);
     openCoachForTarget(target);
@@ -131,7 +140,7 @@ export function LoadLensApp() {
 
   function canCreateTaskAt(date: string, startMinute: number) {
     const startAt = fromLocalInput(slotLocalDateTime(date, startMinute), week.timeZone);
-    return Date.parse(startAt) >= Date.parse(settings.horizonStartAt) &&
+    return Date.parse(startAt) >= Date.parse(planStartAt) &&
       Date.parse(startAt) < Date.parse(settings.horizonEndAt);
   }
 
@@ -148,7 +157,7 @@ export function LoadLensApp() {
     );
     const estimatedMinutes = Math.min(60, availableMinutes);
     openTaskForm({
-      ...defaultEditableTask(settings),
+      ...defaultEditableTask(newTaskContext),
       title: "",
       earliestStartAt,
       deadlineAt: toLocalInput(new Date(deadlineMs).toISOString(), week.timeZone),
@@ -259,11 +268,7 @@ export function LoadLensApp() {
         {showTaskForm && (
           <TaskComposerDialog
             key={taskFormVersion}
-            context={{
-              timezone: settings.timezone,
-              horizonStartAt: settings.horizonStartAt,
-              horizonEndAt: settings.horizonEndAt,
-            }}
+            context={newTaskContext}
             initialEditable={taskFormSeed ?? undefined}
             onAdd={addPersonalTask}
             onClose={() => setShowTaskForm(false)}
@@ -278,6 +283,7 @@ export function LoadLensApp() {
             canCreateAt={canCreateTaskAt}
             coachButtonRef={weeklyCoachButtonRef}
             events={fixedEvents}
+            hasWorkLeft={hasWorkLeft}
             onAddTask={() => openTaskForm()}
             onAskCoach={openCoach}
             onCalendarViewChange={setCalendarView}

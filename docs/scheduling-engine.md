@@ -109,6 +109,16 @@ Could work may remain unscheduled without changing Feasible to At Risk, but it m
 
 - Input changes never mutate the accepted plan.
 - Generate a new proposed plan from the latest input.
+- A replan in the middle of a week (`planAt` in `lib/loadlens/replan.ts`)
+  leaves every block that has started where it is and counts it as done. The
+  rest is planned from the next quarter hour on, or from the end of a block in
+  progress: what is left of each task, around the events and study hours still
+  ahead. A finished task is neither planned again nor reported as missed.
+- The scheduler counts today's started work in today's load, so replanning
+  several times a day does not pile the week onto that day.
+- Claude gets only that rest, and its plan is shown together with the started
+  blocks. When nothing is left to plan, no request is sent.
+- The demo week has fixed dates, so it is always planned whole.
 - An explicit Alternative Proposal request keeps the inputs unchanged, sends
   the prior proposal as a comparison reference, and requires at least one moved
   placement while preserving every hard constraint.

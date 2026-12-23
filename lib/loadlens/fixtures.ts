@@ -171,6 +171,11 @@ export const demoSettings: PlanningSettings = {
   workRhythm: "flexible",
 };
 
+/** Whether a week is the demo week, by its fixed dates. */
+export function isDemoWeek(settings: PlanningSettings) {
+  return Date.parse(settings.horizonStartAt) === Date.parse(demoSettings.horizonStartAt);
+}
+
 export function createDemoScenario() {
   return {
     coreFixedEvents: structuredClone(demoCoreFixedEvents),
