@@ -14,10 +14,9 @@ import {
   applyWeeklyCoachProposal,
   undoWeeklyCoachProposal,
 } from "../lib/loadlens/coach-weekly.ts";
-import {
-  createDemoScenario,
-  deriveDemoFixedEvents,
-} from "../lib/loadlens/fixtures.ts";
+import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { weekOf } from "../lib/loadlens/planner-week.ts";
+import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 
 function weeklyState() {
@@ -172,6 +171,6 @@ test("supports one manual fixed-event create, update, and delete with determinis
 test("routine exceptions can represent a deleted occurrence without recreating it", () => {
   const scenario = createDemoScenario();
   const lunchId = "routine-lunch-2026-09-14";
-  const events = deriveDemoFixedEvents(scenario.coreFixedEvents, { [lunchId]: null });
+  const events = withRoutines(scenario.coreFixedEvents, { [lunchId]: null }, weekOf(scenario.settings));
   assert.equal(events.some((event) => event.id === lunchId), false);
 });

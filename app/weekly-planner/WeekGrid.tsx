@@ -1,4 +1,4 @@
-import { DEMO_DATES } from "@/lib/loadlens/fixtures";
+import type { PlannerWeek } from "@/lib/loadlens/planner-week";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -7,7 +7,11 @@ import type {
 import {
   calendarHourMarks,
   formatCalendarHour,
+  formatTime,
+  rangeEndMinute,
+  zoneLabel,
 } from "@/lib/loadlens/calendar-display";
+import { localDate, localMinuteOfDay } from "@/lib/loadlens/zoned-time";
 import {
   DISPLAY_START_MINUTES,
   DISPLAY_END_MINUTES,
@@ -16,16 +20,12 @@ import {
   DAY_LABELS,
   DAY_NAMES,
   sourceLabels,
-  formatTime,
-  localDayKey,
-  localMinutes,
-  localRangeEndMinutes,
   formatMinuteOfDay,
 } from "./calendar";
 
-function itemPosition(startAt: string, endAt: string) {
-  const start = Math.max(localMinutes(startAt), DISPLAY_START_MINUTES);
-  const end = Math.min(localRangeEndMinutes(startAt, endAt), DISPLAY_END_MINUTES);
+function itemPosition(startAt: string, endAt: string, timeZone: string) {
+  const start = Math.max(localMinuteOfDay(startAt, timeZone), DISPLAY_START_MINUTES);
+  const end = Math.min(rangeEndMinute(startAt, endAt, timeZone), DISPLAY_END_MINUTES);
   return {
     top: (start - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE,
     height: Math.max(24, (end - start) * PIXELS_PER_MINUTE),
@@ -44,6 +44,7 @@ export function WeekGrid({
   onCreateAt,
   onEditEvent,
   onEditTask,
+  week,
 }: {
   events: FixedEvent[];
   tasks: FlexibleTask[];
@@ -52,7 +53,9 @@ export function WeekGrid({
   onCreateAt: (date: string, startMinute: number) => void;
   onEditEvent: (event: FixedEvent) => void;
   onEditTask: (task: FlexibleTask) => void;
+  week: PlannerWeek;
 }) {
+  const { dates, timeZone } = week;
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const hours = calendarHourMarks();
   const clickableSlots = Array.from(
@@ -66,8 +69,8 @@ export function WeekGrid({
       style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
     >
       <div className="week-grid">
-        <div className="corner-label">CDT</div>
-        {DEMO_DATES.map((date, index) => (
+        <div className="corner-label">{zoneLabel(week)}</div>
+        {dates.map((date, index) => (
           <div className="day-heading" key={date}>
             <span>{DAY_LABELS[index]}</span>
             <strong>{Number(date.slice(-2))}</strong>
@@ -86,9 +89,9 @@ export function WeekGrid({
           ))}
         </div>
 
-        {DEMO_DATES.map((date) => {
-          const dayEvents = events.filter((event) => localDayKey(event.startAt) === date);
-          const dayBlocks = plan.blocks.filter((block) => localDayKey(block.startAt) === date);
+        {dates.map((date, day) => {
+          const dayEvents = events.filter((event) => localDate(event.startAt, timeZone) === date);
+          const dayBlocks = plan.blocks.filter((block) => localDate(block.startAt, timeZone) === date);
           return (
             <div
               className="day-track"
@@ -107,7 +110,7 @@ export function WeekGrid({
                 .filter((slotStart) => canCreateAt(date, slotStart))
                 .map((slotStart) => (
                   <button
-                    aria-label={`Add a flexible task on ${DAY_NAMES[DEMO_DATES.indexOf(date)]} at ${formatMinuteOfDay(slotStart)}`}
+                    aria-label={`Add a flexible task on ${DAY_NAMES[day]} at ${formatMinuteOfDay(slotStart)}`}
                     className="weekly-slot-button"
                     key={slotStart}
                     onClick={() => onCreateAt(date, slotStart)}
@@ -115,27 +118,27 @@ export function WeekGrid({
                       height: 30 * PIXELS_PER_MINUTE,
                       top: (slotStart - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE,
                     }}
-                    title={`Add flexible task · ${DAY_NAMES[DEMO_DATES.indexOf(date)]} at ${formatMinuteOfDay(slotStart)}`}
+                    title={`Add flexible task · ${DAY_NAMES[day]} at ${formatMinuteOfDay(slotStart)}`}
                     type="button"
                   />
                 ))}
               {dayEvents.map((event) => {
-                const position = itemPosition(event.startAt, event.endAt);
+                const position = itemPosition(event.startAt, event.endAt, timeZone);
                 const compact = isCompactBlock(event.startAt, event.endAt);
                 return (
                   <button
                     className={`calendar-block fixed ${event.category} ${compact ? "compact" : ""}`}
                     key={event.id}
-                    aria-label={`${event.title}, ${formatTime(event.startAt)} to ${formatTime(event.endAt)}, fixed ${sourceLabels[event.source.kind]} item`}
+                    aria-label={`${event.title}, ${formatTime(event.startAt, timeZone)} to ${formatTime(event.endAt, timeZone)}, fixed ${sourceLabels[event.source.kind]} item`}
                     onClick={() => onEditEvent(event)}
                     style={position}
-                    title={`${event.title}, ${formatTime(event.startAt)}–${formatTime(event.endAt)}. Click to edit.`}
+                    title={`${event.title}, ${formatTime(event.startAt, timeZone)}–${formatTime(event.endAt, timeZone)}. Click to edit.`}
                     type="button"
                   >
                     {compact ? (
-                      <span className="compact-line">{event.title} · {formatTime(event.startAt)}</span>
+                      <span className="compact-line">{event.title} · {formatTime(event.startAt, timeZone)}</span>
                     ) : (
-                      <><strong>{event.title}</strong><span>{formatTime(event.startAt)}</span></>
+                      <><strong>{event.title}</strong><span>{formatTime(event.startAt, timeZone)}</span></>
                     )}
                   </button>
                 );
@@ -143,22 +146,22 @@ export function WeekGrid({
               {dayBlocks.map((block) => {
                 const task = taskById.get(block.taskId);
                 if (!task) return null;
-                const position = itemPosition(block.startAt, block.endAt);
+                const position = itemPosition(block.startAt, block.endAt, timeZone);
                 const compact = isCompactBlock(block.startAt, block.endAt);
                 return (
                   <button
                     className={`calendar-block task ${task.priority} ${compact ? "compact" : ""}`}
                     key={block.id}
-                    aria-label={`${task.title}, ${formatTime(block.startAt)} to ${formatTime(block.endAt)}, ${task.priority} task`}
+                    aria-label={`${task.title}, ${formatTime(block.startAt, timeZone)} to ${formatTime(block.endAt, timeZone)}, ${task.priority} task`}
                     onClick={() => onEditTask(task)}
                     style={position}
-                    title={`${task.title}, ${formatTime(block.startAt)}–${formatTime(block.endAt)}. Click to edit task constraints.`}
+                    title={`${task.title}, ${formatTime(block.startAt, timeZone)}–${formatTime(block.endAt, timeZone)}. Click to edit task constraints.`}
                     type="button"
                   >
                     {compact ? (
-                      <span className="compact-line">{task.title} · {formatTime(block.startAt)}</span>
+                      <span className="compact-line">{task.title} · {formatTime(block.startAt, timeZone)}</span>
                     ) : (
-                      <><strong>{task.title}</strong><span>{formatTime(block.startAt)}</span></>
+                      <><strong>{task.title}</strong><span>{formatTime(block.startAt, timeZone)}</span></>
                     )}
                   </button>
                 );

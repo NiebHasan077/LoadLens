@@ -1,3 +1,11 @@
+import type { PlannerWeek } from "./planner-week.ts";
+import {
+  localDate,
+  localMinuteOfDay,
+  zonedIso,
+  zoneAbbreviation,
+} from "./zoned-time.ts";
+
 export const CALENDAR_START_MINUTE = 6 * 60;
 export const CALENDAR_END_MINUTE = 24 * 60;
 export const CALENDAR_VISIBLE_MINUTES = 12 * 60;
@@ -20,4 +28,44 @@ export function formatCalendarMinute(minute: number) {
 
 export function formatCalendarHour(hour: number) {
   return formatCalendarMinute(hour * 60).replace(":00", "");
+}
+
+/** An instant's time of day in the zone, such as "9:00 AM". */
+export function formatTime(value: string, timeZone: string) {
+  return formatCalendarMinute(localMinuteOfDay(value, timeZone));
+}
+
+/** An instant's day of the week in the zone, such as "Wed". */
+export function formatWeekday(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date(value));
+}
+
+/** Where an item ends on its own day: at its end time, or at midnight when it runs into the next day. */
+export function rangeEndMinute(startAt: string, endAt: string, timeZone: string) {
+  return localDate(startAt, timeZone) === localDate(endAt, timeZone)
+    ? localMinuteOfDay(endAt, timeZone)
+    : CALENDAR_END_MINUTE;
+}
+
+/** The week's dates and time zone, such as "September 14–20 · America/Chicago". */
+export function weekRangeLabel({ dates, timeZone }: PlannerWeek) {
+  const [first, last] = [dates[0], dates[6]].map((date) => {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric" })
+      .formatToParts(new Date(`${date}T00:00:00Z`));
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((part) => part.type === type)?.value ?? "";
+    return { month: get("month"), day: get("day") };
+  });
+  const range = first.month === last.month
+    ? `${first.month} ${first.day}–${last.day}`
+    : `${first.month} ${first.day} – ${last.month} ${last.day}`;
+  return `${range} · ${timeZone.replaceAll("_", " ")}`;
+}
+
+/** The zone's short name for the calendar, such as "CDT", or "CDT/CST" in a week when clocks change. */
+export function zoneLabel({ dates, timeZone }: PlannerWeek) {
+  const names = [dates[0], dates[6]].map((date) =>
+    zoneAbbreviation(zonedIso(date, "12:00", timeZone), timeZone),
+  );
+  return [...new Set(names)].join("/");
 }

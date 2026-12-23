@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isRoutineEvent } from "@/lib/loadlens/fixtures";
+import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
+import { isRoutineEvent } from "@/lib/loadlens/routines";
 import type {
   FixedEvent,
   FlexibleTask,
   Priority,
 } from "@/lib/loadlens/types";
-import { toLocalInput, demoLocalIso } from "./date-inputs";
 
 export type CalendarEditTarget =
   | { kind: "event"; event: FixedEvent }
@@ -20,6 +20,7 @@ export function CalendarItemEditor({
   onDiscuss,
   onSaveEvent,
   onSaveTask,
+  timeZone,
 }: {
   target: CalendarEditTarget;
   onClose: () => void;
@@ -27,14 +28,15 @@ export function CalendarItemEditor({
   onDiscuss: (target: CalendarEditTarget) => void;
   onSaveEvent: (event: FixedEvent) => void;
   onSaveTask: (task: FlexibleTask) => void;
+  timeZone: string;
 }) {
   const item = target.kind === "event" ? target.event : target.task;
   const [title, setTitle] = useState(item.title);
   const [startAt, setStartAt] = useState(
-    toLocalInput(target.kind === "event" ? target.event.startAt : target.task.earliestStartAt),
+    toLocalInput(target.kind === "event" ? target.event.startAt : target.task.earliestStartAt, timeZone),
   );
   const [endAt, setEndAt] = useState(
-    toLocalInput(target.kind === "event" ? target.event.endAt : target.task.deadlineAt),
+    toLocalInput(target.kind === "event" ? target.event.endAt : target.task.deadlineAt, timeZone),
   );
   const [category, setCategory] = useState<FixedEvent["category"]>(
     target.kind === "event" ? target.event.category : "personal",
@@ -73,8 +75,8 @@ export function CalendarItemEditor({
       setError("Title and time fields are required.");
       return;
     }
-    const nextStart = demoLocalIso(startAt);
-    const nextEnd = demoLocalIso(endAt);
+    const nextStart = fromLocalInput(startAt, timeZone);
+    const nextEnd = fromLocalInput(endAt, timeZone);
     if (Date.parse(nextStart) >= Date.parse(nextEnd)) {
       setError(target.kind === "event" ? "The event must end after it starts." : "The deadline must be after the earliest start.");
       return;

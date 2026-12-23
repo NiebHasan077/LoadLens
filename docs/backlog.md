@@ -1333,10 +1333,50 @@ expect more gates.
 
 ### P1. Real dates and time zones
 
-- **Status:** todo
+- **Status:** in progress, in three passes, one commit each.
 - **Done when:** the planner opens on the current week in the browser's time
   zone, date arithmetic is zone-aware across a daylight saving change, and the
   mock week is behind a "Load demo week" control.
+- **Found when specifying:** the Weekly Planner shows only September 14 to 20,
+  2026: the grid, the heatmap and the routines read the fixed demo dates, and
+  the screens, date inputs and routines read times in `America/Chicago` or
+  with a written `-05:00` offset. The engine already takes the time zone from
+  the week's settings, and a saved week keeps its settings, so its time zone
+  and dates travel with it.
+- **P1a. The screens follow the week.** Zone-aware helpers turn a local date
+  and time into an instant and back, and give a week's dates; tests cover both
+  United States daylight saving changes, a half-hour zone and a southern
+  zone. The grid, the heatmap, the lists, the date inputs, the routines and
+  the study hours take their dates and time zone from the week's settings.
+  Done when the demo week looks and plans exactly as before, and a week
+  across a daylight saving change keeps every item at its local time.
+  **Done.** `lib/loadlens/zoned-time.ts` does the conversions,
+  `planner-week.ts` the week and its study hours, `routines.ts` the routines
+  (out of `fixtures.ts`) and `date-inputs.ts` the form fields; none of them
+  names a zone. The demo week is unchanged: twelve screens of the built app,
+  the AI plan request and the last save are identical before and after, with
+  the browser in Chicago and in Tokyo. `tests/scheduler-clock-change.test.ts`
+  moves the demo week to both 2026-27 changeover weeks, with work on the
+  Sunday, and gets the ordinary week's plan and AI choices at the same local
+  times. `tests/rendered-ui-week.test.mts` opens, edits and saves a New York
+  week across the fall change in a Chicago browser. Two older mistakes went
+  with the old code: a campus event moved to 7 PM or later put its commutes
+  on the next day, because its saved time is the next day in UTC, and an
+  item that ran past midnight ended early on the calendar.
+  Checks: lint 0, typecheck 0, 314 unit tests, build, 89 rendered tests,
+  Coach evaluation 30 of 30. Fourteen deliberate breaks: twelve failed a
+  test at once, and the other two (the week taken from the UTC date, the
+  accessible list in Chicago time) showed two gaps in the tests, closed
+  since, and then failed too.
+- **P1b. A new student starts on the current week.** With no saved week, the
+  planner opens on the current week in the browser's time zone, plans
+  nothing before the current time, and offers "Load demo week". Reset weekly
+  data returns to the current week. A saved week opens as it was saved.
+- **P1c. A new week for a returning student.** When the saved week has
+  ended, the planner opens on the current week, copies class and work events
+  to the same weekday and local time, keeps tasks still due, and leaves past
+  one-off events and overdue tasks behind. This is Claude's choice, awaiting
+  the owner's confirmation.
 
 ### P2. Calendar parser
 
@@ -1408,6 +1448,10 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The Course Planner says "CDT" all year.** The corner of its grid and its
+  heatmap is a fixed "CDT", which is wrong from November to March and for a
+  student outside Chicago. Its times are weekdays and minutes with no zone,
+  so the corner could stay empty. Found in P1a.
 - **The AI limit tables keep their rows forever.** `ai_usage` gains a row for
   each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
   row for each network address, and nothing deletes them, although only the

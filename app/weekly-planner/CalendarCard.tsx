@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import type { PlannerWeek } from "@/lib/loadlens/planner-week";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -34,6 +35,7 @@ export function CalendarCard({
   plan,
   planSource,
   tasks,
+  week,
   workRhythm,
 }: {
   aiPlanState: AiPlanState;
@@ -52,6 +54,7 @@ export function CalendarCard({
   plan: Plan;
   planSource: "deterministic" | "claude";
   tasks: FlexibleTask[];
+  week: PlannerWeek;
   workRhythm: WorkRhythm;
 }) {
   return (
@@ -150,6 +153,7 @@ export function CalendarCard({
           events={events}
           plan={plan}
           tasks={tasks}
+          week={week}
         />
       ) : (
         <WeekGrid
@@ -160,9 +164,10 @@ export function CalendarCard({
           onEditTask={onEditTask}
           plan={plan}
           tasks={tasks}
+          week={week}
         />
       )}
-      <ScheduleList events={events} tasks={tasks} plan={plan} />
+      <ScheduleList events={events} tasks={tasks} plan={plan} timeZone={week.timeZone} />
     </section>
   );
 }

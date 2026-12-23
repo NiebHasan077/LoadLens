@@ -29,45 +29,6 @@ export function formatDuration(minutes: number) {
   return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
 }
 
-export function formatTime(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
-
-export function localDayKey(value: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(value));
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
-}
-
-export function localMinutes(value: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(value));
-  const get = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value ?? 0);
-  return get("hour") * 60 + get("minute");
-}
-
-export function localRangeEndMinutes(startAt: string, endAt: string) {
-  const endMinute = localMinutes(endAt);
-  return endMinute === 0 && localDayKey(startAt) !== localDayKey(endAt)
-    ? DISPLAY_END_MINUTES
-    : endMinute;
-}
-
 export function formatMinuteOfDay(minute: number) {
   return formatCalendarMinute(minute);
 }

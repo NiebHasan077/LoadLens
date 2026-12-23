@@ -1,3 +1,5 @@
+import { studyHours, type PlannerWeek } from "./planner-week.ts";
+import { withRoutines } from "./routines.ts";
 import type {
   AvailabilityWindow,
   FixedEvent,
@@ -6,16 +8,14 @@ import type {
   PlanningSettings,
   SourceReference,
 } from "./types.ts";
+import { weekDates, zonedIso } from "./zoned-time.ts";
 
-export const DEMO_DATES = [
-  "2026-09-14",
-  "2026-09-15",
-  "2026-09-16",
-  "2026-09-17",
-  "2026-09-18",
-  "2026-09-19",
-  "2026-09-20",
-] as const;
+// The sample week, September 14 to 20, 2026, in Chicago.
+const DEMO_WEEK: PlannerWeek = {
+  dates: weekDates("2026-09-14"),
+  timeZone: "America/Chicago",
+};
+const DEMO_DATES = DEMO_WEEK.dates;
 
 const UNIVERSITY_SOURCE = {
   kind: "mock-university" as const,
@@ -34,13 +34,8 @@ const MANUAL_SOURCE = {
   label: "Student entered",
 };
 
-const ROUTINE_SOURCE = {
-  kind: "manual" as const,
-  label: "Routine template",
-};
-
 function at(date: string, time: string) {
-  return `${date}T${time}:00-05:00`;
+  return zonedIso(date, time, DEMO_WEEK.timeZone);
 }
 
 function event(
@@ -68,166 +63,6 @@ function event(
   };
 }
 
-const CAMPUS_OPEN_DATES = DEMO_DATES.slice(0, 5);
-const COMMUTE_MINUTES = 30;
-const CAMPUS_SESSION_GAP_MINUTES = 120;
-const LUNCH_DURATION_MINUTES = 30;
-const LUNCH_WINDOW_START = "11:30";
-const LUNCH_WINDOW_END = "14:00";
-const LUNCH_PREFERRED_START = "12:15";
-
-function fixedEventFromMs({
-  id,
-  title,
-  start,
-  end,
-  category,
-  location,
-}: {
-  id: string;
-  title: string;
-  start: number;
-  end: number;
-  category: FixedEvent["category"];
-  location: FixedEvent["location"];
-}): FixedEvent {
-  return {
-    id,
-    title,
-    startAt: new Date(start).toISOString(),
-    endAt: new Date(end).toISOString(),
-    category,
-    location,
-    source: ROUTINE_SOURCE,
-  };
-}
-
-function overlaps(startA: number, endA: number, startB: number, endB: number) {
-  return startA < endB && startB < endA;
-}
-
-function campusSessions(events: FixedEvent[], date: string) {
-  const commitments = events
-    .filter(
-      (candidate) =>
-        candidate.location === "campus" && candidate.startAt.startsWith(date),
-    )
-    .map((candidate) => ({
-      start: Date.parse(candidate.startAt),
-      end: Date.parse(candidate.endAt),
-    }))
-    .sort((left, right) => left.start - right.start);
-  const sessions: Array<{ start: number; end: number }> = [];
-
-  commitments.forEach((commitment) => {
-    const current = sessions.at(-1);
-    if (
-      !current ||
-      commitment.start - current.end >= CAMPUS_SESSION_GAP_MINUTES * 60_000
-    ) {
-      sessions.push({ ...commitment });
-      return;
-    }
-    current.end = Math.max(current.end, commitment.end);
-  });
-  return sessions;
-}
-
-function deriveCommutes(events: FixedEvent[], date: string) {
-  return campusSessions(events, date).flatMap((session, index) => [
-    fixedEventFromMs({
-      id: `routine-commute-in-${date}-${index + 1}`,
-      title: "Commute to campus",
-      start: session.start - COMMUTE_MINUTES * 60_000,
-      end: session.start,
-      category: "travel",
-      location: "off-campus",
-    }),
-    fixedEventFromMs({
-      id: `routine-commute-out-${date}-${index + 1}`,
-      title: "Commute home",
-      start: session.end,
-      end: session.end + COMMUTE_MINUTES * 60_000,
-      category: "travel",
-      location: "off-campus",
-    }),
-  ]);
-}
-
-function deriveLunch(events: FixedEvent[], commutes: FixedEvent[], date: string) {
-  const windowStart = Date.parse(at(date, LUNCH_WINDOW_START));
-  const windowEnd = Date.parse(at(date, LUNCH_WINDOW_END));
-  const preferredStart = Date.parse(at(date, LUNCH_PREFERRED_START));
-  const duration = LUNCH_DURATION_MINUTES * 60_000;
-  const occupied = [...events, ...commutes].filter((candidate) =>
-    candidate.startAt.startsWith(date),
-  );
-  const candidates: number[] = [];
-
-  for (let start = windowStart; start + duration <= windowEnd; start += 15 * 60_000) {
-    const end = start + duration;
-    if (
-      occupied.every(
-        (candidate) =>
-          !overlaps(start, end, Date.parse(candidate.startAt), Date.parse(candidate.endAt)),
-      )
-    ) {
-      candidates.push(start);
-    }
-  }
-  candidates.sort(
-    (left, right) =>
-      Math.abs(left - preferredStart) - Math.abs(right - preferredStart) || left - right,
-  );
-  const start = candidates[0] ?? preferredStart;
-  return [
-    fixedEventFromMs({
-      id: `routine-lunch-${date}`,
-      title: "Lunch",
-      start,
-      end: start + duration,
-      category: "personal",
-      location: "campus",
-    }),
-  ];
-}
-
-export type RoutineExceptions = Record<string, FixedEvent | null>;
-
-export function isRoutineEvent(candidate: FixedEvent) {
-  return candidate.id.startsWith("routine-");
-}
-
-export function deriveDemoFixedEvents(
-  coreEvents: FixedEvent[],
-  exceptions: RoutineExceptions = {},
-) {
-  const weekdayRoutines = CAMPUS_OPEN_DATES.flatMap((date) => {
-    const commutes = deriveCommutes(coreEvents, date);
-    return [...commutes, ...deriveLunch(coreEvents, commutes, date)];
-  });
-  const dinners = DEMO_DATES.map((date) =>
-    event(
-      `routine-dinner-${date}`,
-      "Dinner",
-      date,
-      "18:30",
-      "19:00",
-      "personal",
-      ROUTINE_SOURCE,
-      "home",
-    ),
-  );
-  const routines = [...weekdayRoutines, ...dinners].flatMap((routine) => {
-    if (!Object.prototype.hasOwnProperty.call(exceptions, routine.id)) {
-      return [routine];
-    }
-    const exception = exceptions[routine.id];
-    return exception ? [exception] : [];
-  });
-  return [...coreEvents, ...routines];
-}
-
 export const demoCoreFixedEvents: FixedEvent[] = [
   event("ds-mon", "Data Structures", DEMO_DATES[0], "09:00", "10:15", "class"),
   event("algo-mon", "Algorithms", DEMO_DATES[0], "11:00", "12:15", "class"),
@@ -250,7 +85,7 @@ export const demoCoreFixedEvents: FixedEvent[] = [
   event("volunteer-sat", "Community volunteering", DEMO_DATES[5], "10:00", "12:00", "personal", MANUAL_SOURCE, "off-campus"),
 ];
 
-export const demoFixedEvents = deriveDemoFixedEvents(demoCoreFixedEvents);
+export const demoFixedEvents = withRoutines(demoCoreFixedEvents, {}, DEMO_WEEK);
 
 export const demoTasks: FlexibleTask[] = [
   {
@@ -325,28 +160,10 @@ export const demoCanvasDrafts: ImportedTaskDraft[] = [
   },
 ];
 
-export const demoAvailability: AvailabilityWindow[] = DEMO_DATES.flatMap(
-  (date, index) => {
-    const weekend = index > 4;
-    return [
-      {
-        id: `allowed-${date}`,
-        startAt: at(date, weekend ? "09:00" : "08:00"),
-        endAt: at(date, weekend ? "21:00" : "22:00"),
-        preference: "allowed" as const,
-      },
-      {
-        id: `preferred-${date}`,
-        startAt: at(date, "09:00"),
-        endAt: at(date, "20:00"),
-        preference: "preferred" as const,
-      },
-    ];
-  },
-);
+export const demoAvailability: AvailabilityWindow[] = studyHours(DEMO_WEEK);
 
 export const demoSettings: PlanningSettings = {
-  timezone: "America/Chicago",
+  timezone: DEMO_WEEK.timeZone,
   horizonStartAt: at(DEMO_DATES[0], "08:00"),
   horizonEndAt: at(DEMO_DATES[6], "21:00"),
   capacityReservePercent: 20,

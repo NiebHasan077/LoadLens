@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ClaudeScheduleNarrative } from "@/lib/loadlens/claude-schedule";
+import { createDemoScenario } from "@/lib/loadlens/fixtures";
+import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
 import {
-createDemoScenario,
-deriveDemoFixedEvents,
-isRoutineEvent,
-type RoutineExceptions,
-} from "@/lib/loadlens/fixtures";
+  isRoutineEvent,
+  withRoutines,
+  type RoutineExceptions,
+} from "@/lib/loadlens/routines";
 import { buildPlan } from "@/lib/loadlens/scheduler";
 import {
 isWeeklyPlannerSnapshot,
@@ -62,11 +63,14 @@ const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
 export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   const scenario = useMemo(() => createDemoScenario(), []);
   const [settings, setSettings] = useState(scenario.settings);
+  const { horizonStartAt, timezone } = settings;
+  const week = useMemo(() => weekOf({ horizonStartAt, timezone }), [horizonStartAt, timezone]);
+  const availability = useMemo(() => studyHours(week), [week]);
   const [coreFixedEvents, setCoreFixedEvents] = useState(scenario.coreFixedEvents);
   const [routineExceptions, setRoutineExceptions] = useState<RoutineExceptions>({});
   const fixedEvents = useMemo(
-    () => deriveDemoFixedEvents(coreFixedEvents, routineExceptions),
-    [coreFixedEvents, routineExceptions],
+    () => withRoutines(coreFixedEvents, routineExceptions, week),
+    [coreFixedEvents, routineExceptions, week],
   );
   const [tasks, setTasks] = useState(scenario.tasks);
   const [drafts, setDrafts] = useState(scenario.drafts);
@@ -150,7 +154,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     const proposal = buildPlan({
       fixedEvents: nextEvents,
       tasks: nextTasks,
-      availability: scenario.availability,
+      availability,
       settings: nextSettings,
     });
     setPlan(proposal);
@@ -186,7 +190,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
         [action.targetId]: action.after,
       };
       setRoutineExceptions(nextExceptions);
-      nextEvents = deriveDemoFixedEvents(coreFixedEvents, nextExceptions);
+      nextEvents = withRoutines(coreFixedEvents, nextExceptions, week);
     } else {
       const existingIndex = coreFixedEvents.findIndex(
         (event) => event.id === action.targetId,
@@ -199,7 +203,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
             )
           : [...coreFixedEvents, action.after];
       setCoreFixedEvents(nextCoreEvents);
-      nextEvents = deriveDemoFixedEvents(nextCoreEvents, routineExceptions);
+      nextEvents = withRoutines(nextCoreEvents, routineExceptions, week);
     }
     replan(tasks, nextEvents);
   }
@@ -216,7 +220,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     const input: SchedulingInput = {
       fixedEvents,
       tasks,
-      availability: scenario.availability,
+      availability,
       settings,
     };
     const fallback = buildPlan(input);
@@ -267,7 +271,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, [aiPlanRequested, alternativeReferenceBlocks, fixedEvents, persistenceReady, proposalAttempt, scenario.availability, settings, tasks]);
+  }, [aiPlanRequested, alternativeReferenceBlocks, availability, fixedEvents, persistenceReady, proposalAttempt, settings, tasks]);
 
   function confirmDraft(task: FlexibleTask) {
     const nextTasks = [...tasks, task];
@@ -287,13 +291,13 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     if (isRoutineEvent(updated)) {
       const nextExceptions = { ...routineExceptions, [updated.id]: updated };
       setRoutineExceptions(nextExceptions);
-      nextEvents = deriveDemoFixedEvents(coreFixedEvents, nextExceptions);
+      nextEvents = withRoutines(coreFixedEvents, nextExceptions, week);
     } else {
       const nextCoreEvents = coreFixedEvents.map((event) =>
         event.id === updated.id ? updated : event,
       );
       setCoreFixedEvents(nextCoreEvents);
-      nextEvents = deriveDemoFixedEvents(nextCoreEvents, routineExceptions);
+      nextEvents = withRoutines(nextCoreEvents, routineExceptions, week);
     }
     replan(tasks, nextEvents);
   }
@@ -337,7 +341,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     return {
       fixedEvents,
       tasks,
-      availability: scenario.availability,
+      availability,
       settings,
       plan,
     };
@@ -347,7 +351,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     acceptedPlan,
     acceptPlan,
     addTask,
-    availability: scenario.availability,
+    availability,
     changeWorkRhythm,
     claudeExplanation,
     claudeGenerationAttempts,
@@ -370,6 +374,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     setWorkspaceView,
     settings,
     tasks,
+    week,
     workspaceView,
   };
 }

@@ -3,16 +3,19 @@ import type {
   FlexibleTask,
   Plan,
 } from "@/lib/loadlens/types";
-import { sourceLabels, formatTime } from "./calendar";
+import { formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { sourceLabels } from "./calendar";
 
 export function ScheduleList({
   events,
   tasks,
   plan,
+  timeZone,
 }: {
   events: FixedEvent[];
   tasks: FlexibleTask[];
   plan: Plan;
+  timeZone: string;
 }) {
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const rows = [
@@ -46,11 +49,7 @@ export function ScheduleList({
         {rows.map((row) => (
           <li key={row.id}>
             <time dateTime={row.startAt}>
-              {new Intl.DateTimeFormat("en-US", {
-                timeZone: "America/Chicago",
-                weekday: "short",
-              }).format(new Date(row.startAt))}{" "}
-              · {formatTime(row.startAt)}–{formatTime(row.endAt)}
+              {formatWeekday(row.startAt, timeZone)} · {formatTime(row.startAt, timeZone)}–{formatTime(row.endAt, timeZone)}
             </time>
             <strong>{row.title}</strong>
             <span>{row.kind}</span>

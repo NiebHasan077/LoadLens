@@ -4,6 +4,7 @@ import type {
   FlexibleTask,
   ImportedTaskDraft,
   Plan,
+  PlanningSettings,
 } from "@/lib/loadlens/types";
 import { formatDuration } from "./calendar";
 import { EstimateCard } from "./EstimateCard";
@@ -60,9 +61,11 @@ export function AcceptPlanCard({
 export function TaskEstimatesCard({
   drafts,
   onConfirm,
+  settings,
 }: {
   drafts: ImportedTaskDraft[];
   onConfirm: (task: FlexibleTask) => void;
+  settings: PlanningSettings;
 }) {
   return (
     <section className="rail-card estimate-review-card">
@@ -75,7 +78,7 @@ export function TaskEstimatesCard({
       </div>
       {drafts.length ? (
         drafts.map((draft) => (
-          <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} />
+          <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} settings={settings} />
         ))
       ) : (
         <div className="empty-state">

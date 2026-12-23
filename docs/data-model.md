@@ -7,7 +7,15 @@ scheduling engine to database queries.
 ## Core identifiers and time
 
 - All timestamps use ISO 8601 with an explicit timezone offset.
-- Planning calculations use one user-selected IANA timezone.
+- Planning calculations use one IANA timezone, `settings.timezone`.
+- The Weekly Planner shows Monday to Sunday of the week that holds
+  `settings.horizonStartAt` in that timezone (`weekOf` in
+  `lib/loadlens/planner-week.ts`). Study hours and Routine Instances are built
+  from those dates and not stored, so a saved week keeps its own dates and
+  timezone wherever it is opened.
+- `lib/loadlens/zoned-time.ts` converts between local times and instants. A
+  local time that clocks repeat means its first occurrence, and one that they
+  skip moves on by the skipped hour.
 - Durations are stored as integer minutes.
 - IDs are opaque strings and never derived from display names.
 

@@ -17,7 +17,8 @@ import type { CoachPlanner } from "@/lib/loadlens/coach-contracts";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { sourceLabels } from "./weekly-planner/calendar";
-import { toLocalInput, demoLocalIso } from "./weekly-planner/date-inputs";
+import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
+import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import {
   EditableTask,
   defaultEditableTask,
@@ -78,6 +79,7 @@ export function LoadLensApp() {
     setWorkspaceView,
     settings,
     tasks,
+    week,
     workspaceView,
   } = useWeeklyPlanner({
     onReplan: () => dispatchCoach("weekly", { type: "set-undo", undo: null }),
@@ -123,14 +125,14 @@ export function LoadLensApp() {
   }
 
   function canCreateTaskAt(date: string, startMinute: number) {
-    const startAt = demoLocalIso(slotLocalDateTime(date, startMinute));
+    const startAt = fromLocalInput(slotLocalDateTime(date, startMinute), week.timeZone);
     return Date.parse(startAt) >= Date.parse(settings.horizonStartAt) &&
       Date.parse(startAt) < Date.parse(settings.horizonEndAt);
   }
 
   function startTaskAtCalendarSlot(date: string, startMinute: number) {
     const earliestStartAt = slotLocalDateTime(date, startMinute);
-    const startMs = Date.parse(demoLocalIso(earliestStartAt));
+    const startMs = Date.parse(fromLocalInput(earliestStartAt, week.timeZone));
     const deadlineMs = Math.min(
       startMs + 24 * 60 * 60 * 1000,
       Date.parse(settings.horizonEndAt),
@@ -141,10 +143,10 @@ export function LoadLensApp() {
     );
     const estimatedMinutes = Math.min(60, availableMinutes);
     openTaskForm({
-      ...defaultEditableTask,
+      ...defaultEditableTask(week),
       title: "",
       earliestStartAt,
-      deadlineAt: toLocalInput(new Date(deadlineMs).toISOString()),
+      deadlineAt: toLocalInput(new Date(deadlineMs).toISOString(), week.timeZone),
       estimatedMinutes: String(estimatedMinutes),
       splittingAllowed: "false",
       minimumBlockMinutes: String(Math.min(30, estimatedMinutes)),
@@ -199,6 +201,7 @@ export function LoadLensApp() {
           onSaveEvent={saveCalendarEvent}
           onSaveTask={saveFlexibleTask}
           target={editingTarget}
+          timeZone={week.timeZone}
         />
       )}
 
@@ -224,7 +227,7 @@ export function LoadLensApp() {
       <section className="page-shell" id="top" data-testid="weekly-planner">
         <div className="intro-row">
           <div>
-            <p className="eyebrow">September 14–20 · America/Chicago</p>
+            <p className="eyebrow">{weekRangeLabel(week)}</p>
             <h1>Is this week actually doable?</h1>
             <p className="intro-copy">
               LoadLens turns classes, deadlines, and personal commitments into an honest capacity plan.
@@ -274,6 +277,7 @@ export function LoadLensApp() {
             plan={plan}
             planSource={planSource}
             tasks={tasks}
+            week={week}
             workRhythm={settings.workRhythm}
           />
 
@@ -299,7 +303,7 @@ export function LoadLensApp() {
               plan={plan}
             />
             <WorkRhythmCard plan={plan} workRhythm={settings.workRhythm} />
-            <TaskEstimatesCard drafts={drafts} onConfirm={confirmDraft} />
+            <TaskEstimatesCard drafts={drafts} onConfirm={confirmDraft} settings={settings} />
             <TradeoffsCard plan={plan} tasks={tasks} />
           </section>
         </div>

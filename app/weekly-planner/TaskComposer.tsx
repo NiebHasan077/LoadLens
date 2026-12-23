@@ -13,7 +13,8 @@ import type {
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { newManualTaskId } from "@/lib/loadlens/task-ids";
-import { toLocalInput, demoLocalIso } from "./date-inputs";
+import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
+import { weekOf, type PlannerWeek } from "@/lib/loadlens/planner-week";
 
 export type EditableTask = {
   title: string;
@@ -26,22 +27,25 @@ export type EditableTask = {
   preferredLocation: "" | NonNullable<FlexibleTask["preferredLocation"]>;
 };
 
-export const defaultEditableTask: EditableTask = {
-  title: "",
-  earliestStartAt: "2026-09-14T08:00",
-  deadlineAt: "2026-09-18T18:00",
-  estimatedMinutes: "120",
-  priority: "should",
-  splittingAllowed: "true",
-  minimumBlockMinutes: "60",
-  preferredLocation: "home",
-};
+/** The form's starting values: from Monday morning, due by Friday evening. */
+export function defaultEditableTask({ dates }: PlannerWeek): EditableTask {
+  return {
+    title: "",
+    earliestStartAt: `${dates[0]}T08:00`,
+    deadlineAt: `${dates[4]}T18:00`,
+    estimatedMinutes: "120",
+    priority: "should",
+    splittingAllowed: "true",
+    minimumBlockMinutes: "60",
+    preferredLocation: "home",
+  };
+}
 
-function editableFromClaude(draft: ClaudeTaskDraft): EditableTask {
+function editableFromClaude(draft: ClaudeTaskDraft, timeZone: string): EditableTask {
   return {
     title: draft.title ?? "",
-    earliestStartAt: toLocalInput(draft.earliestStartAt),
-    deadlineAt: toLocalInput(draft.deadlineAt),
+    earliestStartAt: toLocalInput(draft.earliestStartAt, timeZone),
+    deadlineAt: toLocalInput(draft.deadlineAt, timeZone),
     estimatedMinutes: draft.estimatedMinutes?.toString() ?? "",
     priority: draft.priority ?? "",
     splittingAllowed:
@@ -68,7 +72,7 @@ function TaskComposer({
       : "Study for Thursday's database exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks.",
   );
   const [editable, setEditable] = useState<EditableTask>(
-    initialEditable ?? defaultEditableTask,
+    () => initialEditable ?? defaultEditableTask(weekOf(context)),
   );
   const [parseState, setParseState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [parseMessage, setParseMessage] = useState("");
@@ -91,7 +95,7 @@ function TaskComposer({
       }, browserWaitMs("taskDraft"));
       const result = (await response.json()) as ParsedTaskDraft & { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The AI service could not parse this task.");
-      setEditable(editableFromClaude(result.draft));
+      setEditable(editableFromClaude(result.draft, context.timezone));
       setMissingFields(result.missingFields);
       setParseState("ready");
       setParseMessage(
@@ -135,9 +139,9 @@ function TaskComposer({
       id: newManualTaskId(takenTaskIds),
       title: editable.title,
       earliestStartAt: editable.earliestStartAt
-        ? demoLocalIso(editable.earliestStartAt)
+        ? fromLocalInput(editable.earliestStartAt, context.timezone)
         : context.horizonStartAt,
-      deadlineAt: demoLocalIso(editable.deadlineAt),
+      deadlineAt: fromLocalInput(editable.deadlineAt, context.timezone),
       estimatedMinutes: duration,
       priority: editable.priority as Priority,
       splitting:

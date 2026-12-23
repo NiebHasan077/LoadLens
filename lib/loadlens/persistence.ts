@@ -1,6 +1,6 @@
 import type { ClaudeScheduleNarrative } from "./claude-schedule.ts";
 import type { WeeklyCommitment } from "./course-planner.ts";
-import type { RoutineExceptions } from "./fixtures.ts";
+import type { RoutineExceptions } from "./routines.ts";
 import type {
   FixedEvent,
   FlexibleTask,
