@@ -137,6 +137,38 @@ test("task draft: rejects bad input before any model call", async () => {
   }
 });
 
+test("task draft: tells the model what time it is in the student's week, but not in the demo week", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({
+    draft: { ...validTaskDraft.draft, deadlineAt: null },
+    explicitFields: ["title"],
+  }));
+  const sentContext = (call: number) => {
+    const [message] = fetchStub.calls[call].body.messages as Array<{ content: string }>;
+    return (JSON.parse(message.content) as { planningContext: Record<string, string> }).planningContext;
+  };
+  try {
+    // A week that begins in an hour, for a student in India.
+    const now = Date.now();
+    const context = {
+      timezone: "Asia/Kolkata",
+      horizonStartAt: new Date(now + 3_600_000).toISOString(),
+      horizonEndAt: new Date(now + 5 * 86_400_000).toISOString(),
+    };
+    assert.equal((await post("/api/claude/task-draft", { ...taskDraftRequest, context })).status, 200);
+    const { currentTime, ...rest } = sentContext(0);
+    assert.deepEqual(rest, context);
+    assert.match(currentTime, /T\d\d:\d\d:00\+05:30$/);
+    assert.ok(Math.abs(Date.parse(currentTime) - now) < 120_000, currentTime);
+
+    assert.equal((await post("/api/claude/task-draft", taskDraftRequest)).status, 200);
+    assert.deepEqual(sentContext(1), taskDraftRequest.context);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("task draft: answers 503 when no provider key is configured", async () => {
   const restoreEnvironment = withEnvironment({});
   const fetchStub = stubFetch(() => claudeReply(validTaskDraft));

@@ -1441,9 +1441,34 @@ expect more gates.
 - **P1e. The numbers and the AI know what time it is.** Split off P1d. The
   numbers on screen describe the moment the plan was made, so on Wednesday the
   breathing room still counts Monday's, and the Coach compares it with a plan
-  made now. Done when the plan on screen, the Coach's facts and the "before"
-  of its preview are measured as of now, and the Coach's context says what
-  time it is. The prompts stay as they are, so no live check is needed.
+  made now. Done when, in every week under way but the demo's:
+  - the verdict, the numbers, the review cards and the card beside the title
+    cover what is still ahead, and follow the clock while the page is open;
+  - they are the numbers of a replan that moves nothing, for an AI plan too,
+    so they do not jump when the week begins;
+  - the Coach's facts and both sides of its preview are measured at the same
+    moment, and its context says what time it is;
+  - the task parser is told the time as well, and "starting today" is not
+    refused because midnight is over;
+  - passing time saves nothing and makes no Coach proposal stale;
+  - every plan, and what the Coach is told about the demo week, stay the same.
+
+  **Done.** The scheduler's measuring code became `measurePlan`, and
+  `planAsOf` runs it again over the rest of a week. 165 weeks got the same
+  plans and AI contexts as before, and 248 AI plans, most with a block moved
+  to another legal time, already had the numbers that `measurePlan` gives.
+  The browser tests now set one time for the page and the server. The server
+  used to keep the real time, so one of the new tests would have passed only
+  on the day it was written. The browser suite also passes with the calendar
+  moved 200 days on.
+  The prompts are unchanged. What is new to the model is the `currentTime`
+  field, the fact with the work still ahead, and midweek values in the other
+  facts. The next live check should look at how it uses them.
+  Checks: lint 0, typecheck 0, 346 unit tests, build, 104 rendered
+  tests, Coach evaluation 30 of 30. Thirty-seven deliberate breaks:
+  thirty-five failed a test at once, and the other two (an evening without
+  work as the lightest day, and the numbers on the plan review) showed gaps
+  in the tests, closed since.
 - **P1c. A new week for a returning student.** When the saved week has
   ended, the planner opens on the current week, copies class and work events
   to the same weekday and local time, keeps tasks still due, and leaves past
@@ -1554,6 +1579,19 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **A deadline after Sunday 9 PM is refused by the AI features only.** The
+  planning week ends at 9 PM on Sunday. The task form and the scheduler accept
+  a deadline of 11:59 PM, but the task parser refuses it after a paid request
+  ("Deadline is outside the planning horizon"), and the Coach refuses to
+  change such a task. The rest of that Sunday should count as inside the week.
+  Found in P1e.
+- **A clash of events reads as missing work.** A plan that is infeasible only
+  because two fixed events overlap says "0m of must-do work cannot fit before
+  its deadline." It should name the clash. Found in P1e.
+- **An AI plan's numbers have their own measuring code.** The validator in
+  `lib/loadlens/claude-schedule.ts` works them out itself, about 60 lines, and
+  a test keeps them equal to `measurePlan`, which could replace them. Found in
+  P1e.
 - **Started work always counts as done.** A student who skipped a block, or
   needed longer, can only raise the task's estimate, which is then planned
   from now on. A way to say "I did not do this" would put the block's minutes

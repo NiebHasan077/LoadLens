@@ -42,7 +42,7 @@ export function WorkRhythmCard({ plan, workRhythm }: { plan: Plan; workRhythm: W
       {workRhythm !== "flexible" && (
         <small>
           {plan.metrics.workRhythmViolations
-            ? `${plan.metrics.workRhythmViolations} block${plan.metrics.workRhythmViolations === 1 ? "" : "s"} fall outside this rhythm while remaining within availability and deadline rules.`
+            ? `${plan.metrics.workRhythmViolations} ${plan.metrics.workRhythmViolations === 1 ? "block falls" : "blocks fall"} outside this rhythm while remaining within availability and deadline rules.`
             : "Every flexible-work block matches this rhythm."}
         </small>
       )}

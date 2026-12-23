@@ -66,6 +66,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   every `fetch` that no stub answers. Stub a provider with `stubFetch` from
   `tests/helpers/provider-harness.ts`, never by replacing `globalThis.fetch`:
   vinext keeps the `fetch` it finds when the worker loads.
+- A browser test that depends on the date sets it with `openApp({ now })` or
+  `app.setTime`, which give the page and the server the same time. A test that
+  reads the real date passes only on some days.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it.
 - Styles that more than one feature uses live in `app/globals.css`, and a

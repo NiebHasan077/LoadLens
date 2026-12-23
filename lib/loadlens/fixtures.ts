@@ -172,7 +172,7 @@ export const demoSettings: PlanningSettings = {
 };
 
 /** Whether a week is the demo week, by its fixed dates. */
-export function isDemoWeek(settings: PlanningSettings) {
+export function isDemoWeek(settings: Pick<PlanningSettings, "horizonStartAt">) {
   return Date.parse(settings.horizonStartAt) === Date.parse(demoSettings.horizonStartAt);
 }
 

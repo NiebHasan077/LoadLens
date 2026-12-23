@@ -72,7 +72,8 @@ test("the demo week is the sample scenario with its plan", () => {
     settings: scenario.settings,
   }));
   // Another rhythm does not make it another week.
-  assert.ok(isDemoWeek({ ...week.settings, workRhythm: "night-owl" }));
+  const nightOwl = { ...week.settings, workRhythm: "night-owl" };
+  assert.ok(isDemoWeek(nightOwl));
 });
 
 test("a time zone that Intl does not know becomes UTC", () => {

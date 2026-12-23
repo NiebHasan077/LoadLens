@@ -129,13 +129,14 @@ export async function handleCoachRequest(
     );
   }
 
+  const now = (dependencies.now ?? Date.now)();
   let parsedRequest;
   let context: CoachContext;
   try {
     if (request.method !== "POST" || !raw) throw new Error("A POST with a body is required");
     parsedRequest = parseCoachRequest(JSON.parse(raw) as unknown);
     context = parsedRequest.planner === "weekly"
-      ? buildWeeklyCoachContext(parsedRequest.state)
+      ? buildWeeklyCoachContext(parsedRequest.state, now)
       : buildCourseCoachContext(parsedRequest.state);
     validateSelectedTarget(context, parsedRequest.selectedTarget);
   } catch {
@@ -175,7 +176,7 @@ export async function handleCoachRequest(
     const output = parseCoachStructuredModelOutput(rawOutput);
     const result = buildCoachResponse(parsedRequest, context, output, {
       createId: dependencies.createId ?? ((prefix) => `${prefix}-${crypto.randomUUID()}`),
-      now: (dependencies.now ?? Date.now)(),
+      now,
     });
     return json(result);
   } catch (error) {

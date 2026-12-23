@@ -48,7 +48,7 @@ function saves(app: OpenApp) {
   return app.requests.filter((request) => request.method === "PUT" && request.path === WEEKLY_STATE);
 }
 
-/** Saves the week and reloads the page, which then shows it at `now` when that is given. */
+/** Saves the week and reloads the page, at `now` when that is given. */
 export async function openSavedWeek(app: OpenApp, state: WeeklyPlannerSnapshot, now?: string) {
   // The planner saves once after it loads, which must not come after this save.
   while (saves(app).length === 0) await new Promise((resolve) => setTimeout(resolve, 25));
@@ -59,7 +59,7 @@ export async function openSavedWeek(app: OpenApp, state: WeeklyPlannerSnapshot, 
     [WEEKLY_STATE, JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state })],
   );
   assert.equal(status, 200);
-  if (now) await app.page.clock.setFixedTime(now);
+  if (now) await app.setTime(now);
   await app.page.reload();
   await app.page.getByText("Changes saved").waitFor();
   await app.idle();

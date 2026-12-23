@@ -12,6 +12,7 @@ import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname } from "node:path";
+import { mock } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { createFakeD1 } from "./fake-d1.ts";
 
@@ -49,6 +50,8 @@ export type OpenApp = {
    * never reads stays open there.
    */
   idle(quietMs?: number): Promise<void>;
+  /** Sets the time of the page and the server, which then stands still while timers run on. */
+  setTime(now: string): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -109,8 +112,7 @@ async function send(response: Response, out: ServerResponse) {
  *
  * The browser has nothing saved, so the planner starts on an empty current
  * week. Most tests need the demo week, so it is loaded next, unless `start`
- * is "new". `now` sets the page's clock, which then stands still while its
- * timers run on, and `timeZone` its time zone; the server keeps the real time.
+ * is "new". `now` is the first `setTime`, and `timeZone` the page's time zone.
  */
 export async function openApp(options: {
   database?: { prepare(sql: string): unknown };
@@ -141,12 +143,12 @@ export async function openApp(options: {
   };
 
   let inFlight = 0;
-  let lastActivity = Date.now();
+  let lastActivity = performance.now();
   const idle = async (quietMs = 500) => {
-    const called = Date.now();
+    const called = performance.now();
     const deadline = called + 10_000;
-    while (inFlight > 0 || Date.now() - Math.max(lastActivity, called) < quietMs) {
-      if (Date.now() > deadline) throw new Error(`the app stayed busy with ${inFlight} request(s)`);
+    while (inFlight > 0 || performance.now() - Math.max(lastActivity, called) < quietMs) {
+      if (performance.now() > deadline) throw new Error(`the app stayed busy with ${inFlight} request(s)`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   };
@@ -154,10 +156,10 @@ export async function openApp(options: {
   let origin = "";
   const server = createServer((message, out) => {
     inFlight += 1;
-    lastActivity = Date.now();
+    lastActivity = performance.now();
     out.on("close", () => {
       inFlight -= 1;
-      lastActivity = Date.now();
+      lastActivity = performance.now();
     });
     void (async () => {
       const url = new URL(message.url ?? "/", origin);
@@ -191,8 +193,17 @@ export async function openApp(options: {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
+  // The worker runs in this process, so its clock is this process's Date.
+  let timeIsSet = false;
+  const setServerTime = (now: string) => {
+    if (timeIsSet) mock.timers.setTime(Date.parse(now));
+    else mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+    timeIsSet = true;
+  };
+
   let browser: Browser | null = null;
   const close = async () => {
+    if (timeIsSet) mock.timers.reset();
     await browser?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await Promise.all(pending);
@@ -213,11 +224,15 @@ export async function openApp(options: {
     // has found a break; it fails now rather than after the 30 s default.
     page.setDefaultTimeout(10_000);
     page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
-    if (options.now) await page.clock.setFixedTime(options.now);
+    const setTime = async (now: string) => {
+      setServerTime(now);
+      await page.clock.setFixedTime(now);
+    };
+    if (options.now) await setTime(options.now);
     await page.goto(origin);
     await page.getByText("Changes saved").waitFor();
     if (options.start !== "new") await page.getByRole("button", { name: "Load demo week" }).click();
-    return { page, requests, errors, idle, close };
+    return { page, requests, errors, idle, setTime, close };
   } catch (error) {
     // Without this the server would keep the test process alive.
     await close();

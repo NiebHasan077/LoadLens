@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AiPlanRequestBody } from "../lib/loadlens/ai-plan-request.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
-import type { FlexibleTask, Plan } from "../lib/loadlens/types.ts";
+import type { FixedEvent, FlexibleTask, Plan } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { type OpenApp, openApp } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
@@ -22,6 +22,20 @@ function blocks(plan: Plan, from: string | null, to: string | null) {
   return plan.blocks
     .filter((block) => (!from || Date.parse(block.startAt) >= Date.parse(from)) && (!to || Date.parse(block.startAt) < Date.parse(to)))
     .map((block) => `${block.taskId} ${block.startAt} to ${block.endAt}`);
+}
+
+/** A number above the week grid, with the note under it. */
+async function metric(app: OpenApp, label: string) {
+  const card = app.page.getByRole("region", { name: "Planning metrics" }).locator("article").filter({ hasText: label });
+  return [await card.locator("strong").innerText(), await card.locator("small").innerText()];
+}
+
+/** Makes the page's intervals pass a hundred times faster, from the next load on. */
+async function speedUpIntervals(app: OpenApp) {
+  await app.page.addInitScript(() => {
+    const interval = window.setInterval.bind(window);
+    Reflect.set(window, "setInterval", (run: () => void, ms: number) => interval(run, ms / 100));
+  });
 }
 
 function planRequests(app: OpenApp | null) {
@@ -199,17 +213,13 @@ test("the free slots and the task form move on while the page stays open", async
   try {
     const { page } = app;
     const planner = page.getByTestId("weekly-planner");
-    // The page's intervals pass a hundred times faster.
-    await page.addInitScript(() => {
-      const interval = window.setInterval.bind(window);
-      Reflect.set(window, "setInterval", (run: () => void, ms: number) => interval(run, ms / 100));
-    });
+    await speedUpIntervals(app);
     await page.reload();
     await page.getByText("Changes saved").waitFor();
     const slots = planner.locator(".day-track").nth(2).locator(".weekly-slot-button");
     assert.equal(await slots.first().getAttribute("aria-label"), "Add a flexible task on Wednesday at 3:30 PM");
 
-    await page.clock.setFixedTime("2026-12-23T19:31:00-06:00");
+    await app.setTime("2026-12-23T19:31:00-06:00");
     await planner.getByRole("button", { name: "Add a flexible task on Wednesday at 7:30 PM" }).waitFor({ state: "detached" });
     assert.equal(await slots.first().getAttribute("aria-label"), "Add a flexible task on Wednesday at 8:00 PM");
     await planner.getByRole("button", { name: "+ Add task" }).click();
@@ -217,5 +227,144 @@ test("the free slots and the task form move on while the page stays open", async
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
+  }
+});
+
+test("the week's numbers cover what is still ahead and move on with the clock, which saves nothing", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const planner = page.getByTestId("weekly-planner");
+    const card = page.getByTestId("weekly-contextual-coach-card");
+    const before = savedWeek(WEEK);
+    // Before the week begins the numbers are those of the whole week.
+    await openSavedWeek(app, before, BEFORE);
+    assert.deepEqual(await metric(app, "Weekly breathing room"), ["12h 45m", "20% intentionally left open for delays"]);
+    assert.deepEqual(
+      await metric(app, "Workload balance gap"),
+      ["2h 30m", "Between the heaviest and lightest planned days · peak 4h"],
+    );
+    await card.getByText("Tuesday is carrying the week.").waitFor();
+
+    await speedUpIntervals(app);
+    await openSavedWeek(app, before, WEDNESDAY);
+    assert.deepEqual(
+      await metric(app, "Weekly breathing room"),
+      ["9h 15m", "20% of the time still ahead, left open for delays"],
+    );
+    assert.deepEqual(
+      await metric(app, "Workload balance gap"),
+      ["2h 30m", "Between the heaviest and lightest days from today on · peak 4h"],
+    );
+    // Work that has started still counts as placed.
+    assert.deepEqual(await metric(app, "Flexible work placed"), ["18h 30m", "Across confirmed tasks"]);
+    await card.getByText("Thursday is carrying the rest of the week.").waitFor();
+    const status = planner.locator(".status-panel");
+    const review = page.getByTestId("claude-schedule-card");
+    assert.match(await status.innerText(), /At risk/);
+    assert.match(await review.innerText(), /Flexible-work peak 4h; daily spread 2h 30m/);
+    const saves = () => app.requests.filter((request) => request.method === "PUT").length;
+    const savesOnWednesday = saves();
+
+    // By Friday noon the heavy days are over, and the rest of the week is even.
+    await app.setTime("2026-12-25T12:00:00-06:00");
+    await card.getByText("This week keeps some room to breathe.").waitFor();
+    assert.equal((await metric(app, "Weekly breathing room"))[0], "6h");
+    assert.deepEqual(
+      await metric(app, "Workload balance gap"),
+      ["30m", "Between the heaviest and lightest days from today on · peak 2h"],
+    );
+    assert.match(await status.innerText(), /Feasible/);
+    assert.match(await review.innerText(), /Flexible-work peak 2h; daily spread 30m/);
+    const { plan } = await lastSavedWeek(app);
+    assert.equal(saves(), savesOnWednesday);
+    assert.deepEqual(plan, before.plan);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("what is over no longer counts against the plan: a clash, and work outside the chosen rhythm", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const planner = page.getByTestId("weekly-planner");
+    const review = page.getByTestId("claude-schedule-card");
+    const dentist: FixedEvent = {
+      ...savedWeek(WEEK).coreFixedEvents[0],
+      id: "dentist",
+      title: "Dentist",
+      startAt: "2026-12-21T09:30:00-06:00",
+      endAt: "2026-12-21T10:30:00-06:00",
+    };
+    await speedUpIntervals(app);
+    await openSavedWeek(app, savedWeek(WEEK, { extraEvents: [dentist] }), BEFORE);
+    await planner.locator(".status-panel").getByText("Needs a change").waitFor();
+    await review.getByText("Required work does not fully fit").waitFor();
+
+    await app.setTime(WEDNESDAY);
+    await planner.locator(".status-panel").getByText("At risk").waitFor();
+    await review.getByText("The local scheduler built this plan.").waitFor();
+
+    await planner.getByLabel("Preferred work rhythm").selectOption("early-bird");
+    await planner.getByText("5 blocks fall outside this rhythm").waitFor();
+    await app.setTime("2026-12-26T12:00:00-06:00");
+    await planner.getByText("1 block falls outside this rhythm").waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a Coach change in the middle of the week starts from the numbers on the screen, and stays valid while it waits", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({
+    type: "change_proposal",
+    message: "Delete the groceries.",
+    citedFactIds: [],
+    operation: "delete",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: [],
+  }));
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const planner = page.getByTestId("weekly-planner");
+    const before = savedWeek(WEEK);
+    await speedUpIntervals(app);
+    await openSavedWeek(app, before, WEDNESDAY);
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
+    await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete the groceries.");
+    await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    const proposal = page.getByRole("group", { name: "Proposal actions" });
+    await proposal.waitFor();
+    const effect = (label: string) =>
+      drawer.locator(".coach-impact-list span").filter({ hasText: label }).textContent();
+    assert.deepEqual(
+      [(await metric(app, "Weekly breathing room"))[0], await effect("Weekly breathing room minutes")],
+      ["9h 15m", "Weekly breathing room minutes555 → 555"],
+    );
+    assert.deepEqual(
+      [(await metric(app, "Workload balance gap"))[0], await effect("Workload balance gap minutes")],
+      ["2h 30m", "Workload balance gap minutes150 → 180"],
+    );
+
+    // The numbers move on while the student reads the proposal.
+    const later = "2026-12-23T17:31:00-06:00";
+    await app.setTime(later);
+    await planner.getByRole("region", { name: "Planning metrics" }).getByText("9h", { exact: true }).waitFor();
+    await proposal.getByRole("button", { name: "Apply", exact: true }).click();
+    await planner.getByRole("button", { name: /^Groceries/ }).first().waitFor({ state: "detached" });
+    const { plan, tasks } = await lastSavedWeek(app);
+    assert.deepEqual(tasks, before.tasks.filter((task) => task.id !== "groceries"));
+    assert.deepEqual(blocks(plan, null, later), blocks(before.plan, null, later));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
   }
 });

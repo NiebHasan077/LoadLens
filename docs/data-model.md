@@ -203,6 +203,10 @@ date. It excludes fixed events because the planner cannot redistribute them.
 `dailyFlexibleLoadSpreadMinutes` is the difference between the highest and
 lowest Daily Flexible Load across eligible dates, including zero-load dates.
 
+A plan is stored with the metrics and issues of the moment it was made. In a
+week under way the planner and the Coach use the same plan measured as of now
+(`planAsOf` in `lib/loadlens/replan.ts`), which is never stored.
+
 ## Planner-state persistence
 
 ```ts
@@ -230,7 +234,8 @@ minimized context from the current active planner:
 ```ts
 type CoachContext = {
   planner: "weekly" | "courses";
-  stateFingerprint: string;
+  stateFingerprint: string; // the state alone, whatever the time
+  currentTime?: string; // Weekly only, to the minute; absent in the demo week
   items: CoachContextItem[]; // stable id, display fields, and editability
   facts: CoachFact[]; // deterministic metrics available for citation
 };

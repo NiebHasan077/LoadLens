@@ -1,7 +1,8 @@
 import { isDemoWeek } from "./fixtures.ts";
-import { buildPlan, calculateLoadBalance, datesWithFreeTime } from "./scheduler.ts";
+import { buildPlan, calculateLoadBalance, datesWithFreeTime, measurePlan } from "./scheduler.ts";
 import {
   MAX_SPLIT_BLOCK_MINUTES,
+  minutesOf,
   roundUpToSlot,
   SLOT_MINUTES,
   SLOT_MS,
@@ -18,15 +19,13 @@ import { localDate, toZonedIso } from "./zoned-time.ts";
 /** What is still to plan of a week, and the blocks of its plan that have started. */
 export type RestOfWeek = { input: SchedulingInput; started: ScheduledTaskBlock[] };
 
-function minutesOf(blocks: ScheduledTaskBlock[]) {
-  return blocks.reduce(
-    (total, block) => total + (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000,
-    0,
-  );
-}
-
 function byStart(left: ScheduledTaskBlock, right: ScheduledTaskBlock) {
   return Date.parse(left.startAt) - Date.parse(right.startAt);
+}
+
+/** Whether a block has begun at `now`, or begins before the next quarter hour. */
+function hasStarted(block: ScheduledTaskBlock, now: number) {
+  return Date.parse(block.startAt) < roundUpToSlot(now);
 }
 
 /** The task with only its remaining minutes to plan, or nothing when it is done. */
@@ -53,7 +52,7 @@ export function restOfWeek(input: SchedulingInput, plan: Plan | null, now: numbe
   // The new plan numbers its own blocks from 1, so these get ids of their own.
   const started = input.tasks
     .flatMap((task) => (plan?.blocks ?? [])
-      .filter((block) => block.taskId === task.id && Date.parse(block.startAt) < nextSlot)
+      .filter((block) => block.taskId === task.id && hasStarted(block, now))
       .map((block, index) => ({ ...block, id: `${task.id}-started-${index + 1}` })))
     .sort(byStart);
   // A block in progress keeps its time, so the rest starts after it.
@@ -112,4 +111,19 @@ export function planRest(rest: RestOfWeek): Plan {
 /** Replans a week at `now`, where `plan` is the plan the student has followed so far. */
 export function planAt(input: SchedulingInput, plan: Plan | null, now: number): Plan {
   return planRest(restOfWeek(input, plan, now));
+}
+
+/**
+ * The plan with its status, its numbers and what needs attention as of `now`:
+ * those of a replan that moves nothing. A plan itself keeps the ones of the
+ * moment it was made.
+ */
+export function planAsOf(input: SchedulingInput, plan: Plan, now: number): Plan {
+  const rest = restOfWeek(input, plan, now);
+  if (rest.input === input) return plan;
+  const { unscheduled } = plan;
+  const blocks = plan.blocks.filter((block) => !hasStarted(block, now));
+  const ahead = { ...plan, blocks, ...measurePlan(rest.input, { blocks, unscheduled }) };
+  const { feasibility, metrics, issues } = withStarted(rest, ahead);
+  return { ...plan, feasibility, metrics, issues };
 }

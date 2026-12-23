@@ -74,8 +74,10 @@ export function LoadLensApp() {
     isDemo,
     isEmpty,
     loadDemoWeek,
+    nextSlot,
     persistenceStatus,
     plan,
+    planNow,
     planSource,
     planStartAt,
     ready,
@@ -193,8 +195,8 @@ export function LoadLensApp() {
       availability,
       settings,
       plan,
-    })),
-    [availability, fixedEvents, plan, settings, tasks],
+    }, nextSlot)),
+    [availability, fixedEvents, nextSlot, plan, settings, tasks],
   );
 
   return (
@@ -251,7 +253,7 @@ export function LoadLensApp() {
             </p>
           </div>
           <div className="intro-side-stack">
-            <PlanStatus plan={plan} />
+            <PlanStatus plan={planNow} />
             <ContextualCoachCard
               card={weeklyContextualCard}
               onAsk={openCoachFromContextualPrompt}
@@ -263,7 +265,11 @@ export function LoadLensApp() {
           <EmptyWeekCard onAddTask={() => openTaskForm()} onLoadDemoWeek={loadDemoWeek} />
         )}
 
-        <PlanMetrics plan={plan} settings={settings} />
+        <PlanMetrics
+          isUnderWay={planStartAt !== settings.horizonStartAt}
+          plan={planNow}
+          settings={settings}
+        />
 
         {showTaskForm && (
           <TaskComposerDialog
@@ -311,7 +317,7 @@ export function LoadLensApp() {
               generationAttempts={claudeGenerationAttempts}
               explanation={claudeExplanation}
               message={claudeMessage}
-              plan={plan}
+              plan={planNow}
               qualityScore={claudeQualityScore}
               state={claudeState}
             />
@@ -320,7 +326,7 @@ export function LoadLensApp() {
               onAccept={acceptPlan}
               plan={plan}
             />
-            <WorkRhythmCard plan={plan} workRhythm={settings.workRhythm} />
+            <WorkRhythmCard plan={planNow} workRhythm={settings.workRhythm} />
             <TaskEstimatesCard drafts={drafts} onConfirm={confirmDraft} settings={settings} />
             <TradeoffsCard plan={plan} tasks={tasks} />
           </section>

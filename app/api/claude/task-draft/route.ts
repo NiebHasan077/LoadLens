@@ -4,6 +4,8 @@ import {
   TASK_DRAFT_SCHEMA,
   type TaskDraftContext,
 } from "@/lib/loadlens/claude-contracts";
+import { currentTimeField } from "@/lib/loadlens/starting-week";
+import { knownTimeZone } from "@/lib/loadlens/zoned-time";
 import {
   callClaudeStructured,
   ClaudeCancelledError,
@@ -68,11 +70,14 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
   const refusal = await admitAiRequest(request, ownerId);
   if (refusal) return refusal;
 
+  // Words like "tomorrow" count from now, not from the start of the week.
+  const timezone = knownTimeZone(context.timezone);
+  const planningContext = { ...context, ...currentTimeField({ ...context, timezone }, Date.now()) };
   try {
     const output = await callClaudeStructured({
       route: "taskDraft",
       system: SYSTEM_PROMPT,
-      payload: { studentText: text, planningContext: context },
+      payload: { studentText: text, planningContext },
       schema: TASK_DRAFT_SCHEMA,
       openRouterMaxTokens: 500,
       signal: incomingRequestSignal(request),

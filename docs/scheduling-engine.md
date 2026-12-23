@@ -118,6 +118,15 @@ Could work may remain unscheduled without changing Feasible to At Risk, but it m
   several times a day does not pile the week onto that day.
 - Claude gets only that rest, and its plan is shown together with the started
   blocks. When nothing is left to plan, no request is sent.
+- A plan keeps the numbers of the moment it was made. In a week under way,
+  `planAsOf` measures it again as of now: feasibility, issues and breathing
+  room cover what is still ahead, the load balance covers the days from today
+  on, and the scheduled minutes still count the started work. The numbers are
+  those of a replan that moves nothing, so a Coach preview compares two plans
+  measured at the same moment.
+- Only what is shown is measured again. The plan, its fingerprint and what is
+  saved stay the same, so passing time neither saves anything nor makes a
+  Coach proposal stale.
 - The demo week has fixed dates, so it is always planned whole.
 - An explicit Alternative Proposal request keeps the inputs unchanged, sends
   the prior proposal as a comparison reference, and requires at least one moved

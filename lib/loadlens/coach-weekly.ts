@@ -4,7 +4,7 @@ import {
 } from "./coach-actions.ts";
 import {
   assertCoachStateFingerprint,
-  buildWeeklyCoachContext,
+  weeklyStateFingerprint,
   type WeeklyCoachState,
 } from "./coach-context.ts";
 import { compareWeeklyCoachImpact } from "./coach-impact.ts";
@@ -27,10 +27,9 @@ export function applyWeeklyCoachProposal(
   if (proposal.planner !== "weekly" || proposal.action.planner !== "weekly") {
     throw new Error("This proposal does not belong to the Weekly planner");
   }
-  const currentContext = buildWeeklyCoachContext(state);
   assertCoachStateFingerprint(
     proposal.baseStateFingerprint,
-    currentContext.stateFingerprint,
+    weeklyStateFingerprint(state),
   );
   const { nextState } = compareWeeklyCoachImpact(state, proposal.action, now);
   return {

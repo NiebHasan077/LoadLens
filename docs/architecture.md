@@ -97,8 +97,9 @@ The implemented gateway uses three POST-only server routes. Their legacy
 is provider-neutral and configured through the server environment:
 
 - `/api/claude/task-draft` receives student task text plus the current planning
-  horizon. Structured output is validated and unsupported fields are nulled
-  before the browser receives an editable draft.
+  horizon. The model also gets the current time in the student's time zone,
+  except for the demo week. Structured output is validated and unsupported
+  fields are nulled before the browser receives an editable draft.
 - `/api/claude/plan-proposal` receives normalized scheduling input, builds exact
   required blocks and a schema-constrained legal-start choice for each block,
   then requests the complete schedule plus its plan review. The server derives

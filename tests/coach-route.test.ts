@@ -162,14 +162,32 @@ test("previews a change in the middle of the week as the planner then applies it
     changes: { ...emptyCoachChanges(), estimatedMinutes: 120 },
   }, { now });
   assert.equal(result.type, "change_proposal", JSON.stringify(result));
-  const after = (id: string) =>
-    result.impact.find((metric: { id: string }) => metric.id === id).after as unknown;
+  const metric = (id: string) =>
+    result.impact.find((candidate: { id: string }) => candidate.id === id) as { before: unknown; after: unknown };
+  const after = (id: string) => metric(id).after;
   const { plan } = applyWeeklyCoachProposal(state, result, now).nextState;
   assert.equal(after("weekly.scheduled-minutes"), plan.metrics.scheduledMinutes);
   assert.equal(after("weekly.breathing-room"), plan.metrics.reservedMinutes);
   assert.equal(after("weekly.peak-load"), plan.metrics.peakDailyFlexibleMinutes);
-  // Some of the week's breathing room has gone by, so these are the numbers of a plan made now.
+  // Some of the week's breathing room has gone by, so both sides are measured now.
   assert.ok(plan.metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
+  assert.equal(metric("weekly.breathing-room").before, plan.metrics.reservedMinutes);
+});
+
+test("tells the model what time it is in the student's week, but not in the demo week", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const now = Date.parse("2026-12-23T15:07:41-06:00");
+  const sentFor = async (state: ReturnType<typeof weeklyState>) => {
+    let payload: unknown;
+    await run(body({ state }), {
+      type: "answer",
+      message: "Your calendar still has work ahead.",
+      citedFactIds: ["weekly.busiest-day"],
+    }, { now, inspectCall: (call) => { payload = call.payload; } });
+    return (payload as { currentContext: { currentTime?: string } }).currentContext;
+  };
+  assert.equal((await sentFor({ ...input, plan: buildPlan(input) })).currentTime, "2026-12-23T15:07:00-06:00");
+  assert.equal("currentTime" in await sentFor(weeklyState()), false);
 });
 
 test("answers about an empty week and proposes its first task", async () => {

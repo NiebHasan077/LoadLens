@@ -25,7 +25,8 @@ interface will stay intentionally small and improve in this order.
 - Translate internal metrics into student language: **Weekly breathing room** is
   available time intentionally left unscheduled for delays, and **Workload
   balance gap** is the difference between the heaviest and lightest planned
-  flexible-work days.
+  flexible-work days. Once the week is under way, both cover what is still
+  ahead, and the notes under them say so.
 - Keep the detailed calendar and task controls below that summary so a student
   can understand the situation before editing it.
 
@@ -233,7 +234,9 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - **Week under way:** A replan, an AI plan, a Coach change and its Undo move
   only work that has not started. Started work stays where it was and counts
   as done, which the plan review says after a local replan.
-  **Plan with AI** is off once no work is left.
+  **Plan with AI** is off once no work is left. The verdict, the numbers, the
+  card beside the title and the Coach describe the rest of the week and follow
+  the clock while the page stays open, without saving anything.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20

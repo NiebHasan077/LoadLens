@@ -1,10 +1,11 @@
-import { createDemoScenario, demoSettings } from "./fixtures.ts";
+import { createDemoScenario, demoSettings, isDemoWeek } from "./fixtures.ts";
 import type { WeeklyPlannerSnapshot } from "./persistence.ts";
 import { studyHours, weekOf } from "./planner-week.ts";
 import { planAt } from "./replan.ts";
 import { withRoutines } from "./routines.ts";
 import { roundUpToSlot } from "./scheduling-helpers.ts";
-import { addDays, localDate, mondayOf, weekDates } from "./zoned-time.ts";
+import type { PlanningSettings } from "./types.ts";
+import { addDays, localDate, mondayOf, toZonedIso, weekDates } from "./zoned-time.ts";
 
 // The weeks that the Weekly Planner can start with when nothing is saved: the
 // current week, which holds no work yet, and the demo week.
@@ -56,4 +57,16 @@ export function currentWeek(now: number, timeZone: string) {
 export function demoWeek() {
   const { coreFixedEvents, drafts, settings, tasks } = createDemoScenario();
   return startingWeek({ coreFixedEvents, drafts, settings, tasks }, Date.parse(settings.horizonStartAt));
+}
+
+/**
+ * What an AI request says about the time: `now` to the minute, in the week's
+ * own time zone. The demo week's dates are fixed, so it says nothing there.
+ */
+export function currentTimeField(
+  settings: Pick<PlanningSettings, "horizonStartAt" | "timezone">,
+  now: number,
+): { currentTime?: string } {
+  if (isDemoWeek(settings)) return {};
+  return { currentTime: toZonedIso(Math.floor(now / 60_000) * 60_000, settings.timezone) };
 }

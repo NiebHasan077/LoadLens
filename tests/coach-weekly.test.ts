@@ -4,7 +4,7 @@ import {
   validateWeeklyCoachIntent,
   type WeeklyCoachAction,
 } from "../lib/loadlens/coach-actions.ts";
-import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
+import { weeklyStateFingerprint } from "../lib/loadlens/coach-context.ts";
 import {
   emptyCoachChanges,
   type CoachProposalIntent,
@@ -54,7 +54,7 @@ function proposalFor(
     message: intent.message,
     id: `proposal-${action.targetId}`,
     planner: "weekly",
-    baseStateFingerprint: buildWeeklyCoachContext(state).stateFingerprint,
+    baseStateFingerprint: weeklyStateFingerprint(state),
     requestedSummary: intent.message,
     target: {
       id: action.targetId,

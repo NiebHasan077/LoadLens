@@ -1,55 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { studyHours, type PlannerWeek } from "../lib/loadlens/planner-week.ts";
-import { planAt, restOfWeek } from "../lib/loadlens/replan.ts";
+import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
-import type { FixedEvent, FlexibleTask, Plan, SchedulingInput } from "../lib/loadlens/types.ts";
-import { localDate, weekDates, zonedIso } from "../lib/loadlens/zoned-time.ts";
+import type { Plan } from "../lib/loadlens/types.ts";
+import { localDate, localMinuteOfDay } from "../lib/loadlens/zoned-time.ts";
+import {
+  at,
+  DECEMBER_WEEK as WEEK,
+  event,
+  FRIDAY,
+  MONDAY,
+  task,
+  TUESDAY,
+  WEDNESDAY,
+  week,
+} from "./helpers/december-week.ts";
 import { generatedWeek, seeded, SLOT } from "./helpers/generated-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 
 const HOUR = 3_600_000;
-const WEEK: PlannerWeek = { dates: weekDates("2026-12-21"), timeZone: "America/Chicago" };
-const [MONDAY, TUESDAY, WEDNESDAY, , FRIDAY, , SUNDAY] = WEEK.dates;
-const source = { kind: "manual", label: "Student entered" } as const;
-
-function at(date: string, time: string) {
-  return zonedIso(date, time, WEEK.timeZone);
-}
-
-function task(id: string, estimatedMinutes: number, changes: Partial<FlexibleTask> = {}): FlexibleTask {
-  return {
-    id,
-    title: id,
-    earliestStartAt: at(MONDAY, "08:00"),
-    deadlineAt: at(SUNDAY, "21:00"),
-    estimatedMinutes,
-    priority: "must",
-    splitting: { allowed: true, minimumBlockMinutes: 60 },
-    source,
-    estimateConfirmed: true,
-    ...changes,
-  };
-}
-
-function event(id: string, startAt: string, endAt: string): FixedEvent {
-  return { id, title: id, startAt, endAt, category: "personal", source };
-}
-
-function week(tasks: FlexibleTask[], fixedEvents: FixedEvent[] = []): SchedulingInput {
-  return {
-    fixedEvents,
-    tasks,
-    availability: studyHours(WEEK),
-    settings: {
-      ...createDemoScenario().settings,
-      timezone: WEEK.timeZone,
-      horizonStartAt: at(MONDAY, "08:00"),
-      horizonEndAt: at(SUNDAY, "21:00"),
-    },
-  };
-}
 
 /** A plan's blocks as task, start and end, which is all that a student sees of them. */
 function placements(plan: Plan, from = -Infinity, to = Infinity) {
@@ -133,6 +103,8 @@ test("replans all through a week keep what has started and plan only the rest, f
       assert.equal(replanned.metrics.scheduledMinutes, minutes(replanned), label);
       // The same moment gives the same plan, however often the student replans.
       assert.deepEqual(planAt(input, replanned, now), replanned, label);
+      // A plan just made already has the numbers of this moment.
+      assert.deepEqual(planAsOf(input, replanned, now), replanned, label);
 
       keptBlocks += started.length;
       movedBlocks += placements(plan, now).filter((placement) => !placements(replanned).includes(placement)).length;
@@ -241,6 +213,73 @@ test("a plan's numbers count today's started work and leave past days out of the
   assert.equal(plan.metrics.availableMinutes, (7 + 2 * 14 + 2 * 12) * 60);
 });
 
+test("as time passes, a plan's numbers cover what is still ahead", () => {
+  const { input } = demoWeekMovedTo(WEEK);
+  const settings = { ...input.settings, workRhythm: "early-bird" as const };
+  const plan = buildPlan({ ...input, settings });
+  // At 5:10 PM a block of exam study is running, and it ends at 6:30 PM.
+  const now = Date.parse(at(WEDNESDAY, "17:10"));
+  const from = Date.parse(at(WEDNESDAY, "18:30"));
+  const running = plan.blocks.find((block) => Date.parse(block.startAt) < now && Date.parse(block.endAt) > now);
+  const measured = planAsOf({ ...input, settings }, plan, now);
+  assert.equal(running && Date.parse(running.endAt), from);
+
+  // The free time ahead, counted slot by slot, with a fifth of each day kept open.
+  const freeSlots = WEEK.dates.map((date) => {
+    let free = 0;
+    for (let slot = Date.parse(at(date, "00:00")); slot < Date.parse(at(date, "23:59")); slot += SLOT) {
+      const covers = (item: { startAt: string; endAt: string }) =>
+        slot >= Date.parse(item.startAt) && slot < Date.parse(item.endAt);
+      if (slot >= from && input.availability.some(covers) && !input.fixedEvents.some(covers)) free += 1;
+    }
+    return free;
+  });
+  assert.deepEqual(freeSlots.slice(0, 2), [0, 0]);
+  const minutesOf = (slots: number[]) => slots.reduce((sum, count) => sum + count * 15, 0);
+  assert.equal(measured.metrics.availableMinutes, minutesOf(freeSlots));
+  assert.equal(measured.metrics.reservedMinutes, minutesOf(freeSlots.map((free) => Math.ceil(free / 5))));
+  assert.ok(measured.metrics.reservedMinutes < plan.metrics.reservedMinutes);
+
+  // Blocks that have started no longer count against the student's rhythm.
+  const isLate = (block: Plan["blocks"][number]) =>
+    localMinuteOfDay((Date.parse(block.startAt) + Date.parse(block.endAt)) / 2, WEEK.timeZone) > 12 * 60;
+  const late = plan.blocks.filter(isLate);
+  const lateAhead = late.filter((block) => Date.parse(block.startAt) >= now);
+  assert.ok(lateAhead.length > 0 && lateAhead.length < late.length);
+  assert.deepEqual([plan.metrics.workRhythmViolations, measured.metrics.workRhythmViolations], [late.length, lateAhead.length]);
+  const preference = measured.issues.find((issue) => issue.code === "soft-preference-violated");
+  assert.ok(preference?.relatedIds.every((id) => Date.parse(plan.blocks.find((block) => block.id === id)!.startAt) >= now));
+
+  // The plan is still the same plan: its blocks, its work and what is left out.
+  const { feasibility, issues, metrics, ...rest } = plan;
+  assert.deepEqual({ ...measured, feasibility, issues, metrics }, { ...rest, feasibility, issues, metrics });
+  assert.equal(measured.metrics.scheduledMinutes, metrics.scheduledMinutes);
+});
+
+test("a clash that is over no longer needs attention", () => {
+  const input = week([task("essay", 120)], [
+    event("dentist", at(MONDAY, "10:00"), at(MONDAY, "12:00")),
+    event("call", at(MONDAY, "11:00"), at(MONDAY, "11:30")),
+  ]);
+  const plan = buildPlan(input);
+  const status = (time: string) => {
+    const { feasibility, issues } = planAsOf(input, plan, Date.parse(at(MONDAY, time)));
+    return [feasibility, issues.map((issue) => issue.code)];
+  };
+  assert.deepEqual(status("10:20"), ["infeasible", ["fixed-event-overlap"]]);
+  assert.deepEqual(status("11:30"), ["feasible", []]);
+});
+
+test("the demo week, and a week that has not started, keep the numbers they were planned with", () => {
+  const { fixedEvents, tasks, availability, settings } = createDemoScenario();
+  const demo = { fixedEvents, tasks, availability, settings };
+  const demoPlan = buildPlan(demo);
+  assert.equal(planAsOf(demo, demoPlan, Date.parse(at(WEDNESDAY, "15:07"))), demoPlan);
+  const { input } = demoWeekMovedTo(WEEK);
+  const plan = buildPlan(input);
+  assert.equal(planAsOf(input, plan, Date.parse(at(MONDAY, "08:00"))), plan);
+});
+
 test("after the week nothing is planned, and work that never started is named", () => {
   const input = week([task("essay", 240), task("thesis", 80 * 60, { priority: "should" })]);
   const plan = buildPlan(input);
@@ -251,6 +290,7 @@ test("after the week nothing is planned, and work that never started is named", 
     [["thesis", 80 * 60 - minutes(plan, "thesis")]],
   );
   assert.equal(after.metrics.availableMinutes, 0);
+  assert.deepEqual(planAsOf(input, plan, Date.parse(at("2026-12-28", "09:00"))).metrics, after.metrics);
 });
 
 test("a plan without a finished task's blocks is another plan", () => {

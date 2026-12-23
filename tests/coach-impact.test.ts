@@ -16,6 +16,7 @@ import {
 } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { at, FRIDAY, task, WEDNESDAY, week } from "./helpers/december-week.ts";
 
 function proposal(overrides: Partial<CoachProposalIntent>): CoachProposalIntent {
   return {
@@ -45,6 +46,21 @@ test("recomputes Weekly plan metrics after a validated one-item action", () => {
   assert.equal(impact.afterPlan.metrics.scheduledMinutes, impact.beforePlan.metrics.scheduledMinutes - 90);
   assert.ok(impact.metrics.some((metric) => metric.id === "weekly.scheduled-minutes"));
   assert.ok(impact.metrics.some((metric) => metric.id === "weekly.balance-gap"));
+});
+
+test("midweek, a change that moves nothing shows no impact", () => {
+  // The lab fits only on Friday afternoon, so a new title cannot move it.
+  const lab = task("lab", 120, { earliestStartAt: at(FRIDAY, "15:00"), deadlineAt: at(FRIDAY, "17:00") });
+  const input = week([lab]);
+  const state = { ...input, plan: buildPlan(input) };
+  const action = validateWeeklyCoachIntent(state, proposal({
+    operation: "update",
+    targetId: "lab",
+    changes: { ...emptyCoachChanges(), title: "Physics lab" },
+  }));
+  const impact = compareWeeklyCoachImpact(state, action, Date.parse(at(WEDNESDAY, "15:07")));
+  assert.ok(impact.afterPlan.metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
+  for (const metric of impact.metrics) assert.equal(metric.before, metric.after, metric.id);
 });
 
 test("recomputes Course conflicts and daily load after a commitment creation", () => {

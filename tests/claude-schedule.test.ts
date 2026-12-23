@@ -8,8 +8,9 @@ import {
   validateClaudeSchedule,
 } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildPlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
-import type { FlexibleTask, SchedulingInput } from "../lib/loadlens/types.ts";
+import { buildPlan, measurePlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
+import type { FlexibleTask, Plan, SchedulingInput } from "../lib/loadlens/types.ts";
+import { generatedWeek, seeded } from "./helpers/generated-week.ts";
 
 function demoInput(): SchedulingInput {
   const scenario = createDemoScenario();
@@ -377,6 +378,40 @@ test("a prepared schedule request still rejects an unchanged alternative", () =>
     /same schedule for an alternative request/,
   );
   assert.equal(schedulerRunCount() - before, 1);
+});
+
+// The planner measures the plan on screen again as the week goes by, so the
+// numbers would jump if an AI plan came with others.
+test("a validated AI plan has the numbers that measuring it gives", () => {
+  let moved = 0;
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const input = generatedWeek(seed);
+    const prepared = prepareClaudeSchedule(input);
+    if (!prepared.feasible) continue;
+    const random = seeded(seed);
+    const pick = <Item>(items: Item[]) => items[Math.floor(random() * items.length)];
+    const requiredBlocks = prepared.context.tasks.flatMap((task) => task.requiredBlocks);
+    const candidate = validCandidate(input);
+    // The scheduler's own placements first, then some with one block elsewhere.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const placements = structuredClone(candidate.placements);
+      const other = attempt > 0 && placements.length > 0 ? pick(placements) : null;
+      if (other) {
+        other.startAt = pick(requiredBlocks.find((block) => block.id === other.blockId)?.candidateStartAts ?? []);
+      }
+      let plan: Plan;
+      try {
+        ({ plan } = prepared.validate({ ...candidate, placements }));
+      } catch (error) {
+        assert.match(String(error), /Overlapping placements|skewed load distribution/);
+        continue;
+      }
+      if (other) moved += 1;
+      const { feasibility, metrics, issues } = plan;
+      assert.deepEqual({ feasibility, metrics, issues }, measurePlan(input, plan), `seed ${seed}`);
+    }
+  }
+  assert.ok(moved > 50, `only ${moved} plans had a block elsewhere`);
 });
 
 test("validating one candidate on its own runs the scheduler once", () => {

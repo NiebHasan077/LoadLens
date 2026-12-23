@@ -3,6 +3,8 @@ import type {
   WeeklyCoachContext,
 } from "./coach-context.ts";
 import type { CoachSessionAction } from "./coach-session.ts";
+import { minutesOf } from "./scheduling-helpers.ts";
+import { addDays, localDate, weekdayIndex } from "./zoned-time.ts";
 
 export type ContextualCoachCard = {
   id: string;
@@ -36,9 +38,30 @@ function stringListFact(context: WeeklyCoachContext | CourseCoachContext, id: st
     : [];
 }
 
+/** The local dates of a week under way that are not over, today first, or null before it begins. */
+function datesLeft({ currentTime, horizonStartAt, timezone }: WeeklyCoachContext) {
+  if (!currentTime || Date.parse(currentTime) <= Date.parse(horizonStartAt)) return null;
+  const today = localDate(currentTime, timezone);
+  return Array.from({ length: 7 - weekdayIndex(today) }, (_, days) => addDays(today, days));
+}
+
+/**
+ * How much more flexible work the heaviest day ahead still holds than the
+ * lightest full one, so today can only be the heaviest, and its finished work
+ * does not count.
+ */
+function balanceGapAhead({ currentTime = "", items, timezone }: WeeklyCoachContext, dates: string[]) {
+  const ahead = items.flatMap((item) =>
+    item.kind === "scheduled-block" && Date.parse(item.startAt) >= Date.parse(currentTime) ? [item] : []);
+  const minutes = dates.map((date) =>
+    minutesOf(ahead.filter((block) => localDate(block.startAt, timezone) === date)));
+  return minutes.length > 1 ? Math.max(...minutes) - Math.min(...minutes.slice(1)) : 0;
+}
+
 export function selectWeeklyContextualPrompt(
   context: WeeklyCoachContext,
 ): ContextualCoachCard {
+  const dates = datesLeft(context);
   const unscheduledMust = numberFact(context, "weekly.unscheduled-must");
   if (unscheduledMust > 0) {
     return {
@@ -67,7 +90,9 @@ export function selectWeeklyContextualPrompt(
     };
   }
 
-  const balanceGap = numberFact(context, "weekly.balance-gap");
+  const balanceGap = dates
+    ? balanceGapAhead(context, dates)
+    : numberFact(context, "weekly.balance-gap");
   const busiestDay = stringFact(context, "weekly.busiest-day");
   if (balanceGap >= 120) {
     return {
@@ -76,14 +101,15 @@ export function selectWeeklyContextualPrompt(
       tone: "lavender",
       sticker: "balance",
       eyebrow: "Balance check",
-      title: `${busiestDay} is carrying the week.`,
-      body: "Your validated flexible-work load is uneven enough to deserve a closer look before the week begins.",
+      title: `${busiestDay} is carrying the ${dates ? "rest of the week" : "week"}.`,
+      body: `Your validated flexible-work load is uneven enough to deserve a closer look ${dates ? "while you can still move it" : "before the week begins"}.`,
       prompt: `Why is ${busiestDay} my busiest day, and where could I rebalance flexible work?`,
     };
   }
 
+  // Two hours for a whole week, and a share of that once some of its days are over.
   const breathingRoom = numberFact(context, "weekly.breathing-room");
-  if (breathingRoom < 120) {
+  if (breathingRoom < 120 * (dates?.length ?? 7) / 7) {
     return {
       id: "weekly-low-buffer",
       planner: "weekly",

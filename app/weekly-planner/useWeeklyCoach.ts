@@ -12,7 +12,7 @@ import type {
   CoachSuccessfulResponse,
 } from "@/lib/loadlens/coach-response";
 import {
-  buildWeeklyCoachContext,
+  weeklyCoachItems,
   type WeeklyCoachState,
 } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
@@ -59,7 +59,7 @@ export function useWeeklyCoach({
     const current = weeklySession.selectedTarget;
     const reconciled = reconcileCoachSelectedTarget(
       current,
-      buildWeeklyCoachContext(currentWeeklyCoachState()).items,
+      weeklyCoachItems(currentWeeklyCoachState()),
     );
     if (
       reconciled?.id !== current?.id ||
@@ -110,7 +110,7 @@ export function useWeeklyCoach({
   ): Promise<CoachSuccessfulResponse | CoachError> {
     try {
       const state = currentWeeklyCoachState();
-      const contextItems = buildWeeklyCoachContext(state).items;
+      const contextItems = weeklyCoachItems(state);
       const selectedTarget = resolveCoachConversationTarget(
         session.selectedTarget,
         message,
