@@ -137,6 +137,13 @@ test("returns the same placement for identical input", () => {
   assert.equal(first.inputFingerprint, second.inputFingerprint);
 });
 
+test("makes no date formatter for each quarter hour, which took most of the planning time", (t) => {
+  buildPlan(demoInput());
+  const formatters = t.mock.method(Intl, "DateTimeFormat");
+  buildPlan(demoInput());
+  assert.equal(formatters.mock.callCount(), 0);
+});
+
 test("spreads demo flexible work across the eligible week", () => {
   const plan = buildPlan(demoInput());
 

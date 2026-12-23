@@ -12,7 +12,6 @@ import type {
   SchedulingInput,
 } from "./types.ts";
 import {
-  localDayKey,
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
   roundUpToSlot,
@@ -20,7 +19,7 @@ import {
   SLOT_MS,
   stableHash,
 } from "./scheduling-helpers.ts";
-
+import { localDate } from "./zoned-time.ts";
 
 export type ClaudeFreeWindow = {
   id: string;
@@ -272,7 +271,7 @@ function buildFreeSlots(input: SchedulingInput) {
       slots.set(cursor, {
         start: cursor,
         end,
-        day: localDayKey(cursor, input.settings.timezone),
+        day: localDate(cursor, input.settings.timezone),
         preferred: preferred.some(
           (candidate) =>
             cursor >= Date.parse(candidate.startAt) &&
@@ -469,7 +468,7 @@ function planningContextFromBaseline(
 function countBlocksByDay(blocks: Array<{ startAt: string; endAt: string }>, timezone: string) {
   const totals = new Map<string, number>();
   blocks.forEach((block) => {
-    const day = localDayKey(Date.parse(block.startAt), timezone);
+    const day = localDate(block.startAt, timezone);
     const minutes = (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60000;
     totals.set(day, (totals.get(day) ?? 0) + minutes);
   });

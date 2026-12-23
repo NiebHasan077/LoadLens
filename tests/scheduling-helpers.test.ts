@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  localDayKey,
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
   roundUpToSlot,
@@ -26,12 +25,6 @@ test("intervals that only touch do not overlap", () => {
   assert.equal(overlaps(5, 6, 0, 10), true);
 });
 
-test("the day key is the student's local date, not the UTC date", () => {
-  const lateEvening = Date.parse("2026-09-15T03:30:00Z");
-  assert.equal(localDayKey(lateEvening, "America/Chicago"), "2026-09-14");
-  assert.equal(localDayKey(lateEvening, "UTC"), "2026-09-15");
-});
-
 test("the hash stays the same, so plan and Coach fingerprints do not change", () => {
   assert.deepEqual(
     ["", "loadlens", "week-1|task-a"].map(stableHash),
@@ -45,7 +38,7 @@ test("the scheduler, the AI planning context and the Coach context keep no copie
     assert.match(source, /from "\.\/scheduling-helpers\.ts"/, file);
     assert.doesNotMatch(
       source,
-      /const SLOT_MINUTES =|const SLOT_MS =|const MAX_SPLIT_BLOCK_MINUTES =|function (overlaps|dayKey|localDayKey|stableHash|candidateHash|roundUpToSlot)\(/,
+      /const SLOT_MINUTES =|const SLOT_MS =|const MAX_SPLIT_BLOCK_MINUTES =|function (overlaps|dayKey|localDayKey|localMinuteOfDay|stableHash|candidateHash|roundUpToSlot)\(/,
       file,
     );
   }

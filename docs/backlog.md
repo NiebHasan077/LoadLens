@@ -1498,6 +1498,23 @@ expect more gates.
 - **Done when:** a student can switch to next week, plan it, and still find
   the current week.
 
+### P15. Plan a week in a quarter of the time
+
+- **Status:** done. Found when specifying P1d, whose tests plan thousands of
+  weeks.
+- **Why:** building one plan of the demo week took 29 ms, and Workers Free
+  allows 10 ms of CPU time per request. Seventy percent of it went into making
+  a new date formatter for each quarter hour, only to read its local date.
+- **Done when:** planning makes no formatter per quarter hour, and every plan
+  stays the same.
+- **Result:** the scheduler and the AI planning context read local dates and
+  times through `lib/loadlens/zoned-time.ts`, which keeps one formatter per
+  time zone, and their own copies of that code are gone. A plan of the demo
+  week takes 7 ms and an AI planning context 13 ms on the development machine.
+  The plans and AI contexts of 165 weeks, 150 of them random and 15 across
+  five time zones, are identical before and after. H14 still measures the
+  routes on Cloudflare.
+
 ## Findings not yet scheduled
 
 - **The fields of the Add task form overlap at 1280 pixels.** In its dialog,

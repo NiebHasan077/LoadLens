@@ -13,7 +13,6 @@ import type {
   WorkRhythm,
 } from "./types.ts";
 import {
-  localDayKey,
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
   roundUpToSlot,
@@ -21,6 +20,7 @@ import {
   SLOT_MS,
   stableHash,
 } from "./scheduling-helpers.ts";
+import { localDate, localMinuteOfDay } from "./zoned-time.ts";
 
 type WorkingSlot = {
   start: number;
@@ -58,18 +58,6 @@ function toIso(value: number) {
   return new Date(value).toISOString();
 }
 
-function localMinuteOfDay(value: number, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(value));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((item) => item.type === type)?.value ?? 0);
-  return part("hour") * 60 + part("minute");
-}
-
 export function workRhythmDistanceMinutes(
   start: number,
   durationMinutes: number,
@@ -98,7 +86,7 @@ export function calculateLoadBalance(
 ) {
   const dailyMinutes = new Map(eligibleDates.map((date) => [date, 0]));
   blocks.forEach((block) => {
-    const date = localDayKey(toMs(block.startAt), timezone);
+    const date = localDate(block.startAt, timezone);
     const minutes = (toMs(block.endAt) - toMs(block.startAt)) / 60_000;
     dailyMinutes.set(date, (dailyMinutes.get(date) ?? 0) + minutes);
   });
@@ -185,7 +173,7 @@ function buildSlots(
       slotsByStart.set(cursor, {
         start: cursor,
         end: cursor + SLOT_MS,
-        dayKey: localDayKey(cursor, input.settings.timezone),
+        dayKey: localDate(cursor, input.settings.timezone),
         preferred: false,
         occupied: false,
       });
