@@ -44,13 +44,27 @@ function wallClockMs(instant: string | number, timeZone: string) {
   );
 }
 
+/** The time zone if Intl knows it, or else UTC, so that no later call can throw. */
+export function knownTimeZone(timeZone: string | undefined) {
+  if (!timeZone) return "UTC";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
 /** The zone's offset from UTC at an instant, in minutes, east positive. */
 export function offsetMinutes(instant: string | number, timeZone: string) {
   const ms = toMs(instant);
   return Math.round((wallClockMs(ms, timeZone) - ms) / MINUTE_MS);
 }
 
-function isoWithOffset(ms: number, offset: number) {
+/** An instant written as the zone's local date and time with its offset. */
+export function toZonedIso(instant: string | number, timeZone: string) {
+  const ms = toMs(instant);
+  const offset = offsetMinutes(ms, timeZone);
   const sign = offset < 0 ? "-" : "+";
   const size = Math.abs(offset);
   const hours = String(Math.floor(size / 60)).padStart(2, "0");
@@ -75,7 +89,7 @@ export function zonedIso(date: string, time: string, timeZone: string) {
     .filter((instant) => wallClockMs(instant, timeZone) === wall)
     .sort((left, right) => left - right);
   const instant = matches[0] ?? wall - before * MINUTE_MS;
-  return isoWithOffset(instant, offsetMinutes(instant, timeZone));
+  return toZonedIso(instant, timeZone);
 }
 
 /** The local date of an instant in the zone. */

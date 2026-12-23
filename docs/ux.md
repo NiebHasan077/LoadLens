@@ -88,11 +88,18 @@ The MVP can be implemented as one responsive workspace with four focused regions
 The workspace now exposes two explicit views: **Weekly planner** for the active
 semester and **Course planner** for start-of-semester section selection.
 
-### 1. Demo setup
+### 1. Starting week
 
-- Load Sample Semester button
-- Shows recurring classes, a work shift, protected boundaries, and mock Canvas items
+- With nothing saved, the Weekly Planner opens on the current week in the
+  browser's time zone, from now on, with only the built-in meals; once Sunday's
+  study hours are over, it opens on the next week
+- While that week is empty, a card offers a first task and **Load demo week**,
+  which shows recurring classes, a work shift, protected boundaries, and mock
+  Canvas items
+- **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
+- No week shows until the saved one has loaded, turned out not to exist, or
+  failed to load
 
 ### 2. Estimate Needed inbox
 
@@ -117,9 +124,10 @@ semester and **Course planner** for start-of-semester section selection.
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
-- A compact saved/saving/error indicator and explicit reset-to-sample-data
-  action; when the saved plan does not load, the indicator says so, the planner
-  shows the sample data, and nothing is saved until a later load succeeds
+- A compact saved/saving/error indicator and an explicit reset, which returns to
+  the current week and asks first when it would delete the student's own week;
+  when the saved plan does not load, the indicator says so, the planner shows
+  the week it starts with, and nothing is saved until a later load succeeds
 
 Short events use a compact one-line label with the exact time retained in the
 accessible name and schedule list.
@@ -256,8 +264,9 @@ The student confirms or edits these fields before scheduling.
 
 ## Competition demo narrative
 
-1. Begin in Weekly Planner and identify the feasibility verdict, Weekly
-   Breathing Room, Workload Balance Gap, and Schedule/Workload Heatmap toggle.
+1. Begin in Weekly Planner, choose **Load demo week**, and identify the
+   feasibility verdict, Weekly Breathing Room, Workload Balance Gap, and
+   Schedule/Workload Heatmap toggle.
 2. Use the deterministic message card to open LoadLens Coach, then send “What is
    my busiest day?” Show that the answer cites current planner facts.
 3. Select Groceries and request one bounded change. Show the resolved task name,

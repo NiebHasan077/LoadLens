@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ClaudeScheduleNarrative } from "@/lib/loadlens/claude-schedule";
-import { createDemoScenario } from "@/lib/loadlens/fixtures";
 import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
 import {
   isRoutineEvent,
@@ -8,6 +7,8 @@ import {
   type RoutineExceptions,
 } from "@/lib/loadlens/routines";
 import { buildPlan } from "@/lib/loadlens/scheduler";
+import { currentWeek, demoWeek, isDemoWeek } from "@/lib/loadlens/starting-week";
+import { knownTimeZone } from "@/lib/loadlens/zoned-time";
 import {
 isWeeklyPlannerSnapshot,
 type WeeklyPlannerSnapshot,
@@ -21,67 +22,48 @@ WorkRhythm,
 } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import {
-AiPlanRequestError,
-aiPlanFailureMessage,
-createAiPlanRequester,
-type AiPlanResponse,
-} from "@/lib/loadlens/ai-plan-request";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
+import { aiPlanFailureMessage } from "@/lib/loadlens/ai-plan-request";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import type { AiPlanState } from "./ClaudeScheduleCard";
+import { requestAiPlanForWeek } from "./request-ai-plan";
 
 const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
 const INFEASIBLE_PLAN_MESSAGE =
   "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
 
-const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
-  // The browser waits a little longer than the server's whole time budget
-  // for this route, so it never gives up on a request the server still runs.
-  const response = await fetchWithTimeout("/api/claude/plan-proposal", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  }, browserWaitMs("schedule"));
-  const result = await response.json() as AiPlanResponse & { message?: string; code?: string };
-  if (!response.ok) {
-    throw new AiPlanRequestError(
-      result.message ?? "Claude could not prepare a schedule.",
-      result.code ?? null,
-    );
-  }
-  return result;
-});
+const RESET_QUESTION =
+  "Delete your saved week and start again? This cannot be undone.";
+
+function currentWeekInBrowser() {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  return currentWeek(Date.now(), knownTimeZone(timeZone));
+}
 
 /**
  * The Weekly Planner's week: its commitments, tasks and plan, the AI plan
  * request, and saving. Every change replans with the local scheduler, and
  * `onReplan` runs first, so the caller can drop what a new plan makes stale.
+ *
+ * Until `ready` the week is not known: a saved one may still arrive, and the
+ * server, which renders the page first, knows neither the student's date nor
+ * their time zone. Show no week before then.
  */
 export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
-  const scenario = useMemo(() => createDemoScenario(), []);
-  const [settings, setSettings] = useState(scenario.settings);
+  const [opening] = useState(currentWeekInBrowser);
+  const [settings, setSettings] = useState(opening.settings);
   const { horizonStartAt, timezone } = settings;
   const week = useMemo(() => weekOf({ horizonStartAt, timezone }), [horizonStartAt, timezone]);
   const availability = useMemo(() => studyHours(week), [week]);
-  const [coreFixedEvents, setCoreFixedEvents] = useState(scenario.coreFixedEvents);
+  const [coreFixedEvents, setCoreFixedEvents] = useState(opening.coreFixedEvents);
   const [routineExceptions, setRoutineExceptions] = useState<RoutineExceptions>({});
   const fixedEvents = useMemo(
     () => withRoutines(coreFixedEvents, routineExceptions, week),
     [coreFixedEvents, routineExceptions, week],
   );
-  const [tasks, setTasks] = useState(scenario.tasks);
-  const [drafts, setDrafts] = useState(scenario.drafts);
-  const [plan, setPlan] = useState(() =>
-    buildPlan({
-      fixedEvents: scenario.fixedEvents,
-      tasks: scenario.tasks,
-      availability: scenario.availability,
-      settings: scenario.settings,
-    }),
-  );
+  const [tasks, setTasks] = useState(opening.tasks);
+  const [drafts, setDrafts] = useState(opening.drafts);
+  const [plan, setPlan] = useState(opening.plan);
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
   const [claudeState, setClaudeState] = useState<AiPlanState>("idle");
   const [claudeExplanation, setClaudeExplanation] = useState<ClaudeScheduleNarrative | null>(null);
@@ -94,7 +76,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   const [proposalAttempt, setProposalAttempt] = useState(0);
   const [aiPlanRequested, setAiPlanRequested] = useState(false);
 
-  function restoreSavedPlanner(saved: WeeklyPlannerSnapshot) {
+  function showWeek(saved: WeeklyPlannerSnapshot) {
     const savedPlanNeedsAChange = saved.plan.feasibility === "infeasible";
     setSettings(saved.settings);
     setCoreFixedEvents(saved.coreFixedEvents);
@@ -136,14 +118,30 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   }), [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, plan, planSource, routineExceptions, settings, tasks, workspaceView]);
   const {
     ready: persistenceReady,
-    reset: resetWeeklyPlanner,
+    reset: resetSavedPlanner,
     status: persistenceStatus,
   } = usePlannerPersistence({
     isSnapshot: isWeeklyPlannerSnapshot,
-    restore: restoreSavedPlanner,
+    restore: showWeek,
     scope: "weekly",
     snapshot: savedSnapshot,
   });
+
+  const isDemo = isDemoWeek(settings);
+  const isEmpty = tasks.length === 0 && drafts.length === 0 && coreFixedEvents.length === 0;
+
+  /** Shows the demo week in place of an empty week. */
+  function loadDemoWeek() {
+    if (!isEmpty) return;
+    onReplan();
+    showWeek(demoWeek());
+  }
+
+  function resetWeeklyPlanner() {
+    const nothingToLose =
+      persistenceReady && persistenceStatus !== "load-failed" && (isDemo || isEmpty);
+    if (nothingToLose || window.confirm(RESET_QUESTION)) resetSavedPlanner();
+  }
 
   function replan(
     nextTasks = tasks,
@@ -364,9 +362,13 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     deleteTask,
     drafts,
     fixedEvents,
+    isDemo,
+    isEmpty,
+    loadDemoWeek,
     persistenceStatus,
     plan,
     planSource,
+    ready: persistenceReady,
     requestAiPlan,
     resetWeeklyPlanner,
     saveEvent,

@@ -42,8 +42,9 @@ export type OpenApp = {
   errors: string[];
   /**
    * Resolves once the server has answered every request and seen no new one
-   * for `quietMs`, so a request the page would send on its own has arrived.
-   * The planners save 350 ms after a change, so the default waits longer.
+   * for `quietMs` since the call, so a request the page would send on its own
+   * has arrived. The planners save 350 ms after a change, so the default
+   * waits longer than that.
    * The page's own network events cannot tell: a fetch whose body the page
    * never reads stays open there.
    */
@@ -105,8 +106,18 @@ async function send(response: Response, out: ServerResponse) {
  * Starts the built app and opens its planner in a new Chromium page, then
  * waits until the page has hydrated and finished loading saved data. The D1
  * database is a fresh fake unless `options.database` gives one.
+ *
+ * The browser has nothing saved, so the planner starts on an empty current
+ * week. Most tests need the demo week, so it is loaded next, unless `start`
+ * is "new". `now` sets the page's clock, which then stands still while its
+ * timers run on, and `timeZone` its time zone; the server keeps the real time.
  */
-export async function openApp(options: { database?: { prepare(sql: string): unknown } } = {}): Promise<OpenApp> {
+export async function openApp(options: {
+  database?: { prepare(sql: string): unknown };
+  now?: string;
+  start?: "demo" | "new";
+  timeZone?: string;
+} = {}): Promise<OpenApp> {
   const { default: worker } = (await import(WORKER_URL.href)) as { default: Worker };
   const requests: SeenRequest[] = [];
   const errors: string[] = [];
@@ -132,8 +143,9 @@ export async function openApp(options: { database?: { prepare(sql: string): unkn
   let inFlight = 0;
   let lastActivity = Date.now();
   const idle = async (quietMs = 500) => {
-    const deadline = Date.now() + 10_000;
-    while (inFlight > 0 || Date.now() - lastActivity < quietMs) {
+    const called = Date.now();
+    const deadline = called + 10_000;
+    while (inFlight > 0 || Date.now() - Math.max(lastActivity, called) < quietMs) {
       if (Date.now() > deadline) throw new Error(`the app stayed busy with ${inFlight} request(s)`);
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
@@ -189,7 +201,7 @@ export async function openApp(options: { database?: { prepare(sql: string): unkn
     browser = await chromium.launch();
     const browserContext = await browser.newContext({
       locale: "en-US",
-      timezoneId: "America/Chicago",
+      timezoneId: options.timeZone ?? "America/Chicago",
       viewport: { width: 1280, height: 900 },
     });
     // The page may load nothing from outside this server.
@@ -201,8 +213,10 @@ export async function openApp(options: { database?: { prepare(sql: string): unkn
     // has found a break; it fails now rather than after the 30 s default.
     page.setDefaultTimeout(10_000);
     page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
+    if (options.now) await page.clock.setFixedTime(options.now);
     await page.goto(origin);
     await page.getByText("Changes saved").waitFor();
+    if (options.start !== "new") await page.getByRole("button", { name: "Load demo week" }).click();
     return { page, requests, errors, idle, close };
   } catch (error) {
     // Without this the server would keep the test process alive.

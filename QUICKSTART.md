@@ -99,7 +99,8 @@ new migration arrives.
 ### Weekly Planner
 
 1. Open **Weekly planner**.
-2. Confirm the sample calendar and feasibility metrics appear.
+2. Confirm the current week appears with no work in it, then choose **Load demo
+   week** and confirm the sample calendar and feasibility metrics appear.
 3. Click an open half-hour cell or **Add task** and create a personal item.
 4. Confirm the plan is labelled **Local scheduler**. It needs no API key.
 5. If a key is configured, choose **Plan with AI**, then **Try another AI plan**.
@@ -222,7 +223,9 @@ instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 ### Saved sample changes are inconvenient
 
 Use **Reset weekly data** or **Reset course draft** in the interface. Each reset
-affects only the selected planner for the current anonymous browser.
+affects only the selected planner for the current anonymous browser. The Weekly
+Planner then opens on the current week; choose **Load demo week** for a fresh
+sample.
 
 ## Security check before pushing a fork
 

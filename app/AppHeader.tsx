@@ -16,11 +16,13 @@ export function AppHeader({
   onResetWeek,
   onWorkspaceViewChange,
   persistenceStatus,
+  showsSampleData,
   workspaceView,
 }: {
   onResetWeek: () => void;
   onWorkspaceViewChange: (view: "week" | "courses") => void;
   persistenceStatus: PersistenceStatus;
+  showsSampleData: boolean;
   workspaceView: "week" | "courses";
 }) {
   return (
@@ -62,7 +64,7 @@ export function AppHeader({
             </button>
           </>
         )}
-        <span className="demo-badge"><i /> Sample data</span>
+        {showsSampleData && <span className="demo-badge"><i /> Sample data</span>}
       </div>
     </header>
   );

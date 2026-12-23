@@ -11,9 +11,12 @@ import type {
 
 export const PLANNER_STATE_SCHEMA_VERSION = 1;
 
+/** The Weekly Planner shows no week until its load ends, so a load that hangs must fail. */
+const LOAD_TIMEOUT_MS = 10_000;
+
 /**
- * "load-failed": the saved state did not load, so the planner shows its
- * sample and saves nothing until a later load succeeds.
+ * "load-failed": the saved state did not load, so the planner shows the state
+ * it starts with and saves nothing until a later load succeeds.
  */
 export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed";
 
@@ -85,6 +88,8 @@ async function readResponse<T>(response: Response) {
 export async function loadPlannerState<T>(scope: "weekly" | "courses") {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     cache: "no-store",
+    // It covers the answer's body too, not only its start.
+    signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
   });
   const result = await readResponse<T>(response);
   return result.schemaVersion === PLANNER_STATE_SCHEMA_VERSION

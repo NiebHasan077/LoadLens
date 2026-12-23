@@ -29,6 +29,7 @@ import { ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
 import { WorkRhythmCard } from "./weekly-planner/WorkRhythm";
+import { EmptyWeekCard, OpeningWeek } from "./weekly-planner/StartingWeek";
 import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
 import { type CalendarView, CalendarCard } from "./weekly-planner/CalendarCard";
@@ -69,9 +70,13 @@ export function LoadLensApp() {
     deleteTask,
     drafts,
     fixedEvents,
+    isDemo,
+    isEmpty,
+    loadDemoWeek,
     persistenceStatus,
     plan,
     planSource,
+    ready,
     requestAiPlan,
     resetWeeklyPlanner,
     saveEvent,
@@ -143,7 +148,7 @@ export function LoadLensApp() {
     );
     const estimatedMinutes = Math.min(60, availableMinutes);
     openTaskForm({
-      ...defaultEditableTask(week),
+      ...defaultEditableTask(settings),
       title: "",
       earliestStartAt,
       deadlineAt: toLocalInput(new Date(deadlineMs).toISOString(), week.timeZone),
@@ -189,6 +194,7 @@ export function LoadLensApp() {
         onResetWeek={resetWeeklyPlanner}
         onWorkspaceViewChange={setWorkspaceView}
         persistenceStatus={persistenceStatus}
+        showsSampleData={isDemo || workspaceView === "courses"}
         workspaceView={workspaceView}
       />
 
@@ -223,6 +229,8 @@ export function LoadLensApp() {
           coachSession={coachSessions.courses}
           onCoachDispatch={(action) => dispatchCoach("courses", action)}
         />
+      ) : !ready ? (
+        <OpeningWeek />
       ) : (
       <section className="page-shell" id="top" data-testid="weekly-planner">
         <div className="intro-row">
@@ -241,6 +249,10 @@ export function LoadLensApp() {
             />
           </div>
         </div>
+
+        {isEmpty && (
+          <EmptyWeekCard onAddTask={() => openTaskForm()} onLoadDemoWeek={loadDemoWeek} />
+        )}
 
         <PlanMetrics plan={plan} settings={settings} />
 
@@ -318,7 +330,7 @@ export function LoadLensApp() {
               <span key={key}><i className={`source-dot ${key}`} />{label}</span>
             ))}
           </div>
-          <p>Course and Canvas records are sample data in this prototype.</p>
+          {isDemo && <p>Course and Canvas records are sample data in this prototype.</p>}
         </section>
       </section>
       )}

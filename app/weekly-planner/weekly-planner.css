@@ -66,6 +66,37 @@
   max-width: 245px;
 }
 
+.empty-week-card {
+  align-items: center;
+  background: var(--surface);
+  border: 1px dashed #b9c7b1;
+  border-radius: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 28px;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 20px 24px;
+}
+
+.empty-week-card h2 {
+  font-size: 18px;
+}
+
+.empty-week-card p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+  max-width: 640px;
+}
+
+.empty-week-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .metric-grid {
   display: grid;
   gap: 12px;

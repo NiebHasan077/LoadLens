@@ -22,9 +22,10 @@ natural language without giving the model authority over the calendar.
 - Keep the OpenRouter key only in `.env.local`; never show that file on screen.
 - Use `google/gemini-3.7-flash` at low effort for full-plan generation and
   the same model at medium effort for the independently configured Coach.
-- Confirm both planners display **Sample data**.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal
   changed the demo fixtures.
+- In the Weekly Planner, choose **Load demo week**. It shows on an empty week.
+- Confirm both planners display **Sample data**.
 - Open **New conversation** in each planner if a rehearsal is still visible.
 - Confirm the Weekly sample contains **Community volunteering** and the Course
   sample contains **Data Structures** before beginning.
@@ -81,8 +82,9 @@ is running long.
   the request again against the new state.
 - **New conversation** clears only the active planner transcript. It does not
   change or reset the calendar.
-- **Reset weekly data** restores the Weekly sample. **Reset course draft**
-  restores Course selections and personal commitments.
+- **Reset weekly data** returns to the current week, where **Load demo week**
+  restores the Weekly sample. **Reset course draft** restores Course selections
+  and personal commitments.
 - Refresh clears Coach conversations, pending previews, selections, and Undo,
   while already applied planner edits remain saved.
 

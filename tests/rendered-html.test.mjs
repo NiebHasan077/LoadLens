@@ -22,7 +22,7 @@ async function request(path = "/", init) {
   );
 }
 
-test("server-renders the LoadLens planning workspace", async () => {
+test("server-renders the page around a week that only the browser can know", async () => {
   const response = await request();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
@@ -30,45 +30,14 @@ test("server-renders the LoadLens planning workspace", async () => {
   const html = await response.text();
   assert.match(html, /<title>LoadLens — Student capacity planner<\/title>/i);
   assert.match(html, /Is this week actually doable\?/i);
-  assert.match(html, /Your capacity map/i);
-  assert.match(html, /Estimate needed/i);
-  assert.match(html, /Estimated hours/i);
-  assert.doesNotMatch(html, /Preparing AI proposal/i);
-  assert.match(html, /Local scheduler · constraints validated/i);
-  assert.match(html, /The local scheduler built this plan/i);
-  assert.match(html, /How does this plan fit your week\?/i);
-  assert.match(html, /Weekly breathing room/i);
-  assert.match(html, /Workload balance gap/i);
-  assert.match(html, /Work rhythm/i);
-  assert.doesNotMatch(html, /Planning method/i);
-  assert.match(html, /Plan with AI/i);
-  assert.doesNotMatch(html, /weekly-sleep-target|Rhythm target/i);
-  assert.match(html, />6 AM</i);
-  assert.match(html, />12 AM</i);
-  assert.match(html, />Lunch</i);
+  assert.match(html, /Opening your week…/i);
   assert.match(html, /Loading saved data/i);
+  assert.match(html, /Weekly planner/i);
   assert.match(html, /Course planner/i);
-  assert.match(html, /Workload heatmap/i);
-  assert.doesNotMatch(html, /Try another (AI )?plan/i);
-  assert.match(html, /\+ Add task/i);
-  assert.match(html, /Click an open half-hour space to add a flexible task/i);
-  assert.match(html, /Add a flexible task on Monday at 8:00 AM/i);
-  assert.match(html, /Review this schedule/i);
-  assert.match(html, /Save schedule/i);
-  assert.match(html, /does not register courses or update Canvas/i);
-  assert.doesNotMatch(html, /Accept proposed plan/i);
-  assert.match(html, /Ask LoadLens/i);
-  assert.match(html, /data-testid="weekly-contextual-coach-card"/i);
-  assert.match(
-    html,
-    /(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) is carrying the week\./i,
-  );
-  assert.match(html, /Click to edit/i);
-  assert.match(html, /Sample data/i);
-  assert.doesNotMatch(html, /Interface preview: example responses only/i);
-  assert.doesNotMatch(html, /Add surprise meeting|surprise-meeting-toggle/i);
-  assert.doesNotMatch(html, /Explain with Claude/i);
-  assert.doesNotMatch(html, /<option value="180">3 hours<\/option>/i);
+  // The server knows neither the student's date and time zone nor, yet,
+  // whether a week is saved, so it shows none.
+  assert.doesNotMatch(html, /Your capacity map|day-track|Sample data|Load demo week/i);
+  assert.doesNotMatch(html, /September|America\/Chicago|Groceries/i);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/i);
 });
 

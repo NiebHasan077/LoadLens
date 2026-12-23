@@ -13,6 +13,11 @@ scheduling engine to database queries.
   `lib/loadlens/planner-week.ts`). Study hours and Routine Instances are built
   from those dates and not stored, so a saved week keeps its own dates and
   timezone wherever it is opened.
+- With nothing saved, the browser starts a week of its own
+  (`lib/loadlens/starting-week.ts`): the current one, whose
+  `settings.horizonStartAt` is the next quarter hour, or the next one once the
+  current week's study hours are over. The demo week is recognised by its fixed
+  dates.
 - `lib/loadlens/zoned-time.ts` converts between local times and instants. A
   local time that clocks repeat means its first occurrence, and one that they
   skip moves on by the skipped hour.

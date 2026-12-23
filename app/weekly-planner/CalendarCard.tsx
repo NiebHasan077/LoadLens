@@ -86,7 +86,7 @@ export function CalendarCard({
               <button
                 aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
                 className="ghost-button"
-                disabled={aiPlanState === "loading"}
+                disabled={aiPlanState === "loading" || tasks.length === 0}
                 onClick={onPlanWithAi}
                 type="button"
               >

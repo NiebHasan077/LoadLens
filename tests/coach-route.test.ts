@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { asCoachEnvelope } from "./helpers/coach-envelope.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
+import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
 import {
   defaultSelectedCourseIds,
@@ -138,6 +141,49 @@ test("returns grounded Answer, Clarification, Limitation, and validated Proposal
   assert.equal(proposal.result.requestedSummary, "Rename Groceries to Weekly groceries.");
   assert.equal(proposal.result.action.after.title, "Weekly groceries");
   assert.equal(proposal.result.baseStateFingerprint.length > 0, true);
+  assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
+});
+
+test("answers about an empty week and proposes its first task", async () => {
+  const opened = currentWeek(Date.parse("2026-12-23T04:37:00Z"), "Asia/Kolkata"); // Wednesday, 10:07 AM
+  const week = weekOf(opened.settings);
+  const state = {
+    fixedEvents: withRoutines([], {}, week),
+    tasks: opened.tasks,
+    availability: studyHours(week),
+    settings: opened.settings,
+    plan: opened.plan,
+  };
+
+  const answer = await run(body({ state }), {
+    type: "answer",
+    message: "Nothing is planned yet.",
+    citedFactIds: ["weekly.scheduled-minutes"],
+  });
+  assert.equal(answer.response.status, 200);
+  assert.equal(answer.result.facts[0].value, 0);
+
+  const task = {
+    title: "Read chapter 4",
+    earliestStartAt: "2026-12-24T09:00:00+05:30",
+    deadlineAt: "2026-12-25T18:00:00+05:30",
+    estimatedMinutes: 120,
+    priority: "must" as const,
+    splittingAllowed: false,
+  };
+  const proposal = await run(body({
+    state,
+    message: "Add Read chapter 4 on Thursday from 9 AM, 2 hours in one go, a must-do due Friday at 6 PM.",
+  }), {
+    type: "change_proposal",
+    message: "Add the reading.",
+    operation: "create",
+    itemKind: "flexible-task",
+    targetId: null,
+    changes: { ...emptyCoachChanges(), ...task },
+  });
+  assert.equal(proposal.result.type, "change_proposal", JSON.stringify(proposal.result));
+  assert.equal(proposal.result.action.after.title, "Read chapter 4");
   assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
 });
 

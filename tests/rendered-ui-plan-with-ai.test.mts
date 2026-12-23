@@ -108,6 +108,7 @@ test("after the saved week fails to load, Plan with AI still answers, and nothin
     // plan, and a failed load finishes it too.
     database.failing.add("weekly");
     await page.reload();
+    await page.getByRole("button", { name: "Load demo week" }).click();
     await page.getByText("Saved week did not load. Changes are not saved; reload to try again.").waitFor();
     const saves = app.requests.filter((request) => request.method === "PUT").length;
     await view.planWithAi.click();

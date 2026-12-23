@@ -1333,7 +1333,7 @@ expect more gates.
 
 ### P1. Real dates and time zones
 
-- **Status:** in progress, in three passes, one commit each.
+- **Status:** in progress, in four passes, one commit each.
 - **Done when:** the planner opens on the current week in the browser's time
   zone, date arithmetic is zone-aware across a daylight saving change, and the
   mock week is behind a "Load demo week" control.
@@ -1369,9 +1369,44 @@ expect more gates.
   accessible list in Chicago time) showed two gaps in the tests, closed
   since, and then failed too.
 - **P1b. A new student starts on the current week.** With no saved week, the
-  planner opens on the current week in the browser's time zone, plans
-  nothing before the current time, and offers "Load demo week". Reset weekly
-  data returns to the current week. A saved week opens as it was saved.
+  planner opens on the current week in the browser's time zone, from the next
+  quarter hour on, or on the next week once Sunday's study hours are over.
+  The week has no tasks or events of its own, only the built-in meals, and a
+  card on it offers "Load demo week". Done when:
+  - a task added midweek gets no block before the week's start, and the task
+    form and the free slots start there too;
+  - neither the server nor the browser shows any week until the saved one has
+    loaded, turned out not to exist, or failed to load, for which it has ten
+    seconds;
+  - "Load demo week" shows only while the week is empty, so it never replaces
+    a student's work, and "Sample data" shows only with sample data;
+  - Reset weekly data returns to the current week, and asks first when it
+    would delete a student's own week or one that did not load;
+  - Plan with AI is off while there is nothing to plan, since it would cost a
+    request;
+  - a saved week opens as it was saved.
+
+  **Done.** `lib/loadlens/starting-week.ts` builds both starting weeks, and
+  `app/weekly-planner/StartingWeek.tsx` holds the card and the notice shown
+  while a week loads. The server now renders only that notice, since it knows
+  neither the student's date nor their time zone, so the checks of the first
+  page's HTML moved to the demo week in a browser. The browser tests click
+  "Load demo week" first, as most of them need its classes and tasks. A new
+  test held the saved week back halfway through and showed that the ten
+  seconds covered only the start of an answer; now they cover all of it. The
+  AI plan request moved to a file of its own, which keeps the planner's hook
+  under 400 lines.
+  Checks: lint 0, typecheck 0, 323 unit tests, build, 95 rendered tests,
+  Coach evaluation 30 of 30. Eighteen deliberate breaks: seventeen failed a
+  test at once, and the other (the "records are sample data" sentence on a
+  student's own week) showed a gap in the tests, closed since.
+- **P1d. A replan keeps what is already past.** Found when specifying P1b. A
+  replan rebuilds the whole week, so on Wednesday it can move Monday's work,
+  place a new task on Tuesday, or call a task missed because its deadline has
+  passed. Done when a replan keeps every block that has started, counts it as
+  done, and plans only the rest of each task, from now on; the AI plan and
+  the Coach see the same. It comes before P1c, which needs to know what is
+  left of a task. The demo week is exempt.
 - **P1c. A new week for a returning student.** When the saved week has
   ended, the planner opens on the current week, copies class and work events
   to the same weekday and local time, keeps tasks still due, and leaves past
@@ -1446,8 +1481,36 @@ expect more gates.
 - **Status:** gate. It needs an account provider choice.
 - **Done when:** a student can keep a plan across browsers.
 
+### P13. Add, change and delete fixed events by hand
+
+- **Status:** todo. Found when specifying P1b.
+- **Why:** the Weekly Planner can add only flexible tasks. A class or a work
+  shift comes from the demo week or from the Coach, so a student who starts
+  on an empty week has no free way to enter one before P2 to P4.
+- **Done when:** a student can add an event with its title, day, times, kind
+  and place, and delete one of their own, with no AI.
+
+### P14. Plan next week before it starts
+
+- **Status:** todo. Found when specifying P1b.
+- **Why:** the planner opens on the current week until Sunday's study hours
+  end, and many students plan the coming week on the weekend.
+- **Done when:** a student can switch to next week, plan it, and still find
+  the current week.
+
 ## Findings not yet scheduled
 
+- **The fields of the Add task form overlap at 1280 pixels.** In its dialog,
+  the four columns of `.task-fields` are narrower than the inputs in them, so
+  "Task name" runs under "Earliest start", the two dates cover each other's
+  calendar buttons, and "Duration (minutes)" runs past the edge of the card.
+  Phase 4 looks the same. Two columns at that width, with inputs that take
+  their column's width, would fix it. Found in P1b.
+- **The Coach names one busiest day when several tie.** Fixed Events count
+  towards it, meals included, and a tie goes to the first name in the
+  alphabet, so on a new, empty week "What is my busiest day?" gets "Friday"
+  with the hour that its lunch and dinner take. The fact should name every
+  tied day, or none when no work is planned. Found in P1b.
 - **The Course Planner says "CDT" all year.** The corner of its grid and its
   heatmap is a fixed "CDT", which is wrong from November to March and for a
   student outside Chicago. Its times are weekdays and minutes with no zone,

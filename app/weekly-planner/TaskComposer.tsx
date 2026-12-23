@@ -14,7 +14,7 @@ import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { newManualTaskId } from "@/lib/loadlens/task-ids";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
-import { weekOf, type PlannerWeek } from "@/lib/loadlens/planner-week";
+import { weekOf } from "@/lib/loadlens/planner-week";
 
 export type EditableTask = {
   title: string;
@@ -27,12 +27,22 @@ export type EditableTask = {
   preferredLocation: "" | NonNullable<FlexibleTask["preferredLocation"]>;
 };
 
-/** The form's starting values: from Monday morning, due by Friday evening. */
-export function defaultEditableTask({ dates }: PlannerWeek): EditableTask {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The form's starting values: from the start of the week's plan, due by
+ * Friday evening, or by the end of the week when Friday evening is less than
+ * a day away or past.
+ */
+export function defaultEditableTask(context: TaskDraftContext): EditableTask {
+  const { dates, timeZone } = weekOf(context);
+  const friday = `${dates[4]}T18:00`;
+  const fridayIsAhead =
+    Date.parse(fromLocalInput(friday, timeZone)) - Date.parse(context.horizonStartAt) >= DAY_MS;
   return {
     title: "",
-    earliestStartAt: `${dates[0]}T08:00`,
-    deadlineAt: `${dates[4]}T18:00`,
+    earliestStartAt: toLocalInput(context.horizonStartAt, timeZone),
+    deadlineAt: fridayIsAhead ? friday : toLocalInput(context.horizonEndAt, timeZone),
     estimatedMinutes: "120",
     priority: "should",
     splittingAllowed: "true",
@@ -66,13 +76,9 @@ function TaskComposer({
   takenTaskIds: readonly string[];
   onAdd: (task: FlexibleTask) => void;
 }) {
-  const [studentText, setStudentText] = useState(
-    initialEditable
-      ? ""
-      : "Study for Thursday's database exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks.",
-  );
+  const [studentText, setStudentText] = useState("");
   const [editable, setEditable] = useState<EditableTask>(
-    () => initialEditable ?? defaultEditableTask(weekOf(context)),
+    () => initialEditable ?? defaultEditableTask(context),
   );
   const [parseState, setParseState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [parseMessage, setParseMessage] = useState("");
@@ -167,6 +173,7 @@ function TaskComposer({
           <textarea
             maxLength={1000}
             onChange={(event) => setStudentText(event.target.value)}
+            placeholder="Study for Thursday's exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks."
             value={studentText}
           />
         </label>

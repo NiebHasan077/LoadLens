@@ -15,8 +15,8 @@ const SAVE_DELAY_MS = 350;
  * until its contents change; a new object on every render would restart the
  * save timer each time.
  *
- * When the load fails, the planner keeps its sample state and nothing is
- * saved, since a save would put the sample over the student's saved state.
+ * When the load fails, the planner keeps the state it started with and
+ * nothing is saved, since a save would put that over the student's saved state.
  * The next load tries again: a reload, or for the course draft, opening the
  * Course Planner again, which mounts it afresh. `ready` still turns true,
  * because the planner waits on it for the load to finish, not to succeed.
@@ -76,7 +76,7 @@ export function usePlannerPersistence<T>({
     return () => window.clearTimeout(timeout);
   }, [loaded, scope, snapshot]);
 
-  /** Deletes the saved state and reloads the page, which starts from the sample data. */
+  /** Deletes the saved state and reloads the page, which then starts afresh. */
   async function reset() {
     try {
       setStatus("saving");

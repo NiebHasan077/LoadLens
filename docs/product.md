@@ -30,7 +30,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 
 ### Inputs
 
-- Preloaded sample course meetings and work hours
+- Sample course meetings and work hours in a demo week
 - Mock Canvas assignments and exams
 - Manual fixed events
 - Manual flexible tasks

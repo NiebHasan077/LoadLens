@@ -78,13 +78,14 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
     await app.idle();
     assert.equal(stateRequests(app, "PUT").length, savesBeforeViewChange);
 
-    // Reset weekly data deletes it and reloads the sample week.
+    // Reset weekly data deletes it, and the planner starts afresh.
     const reloaded = page.waitForEvent("load");
     await page.getByRole("button", { name: "Reset weekly data" }).click();
     await reloaded;
     await page.getByText("Changes saved").waitFor();
     await app.idle();
     assert.equal(stateRequests(app, "DELETE").length, 1);
+    await page.getByRole("button", { name: "Load demo week" }).waitFor();
     assert.equal(await rhythm.inputValue(), "flexible");
     assert.equal(await card.textContent(), "Flexible · no strong preference");
     assert.deepEqual(app.errors, []);
@@ -135,7 +136,7 @@ test("when its saved week fails to load, the Weekly Planner says so, saves nothi
     await waitForSave(app, 0, nightOwl);
 
     // The saved week cannot be read on the next load, so the planner shows
-    // the sample week. Neither that nor a change made meanwhile is saved.
+    // the current week. Neither that nor a change made meanwhile is saved.
     const savesBefore = stateRequests(app, "PUT").length;
     database.failing.add("weekly");
     await page.reload();
@@ -171,6 +172,13 @@ test("after its saved week fails to load, a Reset that fails too still says that
     await page.reload();
     const message = page.getByText("Saved week did not load. Changes are not saved; reload to try again.");
     await message.waitFor();
+    // The week on screen is empty, but the saved one that did not load may
+    // not be, so Reset asks before it deletes that.
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.message());
+      void dialog.accept();
+    });
     const deletesBefore = stateRequests(app, "DELETE").length;
     await page.getByRole("button", { name: "Reset weekly data", exact: true }).click();
     const deadline = Date.now() + 10_000;
@@ -180,6 +188,7 @@ test("after its saved week fails to load, a Reset that fails too still says that
     }
     await app.idle();
     await message.waitFor();
+    assert.equal(questions.length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
     restoreWarnings();
