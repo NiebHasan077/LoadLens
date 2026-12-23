@@ -191,6 +191,36 @@ test("a task added after a delete gets an id of its own, so deleting it leaves t
   }
 });
 
+test("no field of the Add task form covers another or leaves its card, at any window width", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await page.getByTestId("weekly-planner").getByRole("button", { name: "+ Add task" }).click();
+    const form = page.getByRole("dialog", { name: "Add task and replan" });
+    await form.getByLabel("Can be split?").selectOption("true");
+    // At its own text size, and at the larger one that a reader can set in the browser.
+    for (const textSize of ["10px", "16px"]) {
+      await page.addStyleTag({ content: `input, select { font-size: ${textSize} !important; }` });
+      for (const width of [1600, 1280, 1000, 821, 700, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        // The card cuts off what sticks out of it.
+        const misplaced = await form.locator(".task-composer").evaluate((card) => {
+          const { right } = card.getBoundingClientRect();
+          const boxes = [...card.querySelectorAll("input, select")].map((field) => field.getBoundingClientRect());
+          return boxes.filter((box) => box.right > right || boxes.some((other) =>
+            other !== box
+            && other.left < box.right && box.left < other.right
+            && other.top < box.bottom && box.top < other.bottom)).length;
+        });
+        assert.equal(misplaced, 0, `${misplaced} fields cover another or leave the card at ${width} pixels with ${textSize} text`);
+      }
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("a task that got no time opens from What needs attention, to be changed or deleted without AI", async () => {
   const app = await openApp({ now: at(MONDAY, "07:00") });
   try {

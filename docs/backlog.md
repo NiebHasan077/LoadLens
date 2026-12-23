@@ -1666,6 +1666,25 @@ expect more gates.
   unit tests, build, 114 rendered tests, Coach evaluation 30 of 30, and four
   deliberate breaks, all caught.
 
+### P18. The fields of the Add task form do not overlap
+
+- **Status:** done. Found in P1b.
+- **Why:** the form had four columns at every width above a phone, and most
+  often they were narrower than the inputs in them. At 1600, 1280, 821 and 700
+  pixels "Task name" ran under "Earliest start", the two dates covered each
+  other's calendar buttons, and "Duration (minutes)" ran past the edge of the
+  card.
+- **Done when:** no field covers another or leaves the card, from a phone to a
+  wide screen.
+- **Result:** the form has as many columns of at least 190 pixels as fit, from
+  one on a phone to four, and an input is never wider than its column. A browser
+  test measures every field at six widths, also with the larger text a reader
+  can set, and failed at 1600 pixels before the fix. Lint 0, typecheck 0, 367
+  unit tests, build, 115 rendered tests, Coach evaluation 30 of 30. Three
+  deliberate breaks: two failed the test at once, and the third (columns wider
+  than a phone) showed that it measured the field area instead of the card
+  that cuts it off; it is caught since.
+
 ## Findings not yet scheduled
 
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
@@ -1723,12 +1742,6 @@ expect more gates.
   takes the study hours, Monday 8 AM to Sunday 9 PM, for the whole week, so an
   early Monday class or a late Sunday shift is "outside this planning week".
   Found in P1d.
-- **The fields of the Add task form overlap at 1280 pixels.** In its dialog,
-  the four columns of `.task-fields` are narrower than the inputs in them, so
-  "Task name" runs under "Earliest start", the two dates cover each other's
-  calendar buttons, and "Duration (minutes)" runs past the edge of the card.
-  Phase 4 looks the same. Two columns at that width, with inputs that take
-  their column's width, would fix it. Found in P1b.
 - **The Coach names one busiest day when several tie.** Fixed Events count
   towards it, meals included, and a tie goes to the first name in the
   alphabet, so on a new, empty week "What is my busiest day?" gets "Friday"

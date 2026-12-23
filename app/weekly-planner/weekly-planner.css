@@ -712,8 +712,13 @@
   align-items: end;
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   padding: 22px;
+}
+
+/* An input is at least 20 characters wide by default, which a column may not be. */
+.task-fields input {
+  min-width: 0;
 }
 
 /* Without the AI task parser beside it, in a week that is over. */
@@ -1056,8 +1061,7 @@
     margin-top: 16px;
   }
 
-  .metric-grid,
-  .task-fields {
+  .metric-grid {
     grid-template-columns: 1fr;
   }
 
