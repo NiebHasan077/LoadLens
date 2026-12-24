@@ -604,6 +604,37 @@ textarea {
   max-width: 600px;
 }
 
+.ai-notice .editor-description,
+.ai-notice dl,
+.ai-notice > p {
+  font-size: 14px;
+  line-height: 1.55;
+  max-width: none;
+}
+
+.ai-notice dl {
+  background: #f6f8f3;
+  border-radius: 14px;
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 16px 18px;
+}
+
+.ai-notice dt {
+  font-weight: 750;
+}
+
+.ai-notice dd {
+  color: var(--muted);
+  margin: 2px 0 0;
+}
+
+.ai-notice > p {
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
 .editor-wide {
   grid-column: 1 / -1;
 }

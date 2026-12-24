@@ -41,7 +41,8 @@ If the model is unavailable, out of credits, slow, malformed, or invalid,
 LoadLens keeps the calendar unchanged and uses the deterministic local scheduler.
 The Weekly Planner always starts on the local scheduler and makes no model
 call by itself. An AI plan is requested only when the student chooses
-**Plan with AI**, and the screen names the engine that built the plan.
+**Plan with AI**, and the screen names the engine that built the plan. Before
+the first use of any AI feature, LoadLens shows what it sends and asks.
 
 ## Quick start
 
@@ -91,8 +92,9 @@ as a fallback.
 A key that is present never selects a provider by itself. A setup that holds
 only an OpenRouter key must set `AI_PROVIDER=openrouter`, or the AI features
 stay off and the local scheduler plans alone. Turning on
-`AI_FALLBACK_PROVIDER` means a student's text can reach a second provider. An
-OpenRouter model must support structured JSON output.
+`AI_FALLBACK_PROVIDER` means a student's text can reach a second provider, so
+LoadLens then asks every student again. An OpenRouter model must support
+structured JSON output.
 
 ## Using the prototype
 
@@ -167,6 +169,14 @@ The repository contains mock university and Canvas data only. Local development
 uses a project-local D1-compatible store, which `pnpm db:migrate:local` sets up
 from the migrations in `drizzle/`. Hosted deployments must provide a D1 binding
 named `DB` with the same migrations applied.
+
+Nothing goes to an AI model before the student has agreed to it. The first use
+of **Plan with AI**, the Coach or the task parser shows a notice of what each of
+them sends, who receives it and how long they keep it. The browser keeps the
+answer, the server refuses an AI request without it, and a card at the end of
+both planners shows the notice again and turns AI off. Without a provider key
+nothing is sent and nothing is asked. [ADR 0005](docs/adr/0005-ask-before-data-reaches-a-model.md)
+has the reasons.
 
 The link to a student's Canvas calendar stays in their browser. The server
 fetches the calendar with it, and stores and logs neither one.

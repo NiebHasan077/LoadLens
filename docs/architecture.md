@@ -136,6 +136,16 @@ of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
 they check any limit below, so a tiny request for five years of planning would
 cost seconds of CPU time.
 
+An AI request names, in the header `x-loadlens-ai-notice`, the AI Notice that
+the student agreed to. The text and its version are in
+`lib/loadlens/ai-notice.ts`; the notice's name also holds the providers that
+receive the data, first the one that answers and then its fallback. The page asks
+before it sends anything (`app/AiConsent.tsx`), and `consentRefusal`
+(`lib/server/ai-consent.ts`) answers 403 to a request that names no notice or an
+older one, before anything below is counted. The page gets the providers' names
+from the server when it is drawn, never their keys. A test lists every field that
+each route sends to a model, so that a new one makes someone read the notice.
+
 Each AI request also counts against a daily allowance per anonymous browser,
 kept in D1 (`ai_usage`, one row per owner and UTC day, 30 requests by default,
 set with `AI_DAILY_REQUESTS_PER_OWNER`). A route counts the request just before
@@ -168,10 +178,10 @@ Last comes the whole app's daily budget, kept in D1
 `AI_DAILY_REQUESTS_TOTAL`). It is what caps the provider bill, since a script
 can drop its cookie and spread its requests over addresses. Once it is used,
 every AI request gets status 503 until midnight UTC. It counts only requests
-the narrower limits let through, so those refusals cannot use it up. All
-four checks run through `admitAiRequest` (`lib/server/ai-admission.ts`),
-count nothing when no AI provider is configured, and fail closed the same
-way.
+the narrower limits let through, so those refusals cannot use it up. The
+consent and these four checks run through `admitAiRequest`
+(`lib/server/ai-admission.ts`). It asks and counts nothing when no AI provider is
+configured, and the four checks fail closed the same way.
 
 ### Source adapters
 
@@ -284,6 +294,7 @@ client (T3). The limit counts depend on single conditional upserts with
   calendar on a public host, also after a redirect, so the route reaches nothing
   else. `wrangler.jsonc` keeps traces off, because a trace holds the address of
   every fetch.
+- Send a model nothing before the student has agreed to the current AI Notice.
 - Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
 - Do not send entire Canvas descriptions by default.
@@ -291,6 +302,7 @@ client (T3). The limit counts depend on single conditional upserts with
 ## Failure behavior
 
 - AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
+- No AI Consent, or one to an older AI Notice: refuse before any model call or count, ask for a reload, which shows today's notice, and keep the local planner.
 - Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
 - Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
 - One address's daily AI requests used: refuse that address before any model call until midnight UTC, say so, and keep the local planner.

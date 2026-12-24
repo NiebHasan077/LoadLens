@@ -135,7 +135,9 @@ the live model set:
 pnpm eval:coach -- --mode=live --base-url=http://localhost:3001 --concurrency=3
 ```
 
-A single case can be isolated with `--case=<case-id>`.
+A single case can be isolated with `--case=<case-id>`. The evaluation agrees to
+the AI Notice of a server that uses Claude alone; for another setup, name its
+providers in `LOADLENS_EVAL_RECEIVERS`, for example `claude,openrouter`.
 
 ## Limitations
 

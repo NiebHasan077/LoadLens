@@ -1,3 +1,4 @@
+import { evaluationConsent } from "../evaluations/consent.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 
 const baseUrl = process.argv[2] ?? process.env.LOADLENS_EVAL_URL ?? "http://localhost:3001";
@@ -21,7 +22,7 @@ let previousPlanBlocks: Array<{
 if (alternativeRequest > 0) {
   const initialResponse = await fetch(`${baseUrl}/api/claude/plan-proposal`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...evaluationConsent() },
     body: JSON.stringify({ input, alternativeRequest: 0 }),
   });
   const initialResult = await initialResponse.json() as {
@@ -42,7 +43,7 @@ for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1)
     try {
       const response = await fetch(`${baseUrl}/api/claude/plan-proposal`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...evaluationConsent() },
         body: JSON.stringify({
           input,
           promptIteration: iteration,

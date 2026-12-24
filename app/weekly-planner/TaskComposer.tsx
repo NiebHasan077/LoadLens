@@ -10,13 +10,13 @@ import type {
   FlexibleTask,
   Priority,
 } from "@/lib/loadlens/types";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { newManualTaskId } from "@/lib/loadlens/new-ids";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { weekOf } from "@/lib/loadlens/planner-week";
 import { problemWithTask } from "@/lib/loadlens/task-form";
+import { useAiConsent } from "../AiConsent";
+import { askAi } from "../ask-ai";
 import { Dialog } from "../Dialog";
 
 export type EditableTask = {
@@ -81,6 +81,7 @@ function TaskComposer({
   takenTaskIds: readonly string[];
   onAdd: (task: FlexibleTask) => void;
 }) {
+  const { withConsent } = useAiConsent();
   const [studentText, setStudentText] = useState("");
   const [editable, setEditable] = useState<EditableTask>(
     () => initialEditable ?? defaultEditableTask(context),
@@ -99,11 +100,7 @@ function TaskComposer({
     setParseState("loading");
     setParseMessage("");
     try {
-      const response = await fetchWithTimeout("/api/claude/task-draft", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: studentText, context }),
-      }, browserWaitMs("taskDraft"));
+      const response = await askAi("taskDraft", { text: studentText, context });
       const result = (await response.json()) as ParsedTaskDraft & { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The AI service could not parse this task.");
       setEditable(editableFromClaude(result.draft, context.timezone));
@@ -172,7 +169,7 @@ function TaskComposer({
           <button
             className="claude-button"
             disabled={parseState === "loading" || !studentText.trim()}
-            onClick={parseWithClaude}
+            onClick={() => withConsent(parseWithClaude)}
             type="button"
           >
             {parseState === "loading" ? "Parsing…" : "Parse into editable fields"}

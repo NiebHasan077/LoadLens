@@ -136,6 +136,16 @@ _Avoid_: Recommendation
 A concise account of how a Proposed Plan fits the student's week, including feasibility, Load Balance, honored Soft Preferences, and disclosed Tradeoffs.
 _Avoid_: Why this plan, scheduling decision, approval
 
+## Data and AI
+
+**AI Notice**:
+What a student reads before LoadLens first sends their data to an AI model: what each AI feature sends, who receives it, and how long they keep it. Another text or another provider makes another notice.
+_Avoid_: Privacy policy, terms, disclaimer
+
+**AI Consent**:
+A student's agreement to the current AI Notice, kept by their browser and named by every AI request. Without it LoadLens sends nothing to a model.
+_Avoid_: Opt-in, AI setting, permission
+
 ## Conversational planning
 
 **LoadLens Coach**:

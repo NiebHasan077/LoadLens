@@ -19,4 +19,4 @@ Coach Sessions are separate for Weekly Planner and Course Planner, retain at mos
 - One-item proposals are easier to validate, explain, undo, and demonstrate.
 - Broad reorganization still uses the explicit full-plan proposal workflow.
 - Exact moves are available for Fixed Events and Course Planner commitments; Flexible Task changes update their constraints and then replan rather than directly rewriting Scheduled Task Blocks.
-- A future real-data integration must revisit disclosure and consent even though the mock-data MVP omits that workflow.
+- A future real-data integration must revisit disclosure and consent even though the mock-data MVP omits that workflow. ADR 0005 does.

@@ -279,6 +279,12 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   which works without AI. An AI plan is requested only from **Plan with AI**.
   The plan heading names the engine that built the plan on screen. A Claude
   failure leaves the local plan in place and never blocks edits or replans.
+- **AI Notice:** The first use of **Plan with AI**, the Coach or the task parser
+  shows what each of them sends to an AI model, who receives it and how long they
+  keep it. **Turn on AI** goes on with what the student wanted, and **Not now**
+  leaves everything as it was, also a form that is open below the notice. A card
+  at the end of both planners says whether AI is on, shows the notice again and
+  turns AI off. Without an AI provider there is neither notice nor card.
 - **Week under way:** A replan, an AI plan, a Coach change and its Undo move
   only work that has not started. Started work stays where it was and counts
   as done, which the plan review says after a local replan.

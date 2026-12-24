@@ -38,8 +38,9 @@ export class AiPlanRequestError extends Error {
   }
 }
 
-/** Refusals whose server message says when AI comes back. */
-const LIMIT_CODES = new Set([
+/** Refusals whose server message says when AI comes back, or what to do first. */
+const EXPLAINED_CODES = new Set([
+  "ai_consent_required",
   "daily_ai_limit",
   "rate_limited",
   "address_daily_ai_limit",
@@ -52,7 +53,7 @@ const LIMIT_CODES = new Set([
  * message, which says when AI comes back, is shown instead of the usual one.
  */
 export function aiPlanFailureMessage(error: unknown): string {
-  return error instanceof AiPlanRequestError && error.code !== null && LIMIT_CODES.has(error.code)
+  return error instanceof AiPlanRequestError && error.code !== null && EXPLAINED_CODES.has(error.code)
     ? error.message
     : AI_PLAN_FAILED_MESSAGE;
 }

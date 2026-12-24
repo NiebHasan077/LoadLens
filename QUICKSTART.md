@@ -70,7 +70,8 @@ AI_FALLBACK_PROVIDER=openrouter
 ```
 
 The fallback is off by default, because with it a student's text can reach a
-second provider.
+second provider. Another provider or fallback also makes another AI Notice, so
+LoadLens asks every student again.
 
 Keep the key server-side. Do not add it to source code, use a `VITE_` or
 `NEXT_PUBLIC_` prefix, paste it into an issue, or commit `.env.local`.
@@ -103,7 +104,8 @@ new migration arrives.
    week** and confirm the sample calendar and feasibility metrics appear.
 3. Click an open half-hour cell or **Add task** and create a personal item.
 4. Confirm the plan is labelled **Local scheduler**. It needs no API key.
-5. If a key is configured, choose **Plan with AI**, then **Try another AI plan**.
+5. If a key is configured, choose **Plan with AI**, read what LoadLens sends to
+   the AI model, choose **Turn on AI**, then **Try another AI plan**.
 6. Open **Ask LoadLens**, ask `What is my busiest day?`, and try one task move.
 7. Confirm the move remains a preview until **Apply**, then test Undo.
 
@@ -137,6 +139,10 @@ With the development server and a funded provider key available:
 ```bash
 pnpm eval:coach -- --mode=live --base-url=http://localhost:3000
 ```
+
+The evaluation agrees to the AI Notice of a server that uses Claude alone. For
+another setup, name its providers, for example
+`LOADLENS_EVAL_RECEIVERS=claude,openrouter` for one with a fallback.
 
 Live evaluation sends billable model requests. Fixture evaluation does not.
 
@@ -178,7 +184,9 @@ pnpm dev -- --port 3001
 - Confirm `AI_PROVIDER` names the provider whose key you set. An OpenRouter
   key with no `AI_PROVIDER=openrouter` leaves the AI features off.
 - Confirm the key is active and the account has credit.
-- Restart `pnpm dev` after changing environment values.
+- Restart `pnpm dev` after changing environment values, and reload the page. A
+  page that is older than a change of provider gets the answer that LoadLens
+  first has to show what it sends.
 - Confirm the configured model supports structured JSON output.
 - Keep planning with the local scheduler while the provider is unavailable.
   Every edit replans locally, and **Plan with AI** tries the provider again.

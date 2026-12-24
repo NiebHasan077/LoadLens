@@ -1553,9 +1553,8 @@ expect more gates.
 
 ### P3. Canvas calendar feed
 
-- **Status:** done, on the option that the decision card recommends: only the
-  student's browser keeps the link. If the owner chooses otherwise, their answer
-  wins.
+- **Status:** done, with the link kept only in the student's browser. The owner
+  then chose the database (2026-12-24), which P25 builds.
 - **Done when:** a student can connect a Canvas calendar feed, review the
   imported items and confirm them before they enter the plan.
 - **Result:** a student pastes the link from Canvas's Calendar Feed into the
@@ -1593,9 +1592,34 @@ expect more gates.
 
 ### P5. Disclosure and opt-in
 
-- **Status:** gate. The wording is the owner's to approve.
+- **Status:** done, and the wording waits for the owner's approval. An AI Notice
+  and an AI Consent in the glossary.
+- **Why:** a student's own week can hold their classes, shifts and Canvas
+  deadlines. Until now the first press of an AI button sent them to a model
+  without a word about it.
 - **Done when:** no student data reaches a model before the student has seen
   what is sent and opted in.
+- **Scope:** every feature that asks a model: **Plan with AI**, the Coach in both
+  planners, and the task parser. All else works without an answer.
+- **Design:** the first use of any of them shows one AI Notice, which names what
+  each feature sends, who receives it and how long they keep it. **Turn on AI**
+  then does what the student wanted; **Not now** changes nothing. A card at the
+  end of both planners shows the notice again and turns AI off.
+  - The browser keeps the answer. Each AI request names the notice that the
+    student agreed to, and `admitAiRequest` refuses, before it counts anything,
+    a request that names none or another one. So a page that forgets to ask, or
+    one that is older than the notice, sends nothing on.
+  - A notice is known by the version of its text and by who receives the data. A
+    new provider or fallback therefore asks again.
+  - Without a provider key nothing can reach a model, so nothing is asked.
+- **Result:** the notice opens over the page, also over the task form, which keeps
+  what the student wrote. A test sends every feature's request to a stand-in
+  provider and compares the fields that arrive with a list, so a new field cannot
+  slip past the notice. ADR 0005 records the decision, and where the providers say
+  how long they keep data. Lint 0, typecheck 0, 494 unit tests, build,
+  168 rendered tests, Coach evaluation 30 of 30. 30 of 31 deliberate breaks are
+  caught, and the last one changes nothing that a student can see.
+- **Second reviewer:** yes, in the batch at the end of the phase.
 
 ### P6. Syllabus intake
 
@@ -1635,8 +1659,9 @@ expect more gates.
 
 ### P9. Preferences the AI plan can win on
 
-- **Status:** gate. Which preferences exist and how far the peak may rise for
-  one are product choices.
+- **Status:** todo. The owner chose (2026-12-24) that a wish may make the busiest
+  day up to 2 hours busier. The wishes LoadLens knows are light or free days, no
+  work before or after a time, and a time of day for a task.
 - **Done when:** a student can state preferences in words, the validator keeps
   every hard rule and scores the plan on those preferences.
 
@@ -1654,7 +1679,8 @@ expect more gates.
 
 ### P12. Optional sign-in
 
-- **Status:** gate. It needs an account provider choice.
+- **Status:** todo, with Google sign-in, which the owner chose (2026-12-24). It
+  needs a client that only the owner can create at Google.
 - **Done when:** a student can keep a plan across browsers.
 
 ### P13. Add, change and delete fixed events by hand
@@ -1903,6 +1929,15 @@ expect more gates.
   the view of next week (P14) does. A week of 100 tasks that all wait takes 3 ms
   longer to judge. Lint 0, typecheck 0, 489 unit tests, build, 159
   rendered tests, Coach evaluation 30 of 30. All 20 deliberate breaks are caught.
+
+### P25. The Canvas link in the database, encrypted
+
+- **Status:** todo. The owner's answer (2026-12-24) to where P3 keeps the link.
+- **Why:** the planner can then look for new deadlines by itself, and the link
+  outlives a cleared browser once sign-in exists (P12).
+- **Done when:** the database holds the link only encrypted, with a key that is
+  not in the database; no answer, address or log line holds it; a connected
+  planner looks for changes by itself once a day; and disconnecting deletes it.
 
 ## Findings not yet scheduled
 

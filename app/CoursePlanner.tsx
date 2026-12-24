@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AiConsentCard } from "./AiConsent";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { PlannerCopy } from "./PlannerCopy";
@@ -241,6 +242,7 @@ export function CoursePlanner({
           status={persistenceStatus}
         />
       )}
+      <AiConsentCard />
     </section>
   );
 }

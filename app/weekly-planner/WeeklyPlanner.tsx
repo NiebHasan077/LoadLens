@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
+import { AiConsentCard, useAiConsent } from "../AiConsent";
 import { ContextualCoachCard } from "../ContextualCoachCard";
 import { PlannerCopy } from "../PlannerCopy";
 import { sourceLabels } from "./calendar";
@@ -31,6 +32,7 @@ export function WeeklyPlanner({
   planner: WeeklyPlannerState;
 }) {
   const [dialog, setDialog] = useState<WeekDialog | null>(null);
+  const { withConsent } = useAiConsent();
   const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
 
   // A new task can start from now on, not at the start of a week in progress.
@@ -127,7 +129,7 @@ export function WeeklyPlanner({
           onEditEvent={(event) => edit({ kind: "event", event })}
           onEditTask={(task) => edit({ kind: "task", task })}
           onImport={() => setDialog({ kind: "import" })}
-          onPlanWithAi={aiPlan.request}
+          onPlanWithAi={() => withConsent(aiPlan.request)}
           onWorkRhythmChange={planner.changeWorkRhythm}
           plan={plan}
           planSource={aiPlan.planSource}
@@ -183,6 +185,7 @@ export function WeeklyPlanner({
         state={planner.savedSnapshot}
         status={planner.persistenceStatus}
       />
+      <AiConsentCard />
 
       <section className="source-strip">
         <div>

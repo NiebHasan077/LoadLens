@@ -21,6 +21,7 @@ import {
 import { createDemoScenario } from "../../../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../../../lib/loadlens/scheduler.ts";
 import { handleCoachRequest } from "../../../lib/server/coach-handler.ts";
+import { evaluationConsent } from "../../consent.ts";
 import type {
   CoachEvaluationCase,
   CoachEvaluationStateVariant,
@@ -275,7 +276,7 @@ async function liveResponse(testCase: CoachEvaluationCase, body: unknown, baseUr
   }
   return fetch(`${baseUrl.replace(/\/$/, "")}/api/claude/coach`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...evaluationConsent() },
     body: JSON.stringify(body),
   });
 }

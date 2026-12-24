@@ -22,8 +22,8 @@ import {
 } from "@/lib/loadlens/coach-weekly";
 import { contextualPromptSessionActions } from "@/lib/loadlens/contextual-prompts";
 import { weekIsOver } from "@/lib/loadlens/new-week";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
+import { useAiConsent } from "../AiConsent";
+import { askAi } from "../ask-ai";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
 
 /**
@@ -43,6 +43,7 @@ export function useWeeklyCoach({
   dispatch: (action: CoachSessionAction) => void;
   weeklySession: CoachSession;
 }) {
+  const { withConsent } = useAiConsent();
   const [coachOpen, setCoachOpen] = useState(false);
   const coachOriginRef = useRef<HTMLButtonElement | null>(null);
   const weeklyCoachButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -73,36 +74,42 @@ export function useWeeklyCoach({
   }
 
   function openCoach(trigger: HTMLButtonElement) {
-    reconcileWeeklyCoachTarget();
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
+    withConsent(() => {
+      reconcileWeeklyCoachTarget();
+      coachOriginRef.current = trigger;
+      setCoachOpen(true);
+    });
   }
 
   function openCoachFromContextualPrompt(
     trigger: HTMLButtonElement,
     prompt: string,
   ) {
-    reconcileWeeklyCoachTarget();
-    contextualPromptSessionActions(prompt).forEach((action) =>
-      dispatch(action),
-    );
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
+    withConsent(() => {
+      reconcileWeeklyCoachTarget();
+      contextualPromptSessionActions(prompt).forEach((action) =>
+        dispatch(action),
+      );
+      coachOriginRef.current = trigger;
+      setCoachOpen(true);
+    });
   }
 
   /** Opens the Coach about one item of the week, which it selects. */
   function openCoachForTarget(target: CalendarEditTarget) {
     const item = target.kind === "event" ? target.event : target.task;
-    dispatch({
-      type: "select-target",
-      target: {
-        id: item.id,
-        kind: target.kind === "event" ? "fixed-event" : "flexible-task",
-        name: item.title,
-      },
+    withConsent(() => {
+      dispatch({
+        type: "select-target",
+        target: {
+          id: item.id,
+          kind: target.kind === "event" ? "fixed-event" : "flexible-task",
+          name: item.title,
+        },
+      });
+      coachOriginRef.current = weeklyCoachButtonRef.current;
+      setCoachOpen(true);
     });
-    coachOriginRef.current = weeklyCoachButtonRef.current;
-    setCoachOpen(true);
   }
 
   async function requestWeeklyCoach(
@@ -140,20 +147,15 @@ export function useWeeklyCoach({
       ) {
         dispatch({ type: "select-target", target: selectedTarget });
       }
-      const response = await fetchWithTimeout("/api/claude/coach", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          planner: "weekly",
-          message,
-          recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
-          selectedTarget: selectedTarget
-            ? { id: selectedTarget.id, kind: selectedTarget.kind }
-            : null,
-          state,
-        }),
-      }, browserWaitMs("coach"));
+      const response = await askAi("coach", {
+        planner: "weekly",
+        message,
+        recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
+        selectedTarget: selectedTarget
+          ? { id: selectedTarget.id, kind: selectedTarget.kind }
+          : null,
+        state,
+      });
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||

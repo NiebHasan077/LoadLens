@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { AI_CONSENT_HEADER, AI_FEATURES, aiNoticeId } from "../lib/loadlens/ai-notice.ts";
 import { buildClaudePlanningContext, CLAUDE_SCHEDULE_SCHEMA } from "../lib/loadlens/claude-schedule.ts";
+import { demoCourseSections, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
@@ -13,7 +15,9 @@ import {
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
+import { aiReceivers } from "../lib/server/ai-provider.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
+import { at, event, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
@@ -43,15 +47,26 @@ const DEFAULT_ADDRESS = "192.0.2.10";
 async function post(
   path: string,
   body: unknown,
-  options: { cookie?: string; database?: FakeD1 | null; address?: string; origin?: string } = {},
+  options: {
+    address?: string;
+    cookie?: string;
+    database?: FakeD1 | null;
+    /** The AI Notice the student agreed to. Left out, it is today's. */
+    notice?: string | null;
+    origin?: string;
+  } = {},
 ) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
-  const headers = new Headers({ "content-type": "application/json" });
+  const headers = new Headers({
+    "content-type": "application/json",
+    // On Cloudflare every request carries its client address.
+    "cf-connecting-ip": options.address ?? DEFAULT_ADDRESS,
+  });
   if (options.cookie) headers.set("cookie", options.cookie);
-  // On Cloudflare every request carries its client address.
-  headers.set("cf-connecting-ip", options.address ?? DEFAULT_ADDRESS);
   if (options.origin) headers.set("origin", options.origin);
+  const notice = options.notice === undefined ? aiNoticeId(aiReceivers(process.env)) : options.notice;
+  if (notice) headers.set(AI_CONSENT_HEADER, notice);
   const response: Response = await worker.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
@@ -585,7 +600,11 @@ test("cancel: aborting the request to a route stops its model call, even after a
         const pending: Promise<Response> = worker.fetch(
           new Request(`http://localhost${path}`, {
             method: "POST",
-            headers: { "content-type": "application/json", "cf-connecting-ip": DEFAULT_ADDRESS },
+            headers: {
+              "content-type": "application/json",
+              "cf-connecting-ip": DEFAULT_ADDRESS,
+              [AI_CONSENT_HEADER]: aiNoticeId(["claude"]) ?? "",
+            },
             body: JSON.stringify(body),
             signal: controller.signal,
           }),
@@ -1373,6 +1392,147 @@ test("address cap: requests the address's cap refuses do not use the whole app's
     assert.equal(storedAppBudget(database), 2);
   } finally {
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("AI notice: each AI route refuses a request without today's notice before any model call or count", async () => {
+  const restoreEnvironment = withEnvironment(claudeWithFallback);
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        // Who agreed that Claude gets their data has not heard of the fallback.
+        for (const notice of [null, aiNoticeId(["claude"])]) {
+          const refused = await post(path, body, { cookie: OWNER_COOKIE, database, notice });
+          assert.equal(refused.status, 403, path);
+          assert.equal(refused.body.code, "ai_consent_required", path);
+        }
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+        assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0, path);
+
+        const agreed = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(agreed.status, 200, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+/** Adds the keys of every object in a payload by the path to it, where `[]` is any place in a list. */
+function addFields(found: Map<string, Set<string>>, value: unknown, path = "payload") {
+  if (Array.isArray(value)) {
+    for (const item of value) addFields(found, item, `${path}[]`);
+  } else if (typeof value === "object" && value !== null) {
+    found.set(path, new Set([...(found.get(path) ?? []), ...Object.keys(value)]));
+    for (const [key, item] of Object.entries(value)) addFields(found, item, `${path}.${key}`);
+  }
+}
+
+/**
+ * What each feature sends to a model. A field that is new here has to be covered
+ * by the feature's words in `lib/loadlens/ai-notice.ts`. When it is not, change
+ * the words and raise the notice's version, so that every student is asked again.
+ */
+const SENT_FIELDS = {
+  "Plan with AI": {
+    "payload": "alternativeRequest planningContext promptVersion task",
+    "payload.planningContext": "capacityReservePercent dailyLimits freeWindows horizonEndAt horizonStartAt loadBalance maximumReserveUseMinutes previousPlanBlocks tasks timezone workRhythm",
+    "payload.planningContext.loadBalance": "eligibleDates maximumPeakMinutes maximumSpreadMinutes targetAverageMinutes",
+    "payload.planningContext.dailyLimits[]": "absoluteFlexibleLimitMinutes date preferredFlexibleLimitMinutes",
+    "payload.planningContext.previousPlanBlocks[]": "endAt startAt taskId",
+    "payload.planningContext.freeWindows[]": "endAt id preferred startAt",
+    "payload.planningContext.tasks[]": "deadlineAt earliestStartAt id maximumBlockMinutes minimumBlockMinutes priority requiredBlocks splittingAllowed targetScheduledMinutes title",
+    "payload.planningContext.tasks[].requiredBlocks[]": "candidateStartAts durationMinutes id preferredCandidateStartAts workRhythmCandidateStartAts",
+  },
+  "LoadLens Coach": {
+    "payload": "activePlanner currentContext promptVersion recentConversation selectedTarget studentRequest",
+    "payload.recentConversation[]": "role text",
+    "payload.selectedTarget": "id kind",
+    "payload.currentContext": "currentTime facts horizonEndAt horizonStartAt items planner stateFingerprint timezone",
+    "payload.currentContext.facts[]": "id label value",
+    "payload.currentContext.items[]": "category code credits deadlineAt earliestStartAt editable effort endAt estimatedMinutes id kind location meetings preferredLocation priority section source sourceKind splitting startAt taskId title",
+    "payload.currentContext.items[].splitting": "allowed minimumBlockMinutes",
+    "payload.currentContext.items[].meetings[]": "day endMinute startMinute",
+  },
+  "Task in your own words": {
+    "payload": "planningContext studentText",
+    "payload.planningContext": "currentTime horizonEndAt horizonStartAt timezone",
+  },
+};
+
+test("AI notice: each feature sends a model only what the notice names", async () => {
+  const lab = { ...event("Biology lab", at(MONDAY, "10:00"), at(MONDAY, "12:00")), location: "campus" as const };
+  const input = week([task("Term paper", 120, { preferredLocation: "home" })], [lab]);
+  const plan = buildPlan(input);
+  const conversation = {
+    message: "What is my busiest day?",
+    recentMessages: [{ role: "student", text: "Hello" }],
+  };
+  const answers: Record<string, () => Response> = {
+    "/api/claude/coach": () => claudeReply(coachStub),
+    "/api/claude/plan-proposal": () => claudeReply(validSchedule(input)),
+    "/api/claude/task-draft": () => claudeReply({ draft: { ...validTaskDraft.draft, deadlineAt: null }, explicitFields: ["title"] }),
+  };
+  const requests: Array<[feature: string, path: string, body: unknown]> = [
+    ["Plan with AI", "/api/claude/plan-proposal", {
+      input,
+      alternativeRequest: 1,
+      previousPlanBlocks: [{ taskId: "Term paper", startAt: at(SUNDAY, "18:00"), endAt: at(SUNDAY, "20:00") }],
+    }],
+    ["LoadLens Coach", "/api/claude/coach", {
+      ...conversation,
+      planner: "weekly",
+      selectedTarget: { id: "Term paper", kind: "flexible-task" },
+      state: { ...input, plan },
+    }],
+    ["LoadLens Coach", "/api/claude/coach", {
+      ...conversation,
+      planner: "courses",
+      selectedTarget: null,
+      state: { selectedCourses: demoCourseSections, commitments: demoWeeklyCommitments },
+    }],
+    ["Task in your own words", "/api/claude/task-draft", {
+      text: "Read chapter 4",
+      context: {
+        timezone: input.settings.timezone,
+        horizonStartAt: input.settings.horizonStartAt,
+        horizonEndAt: input.settings.horizonEndAt,
+      },
+    }],
+  ];
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const sent = new Map<string, Map<string, Set<string>>>();
+    for (const [feature, path, body] of requests) {
+      const fetchStub = stubFetch(answers[path]);
+      try {
+        const result = await post(path, body);
+        assert.equal(result.status, 200, `${feature}: ${JSON.stringify(result.body)}`);
+        const [message] = fetchStub.calls[0].body.messages as Array<{ content: string }>;
+        if (feature === "Plan with AI") assert.doesNotMatch(message.content, /Biology lab/, "the notice says that no names of events are sent");
+        const fields = sent.get(feature) ?? new Map<string, Set<string>>();
+        sent.set(feature, fields);
+        addFields(fields, JSON.parse(message.content));
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    assert.deepEqual([...sent.keys()], AI_FEATURES.map(({ name }) => name));
+    assert.deepEqual(
+      Object.fromEntries([...sent].map(([feature, fields]) => [
+        feature,
+        Object.fromEntries([...fields].map(([path, keys]) => [path, [...keys].sort().join(" ")])),
+      ])),
+      SENT_FIELDS,
+    );
+  } finally {
     restoreEnvironment();
   }
 });

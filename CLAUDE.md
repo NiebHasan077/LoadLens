@@ -94,9 +94,14 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   snapshot, a table, a log line or an answer of the server.
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
-  refusal it returns. It applies the rate limit per address, the daily
-  allowance per browser, the daily cap per address and the whole app's daily
-  budget, in that order.
+  refusal it returns. It asks for the student's AI Consent, then applies the rate
+  limit per address, the daily allowance per browser, the daily cap per address
+  and the whole app's daily budget, in that order.
+- A client component starts an AI feature through `withConsent`
+  (`app/AiConsent.tsx`) and sends its request with `askAi` (`app/ask-ai.ts`).
+  What the routes send to a model must be what `lib/loadlens/ai-notice.ts` says.
+  A test lists the fields; when one is new, change the text if it does not cover
+  the field, and raise its version. The wording is the owner's to approve.
 - Tables come only from the migrations in `drizzle/`; the app never creates
   them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
   server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.

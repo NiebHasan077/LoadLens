@@ -14,6 +14,8 @@ import type { AddressInfo } from "node:net";
 import { extname } from "node:path";
 import { mock } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
+import { aiNoticeId } from "../../lib/loadlens/ai-notice.ts";
+import { aiReceivers } from "../../lib/server/ai-provider.ts";
 import { createFakeD1 } from "./fake-d1.ts";
 
 const CLIENT_ROOT = new URL("../../dist/client/", import.meta.url);
@@ -115,8 +117,12 @@ async function send(response: Response, out: ServerResponse) {
  * The browser has nothing saved, so the planner starts on an empty current
  * week. Most tests need the demo week, so it is loaded next, unless `start`
  * is "new". `now` is the first `setTime`, and `timeZone` the page's time zone.
+ *
+ * The student has agreed to the AI Notice that goes with the settings of the
+ * moment, unless `agreedToAi` is false.
  */
 export async function openApp(options: {
+  agreedToAi?: boolean;
   database?: { prepare(sql: string): unknown };
   now?: string;
   start?: "demo" | "new";
@@ -221,6 +227,10 @@ export async function openApp(options: {
     await browserContext.route("**/*", (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
     );
+    const notice = aiNoticeId(aiReceivers(process.env));
+    if (notice && options.agreedToAi !== false) {
+      await browserContext.addInitScript((agreed) => localStorage.setItem("loadlens-ai-notice", agreed), notice);
+    }
     const openTab = async () => {
       const tab = await browserContext.newPage();
       // A screen answers a click in milliseconds, so a test that waits this long

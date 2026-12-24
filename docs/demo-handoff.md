@@ -102,8 +102,9 @@ is running long.
 - There is no voice input, file upload, screenshot analysis, web search, or
   conversational course enrollment.
 - Anonymous-browser D1 snapshots are not account-backed or cross-device.
-- The mock-data MVP omits a disclosure/consent workflow. That decision must be
-  revisited before sending real student records to any model.
+- LoadLens asks before it first sends a student's data to a model, so the first
+  use of an AI feature in a new browser shows the AI Notice. Choose **Turn on AI**
+  before the demo starts.
 
 ## Likely judge questions
 

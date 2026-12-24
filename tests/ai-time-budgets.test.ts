@@ -84,36 +84,16 @@ test("the browser waits longer than the server's time budget on every AI route",
   assert.equal(COACH_REQUEST_TIMEOUT_MS, AI_REQUEST_BUDGET_MS.coach);
 });
 
-test("every AI request from the browser uses the shared waiting time", async () => {
-  // The Weekly Planner is app/LoadLensApp.tsx and the parts in app/weekly-planner/.
-  const parts = new URL("../app/weekly-planner/", import.meta.url);
-  const weeklyFiles = [
-    new URL("../app/LoadLensApp.tsx", import.meta.url),
-    ...(await readdir(parts)).sort().map((name) => new URL(name, parts)),
-  ];
-  const weeklySources = await Promise.all(weeklyFiles.map((file) => readFile(file, "utf8")));
-  const weekly = weeklySources.join("\n");
-  // The Course Planner is app/CoursePlanner.tsx and the parts in app/course-planner/.
-  const courseParts = new URL("../app/course-planner/", import.meta.url);
-  const courseFiles = [
-    new URL("../app/CoursePlanner.tsx", import.meta.url),
-    ...(await readdir(courseParts)).sort().map((name) => new URL(name, courseParts)),
-  ];
-  const courseSources = await Promise.all(courseFiles.map((file) => readFile(file, "utf8")));
-  const courses = courseSources.join("\n");
-
-  for (const route of routes) {
-    assert.ok(weekly.includes(`browserWaitMs("${route}")`), `Weekly Planner: ${route}`);
-  }
-  assert.ok(courses.includes('browserWaitMs("coach")'), "Course Planner: coach");
-  for (const source of [...weeklySources, ...courseSources]) {
-    assert.doesNotMatch(source, /[^a-zA-Z]fetch\("\/api\/claude\//);
-    // Every timed request takes its waiting time from the shared budgets.
-    assert.equal(
-      source.split("fetchWithTimeout(").length,
-      source.split("}, browserWaitMs(").length,
-    );
-  }
+test("the browser asks the AI in one place, which waits as long as the shared waiting time says", async () => {
+  const app = new URL("../app/", import.meta.url);
+  const names = (await readdir(app, { recursive: true }))
+    .filter((name) => /\.tsx?$/.test(name) && !name.startsWith("api/"));
+  const sources = new Map(await Promise.all(names.map(
+    async (name) => [name, await readFile(new URL(name, app), "utf8")] as const,
+  )));
+  const asking = [...sources].filter(([, source]) => source.includes("/api/claude/"));
+  assert.deepEqual(asking.map(([name]) => name), ["ask-ai.ts"]);
+  assert.match(asking[0][1], /fetchWithTimeout\(PATHS\[route\], [^]+\}, browserWaitMs\(route\)\);/);
 });
 
 test("a call without its own limit gets its route's whole budget", async () => {
