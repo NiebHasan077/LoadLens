@@ -12,7 +12,7 @@ import type {
 } from "@/lib/loadlens/types";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
-import { newManualTaskId } from "@/lib/loadlens/task-ids";
+import { newManualTaskId } from "@/lib/loadlens/manual-ids";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { weekOf } from "@/lib/loadlens/planner-week";
 import { Dialog } from "../Dialog";

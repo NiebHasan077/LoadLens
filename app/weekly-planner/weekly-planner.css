@@ -752,6 +752,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.event-length {
+  color: var(--muted);
+  font-size: 11px;
+  min-height: 16px;
+}
+
 .task-fields-heading {
   align-items: center;
   display: flex;

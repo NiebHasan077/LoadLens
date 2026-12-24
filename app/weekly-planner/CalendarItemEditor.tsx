@@ -9,6 +9,7 @@ import type {
   Priority,
 } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
+import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
 export type CalendarEditTarget =
   | { kind: "event"; event: FixedEvent }
@@ -17,7 +18,7 @@ export type CalendarEditTarget =
 export function CalendarItemEditor({
   target,
   onClose,
-  onDeleteTask,
+  onDelete,
   onDiscuss,
   onSaveEvent,
   onSaveTask,
@@ -25,7 +26,7 @@ export function CalendarItemEditor({
 }: {
   target: CalendarEditTarget;
   onClose: () => void;
-  onDeleteTask: (id: string) => void;
+  onDelete: (target: CalendarEditTarget) => void;
   onDiscuss: (target: CalendarEditTarget) => void;
   onSaveEvent: (event: FixedEvent) => void;
   onSaveTask: (task: FlexibleTask) => void;
@@ -122,7 +123,7 @@ export function CalendarItemEditor({
   }
 
   const routine = target.kind === "event" && isRoutineEvent(target.event);
-  const canDeleteTask = target.kind === "task" && target.task.source.kind === "manual";
+  const canDelete = item.source.kind === "manual" && !routine;
   return (
     <Dialog
       closeLabel="Close editor"
@@ -153,28 +154,12 @@ export function CalendarItemEditor({
           <input onChange={(event) => setEndAt(event.target.value)} type="datetime-local" value={endAt} />
         </label>
         {target.kind === "event" ? (
-          <>
-            <label>
-              Event type
-              <select onChange={(event) => setCategory(event.target.value as FixedEvent["category"])} value={category}>
-                <option value="class">Class</option>
-                <option value="work">Work</option>
-                <option value="exam">Exam</option>
-                <option value="meeting">Meeting</option>
-                <option value="personal">Personal</option>
-                <option value="travel">Travel</option>
-              </select>
-            </label>
-            <label>
-              Location
-              <select onChange={(event) => setLocation(event.target.value as NonNullable<FixedEvent["location"]>)} value={location}>
-                <option value="campus">Campus</option>
-                <option value="home">Home</option>
-                <option value="off-campus">Off campus</option>
-                <option value="online">Online</option>
-              </select>
-            </label>
-          </>
+          <EventTypeAndPlace
+            category={category}
+            location={location}
+            onCategoryChange={setCategory}
+            onLocationChange={setLocation}
+          />
         ) : (
           <>
             <label>
@@ -215,14 +200,14 @@ export function CalendarItemEditor({
         )}
         {error && <p className="form-error editor-wide" role="alert">{error}</p>}
         <div className="calendar-editor-actions editor-wide">
-          {canDeleteTask && (
+          {canDelete && (
             <button
-              aria-label={`Delete ${target.task.title}`}
+              aria-label={`Delete ${item.title}`}
               className="ghost-button danger-button"
-              onClick={() => onDeleteTask(target.task.id)}
+              onClick={() => onDelete(target)}
               type="button"
             >
-              Delete task
+              {target.kind === "event" ? "Delete event" : "Delete task"}
             </button>
           )}
           <button className="coach-editor-button" onClick={() => onDiscuss(target)} type="button">

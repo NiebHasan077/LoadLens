@@ -119,7 +119,7 @@ export function NewWeekCard({ handover, onClose }: { handover: Handover; onClose
         ))}
       </ul>
       <p>
-        Not quite right? Add a task again, edit an event in the calendar, or ask LoadLens Coach to add or remove one. Reset weekly data starts an empty week instead.
+        Not quite right? Add a task or event again, or open one in the calendar to change or delete it. Reset weekly data starts an empty week instead.
       </p>
     </WeekCard>
   );

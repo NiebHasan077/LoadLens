@@ -288,6 +288,10 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     replan({ tasks: [...tasks, task] });
   }
 
+  function addEvents(added: FixedEvent[]) {
+    replan({ coreFixedEvents: [...coreFixedEvents, ...added] });
+  }
+
   /** Changes the event with this id, or adds it to the week. */
   function saveEvent(saved: FixedEvent) {
     if (isRoutineEvent(saved)) {
@@ -346,6 +350,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   return {
     acceptedPlan,
     acceptPlan,
+    addEvents,
     addTask,
     availability,
     changeWorkRhythm,
@@ -357,6 +362,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     commitWeeklyCoachAction,
     confirmDraft,
     currentWeeklyCoachState,
+    deleteEvent,
     deleteTask,
     drafts,
     fixedEvents,

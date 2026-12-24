@@ -15,8 +15,8 @@ import { WorkRhythmSelect } from "./WorkRhythm";
 export type CalendarView = "schedule" | "heatmap";
 
 /**
- * The week on a calendar or as a workload heatmap, with the planner's
- * actions above it: work rhythm, Plan with AI, the Coach, and a new task.
+ * The week on a calendar or as a workload heatmap, with the planner's actions
+ * above it: work rhythm, Plan with AI, the Coach, and a new event or task.
  */
 export function CalendarCard({
   aiPlanState,
@@ -25,6 +25,7 @@ export function CalendarCard({
   coachButtonRef,
   events,
   hasWorkLeft,
+  onAddEvent,
   onAddTask,
   onAskCoach,
   onCalendarViewChange,
@@ -45,6 +46,7 @@ export function CalendarCard({
   coachButtonRef: RefObject<HTMLButtonElement | null>;
   events: FixedEvent[];
   hasWorkLeft: boolean;
+  onAddEvent: () => void;
   onAddTask: () => void;
   onAskCoach: (trigger: HTMLButtonElement) => void;
   onCalendarViewChange: (view: CalendarView) => void;
@@ -105,6 +107,9 @@ export function CalendarCard({
                 type="button"
               >
                 <span aria-hidden="true">✦</span> Ask LoadLens
+              </button>
+              <button className="ghost-button" onClick={onAddEvent} type="button">
+                + Add event
               </button>
               <button className="primary-button" onClick={onAddTask} type="button">
                 + Add task

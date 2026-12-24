@@ -126,7 +126,11 @@ semester and **Course planner** for start-of-semester section selection.
 - Fixed events and scheduled task blocks use distinct visual treatments
 - Reserve remains visually unfilled rather than appearing as unexplained empty space
 - Unscheduled work appears in a persistent side panel
-- Add Fixed Event and Add Flexible Task actions
+- Add Fixed Event and Add Flexible Task actions. The event form takes a title,
+  one or more days of the week, a start and an end, a kind and a place, and adds
+  one event for each day. An end before the start is on the next day, which the
+  form says with the length. The place follows the kind until the student
+  chooses one, since an event on campus brings its commutes
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
@@ -147,6 +151,8 @@ accessible name and schedule list.
 Every visible calendar block is an edit target. Fixed events expose exact start,
 end, category, and location. Flexible-task blocks expose task duration,
 priority, splitting, earliest start, and deadline, then trigger replanning.
+An event or task that the student entered can be deleted there, one at a time.
+A sample item, a meal or a commute cannot.
 Editing one generated routine occurrence creates a Routine Exception instead of
 changing the entire template. Changing it back to what the template says ends
 the exception. No form accepts a task whose deadline is not after its start.

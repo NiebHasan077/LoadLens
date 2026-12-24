@@ -1602,7 +1602,7 @@ expect more gates.
 
 ### P13. Add, change and delete fixed events by hand
 
-- **Status:** todo. Found when specifying P1b.
+- **Status:** done. Found when specifying P1b.
 - **Why:** the Weekly Planner can add only flexible tasks. A class or a work
   shift comes from the demo week or from the Coach, so a student who starts
   on an empty week has no free way to enter one before P2 to P4. Since P1c
@@ -1610,6 +1610,17 @@ expect more gates.
   for good can be removed only through the Coach.
 - **Done when:** a student can add an event with its title, day, times, kind
   and place, and delete one of their own, with no AI.
+- **Result:** **+ Add event** opens a form for a title, one or more days, a
+  start and an end, a kind and a place, so a Monday, Wednesday and Friday class
+  is one form and three events. The rules are in `lib/loadlens/event-form.ts`.
+  An event the student entered has a **Delete event** button in its editor;
+  sample events, meals and commutes have none, as with tasks. In a week that is
+  over the form says that a class or shift comes along into the new one. Lint 0,
+  typecheck 0, 388 unit tests, build, 134 rendered tests, Coach evaluation 30 of
+  30. Of 13 deliberate breaks 11 were caught at once. One showed that no test
+  took back a chosen day, which one does now, and the other that the code which
+  cleared a deleted item from the Coach did nothing, since opening the Coach
+  checks its item anyway; that code is gone.
 
 ### P14. Plan next week before it starts
 
@@ -1794,10 +1805,11 @@ expect more gates.
   current UTC day and minute count. The daily job from T10 could also delete
   counts from earlier days, with the same batch limit. It deletes data, so
   it needs the owner's go-ahead. Found in T10.
-- **The cards above the week drop the keyboard focus.** **Load demo week**,
-  **Start the new week** and **Got it** vanish when pressed, and the focus goes
-  to the top of the page. It should move to the week's heading. Found in P1c;
-  the dialogs, which had the same gap, were fixed in P20.
+- **The keyboard focus is lost with what vanishes when pressed.** The buttons
+  **Load demo week**, **Start the new week** and **Got it** go away, and so does
+  the calendar block of an item that is deleted in its editor. The focus then
+  goes to the top of the page. It should move to the week's heading. Found in
+  P1c and P13.
 - **The week grids take hundreds of Tab presses.** Every empty half hour is a
   button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
   its first task block is the 44th stop; the Course Planner has 221, 180 of

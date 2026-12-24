@@ -25,6 +25,7 @@ import {
   TaskComposerDialog,
 } from "./weekly-planner/TaskComposer";
 import { CalendarEditTarget, CalendarItemEditor } from "./weekly-planner/CalendarItemEditor";
+import { EventComposerDialog } from "./weekly-planner/EventComposer";
 import { ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
 import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
@@ -47,6 +48,7 @@ export function LoadLensApp() {
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskFormSeed, setTaskFormSeed] = useState<EditableTask | null>(null);
   const [taskFormVersion, setTaskFormVersion] = useState(0);
+  const [showEventForm, setShowEventForm] = useState(false);
   const [calendarView, setCalendarView] = useState<CalendarView>("schedule");
   const [editingTarget, setEditingTarget] = useState<CalendarEditTarget | null>(null);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
@@ -64,6 +66,7 @@ export function LoadLensApp() {
   const {
     acceptedPlan,
     acceptPlan,
+    addEvents,
     addTask,
     availability,
     changeWorkRhythm,
@@ -75,6 +78,7 @@ export function LoadLensApp() {
     commitWeeklyCoachAction,
     confirmDraft,
     currentWeeklyCoachState,
+    deleteEvent,
     deleteTask,
     drafts,
     fixedEvents,
@@ -139,6 +143,11 @@ export function LoadLensApp() {
     setShowTaskForm(false);
   }
 
+  function addFixedEvents(events: FixedEvent[]) {
+    addEvents(events);
+    setShowEventForm(false);
+  }
+
   function openTaskForm(initialEditable?: EditableTask) {
     setTaskFormSeed(initialEditable ?? null);
     setTaskFormVersion((current) => current + 1);
@@ -191,12 +200,10 @@ export function LoadLensApp() {
     setEditingTarget(null);
   }
 
-  function deleteFlexibleTask(id: string) {
-    if (!deleteTask(id)) return;
+  function deleteCalendarItem(target: CalendarEditTarget) {
+    if (target.kind === "event") deleteEvent(target.event.id);
+    else deleteTask(target.task.id);
     setEditingTarget(null);
-    if (coachSessions.weekly.selectedTarget?.id === id) {
-      dispatchCoach("weekly", { type: "select-target", target: null });
-    }
   }
 
   const weeklyContextualCard = useMemo(
@@ -225,7 +232,7 @@ export function LoadLensApp() {
         <CalendarItemEditor
           key={`${editingTarget.kind}-${editingTarget.kind === "event" ? editingTarget.event.id : editingTarget.task.id}`}
           onClose={() => setEditingTarget(null)}
-          onDeleteTask={deleteFlexibleTask}
+          onDelete={deleteCalendarItem}
           onDiscuss={discussCalendarItem}
           onSaveEvent={saveCalendarEvent}
           onSaveTask={saveFlexibleTask}
@@ -298,6 +305,16 @@ export function LoadLensApp() {
           />
         )}
 
+        {showEventForm && (
+          <EventComposerDialog
+            isWeekOver={isOver}
+            onAdd={addFixedEvents}
+            onClose={() => setShowEventForm(false)}
+            takenEventIds={fixedEvents.map((event) => event.id)}
+            week={week}
+          />
+        )}
+
         <div className="workspace-grid">
           <CalendarCard
             aiPlanState={claudeState}
@@ -306,6 +323,7 @@ export function LoadLensApp() {
             coachButtonRef={weeklyCoachButtonRef}
             events={fixedEvents}
             hasWorkLeft={hasWorkLeft}
+            onAddEvent={() => setShowEventForm(true)}
             onAddTask={() => openTaskForm()}
             onAskCoach={openCoach}
             onCalendarViewChange={setCalendarView}

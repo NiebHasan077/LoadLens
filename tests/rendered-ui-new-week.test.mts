@@ -201,7 +201,7 @@ test("a student who comes back to the Course Planner finds their ended week wait
   }
 });
 
-test("once a week is over no AI request is spent on it, and a task added then waits for the new week", async () => {
+test("once a week is over no AI request is spent on it, and a task or class added then waits for the new week", async () => {
   const app = await openApp({ now: BEFORE });
   try {
     const { page } = app;
@@ -224,6 +224,16 @@ test("once a week is over no AI request is spent on it, and a task added then wa
     await form.getByRole("button", { name: "Confirm task and replan" }).click();
     await form.waitFor({ state: "detached" });
 
+    await view.planner.getByRole("button", { name: "+ Add event" }).click();
+    const eventForm = page.getByRole("dialog", { name: "Add events and replan" });
+    await eventForm.getByText("This week is over. A class or work shift you add comes along").waitFor();
+    await eventForm.getByLabel("Title").fill("Pottery class");
+    await eventForm.getByLabel("Tue 22").check();
+    await eventForm.getByLabel("Starts").fill("20:00");
+    await eventForm.getByLabel("Ends").fill("21:00");
+    await eventForm.getByRole("button", { name: "Add and replan" }).click();
+    await eventForm.waitFor({ state: "detached" });
+
     await view.askCoach("Move the term paper to Monday.");
     await view.drawer.getByText("This week is over. Start the new week, then ask again.").waitFor();
     await view.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
@@ -231,6 +241,7 @@ test("once a week is over no AI request is spent on it, and a task added then wa
 
     await view.startNewWeek.click();
     await view.notice.getByText("Still to do: Term paper").waitFor();
+    await view.notice.getByText(/At their usual times:.* Pottery class/).waitFor();
     assert.ok(await view.planner.getByRole("button", { name: /^Term paper, .* task$/ }).count() > 0);
     assert.deepEqual(app.errors, []);
   } finally {
