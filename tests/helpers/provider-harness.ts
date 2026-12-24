@@ -44,9 +44,12 @@ export function withEnvironment(values: Partial<Record<ServerSetting, string>>) 
 }
 
 export type CapturedCall = {
+  method: string;
   url: string;
   headers: Headers;
   body: Record<string, unknown>;
+  /** Whether the request goes on when the page that sent it closes. */
+  keepalive: boolean;
   signal: AbortSignal | null;
 };
 
@@ -68,9 +71,11 @@ export function stubFetch(responder: Responder) {
         ? await request.clone().text()
         : "";
     const call: CapturedCall = {
+      method: init?.method ?? request?.method ?? "GET",
       url: request ? request.url : String(input),
       headers: new Headers(init?.headers ?? request?.headers),
       body: rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {},
+      keepalive: init?.keepalive ?? request?.keepalive ?? false,
       signal: init?.signal ?? request?.signal ?? null,
     };
     calls.push(call);

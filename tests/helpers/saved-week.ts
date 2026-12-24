@@ -44,6 +44,7 @@ export function savedWeek(
 export function storedWeek(app: OpenApp) {
   return app.page.evaluate(
     async (path) => (await fetch(path)).json() as Promise<{
+      owner: string;
       revision: Revision | null;
       state: WeeklyPlannerSnapshot | null;
     }>,
@@ -55,12 +56,12 @@ export function storedWeek(app: OpenApp) {
 export async function openSavedWeek(app: OpenApp, state: WeeklyPlannerSnapshot, now?: string) {
   // A save by the page that is open now must not come after this one.
   await app.idle();
-  const { revision: replaces } = await storedWeek(app);
+  const { owner, revision: replaces } = await storedWeek(app);
   const revision: Revision = { page: "another-tab", save: 1 };
   const status = await app.page.evaluate(
     async ([path, body]) =>
       (await fetch(path, { method: "PUT", headers: { "content-type": "application/json" }, body })).status,
-    [WEEKLY_STATE, JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, replaces, revision })],
+    [WEEKLY_STATE, JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, owner, replaces, revision })],
   );
   assert.equal(status, 200);
   if (now) await app.setTime(now);

@@ -5,6 +5,7 @@ import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { createGoogle, GOOGLE_SETTINGS, SAM, showGoogleTo, ZOE, type Student } from "./helpers/google.ts";
 import { setFetchResponder } from "./helpers/network-guard.ts";
 import { withEnvironment } from "./helpers/provider-harness.ts";
+import { storedWeek } from "./helpers/saved-week.ts";
 
 // These tests sign in to an account in the built app in Chromium, so run
 // `pnpm build` first. A stand-in answers for Google.
@@ -73,8 +74,6 @@ async function openBrowser(options: Parameters<typeof openApp>[0], google: Retur
     },
     rhythm: page.getByLabel("Preferred work rhythm"),
     async signIn({ email }: Student = ZOE, from = card) {
-      // The way to the button takes a student longer than a change takes to be saved.
-      await app.idle();
       await from.getByRole("button", { name: "Sign in with Google" }).click();
       await page.getByRole("link", { name: `Continue as ${email}` }).click();
       await page.waitForURL((url) => url.pathname === "/");
@@ -175,6 +174,23 @@ test("a browser with a plan of its own keeps it until the student has decided", 
       "Delete the course draft that this browser kept? This cannot be undone.",
       ...Array(2).fill("Replace the week in your account with the one that this browser kept? To go back later, cancel and save a copy of the week below first."),
     ]);
+  });
+});
+
+test("what a student changes on the way out of the account does not stay in the browser", async () => {
+  await withBrowsers(async (open) => {
+    const { app, card, link, loaded, page, signIn } = await open({ start: "new" });
+    // Nothing is stored in a new account, so no save of it replaces anything.
+    await signIn();
+    await app.idle();
+    await page.getByRole("button", { name: "Load demo week" }).click();
+    await Promise.all([
+      page.waitForEvent("load"),
+      card.getByRole("button", { name: "Sign out", exact: true }).click(),
+    ]);
+    await loaded();
+    assert.equal(await link.textContent(), "Sign in");
+    assert.equal((await storedWeek(app)).state, null);
   });
 });
 

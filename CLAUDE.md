@@ -115,8 +115,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
   server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.
 - Planner state is saved only through `lib/loadlens/planner-store.ts`. A save
-  names the stored revision it replaces, and the server refuses it when another
-  page has saved since. Keep out of a snapshot what is not the student's work,
+  names the stored revision it replaces and the owner its page was opened for, and
+  the server refuses it when another page has saved since or the browser has signed
+  in or out. Keep out of a snapshot what is not the student's work,
   such as the view on screen: changing it would outdate every other open page.
   A new field of a snapshot also needs its check in
   `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.

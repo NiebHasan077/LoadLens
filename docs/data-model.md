@@ -344,8 +344,9 @@ section IDs and student-added weekly commitments. The owner is the Account that
 the browser is signed in to, or else the browser itself, whose random ID is held
 in an HTTP-only cookie. Reset deletes only that owner's selected scope. A
 daily job deletes a snapshot nobody has opened for a year (`db/unused-rows.ts`).
-A save names the revision it replaces and is refused when another one is stored
-by then ([architecture](architecture.md#mvp-persistence)).
+A save names the owner that its page was opened for and the revision it replaces. It
+is refused when the browser belongs to another owner by then, or another revision
+is stored ([architecture](architecture.md#mvp-persistence)).
 
 ```ts
 type CanvasLinkRecord = {

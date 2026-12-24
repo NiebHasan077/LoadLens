@@ -5,10 +5,11 @@ import { plannerStore } from "@/lib/loadlens/planner-store";
 /**
  * Loads a planner's saved state once, hands it to `restore` when
  * `isSnapshot` accepts it, and from then on saves `snapshot` shortly after it
- * changes. Build `snapshot` with useMemo so that it keeps its identity until
- * its contents change; a new object on every render would restart the save
- * timer each time. The first `snapshot` must be the state the planner starts
- * with, which is saved only once it changes.
+ * changes, and at once when the student leaves the planner or its page. Build
+ * `snapshot` with useMemo so that it keeps its identity until its contents
+ * change; a new object on every render would restart the save timer each time.
+ * The first `snapshot` must be the state the planner starts with, which is
+ * saved only once it changes.
  *
  * When the load fails, the planner keeps the state it started with and
  * nothing is saved, since a save would put that over the student's saved state.
@@ -16,8 +17,9 @@ import { plannerStore } from "@/lib/loadlens/planner-store";
  * Course Planner again, which mounts it afresh. `ready` still turns true,
  * because the planner waits on it for the load to finish, not to succeed.
  *
- * When the status is "outdated", another page has saved since. Offer a reload,
- * which shows the newer state, in place of `reset`.
+ * When the status is "outdated", another page has saved since. The student
+ * learns it when they come back to this one, or at their next change. Offer a
+ * reload, which shows the newer state, in place of `reset`.
  */
 export function usePlannerPersistence<T>({
   isSnapshot,
@@ -46,13 +48,28 @@ export function usePlannerPersistence<T>({
       if (!cancelled) setReady(true);
     }
 
+    const comeBack = () => void store.comeBack();
+    /** A page is hidden behind another tab or app, and also just before it closes. */
+    const followVisibility = () => {
+      if (document.visibilityState === "hidden") store.leave();
+      else comeBack();
+    };
+
     restoreSavedState();
+    document.addEventListener("visibilitychange", followVisibility);
+    // A laptop that wakes up shows its page before it has a network.
+    window.addEventListener("online", comeBack);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", followVisibility);
+      window.removeEventListener("online", comeBack);
+      store.leave();
     };
   }, [store]);
 
-  useEffect(() => (ready ? store.save(snapshot) : undefined), [ready, snapshot, store]);
+  useEffect(() => {
+    if (ready) store.save(snapshot);
+  }, [ready, snapshot, store]);
 
   /** Deletes the saved state and reloads the page, which then starts afresh. */
   async function reset() {

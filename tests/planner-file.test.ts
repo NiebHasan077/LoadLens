@@ -5,7 +5,7 @@ import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
 import { selectWeeklyContextualPrompt } from "../lib/loadlens/contextual-prompts.ts";
 import { defaultSelectedCourseIds, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
 import { newWeekAfter, savedWithNext, weekAhead, weekIsOver } from "../lib/loadlens/new-week.ts";
-import type { CoursePlannerSnapshot, PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import type { CoursePlannerSnapshot, PlannedWeek, SaveBasis, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { LARGEST_PLANNER_FILE, plannerFile, readPlannerFile } from "../lib/loadlens/planner-file.ts";
 import { weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAsOf, planAt } from "../lib/loadlens/replan.ts";
@@ -381,7 +381,8 @@ test("a file with any one value changed is refused, or its week still works", ()
 
 test("the largest file that LoadLens loads can be saved on the server", () => {
   const revision = { page: "x".repeat(40), save: 1_000_000 };
-  const wrapped = (state: string) => JSON.stringify({ schemaVersion: 1, state, replaces: revision, revision });
+  const basis: SaveBasis = { owner: "x".repeat(16), replaces: revision, revision };
+  const wrapped = (state: string) => JSON.stringify({ schemaVersion: 1, state, ...basis });
   const inFile = plannerFile("courses", { selectedIds: [], commitments: [] }, NOW).text.length;
   const largestState = "x".repeat(LARGEST_PLANNER_FILE - inFile);
   assert.ok(wrapped(largestState).length <= REQUEST_BODY_LIMITS.plannerState);

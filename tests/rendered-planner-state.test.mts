@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CLEANUP_BATCH_SIZE, UNUSED_RETENTION_DAYS } from "../db/unused-rows.ts";
+import { ownerMark } from "../lib/server/owner.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 
@@ -9,20 +10,26 @@ import { createFakeD1 } from "./helpers/fake-d1.ts";
 
 const OWNER_COOKIE = /^loadlens_owner=([a-zA-Z0-9-]{16,64}); Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax$/;
 
+/**
+ * Calls the route. A save or a reset says whose planner its page has loaded, by
+ * the mark that the load gave: the browser's of the cookie, unless `body` says another.
+ */
 async function call(
   database: { prepare(sql: string): unknown },
   method: "GET" | "PUT" | "DELETE",
-  options: { cookie?: string; body?: unknown; origin?: string } = {},
+  options: { cookie?: string; body?: object | null; origin?: string } = {},
 ) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
   const headers = new Headers({ "content-type": "application/json" });
   if (options.cookie) headers.set("cookie", options.cookie);
+  const [, ownerId = ""] = /loadlens_owner=([^;]*)/.exec(options.cookie ?? "") ?? [];
+  const body = options.body && { owner: await ownerMark({ ownerId, cookies: [] }), ...options.body };
   const response: Response = await worker.fetch(
     new Request(`${options.origin ?? "http://localhost"}/api/planner-state?scope=weekly`, {
       method,
       headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     }),
     {
       ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
@@ -104,12 +111,12 @@ test("owner cookie: a malformed cookie is replaced, and the data saved with it c
   ];
   for (const cookie of malformed) {
     const database = createFakeD1();
-    const write = await call(database, "PUT", { cookie, body: saved });
-    assert.equal(write.status, 200, cookie);
-    const ownerId = ownerIn(write.setCookie);
+    const ownerId = ownerIn((await call(database, "GET", { cookie })).setCookie);
 
-    // The browser now holds the new cookie, so the next visit finds the data.
-    const read = await call(database, "GET", { cookie: `loadlens_owner=${ownerId}` });
+    // The browser now holds the new cookie, and saves and reads with it.
+    const renewed = `loadlens_owner=${ownerId}`;
+    assert.equal((await call(database, "PUT", { cookie: renewed, body: saved })).status, 200, cookie);
+    const read = await call(database, "GET", { cookie: renewed });
     assert.equal(ownerIn(read.setCookie), ownerId, cookie);
     assert.deepEqual(read.body?.state, saved.state, cookie);
   }
@@ -131,14 +138,15 @@ test("owner cookie: every method replaces a malformed cookie, and https adds Sec
 test("owner cookie: on https it is a __Host- cookie, and a plain one another site could set is ignored", async () => {
   const database = createFakeD1();
   const origin = "https://loadlens.example";
-  const write = await call(database, "PUT", { origin, body: saved });
-  assert.equal(write.status, 200);
+  const first = await call(database, "GET", { origin });
   const ownerId =
     /^__Host-loadlens_owner=([a-zA-Z0-9-]{16,64}); Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure$/
-      .exec(write.setCookie ?? "")?.[1];
-  assert.ok(ownerId, `unexpected Set-Cookie: ${write.setCookie}`);
+      .exec(first.setCookie ?? "")?.[1];
+  assert.ok(ownerId, `unexpected Set-Cookie: ${first.setCookie}`);
 
-  const own = await call(database, "GET", { origin, cookie: `__Host-loadlens_owner=${ownerId}` });
+  const cookie = `__Host-loadlens_owner=${ownerId}`;
+  assert.equal((await call(database, "PUT", { origin, cookie, body: saved })).status, 200);
+  const own = await call(database, "GET", { origin, cookie });
   assert.ok(own.setCookie?.startsWith(`__Host-loadlens_owner=${ownerId}; `), "renewed under the same name and id");
   assert.deepEqual(own.body?.state, saved.state);
 
@@ -358,7 +366,9 @@ test("revisions: a save or a reset that does not say clearly what it replaces is
   await saveNote(database, "first", [PAGE, 1], null);
   const revision = { page: PAGE, save: 2 };
   const replaces = { page: PAGE, save: 1 };
-  const unclear: Array<[string, unknown]> = [
+  const unclear: Array<[string, object]> = [
+    ["no word on whose planner it has", { owner: undefined, revision, replaces }],
+    ["an owner that is no text", { owner: 7, revision, replaces }],
     ["no revision", { replaces }],
     ["no word on what it replaces", { revision }],
     ["a nameless page", { revision: { page: "", save: 2 }, replaces }],
@@ -372,12 +382,32 @@ test("revisions: a save or a reset that does not say clearly what it replaces is
   for (const [what, basis] of unclear) {
     const save = await call(database, "PUT", {
       cookie: BROWSER,
-      body: { schemaVersion: 1, state: { note: "unclear" }, ...(basis as object) },
+      body: { schemaVersion: 1, state: { note: "unclear" }, ...basis },
     });
     assert.equal(save.status, 400, `a save with ${what}`);
     assert.equal((await call(database, "DELETE", { cookie: BROWSER, body: basis })).status, 400, `a reset with ${what}`);
   }
   assert.deepEqual(await storedNote(database), ["first", { page: PAGE, save: 1 }]);
+});
+
+test("revisions: a page that was opened for someone else neither saves nor resets, also with nothing stored", async () => {
+  const database = createFakeD1();
+  const first = await call(database, "GET", { cookie: BROWSER });
+  const other = await call(database, "GET", { cookie: "loadlens_owner=fedcba9876543210-other" });
+  const [mark, otherMark] = [first.body?.owner, other.body?.owner];
+  assert.equal((await call(database, "GET", { cookie: BROWSER })).body?.owner, mark, "an owner keeps their mark");
+  assert.notEqual(mark, otherMark);
+  // Whoever knows the id in the cookie can open the plans, and a script of the page must not.
+  assert.doesNotMatch(JSON.stringify(first.body), /0123456789abcdef/);
+
+  // The page found nothing stored for the browser that it was opened in, and neither has this one.
+  const elsewhere = { ...saved, owner: otherMark };
+  assert.equal((await call(database, "PUT", { cookie: BROWSER, body: elsewhere })).status, 409);
+  assert.deepEqual(await storedNote(database), [null, null]);
+
+  await saveNote(database, "own", [PAGE, 1], null);
+  assert.equal((await call(database, "DELETE", { cookie: BROWSER, body: elsewhere })).status, 409);
+  assert.deepEqual(await storedNote(database), ["own", { page: PAGE, save: 1 }]);
 });
 
 test("revisions: a plan stored before they existed opens, and a page that loaded it can save over it", async () => {

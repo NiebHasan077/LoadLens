@@ -9,13 +9,16 @@ type SavedPlan = {
   updatedAt: string;
 };
 
-// Whether a stored plan is one that the page behind a SaveBasis knows of: the
+/** The route has checked by now whose plan the page has. */
+type PageKnows = Omit<SaveBasis, "owner">;
+
+// Whether a stored plan is one that the page behind a request knows of: the
 // one it says it replaces, or an earlier save of its own. The second part is
 // for a page that never heard back about that save. The same count passes too,
 // since a browser may send a request again when its connection drops.
 const KNOWN_TO_PAGE = "((saved_by = ? AND save_number = ?) OR (saved_by = ? AND save_number <= ?))";
 
-function knownToPage({ replaces, revision }: SaveBasis) {
+function knownToPage({ replaces, revision }: PageKnows) {
   return [replaces?.page ?? null, replaces?.save ?? null, revision.page, revision.save];
 }
 
@@ -76,7 +79,7 @@ export async function writePlannerState(
   scope: PlannerStateScope,
   schemaVersion: number,
   payload: string,
-  basis: SaveBasis,
+  basis: PageKnows,
 ): Promise<boolean> {
   const d1 = loadLensDatabase();
   const { page, save } = basis.revision;
@@ -141,7 +144,7 @@ export async function replacePlan(from: string, to: string, scope: PlannerStateS
 export async function deletePlannerState(
   ownerId: string,
   scope: PlannerStateScope,
-  basis: SaveBasis | null,
+  basis: PageKnows | null,
 ): Promise<boolean> {
   const d1 = loadLensDatabase();
   const deleted = await d1

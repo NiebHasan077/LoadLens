@@ -5,7 +5,7 @@ import {
   type Revision,
   type SaveBasis,
 } from "@/lib/loadlens/persistence";
-import { ownerOf, withOwnerCookies } from "@/lib/server/owner";
+import { ownerMark, ownerOf, withOwnerCookies } from "@/lib/server/owner";
 import { readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { storageFailure } from "@/db/storage-error";
 
@@ -29,13 +29,17 @@ function isRevision(value: unknown): value is Revision {
 /** What a request says it is and replaces, or null when it does not say so clearly. */
 function saveBasis(value: unknown): SaveBasis | null {
   if (!isRecord(value)) return null;
-  const { replaces, revision } = value;
+  const { owner, replaces, revision } = value;
+  if (typeof owner !== "string") return null;
   if (!isRevision(revision) || revision.page === "") return null;
   if (replaces !== null && !isRevision(replaces)) return null;
-  return { replaces, revision };
+  return { owner, replaces, revision };
 }
 
-/** For a page that does not know what is stored now: another one saved it, or deleted what this one knew. */
+/**
+ * For a page that does not know what is stored now: another one saved it or
+ * deleted what this one knew, or the browser has signed in or out since.
+ */
 function outdatedResponse() {
   return Response.json(
     { message: "A newer version of this planner is saved." },
@@ -64,6 +68,7 @@ export async function GET(request: Request) {
     const row = await readPlannerState(owner.ownerId, scope);
     return withOwnerCookies(Response.json(
       {
+        owner: await ownerMark(owner),
         state: row ? JSON.parse(row.payload) : null,
         schemaVersion: row?.schemaVersion ?? null,
         updatedAt: row?.updatedAt ?? null,
@@ -101,7 +106,7 @@ export async function PUT(request: Request) {
       return Response.json({ message: "Planner state is invalid." }, { status: 400 });
     }
 
-    const saved = await writePlannerState(
+    const saved = basis.owner === await ownerMark(owner) && await writePlannerState(
       owner.ownerId,
       scope,
       save.schemaVersion,
@@ -132,7 +137,8 @@ export async function DELETE(request: Request) {
     if (body !== "" && !basis) {
       return Response.json({ message: "The reset is invalid." }, { status: 400 });
     }
-    const deleted = await deletePlannerState(owner.ownerId, scope, basis);
+    const deleted = (!basis || basis.owner === await ownerMark(owner))
+      && await deletePlannerState(owner.ownerId, scope, basis);
     const answer = deleted ? new Response(null, { status: 204, headers: NO_STORE }) : outdatedResponse();
     return withOwnerCookies(answer, owner);
   } catch (error) {

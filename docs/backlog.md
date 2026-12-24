@@ -2138,6 +2138,46 @@ expect more gates.
   Coach evaluation 30 of 30. All 49 deliberate breaks were caught, three of them
   only after their tests were made stricter.
 
+### P26. Leaving loses nothing, and a page that comes back knows
+
+- **Status:** done. Found when building P12.
+- **Why:** both planners save 350 ms after the last change. A reload, a closed tab,
+  a sign-in or a step from the Course Planner to the week within that time drops
+  the change, although the page has said that it is saved. And with an account a
+  student goes from the laptop to the phone and back. The page there still shows
+  the week from before, and only the first change in it learns that a newer one is
+  saved, and is lost.
+- **Done when:** a change is kept however quickly the student leaves, and a page
+  that comes back into view says at once that a newer week or draft is saved.
+- **Checks:**
+  - A change followed at once by a reload is there after it. So is one in the Course
+    Planner followed at once by a step to the week and back, and one followed at once
+    by a sign-in, which is in the account then.
+  - A page that comes back into view after another browser has saved or reset the
+    week, or ended the sign-in, shows the notice before the student changes
+    anything. With nothing new it shows nothing and saves nothing.
+  - A save that has failed, as without a network, is sent again when the student
+    comes back to the page, or the network does.
+  - No save lands with anyone but whom the page was opened for, such as one sent
+    while Sign out leads away from the page.
+  - A plan that is larger than what a browser lets a closing page send is saved as
+    before.
+- **Design:** `plannerStore` has `leave` and `comeBack`, and
+  `usePlannerPersistence` calls them as the page goes out of view and comes back.
+  Browsers let 64 KiB outlive a page, and the demo week takes 8. The server gives a
+  mark of the owner with each load and takes a save or a reset only with that mark.
+  Without it, a save sent while Sign out leads away could leave the first change of
+  a new account behind in the browser.
+- **Result:** the change that was lost on the way out had a finding since P1a, and
+  P12's own tests lost it too. A planner that is opened again waits for the save it
+  was left with. Lint 0, typecheck 0, 599 unit tests, build, 204 rendered tests,
+  Coach evaluation 30 of 30. All 26 deliberate breaks are caught, one of them only
+  after a test was made stricter.
+- **Choice to confirm:** a page that is behind says so and offers the newer week. It
+  does not load it by itself, since a half-written task or a talk with the Coach
+  would be lost.
+- **Second reviewer:** yes, in the batch at the end of the phase.
+
 ## Findings not yet scheduled
 
 - **Google asks for its own logo and font on the sign-in button.** The button keeps
@@ -2151,10 +2191,11 @@ expect more gates.
   on a domain of one's own. What LoadLens stores and sends is in the AI Notice, the
   account's card and the README. The words of a policy are the owner's to approve.
   Found in P12.
-- **A page that stays open shows an old week until it saves.** With an account a
-  student goes from the laptop to the phone and back. The page there still shows the
-  week from before, and only the first change in it learns that a newer one is
-  saved, and is lost. Found in P12.
+- **A page that is behind asks for a click each time.** A student who goes from the
+  phone back to the laptop sees the notice and presses **Load the newer week**. The
+  page could load it by itself when nothing on it would be lost, such as a
+  half-written task, a talk with the Coach or an Undo, and it cannot tell that yet.
+  Found in P26.
 - **An AI plan request says the same thing several times.** For the demo week the
   planning context is 46 KB. A third of it is the starts that fit the work rhythm,
   which for a Flexible rhythm are all of them, and a quarter is what blocks of the
@@ -2259,14 +2300,6 @@ expect more gates.
   text in the Weekly Planner are under 12 pixels: block details at 8, hour
   labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
   this is a readability call for the owner. Found in T11.
-- **A change made just before the page closes is lost.** Both planners save
-  350 ms after the last change and show "Changes saved" until that save
-  starts, so a reload or a closed tab within that time drops the change.
-  Sending the pending save on `pagehide` with a `keepalive` request would
-  keep it. Found in P1a, behind a browser test that failed in one full run
-  of two: it reloaded after 300 quiet milliseconds, sometimes before the
-  save. The tests' `idle` now waits 500 ms. That was probably also the
-  failure without a trace that T12 noted here.
 - **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
   pixels wide, every captured Course Planner screen is about 875 pixels wide,
   so the whole page scrolls sideways; the Weekly Planner fits. T11 found the

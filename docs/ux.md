@@ -193,7 +193,8 @@ semester and **Course planner** for start-of-semester section selection.
   the week it starts with, and nothing is saved until a later load succeeds
 - When another tab, or another browser with the same account, has saved a newer
   week, a notice that stays in view says that changes here are not saved and offers
-  **Load the newer week**; the Course Planner does the same for its draft
+  **Load the newer week**. It shows as soon as the student comes back to the page, or
+  at their next change there. The Course Planner does the same for its draft
 - At the end of both planners, a card offers to **Sign in with Google**, so that the
   student's plans open in every browser they sign in with. **Sign in** in the top bar
   leads to it, and so does the Setup Guide for a student whose week is in an account

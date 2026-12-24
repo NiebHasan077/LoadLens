@@ -54,6 +54,15 @@ export async function ownerOf(request: Request, options: Options = {}): Promise<
   return { ...browser, cookies: [...browser.cookies, endedSignInCookie(request)] };
 }
 
+/**
+ * Tells owners apart for a page, which must not learn their ids: whoever has the
+ * id of a browser can open its plans. A page gives the mark back with each save,
+ * so that a plan never lands with an owner whom the page was not opened for.
+ */
+export async function ownerMark({ ownerId }: Owner): Promise<string> {
+  return (await hashOf(ownerId)).slice(0, 16);
+}
+
 /** `response`, with what the browser has to learn or forget about its owner. */
 export function withOwnerCookies(response: Response, owner: Owner): Response {
   return withCookies(response, owner.cookies);

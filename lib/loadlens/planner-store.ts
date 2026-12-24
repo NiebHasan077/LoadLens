@@ -15,9 +15,20 @@ const SAVE_DELAY_MS = 350;
 let pageName = "";
 let savesSent = 0;
 
+/**
+ * The saves of this page that the server has not answered yet. Only after them
+ * is it known what is stored, also for a planner that is closed and opened
+ * again meanwhile, which gets a store of its own.
+ */
+const onTheWay: Partial<Record<PlannerStateScope, Promise<unknown>>> = {};
+
 function latestRevision(): Revision {
   pageName ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join("-");
   return { page: pageName, save: savesSent };
+}
+
+function isSameSave(one: Revision | null, other: Revision | null) {
+  return one?.page === other?.page && one?.save === other?.save;
 }
 
 /**
@@ -38,41 +49,77 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
   let settled: string | null = JSON.stringify(initial);
   /** The last save this page knows to be stored: its own, or the one it loaded. */
   let replaces: Revision | null = null;
+  /** Whose state it is, as the server marks them. Empty until a load succeeds. */
+  let owner = "";
   let lastSent: Revision | null = null;
   let current = initial;
-  let hasLoaded = false;
   let savesChanges = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let onTheWay: Promise<unknown> = Promise.resolve();
 
-  async function send(state: T) {
-    const content = JSON.stringify(state);
-    if (content === settled) return;
+  async function send(state: T, content: string, isLeaving: boolean) {
     settled = null;
     savesSent += 1;
     const revision = latestRevision();
     lastSent = revision;
     onStatus("saving");
-    const result = await savePlannerState(scope, state, { replaces, revision }).catch(() => "error" as const);
+    const result = await savePlannerState(scope, state, { owner, replaces, revision }, { isLeaving })
+      .catch(() => "error" as const);
     if (result === "done") replaces = revision;
     // Once a later save is on its way, only the answer to that one counts.
     if (lastSent !== revision) return;
     if (result === "done") settled = content;
+    // A reset or a look has taken over, and has its own say on how things stand.
+    if (!savesChanges) return;
     if (result === "outdated") savesChanges = false;
     onStatus(result === "done" ? "saved" : result);
   }
 
-  /** Saves the state in a moment, unless this is called again before. Returns a way to cancel. */
+  /** Saves the current state at once, unless it is stored already. */
+  function saveNow(isLeaving = false) {
+    clearTimeout(timer);
+    if (!savesChanges) return;
+    const content = JSON.stringify(current);
+    if (content === settled) return;
+    onTheWay[scope] = Promise.all([onTheWay[scope], send(current, content, isLeaving)]);
+  }
+
+  /** Takes the state that the planner shows now, and saves it in a moment, unless it changes again before. */
   function save(state: T) {
-    const cancel = () => clearTimeout(timer);
-    cancel();
+    clearTimeout(timer);
     current = state;
-    if (savesChanges) {
-      timer = setTimeout(() => {
-        onTheWay = Promise.all([onTheWay, send(state)]);
-      }, SAVE_DELAY_MS);
+    if (savesChanges) timer = setTimeout(() => saveNow(), SAVE_DELAY_MS);
+  }
+
+  /**
+   * The student leaves the planner or its page, which may never run again. So
+   * this saves at once what waits, and again what is on its way, since a
+   * browser drops the requests of a page that closes.
+   */
+  function leave() {
+    saveNow(true);
+  }
+
+  /**
+   * The student is back on the page, or the network is back. What has not
+   * arrived is sent again. If nothing is left to save, another page may have
+   * saved meanwhile, and the student learns it now, before they change anything
+   * here. A look that fails says nothing, and the next save finds out.
+   */
+  async function comeBack() {
+    await onTheWay[scope];
+    if (!savesChanges) return;
+    if (JSON.stringify(current) !== settled) {
+      saveNow();
+      return;
     }
-    return cancel;
+    const known = replaces;
+    const stored = await loadPlannerState<T>(scope).catch(() => null);
+    if (!stored || !savesChanges) return;
+    // This page can have saved again since it began to look.
+    const isKnown = isSameSave(stored.revision, known) || stored.revision?.page === pageName;
+    if (isKnown && stored.owner === owner) return;
+    savesChanges = false;
+    onStatus("outdated");
   }
 
   /**
@@ -82,11 +129,15 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
    */
   async function load(show: (state: T | null) => void) {
     try {
+      await onTheWay[scope];
       const stored = await loadPlannerState<T>(scope);
       show(stored.state);
+      owner = stored.owner;
       replaces = stored.revision;
-      if (stored.state !== null) settled = JSON.stringify(stored.state);
-      hasLoaded = true;
+      if (stored.state !== null) {
+        current = stored.state;
+        settled = JSON.stringify(stored.state);
+      }
       savesChanges = true;
       onStatus("saved");
     } catch {
@@ -105,8 +156,9 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
     savesChanges = false;
     clearTimeout(timer);
     onStatus("saving");
-    await onTheWay;
-    const basis = hasLoaded ? { replaces, revision: latestRevision() } : null;
+    await onTheWay[scope];
+    const hasLoaded = owner !== "";
+    const basis = hasLoaded ? { owner, replaces, revision: latestRevision() } : null;
     const result = await clearPlannerState(scope, basis).catch(() => "error" as const);
     if (result === "error") {
       onStatus(hasLoaded ? "error" : "load-failed");
@@ -118,5 +170,5 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
     return result === "done";
   }
 
-  return { load, reset, save };
+  return { comeBack, leave, load, reset, save };
 }

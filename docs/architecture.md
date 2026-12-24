@@ -279,7 +279,18 @@ revision and deletes what is there. On a 409 the page is outdated: it saves
 nothing more and offers to load the newer snapshot. The page's side is
 `lib/loadlens/planner-store.ts`. It saves only what differs from the stored
 snapshot, so a tab that only looks never outdates another. Two browsers that are
-signed in to one Account follow the same rule.
+signed in to one Account follow the same rule. A save and a reset also say whose
+planner the page has loaded, by a mark that the server gives with each load, part
+of a hash of the owner ID. A request that is sent while the browser signs in or out
+cannot reach the other owner then, also when that one has nothing stored.
+
+A page saves 350 ms after the last change, and at once when the student leaves the
+planner or the page goes out of view, which is also the last thing that a closing
+page hears of (P26). That request outlives the page. Browsers allow 64 KiB for it,
+so a larger snapshot goes in an ordinary one, which arrives as long as the page
+stays open. When the page is in view again, or the network is back, it sends again
+what has failed. If nothing is left to save it reads the stored revision, and says
+at once when it is outdated.
 
 The weekly snapshot holds up to two weeks (P14): the current one and, in
 `nextWeek`, the one after it, once the student has changed something in it. One

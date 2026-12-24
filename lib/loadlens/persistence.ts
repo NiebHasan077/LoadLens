@@ -16,6 +16,12 @@ export const PLANNER_STATE_SCHEMA_VERSION = 1;
  */
 const REQUEST_TIMEOUT_MS = 10_000;
 
+/**
+ * Browsers let a request go on after its page has closed only when it holds at
+ * most 64 KiB. This leaves some room for what else the page still sends.
+ */
+const MAX_BYTES_AFTER_CLOSING = 60_000;
+
 export type PlannerStateScope = "weekly" | "courses";
 
 export function isPlannerStateScope(value: unknown): value is PlannerStateScope {
@@ -34,11 +40,17 @@ export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load
 export type Revision = { page: string; save: number };
 
 /**
- * What a page says with a save or a reset: its own latest save, and the stored
- * one it knows of, null when it found nothing stored. The server refuses it
- * when something else is stored by now.
+ * What a page says with a save or a reset: whose planner it has loaded, its own
+ * latest save, and the stored one it knows of, null when it found nothing
+ * stored. The server refuses it when something else is stored by now, or when
+ * the browser has signed in or out since.
  */
-export type SaveBasis = { replaces: Revision | null; revision: Revision };
+export type SaveBasis = {
+  /** The mark that the server gave with the load (ownerMark in lib/server/owner.ts). */
+  owner: string;
+  replaces: Revision | null;
+  revision: Revision;
+};
 
 /** One week: its events and work, the plan made from them, and what the student would like of it. */
 export type PlannedWeek = {
@@ -71,6 +83,7 @@ export type CoursePlannerSnapshot = {
 };
 
 type LoadResponse<T> = {
+  owner: string;
   state: T | null;
   schemaVersion: number | null;
   updatedAt: string | null;
@@ -123,15 +136,15 @@ async function readResponse<T>(response: Response) {
   return result;
 }
 
-/** The stored state, null when there is none, and the save it comes from. */
+/** The stored state, null when there is none, the save it comes from, and the mark of its owner. */
 export async function loadPlannerState<T>(scope: PlannerStateScope) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     cache: "no-store",
     // It covers the answer's body too, not only its start.
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  const { revision, schemaVersion, state } = await readResponse<T>(response);
-  return { revision, state: schemaVersion === PLANNER_STATE_SCHEMA_VERSION ? state : null };
+  const { owner, revision, schemaVersion, state } = await readResponse<T>(response);
+  return { owner, revision, state: schemaVersion === PLANNER_STATE_SCHEMA_VERSION ? state : null };
 }
 
 /** Whether the server did what was asked, or "outdated" when something newer is stored. */
@@ -142,11 +155,19 @@ async function outcome(response: Response, failure: string): Promise<"done" | "o
   throw new Error(result.message ?? failure);
 }
 
-export async function savePlannerState<T>(scope: PlannerStateScope, state: T, basis: SaveBasis) {
+/** Saves a state. With `isLeaving` the request goes on when the page closes, unless the state is too large for that. */
+export async function savePlannerState<T>(
+  scope: PlannerStateScope,
+  state: T,
+  basis: SaveBasis,
+  { isLeaving }: { isLeaving: boolean },
+) {
+  const body = JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, ...basis });
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, ...basis }),
+    body,
+    keepalive: isLeaving && new TextEncoder().encode(body).length <= MAX_BYTES_AFTER_CLOSING,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   return outcome(response, "LoadLens could not save your changes.");
