@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
 import type {
@@ -8,6 +8,7 @@ import type {
   FlexibleTask,
   Priority,
 } from "@/lib/loadlens/types";
+import { Dialog } from "../Dialog";
 
 export type CalendarEditTarget =
   | { kind: "event"; event: FixedEvent }
@@ -59,14 +60,6 @@ export function CalendarItemEditor({
       : "60",
   );
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,132 +124,116 @@ export function CalendarItemEditor({
   const routine = target.kind === "event" && isRoutineEvent(target.event);
   const canDeleteTask = target.kind === "task" && target.task.source.kind === "manual";
   return (
-    <div className="editor-backdrop" onMouseDown={onClose}>
-      <section
-        aria-labelledby="calendar-editor-title"
-        aria-modal="true"
-        className="calendar-editor"
-        onMouseDown={(event) => event.stopPropagation()}
-        role="dialog"
-      >
-        <div className="calendar-editor-heading">
-          <div>
-            <span className="section-kicker">
-              {target.kind === "event"
-                ? routine
-                  ? "Routine exception"
-                  : "Fixed event"
-                : "Flexible task"}
-            </span>
-            <h2 id="calendar-editor-title">
-              {target.kind === "event" ? "Edit calendar event" : "Edit task and replan"}
-            </h2>
-          </div>
-          <button aria-label="Close editor" className="editor-close" onClick={onClose} type="button">×</button>
-        </div>
-        <p className="editor-description">
-          {target.kind === "event"
-            ? routine
-              ? "This changes only this routine occurrence; the remaining routine stays automatic."
-              : "Campus commutes and lunch will be recalculated around the updated commitment."
-            : "Update the task’s scheduling window, duration, or priority. LoadLens will replace its generated blocks with a new proposal."}
-        </p>
-        <form className="calendar-editor-form" onSubmit={submit}>
-          <label className="editor-wide">
-            Title
-            <input maxLength={120} onChange={(event) => setTitle(event.target.value)} value={title} />
-          </label>
-          <label>
-            {target.kind === "event" ? "Starts" : "Do not schedule before"}
-            <input onChange={(event) => setStartAt(event.target.value)} type="datetime-local" value={startAt} />
-          </label>
-          <label>
-            {target.kind === "event" ? "Ends" : "Complete by"}
-            <input onChange={(event) => setEndAt(event.target.value)} type="datetime-local" value={endAt} />
-          </label>
-          {target.kind === "event" ? (
-            <>
+    <Dialog
+      closeLabel="Close editor"
+      description={target.kind === "event"
+        ? routine
+          ? "This changes only this routine occurrence; the remaining routine stays automatic."
+          : "Campus commutes and lunch will be recalculated around the updated commitment."
+        : "Update the task’s scheduling window, duration, or priority. LoadLens will replace its generated blocks with a new proposal."}
+      kicker={target.kind === "event"
+        ? routine
+          ? "Routine exception"
+          : "Fixed event"
+        : "Flexible task"}
+      onClose={onClose}
+      title={target.kind === "event" ? "Edit calendar event" : "Edit task and replan"}
+    >
+      <form className="calendar-editor-form" onSubmit={submit}>
+        <label className="editor-wide">
+          Title
+          <input maxLength={120} onChange={(event) => setTitle(event.target.value)} value={title} />
+        </label>
+        <label>
+          {target.kind === "event" ? "Starts" : "Do not schedule before"}
+          <input onChange={(event) => setStartAt(event.target.value)} type="datetime-local" value={startAt} />
+        </label>
+        <label>
+          {target.kind === "event" ? "Ends" : "Complete by"}
+          <input onChange={(event) => setEndAt(event.target.value)} type="datetime-local" value={endAt} />
+        </label>
+        {target.kind === "event" ? (
+          <>
+            <label>
+              Event type
+              <select onChange={(event) => setCategory(event.target.value as FixedEvent["category"])} value={category}>
+                <option value="class">Class</option>
+                <option value="work">Work</option>
+                <option value="exam">Exam</option>
+                <option value="meeting">Meeting</option>
+                <option value="personal">Personal</option>
+                <option value="travel">Travel</option>
+              </select>
+            </label>
+            <label>
+              Location
+              <select onChange={(event) => setLocation(event.target.value as NonNullable<FixedEvent["location"]>)} value={location}>
+                <option value="campus">Campus</option>
+                <option value="home">Home</option>
+                <option value="off-campus">Off campus</option>
+                <option value="online">Online</option>
+              </select>
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Total effort (minutes)
+              <input min="15" onChange={(event) => setDuration(event.target.value)} step="15" type="number" value={duration} />
+            </label>
+            <label>
+              Priority
+              <select onChange={(event) => setPriority(event.target.value as Priority)} value={priority}>
+                <option value="must">Must do</option>
+                <option value="should">Should do</option>
+                <option value="could">Could do</option>
+              </select>
+            </label>
+            <label>
+              Can be split?
+              <select onChange={(event) => setSplittingAllowed(event.target.value === "true")} value={String(splittingAllowed)}>
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </label>
+            {splittingAllowed && (
               <label>
-                Event type
-                <select onChange={(event) => setCategory(event.target.value as FixedEvent["category"])} value={category}>
-                  <option value="class">Class</option>
-                  <option value="work">Work</option>
-                  <option value="exam">Exam</option>
-                  <option value="meeting">Meeting</option>
-                  <option value="personal">Personal</option>
-                  <option value="travel">Travel</option>
-                </select>
+                Minimum block (minutes)
+                <input min="15" onChange={(event) => setMinimumBlock(event.target.value)} step="15" type="number" value={minimumBlock} />
               </label>
-              <label>
-                Location
-                <select onChange={(event) => setLocation(event.target.value as NonNullable<FixedEvent["location"]>)} value={location}>
-                  <option value="campus">Campus</option>
-                  <option value="home">Home</option>
-                  <option value="off-campus">Off campus</option>
-                  <option value="online">Online</option>
-                </select>
-              </label>
-            </>
-          ) : (
-            <>
-              <label>
-                Total effort (minutes)
-                <input min="15" onChange={(event) => setDuration(event.target.value)} step="15" type="number" value={duration} />
-              </label>
-              <label>
-                Priority
-                <select onChange={(event) => setPriority(event.target.value as Priority)} value={priority}>
-                  <option value="must">Must do</option>
-                  <option value="should">Should do</option>
-                  <option value="could">Could do</option>
-                </select>
-              </label>
-              <label>
-                Can be split?
-                <select onChange={(event) => setSplittingAllowed(event.target.value === "true")} value={String(splittingAllowed)}>
-                  <option value="true">Yes</option>
-                  <option value="false">No</option>
-                </select>
-              </label>
-              {splittingAllowed && (
-                <label>
-                  Minimum block (minutes)
-                  <input min="15" onChange={(event) => setMinimumBlock(event.target.value)} step="15" type="number" value={minimumBlock} />
-                </label>
-              )}
-              <label>
-                Preferred location
-                <select onChange={(event) => setLocation(event.target.value as NonNullable<FixedEvent["location"]>)} value={location}>
-                  <option value="campus">Campus</option>
-                  <option value="home">Home</option>
-                  <option value="off-campus">Off campus</option>
-                  <option value="online">Online</option>
-                </select>
-              </label>
-            </>
-          )}
-          {error && <p className="form-error editor-wide" role="alert">{error}</p>}
-          <div className="calendar-editor-actions editor-wide">
-            {canDeleteTask && (
-              <button
-                aria-label={`Delete ${target.task.title}`}
-                className="ghost-button danger-button"
-                onClick={() => onDeleteTask(target.task.id)}
-                type="button"
-              >
-                Delete task
-              </button>
             )}
-            <button className="coach-editor-button" onClick={() => onDiscuss(target)} type="button">
-              <span aria-hidden="true">✦</span> Ask LoadLens about this
+            <label>
+              Preferred location
+              <select onChange={(event) => setLocation(event.target.value as NonNullable<FixedEvent["location"]>)} value={location}>
+                <option value="campus">Campus</option>
+                <option value="home">Home</option>
+                <option value="off-campus">Off campus</option>
+                <option value="online">Online</option>
+              </select>
+            </label>
+          </>
+        )}
+        {error && <p className="form-error editor-wide" role="alert">{error}</p>}
+        <div className="calendar-editor-actions editor-wide">
+          {canDeleteTask && (
+            <button
+              aria-label={`Delete ${target.task.title}`}
+              className="ghost-button danger-button"
+              onClick={() => onDeleteTask(target.task.id)}
+              type="button"
+            >
+              Delete task
             </button>
-            <button className="ghost-button" onClick={onClose} type="button">Cancel</button>
-            <button className="primary-button" type="submit">
-              {target.kind === "event" ? "Save event and replan" : "Save task and replan"}
-            </button>
-          </div>
-        </form>
-      </section>
-    </div>
+          )}
+          <button className="coach-editor-button" onClick={() => onDiscuss(target)} type="button">
+            <span aria-hidden="true">✦</span> Ask LoadLens about this
+          </button>
+          <button className="ghost-button" onClick={onClose} type="button">Cancel</button>
+          <button className="primary-button" type="submit">
+            {target.kind === "event" ? "Save event and replan" : "Save task and replan"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

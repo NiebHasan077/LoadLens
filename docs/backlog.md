@@ -1704,6 +1704,24 @@ expect more gates.
   than a phone) showed that it measured the field area instead of the card
   that cuts it off; it is caught since.
 
+### P20. Dialogs keep the keyboard focus
+
+- **Status:** done. Found in T11, and done before P13, which adds a dialog.
+- **Why:** the four editor dialogs left the focus on the page behind them, so a
+  keyboard or screen reader user stayed in the calendar while a dialog covered
+  it. Each dialog also had its own copy of the frame and its Escape key.
+- **Done when:** an open dialog holds the focus, and closing it gives the focus
+  back to what opened it, in both planners.
+- **Result:** `app/Dialog.tsx` is the one frame for these dialogs. It is the
+  browser's own modal `<dialog>`, which keeps the focus inside and returns it.
+  A form that starts empty begins in its first field, and an editor at its
+  heading, so a phone does not cover it with a keyboard. The dialogs look as
+  before at 1280, 700 and 390 pixels: no colour in the pictures is more than 3
+  of 255 steps off, in the shadow. When what opened the dialog is gone, such as
+  a deleted event, the focus still goes to the top of the page. Lint 0,
+  typecheck 0, 379 unit tests, build, 130 rendered tests, Coach evaluation 30
+  of 30, and seven deliberate breaks, all caught.
+
 ## Findings not yet scheduled
 
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
@@ -1776,16 +1794,10 @@ expect more gates.
   current UTC day and minute count. The daily job from T10 could also delete
   counts from earlier days, with the same batch limit. It deletes data, so
   it needs the owner's go-ahead. Found in T10.
-- **Planner dialogs leave keyboard focus behind them.** None of the editor
-  dialogs keeps Tab inside it while open, and the task editor, the event
-  editor, the add-task dialog, the empty-slot dialog and the course details
-  dialog do not move focus into themselves, so a keyboard or screen reader
-  user stays on the page behind the dialog. The course add and slot dialogs do
-  move focus in. The Coach drawer does both, so its handling can be reused:
-  focus into the dialog on open, Tab kept inside, focus back to the opener on
-  close. The cards above the week's numbers have the same gap: **Load demo
-  week**, **Start the new week** and **Got it** vanish when pressed, and focus
-  goes to the top of the page. Found in T11 and P1c.
+- **The cards above the week drop the keyboard focus.** **Load demo week**,
+  **Start the new week** and **Got it** vanish when pressed, and the focus goes
+  to the top of the page. It should move to the week's heading. Found in P1c;
+  the dialogs, which had the same gap, were fixed in P20.
 - **The week grids take hundreds of Tab presses.** Every empty half hour is a
   button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
   its first task block is the 44th stop; the Course Planner has 221, 180 of

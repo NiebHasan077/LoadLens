@@ -78,6 +78,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `app/course-planner/course-planner.css` or `app/coach.css`.
   `app/layout.tsx` imports them in that order. Each file keeps its media
   queries after its other rules. Tailwind supplies only the reset.
+- A dialog uses `app/Dialog.tsx`, which holds the keyboard focus and closes on
+  Escape or a press beside it. The Coach drawer has its own frame.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface
   the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.

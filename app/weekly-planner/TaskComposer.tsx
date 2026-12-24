@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   type ClaudeTaskDraft,
   type ParsedTaskDraft,
@@ -15,6 +15,7 @@ import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { newManualTaskId } from "@/lib/loadlens/task-ids";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { weekOf } from "@/lib/loadlens/planner-week";
+import { Dialog } from "../Dialog";
 
 export type EditableTask = {
   title: string;
@@ -340,41 +341,23 @@ export function TaskComposerDialog({
   onClose: () => void;
   takenTaskIds: readonly string[];
 }) {
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
-
   return (
-    <div className="editor-backdrop" onMouseDown={onClose}>
-      <section
-        aria-labelledby="new-task-dialog-title"
-        aria-modal="true"
-        className="calendar-editor weekly-task-editor"
-        onMouseDown={(event) => event.stopPropagation()}
-        role="dialog"
-      >
-        <div className="calendar-editor-heading">
-          <div>
-            <span className="section-kicker">Flexible weekly work</span>
-            <h2 id="new-task-dialog-title">Add task and replan</h2>
-          </div>
-          <button aria-label="Close task form" className="editor-close" onClick={onClose} type="button">×</button>
-        </div>
-        <p className="editor-description">
-          {formDescription(initialEditable !== undefined, isWeekOver)}
-        </p>
-        <TaskComposer
-          context={context}
-          initialEditable={initialEditable}
-          isWeekOver={isWeekOver}
-          onAdd={onAdd}
-          takenTaskIds={takenTaskIds}
-        />
-      </section>
-    </div>
+    <Dialog
+      className="weekly-task-editor"
+      closeLabel="Close task form"
+      description={formDescription(initialEditable !== undefined, isWeekOver)}
+      kicker="Flexible weekly work"
+      onClose={onClose}
+      startsInFirstField
+      title="Add task and replan"
+    >
+      <TaskComposer
+        context={context}
+        initialEditable={initialEditable}
+        isWeekOver={isWeekOver}
+        onAdd={onAdd}
+        takenTaskIds={takenTaskIds}
+      />
+    </Dialog>
   );
 }
