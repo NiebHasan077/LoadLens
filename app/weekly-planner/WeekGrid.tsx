@@ -38,6 +38,7 @@ function isCompactBlock(startAt: string, endAt: string) {
 
 export function WeekGrid({
   events,
+  moved,
   tasks,
   plan,
   canCreateAt,
@@ -47,6 +48,8 @@ export function WeekGrid({
   week,
 }: {
   events: FixedEvent[];
+  /** The blocks that an AI plan starts at another time, by id, with words for it. */
+  moved: Map<string, string>;
   tasks: FlexibleTask[];
   plan: Plan;
   canCreateAt: (date: string, startMinute: number) => boolean;
@@ -148,14 +151,15 @@ export function WeekGrid({
                 if (!task) return null;
                 const position = itemPosition(block.startAt, block.endAt, timeZone);
                 const compact = isCompactBlock(block.startAt, block.endAt);
+                const move = moved.has(block.id) ? `, ${moved.get(block.id)}` : "";
                 return (
                   <button
-                    className={`calendar-block task ${task.priority} ${compact ? "compact" : ""}`}
+                    className={`calendar-block task ${task.priority} ${compact ? "compact" : ""} ${move ? "moved" : ""}`}
                     key={block.id}
-                    aria-label={`${task.title}, ${formatTime(block.startAt, timeZone)} to ${formatTime(block.endAt, timeZone)}, ${task.priority} task`}
+                    aria-label={`${task.title}, ${formatTime(block.startAt, timeZone)} to ${formatTime(block.endAt, timeZone)}${move}, ${task.priority} task`}
                     onClick={() => onEditTask(task)}
                     style={position}
-                    title={`${task.title}, ${formatTime(block.startAt, timeZone)}–${formatTime(block.endAt, timeZone)}. Click to edit task constraints.`}
+                    title={`${task.title}, ${formatTime(block.startAt, timeZone)}–${formatTime(block.endAt, timeZone)}${move}. Click to edit task constraints.`}
                     type="button"
                   >
                     {compact ? (

@@ -23,7 +23,7 @@ function screen({ page }: Pick<OpenApp, "page">) {
     // The planner's own button, marked ✦; the contextual card has another "Ask LoadLens".
     askLoadLens: page.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }),
     planWithAi: page.getByRole("button", { name: "Plan with AI", exact: true }),
-    planCard: page.getByTestId("claude-schedule-card"),
+    planCard: page.getByTestId("plan-review-card"),
   };
 }
 
@@ -218,7 +218,7 @@ test("a page that is older than the notice sends nothing on, and asks again afte
     // From now on OpenRouter covers for Claude, which the open page has not heard of.
     restoreFallback = withEnvironment({ ...CLAUDE, OPENROUTER_API_KEY: "sk-or-test", AI_FALLBACK_PROVIDER: "openrouter" });
     await view.planWithAi.click();
-    await view.planCard.getByText("LoadLens sent nothing to the AI").waitFor();
+    await page.getByTestId("ai-plan-marker").getByText("LoadLens sent nothing to the AI").waitFor();
     await view.planCard.getByText("Local scheduler · constraints validated").waitFor();
 
     await page.reload();

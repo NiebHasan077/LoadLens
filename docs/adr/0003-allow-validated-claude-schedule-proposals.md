@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-08-14
-- **Amended:** 2026-08-17
+- **Amended:** 2026-08-17, and 2026-12-24 by ADR 0006: Claude returns the
+  placements only, and LoadLens explains them
 
 ## Context
 

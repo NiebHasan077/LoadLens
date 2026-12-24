@@ -129,7 +129,7 @@ test("a current week that holds all of its work is left as it is", () => {
 
 test("a planned next week is shown as the student left it", () => {
   const extra = task("extra", 120, { ...LATER, earliestStartAt: at("2026-12-28", "08:00") });
-  const ahead = planningAhead(busy, (next) => ({ ...withTask(next, extra), planSource: "claude", claudeQualityScore: 88 }));
+  const ahead = planningAhead(busy, (next) => ({ ...withTask(next, extra), planSource: "claude" }));
   const { current, next } = weekAhead(ahead);
   assert.deepEqual(next, { ...ahead.nextWeek, drafts: next.drafts, calendarDecisions: DECISIONS });
   assert.deepEqual(next.drafts.map(({ id }) => id), ["project", "someday"]);
@@ -155,7 +155,6 @@ test("looking at next week saves nothing, and its first change saves both weeks"
     { plan: { ...shown.plan } },
     { acceptedPlan: shown.plan },
     { planSource: "claude" },
-    { claudeQualityScore: 88 },
   ];
   for (const change of changes) {
     const nextWeek = { ...shown, ...change };
@@ -169,7 +168,7 @@ test("looking at next week saves nothing, and its first change saves both weeks"
 });
 
 test("once the current week is over, the week that the student planned takes its place", () => {
-  const nextWeek = { ...onScreen(weekAhead(busy).next), planSource: "claude" as const, claudeQualityScore: 88 };
+  const nextWeek = { ...onScreen(weekAhead(busy).next), planSource: "claude" as const };
   const ahead = planningAhead(busy, () => ({ ...nextWeek, acceptedPlan: nextWeek.plan }));
   const { handover, week: opened } = newWeekAfter(ahead, NEXT_WEDNESDAY);
   assert.deepEqual(opened, { ...ahead.nextWeek, drafts: opened.drafts, calendarDecisions: DECISIONS });
@@ -206,14 +205,9 @@ test("work left over since then joins the planned week, whose started blocks sta
 });
 
 test("a planned week that gets more work has a local plan, and its saved schedule stays to compare with", () => {
-  const ahead = planningAhead(busy, (next) => ({
-    ...next, acceptedPlan: next.plan, planSource: "claude", claudeQualityScore: 88, claudeGenerationAttempts: 1,
-  }));
+  const ahead = planningAhead(busy, (next) => ({ ...next, acceptedPlan: next.plan, planSource: "claude" }));
   const { week: opened } = newWeekAfter({ ...ahead, tasks: [...ahead.tasks, task("club budget", 120, LATER)] }, NEXT_WEDNESDAY);
-  assert.deepEqual(
-    [opened.planSource, opened.claudeQualityScore, opened.claudeGenerationAttempts],
-    ["deterministic", null, null],
-  );
+  assert.equal(opened.planSource, "deterministic");
   assert.equal(opened.acceptedPlan, ahead.nextWeek.acceptedPlan);
 });
 

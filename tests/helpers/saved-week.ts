@@ -37,9 +37,6 @@ export function savedWeek(
     }),
     acceptedPlan: null,
     planSource: "deterministic",
-    claudeExplanation: null,
-    claudeQualityScore: null,
-    claudeGenerationAttempts: null,
   };
 }
 

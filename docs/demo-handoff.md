@@ -60,7 +60,7 @@ is running long.
 | Actor | Owns | Does not own |
 | --- | --- | --- |
 | Student | Task estimates, priorities, Apply/Cancel, plan acceptance | Provider validation or conflict calculation |
-| Connected full-plan model | Candidate placements and bounded plan-review prose | Acceptance, hard constraints, final feasibility |
+| Connected full-plan model | Candidate placements | Acceptance, hard constraints, final feasibility |
 | Connected Coach model | Intent classification, target suggestion, concise language | Permissions, impact values, mutation, persistence |
 | LoadLens deterministic code | Legal starts, feasibility, permissions, target verification, cloned preview, impacts, stale-state rejection, fallback, Undo | Student approval |
 | D1 snapshot store | Applied planner state for the anonymous browser | Coach transcript, pending preview, selected chat target, Undo state |

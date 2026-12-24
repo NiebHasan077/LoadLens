@@ -27,20 +27,7 @@ function countingFetcher(fail: () => boolean = () => false) {
   const fetchPlan = async (body: AiPlanRequestBody): Promise<AiPlanResponse> => {
     bodies.push(body);
     if (fail()) throw new Error("The AI service is unavailable.");
-    return {
-      plan: buildPlan(body.input),
-      explanation: {
-        headline: "A plan",
-        summary: "A summary",
-        whyThisPlan: [],
-        tradeoffs: [],
-        nextStep: "Review it",
-      },
-      quality: { score: 90, valid: true },
-      promptIteration: 1,
-      alternativeRequest: body.alternativeRequest,
-      generationAttempts: 1,
-    };
+    return { plan: buildPlan(body.input), generationAttempts: 1 };
   };
   return { bodies, fetchPlan };
 }

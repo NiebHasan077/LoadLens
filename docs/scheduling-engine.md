@@ -2,9 +2,10 @@
 
 ## Objective
 
-Generate a feasibility-proven fallback, derive immutable work blocks and their
-legal starts, then let Claude place those blocks within hard constraints,
-student priorities, splitting rules, and a 20% capacity reserve.
+Make a Local Plan that needs no model. When the student asks for an AI Plan,
+derive immutable work blocks and their legal starts from it, and let Claude
+place those blocks within hard constraints, student priorities, splitting
+rules, and a 20% capacity reserve.
 
 This is constraint-aware scheduling, not academic-outcome prediction.
 
@@ -18,7 +19,7 @@ This is constraint-aware scheduling, not academic-outcome prediction.
 - Default travel buffer where applicable
 - Work Rhythm: Early Bird, Flexible, or Night Owl
 
-## Deterministic fallback sequence
+## How the Local Plan is made
 
 1. **Validate input**
    - Reject invalid time ranges, non-positive durations, deadlines before earliest start, and unconfirmed estimates.
@@ -45,18 +46,45 @@ This is constraint-aware scheduling, not academic-outcome prediction.
    - Never shorten a task to make the plan appear feasible.
 9. **Classify feasibility**
    - Derive the state from issues and metrics using the rules below.
-10. **Prepare the Claude generation contract**
-   - Retain the fallback's exact task coverage and block durations, without
-     exposing its initial placements.
-   - Assign every required block a stable ID and enumerate its individually
-     legal 15-minute start times.
-   - Create a dynamic JSON schema that requires one start for every block ID.
-   - Give Claude the fallback's peak-load and load-spread upper bounds.
 
-Claude chooses every start time and returns its rationale. The server derives
-task IDs, durations, and end times from immutable block metadata, then repeats
-coverage, availability, overlap, split, capacity, and reserve checks before
-promotion. The deterministic fallback remains available on any failure.
+## How an AI Plan is made
+
+`prepareClaudeSchedule` in `lib/loadlens/claude-schedule.ts` turns the Local Plan
+into the request, and checks the answer:
+
+- It keeps the Local Plan's exact task coverage and block durations, without
+  showing the model where those blocks were placed.
+- It gives every required block a stable ID and lists its individually legal
+  15-minute start times, out of the slots that the scheduler itself uses
+  (`buildSlots`), so there is one rule for both plans.
+- It gives the model the Local Plan's peak load and load spread as upper bounds.
+
+The model answers with one start for each block and nothing else. The server
+derives task IDs, durations, and end times from immutable block metadata, then
+checks coverage, availability, overlap, split, capacity, reserve and balance. The
+plan's numbers come from `measurePlan`, as those of a Local Plan do. A plan that
+fails a check is turned down with one code: `shape`, `coverage`, `start`,
+`overlap`, `reserve`, `balance`, or `unchanged` for an alternative that moves
+nothing. The model hears the full reason for its next attempt, and the server log
+gets only the code, since the reason can name a student's task.
+
+## Plan Comparison
+
+`comparePlans` in `lib/loadlens/plan-comparison.ts` holds an AI Plan against a Local
+Plan of the same week. The Local Plan is not saved: it is made again as of the
+moment the AI Plan was asked for (`plan.generatedAt`), and the scheduler is
+deterministic, so it is the plan that was on screen then. Both plans have the same
+blocks with the same lengths, so the comparison pairs them and names each one that
+starts at another time, together with the effects that the numbers show:
+
+- into or out of the preferred hours,
+- into or out of the hours of the Work Rhythm,
+- off the busiest day, when that day gets lighter,
+- or else only that it comes sooner or later.
+
+A model writes none of it. Before P10 it described its own plan, and a list of
+forbidden words kept it from claiming numbers. That list also turned down valid
+plans for words such as "one", and the text said nothing about the other plan.
 
 ## Balanced placement heuristic
 
@@ -76,7 +104,7 @@ Suggested penalties:
 Exact weights should be constants covered by tests, not LLM-generated values.
 The displayed balance metrics are the peak Daily Flexible Load and the spread
 between the highest and lowest eligible dates. A Claude candidate is rejected
-if either measure is worse than the validated deterministic fallback.
+if either measure is worse than the Local Plan's.
 
 ## Feasibility rules
 
@@ -173,9 +201,9 @@ validation, or accept a plan.
 - No block occurs after its task deadline
 - Reserve is protected unless required for Must work
 - Impossible Must work produces Infeasible, and Must work that can wait does not
-- Identical input produces an identical deterministic fallback
+- Identical input produces an identical Local Plan
 - Flexible work is spread across eligible dates before time-of-day preferences
 - Early Bird and Night Owl settings shift work without violating availability
-- Invalid Claude schedules never replace that fallback
+- An invalid Claude schedule never replaces the plan on screen
 - Timezone and daylight-saving boundaries are handled consistently
 - Unconfirmed estimates are rejected

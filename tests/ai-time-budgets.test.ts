@@ -2,18 +2,22 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import {
+  AI_PLAN_TARGET_MS,
   AI_REQUEST_BUDGET_MS,
   browserWaitMs,
 } from "../lib/loadlens/ai-time-budgets.ts";
-import { ClaudeServiceError } from "../lib/server/ai-errors.ts";
+import { PlanRejection } from "../lib/loadlens/claude-schedule.ts";
+import { ClaudeCancelledError, ClaudeServiceError } from "../lib/server/ai-errors.ts";
 import { COACH_REQUEST_TIMEOUT_MS } from "../lib/server/coach-handler.ts";
 import {
   generateValidatedSchedule,
   SCHEDULE_MAX_ATTEMPTS,
   SCHEDULE_MIN_ATTEMPT_MS,
+  type ScheduleAttempt,
 } from "../lib/server/schedule-attempts.ts";
 import { callClaudeStructured } from "../lib/server/structured-provider.ts";
 import {
+  captureUsageLog,
   type CapturedCall,
   claudeReply,
   stubFetch,
@@ -48,16 +52,19 @@ function claudeTimeoutSeconds(calls: CapturedCall[]) {
 function fakeModel(durationsMs: number[]) {
   let nowMs = 1_000_000;
   const given: Array<{ attempt: number; timeoutMs: number; repaired: boolean }> = [];
+  const repairs: Array<string | undefined> = [];
   return {
     given,
+    repairs,
     now: () => nowMs,
     elapsedMs: () => nowMs - 1_000_000,
-    callModel: async (call: { attempt: number; timeoutMs: number; repair?: unknown }) => {
+    callModel: async (call: ScheduleAttempt) => {
       given.push({
         attempt: call.attempt,
         timeoutMs: call.timeoutMs,
         repaired: call.repair !== undefined,
       });
+      repairs.push(call.repair?.validationError);
       const wanted = durationsMs[call.attempt - 1] ?? 0;
       if (wanted >= call.timeoutMs) {
         nowMs += call.timeoutMs;
@@ -70,7 +77,35 @@ function fakeModel(durationsMs: number[]) {
 }
 
 function neverValid(): never {
-  throw new Error("Block overlaps a class");
+  throw new PlanRejection("overlap", "Essay overlaps a class");
+}
+
+/** Turns down each answer before the one of this attempt. */
+function validFrom(attempt: number) {
+  return (output: unknown) => (output as { attempt: number }).attempt < attempt ? neverValid() : "valid plan";
+}
+
+/** Asks for a schedule on the fake clock: what came of it, and its line in the usage log. */
+async function askForSchedule(
+  durationsMs: number[],
+  { signal, validate = neverValid }: { signal?: AbortSignal; validate?: (output: unknown) => string } = {},
+) {
+  const model = fakeModel(durationsMs);
+  const log = captureUsageLog("ai_plan");
+  try {
+    const result = await generateValidatedSchedule({
+      budgetMs: AI_REQUEST_BUDGET_MS.schedule,
+      now: model.now,
+      callModel: model.callModel,
+      signal,
+      validate,
+    }).catch((error: unknown) => error);
+    const lines = log.records();
+    assert.equal(lines.length, 1, "one line for one AI plan");
+    return { line: lines[0], model, result };
+  } finally {
+    log.restore();
+  }
 }
 
 test("the browser waits longer than the server's time budget on every AI route", () => {
@@ -172,21 +207,14 @@ test("a time limit with a fraction is rounded down, and none left means a timeou
 });
 
 test("each schedule attempt is given only what is left of the budget", async () => {
-  const model = fakeModel([50_000, 40_000, 5_000]);
-  const error = await generateValidatedSchedule({
-    budgetMs: 120_000,
-    now: model.now,
-    callModel: model.callModel,
-    validate: neverValid,
-  }).catch((caught: unknown) => caught);
+  const { model, result } = await askForSchedule([50_000, 40_000, 5_000]);
 
   assert.deepEqual(model.given, [
     { attempt: 1, timeoutMs: 120_000, repaired: false },
     { attempt: 2, timeoutMs: 70_000, repaired: true },
     { attempt: 3, timeoutMs: 30_000, repaired: true },
   ]);
-  assert.ok(error instanceof Error);
-  assert.match(error.message, /Block overlaps a class/);
+  assert.match(String(result), /No AI plan passed validation: overlap, overlap, overlap$/);
 });
 
 test("the worst case of a schedule request is its budget, whatever the attempts do", async () => {
@@ -200,14 +228,7 @@ test("the worst case of a schedule request is its budget, whatever the attempts 
     [115_000, 1_000, 1_000],
   ];
   for (const durations of cases) {
-    const model = fakeModel(durations);
-    await generateValidatedSchedule({
-      budgetMs: AI_REQUEST_BUDGET_MS.schedule,
-      now: model.now,
-      callModel: model.callModel,
-      validate: neverValid,
-    }).catch(() => undefined);
-
+    const { model } = await askForSchedule(durations);
     assert.ok(
       model.elapsedMs() <= AI_REQUEST_BUDGET_MS.schedule,
       `${durations.join(", ")}: took ${model.elapsedMs()} ms`,
@@ -217,45 +238,69 @@ test("the worst case of a schedule request is its budget, whatever the attempts 
 });
 
 test("a repair attempt is not started when too little of the budget is left", async () => {
-  const model = fakeModel([120_000 - SCHEDULE_MIN_ATTEMPT_MS + 1, 1_000]);
-  const error = await generateValidatedSchedule({
-    budgetMs: 120_000,
-    now: model.now,
-    callModel: model.callModel,
-    validate: neverValid,
-  }).catch((caught: unknown) => caught);
+  const { model, result } = await askForSchedule([120_000 - SCHEDULE_MIN_ATTEMPT_MS + 1, 1_000]);
 
   assert.equal(model.given.length, 1);
-  assert.ok(error instanceof Error);
-  assert.match(error.message, /Block overlaps a class/);
+  assert.match(String(result), /No AI plan passed validation: overlap$/);
 });
 
 test("the first valid schedule is returned with the number of attempts it took", async () => {
-  const model = fakeModel([10_000, 10_000, 10_000]);
-  const result = await generateValidatedSchedule({
-    budgetMs: 120_000,
-    now: model.now,
-    callModel: model.callModel,
-    validate: (output) => {
-      if ((output as { attempt: number }).attempt < 2) throw new Error("Deadline missed");
-      return "valid plan";
-    },
-  });
+  const { model, result } = await askForSchedule([10_000, 10_000, 10_000], { validate: validFrom(2) });
 
   assert.deepEqual(result, { value: "valid plan", attempts: 2 });
   assert.equal(model.given.length, 2);
 });
 
 test("a provider failure during an attempt ends the request at once", async () => {
-  const model = fakeModel([50_000, 200_000, 1_000]);
-  const error = await generateValidatedSchedule({
-    budgetMs: 120_000,
-    now: model.now,
-    callModel: model.callModel,
-    validate: neverValid,
-  }).catch((caught: unknown) => caught);
+  const { model, result } = await askForSchedule([50_000, 200_000, 1_000]);
 
-  assert.ok(error instanceof ClaudeServiceError);
-  assert.equal(error.timedOut, true);
+  assert.ok(result instanceof ClaudeServiceError);
+  assert.equal(result.timedOut, true);
   assert.equal(model.given.length, 2);
+});
+
+test("the usage log says of each AI plan how long the student waited and what went wrong", async () => {
+  const onTime = await askForSchedule([4_000, AI_PLAN_TARGET_MS - 4_000], { validate: validFrom(2) });
+  assert.deepEqual(onTime.line, {
+    event: "ai_plan",
+    outcome: "ready",
+    durationMs: AI_PLAN_TARGET_MS,
+    attempts: 2,
+    rejections: ["overlap"],
+    isOnTarget: true,
+  });
+
+  const late = await askForSchedule([AI_PLAN_TARGET_MS + 1], { validate: validFrom(1) });
+  assert.deepEqual([late.line.outcome, late.line.rejections, late.line.isOnTarget], ["ready", [], false]);
+
+  // No plan is on target when there is none, however soon that is known.
+  const failed = await askForSchedule([1_000, 1_000, 1_000]);
+  assert.deepEqual(failed.line, {
+    event: "ai_plan",
+    outcome: "failed",
+    durationMs: 3_000,
+    attempts: 3,
+    rejections: ["overlap", "overlap", "overlap"],
+    isOnTarget: false,
+  });
+
+  const timedOut = await askForSchedule([50_000, 200_000]);
+  assert.deepEqual(
+    [timedOut.line.outcome, timedOut.line.attempts, timedOut.line.durationMs],
+    ["failed", 2, AI_REQUEST_BUDGET_MS.schedule],
+  );
+
+  const cancelled = await askForSchedule([1_000], { signal: AbortSignal.abort() });
+  assert.ok(cancelled.result instanceof ClaudeCancelledError);
+  assert.deepEqual([cancelled.line.outcome, cancelled.line.attempts], ["cancelled", 0]);
+});
+
+test("what the student wrote reaches the model for a repair, and no log or error", async () => {
+  const { line, model, result } = await askForSchedule([1_000, 1_000, 1_000]);
+  assert.deepEqual(model.repairs, [undefined, "Essay overlaps a class", "Essay overlaps a class"]);
+  assert.doesNotMatch(`${result} ${JSON.stringify(line)}`, /Essay/);
+
+  const broken = await askForSchedule([1_000], { validate: () => { throw new TypeError("No Essay here"); } });
+  assert.deepEqual(broken.line.rejections, ["unknown", "unknown", "unknown"]);
+  assert.doesNotMatch(String(broken.result), /Essay/);
 });

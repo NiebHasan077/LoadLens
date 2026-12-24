@@ -825,21 +825,23 @@ stay todo.
 
 ### S5. Trim the schedule prompt
 
-- **Status:** todo
+- **Status:** done, with P8 and P10. The system prompt is one constant text.
 - **Done when:** the unused refinements in `lib/server/claude-schedule-prompt.ts`
   are deleted, and the route no longer accepts `promptIteration` from the
   request body.
 
 ### S6. Replace the narrative word ban
 
-- **Status:** todo
+- **Status:** done another way, with P8 and P10. The model writes no text any more,
+  so there is nothing to cite or to forbid. LoadLens writes it (ADR 0006).
 - **Done when:** the schedule narrative cites validated fact ids, and numbers
   are rendered from validated data. The word list that rejected valid plans is
   gone. Tests show a narrative with ordinary counting words is accepted.
 
 ### S7. One slot rule
 
-- **Status:** todo
+- **Status:** done, with P8 and P10. The schedule contract uses the scheduler's
+  own `buildSlots` and `measurePlan`.
 - **Done when:** the scheduler and the AI context share one helper for slots
   and preferred slots, and a test pins the single rule.
 
@@ -1690,10 +1692,33 @@ expect more gates.
 
 ### P8. Local plan first, then the AI plan
 
-- **Status:** todo
+- **Status:** done, in one commit with P10, which changes the same screen and
+  the same answer of the model. Not yet tried with a live model, which costs
+  money.
+- **Why:** recorded requests took 41 to 60 seconds. The student has to be able to
+  work meanwhile, and to see at once which plan is on the calendar.
 - **Done when:** a valid local plan shows at once and the AI plan replaces it
   when ready, with a clear marker. Time to the AI plan is tracked against a
   20 second target.
+- **Design, screen:** the plan on screen stays until the AI plan has passed every
+  check. A marker above the calendar says that an AI plan is on its way, then
+  how many blocks it starts at another time, and each of those blocks carries a
+  mark. A request that brings no plan changes nothing: an AI plan from before
+  stays too, where the local plan used to replace it.
+- **Design, wait:** the model returns only a start for each block. It no longer
+  writes about its plan, which took part of the time and got valid plans turned
+  down for a word such as "one". P10 says what that text said, from facts.
+- **Design, tracking:** one `ai_plan` line in the usage log for each request that
+  reached a model: how long it took, whether a plan was ready within
+  20 seconds, how many attempts it took, and a code for each one turned down.
+- **Result:** the marker stands above the calendar and is read out by a screen
+  reader. A change to the week drops a running request and says so, so an answer
+  never lands on a week it was not made for. The prompt is version 26 and one
+  constant text, so all of it can come from the provider's cache. Whether that
+  brings the wait under 20 seconds shows only the live run (S9).
+- **Left out:** streaming the plan block by block. A plan is checked as a whole,
+  so a part of it could not be shown as valid.
+- **Second reviewer:** yes, in the batch at the end of the phase.
 
 ### P9. Preferences the AI plan can win on
 
@@ -1705,9 +1730,30 @@ expect more gates.
 
 ### P10. Show the difference
 
-- **Status:** todo
+- **Status:** done, in one commit with P8. Plan Comparison in the glossary, and
+  ADR 0006.
+- **Why:** the model described its own plan, and LoadLens could only forbid it
+  words. A student wants to know what is different, and whether that is better.
 - **Done when:** the AI plan appears beside the baseline with what moved and
   why, built only from validated facts.
+- **Design:** LoadLens compares two plans that have passed the same checks: the AI
+  plan, and the local plan of the same week at the same moment. That one is not
+  saved, since the scheduler can make it again. A small table holds the numbers of
+  both. Below it stands each block that starts at another time, with both times
+  and what that changes: the preferred hours, the work rhythm, the busiest day,
+  or else sooner or later. **Use the local plan** goes back to it without asking a
+  model.
+- **Takes in:** S5, S6 and S7, which concern the same text and the same slots, and
+  two findings: the AI plan's own measuring code, and the warning in the log
+  that can name a student's tasks.
+- **Result:** `lib/loadlens/plan-comparison.ts` finds the moves, and a property test
+  over 60 random weeks checks that they turn the local plan into the AI plan. The
+  moved blocks carry a mark in the calendar and words in the list. The AI's own
+  explanation, its quality score and the word list are gone, and a saved week or a
+  copy from before loads without them. Lint 0, typecheck 0, 534 unit tests, build,
+  183 rendered tests, Coach evaluation 30 of 30. All 43 deliberate breaks are
+  caught, one of them only after a test was sharpened.
+- **Second reviewer:** yes, in the batch at the end of the phase.
 
 ### P11. Coach waiting state and first-run experience
 
@@ -2049,7 +2095,7 @@ expect more gates.
 - **An AI plan's numbers have their own measuring code.** The validator in
   `lib/loadlens/claude-schedule.ts` works them out itself, about 60 lines, and
   a test keeps them equal to `measurePlan`, which could replace them. Found in
-  P1e.
+  P1e. Resolved by P10.
 - **Started work always counts as done.** A student who skipped a block, or
   needed longer, can only raise the task's estimate, which is then planned
   from now on. A way to say "I did not do this" would put the block's minutes
@@ -2178,7 +2224,7 @@ expect more gates.
 - **The schedule warning can name a student's tasks.** "AI schedule failed
   deterministic validation" logs the validator's text, and Workers Logs keeps
   it since H12. Log a reason code instead. Found in the second review of
-  H10.
+  H10. Resolved by P8.
 - **`db/index.ts` is unused and still points at `.openai/hosting.json`.**
   Nothing imports `getDb()`. Found in the second review of H12. Resolved by
   T3, which deleted it.

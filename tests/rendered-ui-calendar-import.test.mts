@@ -155,9 +155,8 @@ test("a second import offers what is new or has moved since, and leaves the plan
 
     // The teacher gives more time, and another deadline is new. The student has an AI plan by now.
     await view.dialog.getByRole("button", { name: "Cancel" }).click();
-    const claudeExplanation = { headline: "Friday stays free", summary: "", whyThisPlan: [], tradeoffs: [], nextStep: "" };
-    await openSavedWeek(app, { ...first, planSource: "claude", claudeExplanation });
-    await view.planner.getByText("Friday stays free").waitFor();
+    await openSavedWeek(app, { ...first, planSource: "claude" });
+    await view.planner.getByText("This is the AI plan.").waitFor();
     await view.open();
     await view.file.setInputFiles(icsFile(chemistry("09"), problemSet("20261225"), SURVEY));
     await view.summary.getByText("3 entries of it are in your planner already.").waitFor();

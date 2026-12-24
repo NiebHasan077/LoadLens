@@ -59,7 +59,7 @@ test("a task added on Wednesday is planned from then on, and the work that has s
     await dialog.getByLabel("Duration (minutes)").fill("360");
     await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
     await planner.getByRole("button", { name: /^Lab report, .* task$/ }).first().waitFor();
-    await planner.getByText("Work that has started stays where it was and counts as done").waitFor();
+    await planner.getByText("Work that has started stays where it is and counts as done").waitFor();
 
     const { plan, tasks } = await lastSavedWeek(app);
     assert.deepEqual(blocks(plan, null, WEDNESDAY), blocks(before.plan, null, WEDNESDAY));
@@ -77,7 +77,9 @@ test("a task added on Wednesday is planned from then on, and the work that has s
 test("Plan with AI on Wednesday sends only what is left, and the AI plan keeps the work that has started", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let app: OpenApp | null = null;
-  const fetchStub = stubFetch(() => claudeReply(validSchedule(planRequests(app).at(-1)!.input)));
+  // The groceries move from noon to 3 PM.
+  const moves = { "2026-12-26T12:00:00-06:00": "2026-12-26T15:00:00-06:00" };
+  const fetchStub = stubFetch(() => claudeReply(validSchedule(planRequests(app).at(-1)!.input, moves)));
   try {
     app = await openApp({ now: BEFORE });
     const { page } = app;
@@ -102,16 +104,26 @@ test("Plan with AI on Wednesday sends only what is left, and the AI plan keeps t
     assert.deepEqual(blocks(aiPlan, null, now), blocks(before.plan, null, now));
     assert.equal(aiPlan.metrics.scheduledMinutes, before.plan.metrics.scheduledMinutes);
 
+    // The AI plan is held against a local plan of the same moment, so work that
+    // had started has not moved. The same holds later, when more has started.
+    const compared = `This is the AI plan. 1 of ${aiPlan.blocks.length} blocks starts at another time than in the local plan.`;
+    const marker = page.getByTestId("ai-plan-marker").getByRole("status");
+    assert.equal(await marker.innerText(), compared);
+    await openSavedWeek(app, await lastSavedWeek(app), "2026-12-26T16:00:00-06:00");
+    assert.equal(await marker.innerText(), compared);
+    await planner.getByRole("button", { name: /^Groceries, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, / }).waitFor();
+    await openSavedWeek(app, await lastSavedWeek(app), now);
+
     // Another AI plan has to differ only in what can still move. The stub
-    // repeats itself, so the route turns it down and the local plan is shown.
+    // repeats itself, so the route turns it down and the AI plan stays.
     await planner.getByRole("button", { name: "Try another AI plan", exact: true }).click();
-    await planner.getByText("LoadLens is showing the validated local plan").waitFor();
+    await marker.getByText("The AI could not make a plan this time").waitFor();
     const second = planRequests(app)[1];
     assert.deepEqual(
       second.previousPlanBlocks.map((block) => `${block.taskId} ${block.startAt} to ${block.endAt}`),
       blocks(aiPlan, running, null),
     );
-    assert.deepEqual(blocks((await lastSavedWeek(app)).plan, null, now), blocks(before.plan, null, now));
+    assert.deepEqual((await lastSavedWeek(app)).plan, aiPlan);
     assert.deepEqual(app.errors, []);
   } finally {
     await app?.close();
@@ -252,7 +264,7 @@ test("the week's numbers cover what is still ahead and move on with the clock, w
     assert.deepEqual(await metric(app, "Flexible work placed"), ["18h 30m", "Across confirmed tasks"]);
     await card.getByText("Thursday is carrying the rest of the week.").waitFor();
     const status = planner.locator(".status-panel");
-    const review = page.getByTestId("claude-schedule-card");
+    const review = page.getByTestId("plan-review-card");
     assert.match(await status.innerText(), /At risk/);
     assert.match(await review.innerText(), /Flexible-work peak 4h; daily spread 2h 30m/);
     const saves = () => app.requests.filter((request) => request.method === "PUT").length;
@@ -282,7 +294,7 @@ test("what is over no longer counts against the plan: a clash, and work outside 
   try {
     const { page } = app;
     const planner = page.getByTestId("weekly-planner");
-    const review = page.getByTestId("claude-schedule-card");
+    const review = page.getByTestId("plan-review-card");
     const dentist: FixedEvent = {
       ...savedWeek(WEEK).coreFixedEvents[0],
       id: "dentist",

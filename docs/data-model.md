@@ -293,9 +293,13 @@ type PlanIssue = {
 };
 ```
 
-Claude receives confirmed task facts, derived free windows and limits, and a
-safe reference plan. Its returned blocks become a Proposed Plan only after
-deterministic validation; it has no authority to accept or silently alter a plan.
+Claude receives confirmed task facts, derived free windows and limits, and the
+work cut into the blocks of the Local Plan. Its returned starts become a Proposed
+Plan only after deterministic validation; it has no authority to accept or
+silently alter a plan. An AI Plan's `generatedAt` is the start of the rest of the
+week that it was asked for, so that LoadLens can make the Local Plan of that
+moment again for the Plan Comparison. Neither that plan nor the comparison is
+saved.
 
 `Daily Flexible Load` is the sum of movable scheduled-task minutes on a local
 date. It excludes fixed events because the planner cannot redistribute them.

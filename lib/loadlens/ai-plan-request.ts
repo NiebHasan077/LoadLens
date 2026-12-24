@@ -1,12 +1,8 @@
-import type { ClaudeScheduleNarrative } from "./claude-schedule.ts";
 import type { Plan, SchedulingInput } from "./types.ts";
 
 export type AiPlanResponse = {
   plan: Plan;
-  explanation: ClaudeScheduleNarrative;
-  quality: { score: number; valid: true };
-  promptIteration: number;
-  alternativeRequest: number;
+  /** How many answers of the model it took until one passed every check. */
   generationAttempts: number;
 };
 
@@ -25,7 +21,7 @@ export type AiPlanRequestBody = {
 export type AiPlanFetcher = (body: AiPlanRequestBody) => Promise<AiPlanResponse>;
 
 export const AI_PLAN_FAILED_MESSAGE =
-  "The AI service could not complete this request. LoadLens is showing the validated local plan. Choose Plan with AI to try again.";
+  "The AI could not make a plan this time, and nothing on your calendar has changed. You can try again.";
 
 /** A refused AI plan request, with the code the schedule route answered. */
 export class AiPlanRequestError extends Error {

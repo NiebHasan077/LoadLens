@@ -17,6 +17,9 @@ export const AI_REQUEST_BUDGET_MS: Record<AiRouteName, number> = {
   schedule: 120_000,
 };
 
+/** How long an AI plan should take at most. The usage log says of each one whether it did. */
+export const AI_PLAN_TARGET_MS = 20_000;
+
 /** Allowance for the network and the server's own work around the model calls. */
 export const BROWSER_WAIT_MARGIN_MS = 5_000;
 

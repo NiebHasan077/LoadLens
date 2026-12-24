@@ -1,8 +1,10 @@
+import { PlanRejection } from "../loadlens/claude-schedule.ts";
 import { ClaudeCancelledError } from "./ai-errors.ts";
+import { logAiPlan, type AiPlanRecord } from "./ai-usage-log.ts";
 
 // The attempt loop of the schedule route: ask the model for a plan, validate
 // it, and ask again with the validator's reason when it fails. All attempts
-// share one time budget.
+// share one time budget, and one line in the usage log says how it went.
 
 export const SCHEDULE_MAX_ATTEMPTS = 3;
 
@@ -25,8 +27,9 @@ export type ScheduleAttempt = {
 
 /**
  * Returns the first model answer that passes validation. An error from the
- * model call itself, or a cancelled request, ends the request at once. When no answer passes, the last
- * validation reason is thrown.
+ * model call itself, or a cancelled request, ends the request at once. When no
+ * answer passes, the error names only the reasons' codes: what the validator
+ * says to the model can name the student's tasks.
  */
 export async function generateValidatedSchedule<T>(options: {
   budgetMs: number;
@@ -37,24 +40,37 @@ export async function generateValidatedSchedule<T>(options: {
   now?: () => number;
 }): Promise<{ value: T; attempts: number }> {
   const now = options.now ?? Date.now;
-  const deadline = now() + options.budgetMs;
+  const startedAt = now();
+  const rejections: AiPlanRecord["rejections"] = [];
+  let attempts = 0;
+  let outcome: AiPlanRecord["outcome"] = "failed";
   let repair: ScheduleRepair | undefined;
-  let lastValidationError = "Unknown validation failure";
 
-  for (let attempt = 1; attempt <= SCHEDULE_MAX_ATTEMPTS; attempt += 1) {
-    if (options.signal?.aborted) throw new ClaudeCancelledError();
-    const remainingMs = deadline - now();
-    if (attempt > 1 && remainingMs < SCHEDULE_MIN_ATTEMPT_MS) break;
+  try {
+    while (attempts < SCHEDULE_MAX_ATTEMPTS) {
+      if (options.signal?.aborted) throw new ClaudeCancelledError();
+      const remainingMs = startedAt + options.budgetMs - now();
+      if (attempts > 0 && remainingMs < SCHEDULE_MIN_ATTEMPT_MS) break;
 
-    const output = await options.callModel({ attempt, timeoutMs: remainingMs, repair });
-    try {
-      return { value: options.validate(output), attempts: attempt };
-    } catch (error) {
-      lastValidationError =
-        error instanceof Error ? error.message : "Unknown validation failure";
-      repair = { validationError: lastValidationError, rejectedCandidate: output };
+      attempts += 1;
+      const output = await options.callModel({ attempt: attempts, timeoutMs: remainingMs, repair });
+      try {
+        const value = options.validate(output);
+        outcome = "ready";
+        return { value, attempts };
+      } catch (error) {
+        rejections.push(error instanceof PlanRejection ? error.reason : "unknown");
+        repair = {
+          validationError: error instanceof Error ? error.message : "Unknown validation failure",
+          rejectedCandidate: output,
+        };
+      }
     }
+    throw new Error(`No AI plan passed validation: ${rejections.join(", ")}`);
+  } catch (error) {
+    if (error instanceof ClaudeCancelledError) outcome = "cancelled";
+    throw error;
+  } finally {
+    logAiPlan({ outcome, durationMs: now() - startedAt, attempts, rejections });
   }
-
-  throw new Error(lastValidationError);
 }

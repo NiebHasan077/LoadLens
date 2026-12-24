@@ -42,9 +42,6 @@ export function startingWeek(
     plan: planAt(schedulingInputOf(contents), followed, now),
     acceptedPlan: null,
     planSource: "deterministic",
-    claudeExplanation: null,
-    claudeQualityScore: null,
-    claudeGenerationAttempts: null,
   };
 }
 

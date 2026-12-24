@@ -204,7 +204,7 @@ test("the demo week fills the whole planning workspace", async () => {
     assert.deepEqual(shown.filter((text) => !html.includes(text)), []);
     assert.match(html, /(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day is carrying the week\./);
     // Controls of earlier versions stay gone.
-    assert.doesNotMatch(html, /Planning method|Preparing AI proposal|Try another (AI )?plan|Accept proposed plan/i);
+    assert.doesNotMatch(html, /Planning method|AI plan is on its way|Try another (AI )?plan|Accept proposed plan/i);
     assert.doesNotMatch(html, /weekly-sleep-target|Rhythm target|surprise.meeting|Explain with Claude/i);
     assert.doesNotMatch(html, /Interface preview: example responses only|<option value="180">3 hours<\/option>/i);
     assert.deepEqual(app.errors, []);

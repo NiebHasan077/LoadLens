@@ -116,7 +116,7 @@ test("the AI can plan a week whose other must-do work can wait", () => {
     ["paper", 1_440 - remainingMinutes],
     ["lab", 120],
   ]);
-  const { plan } = prepared.validate(validSchedule(input));
+  const plan = prepared.validate(validSchedule(input));
   assert.deepEqual(plan.unscheduled, [{ ...baseline.unscheduled[0], remainingMinutes }]);
   assert.notEqual(plan.feasibility, "infeasible");
   assert.equal(plan.metrics.unscheduledMustMinutes, 0);

@@ -180,11 +180,12 @@ test("a loaded copy drops the AI plan request and the Coach's Undo of the week b
     await undo.waitFor();
     await drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
     await page.getByRole("button", { name: "Plan with AI", exact: true }).click();
-    await page.getByText("Preparing AI proposal", { exact: true }).waitFor();
+    const marker = page.getByTestId("ai-plan-marker").getByRole("status");
+    await marker.getByText("An AI plan is on its way.").waitFor();
 
     await loadCopy(page, COPY_OF_MY_WEEK);
     await dentist(page).first().waitFor();
-    assert.equal(await page.getByText("Preparing AI proposal", { exact: true }).count(), 0);
+    assert.match(await marker.innerText(), /^You changed what is on screen before the AI plan was ready/);
     await openCoach();
     await drawer.waitFor();
     assert.equal(await undo.count(), 0);

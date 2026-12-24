@@ -15,8 +15,9 @@ import {
   type Handover,
   type WeekAhead,
 } from "@/lib/loadlens/new-week";
+import { comparePlans } from "@/lib/loadlens/plan-comparison";
 import { weekOf } from "@/lib/loadlens/planner-week";
-import { planAsOf, planRest, restOfWeek } from "@/lib/loadlens/replan";
+import { planAsOf, planAt, restOfWeek } from "@/lib/loadlens/replan";
 import { changeRoutine, isRoutineEvent, missedMeals, type RoutineExceptions } from "@/lib/loadlens/routines";
 import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
 import { withSyllabus, type SyllabusOffer } from "@/lib/loadlens/syllabus";
@@ -30,7 +31,7 @@ import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { usePlannerPersistence } from "../usePlannerPersistence";
-import { infeasiblePlanMessage, LOCAL_PLAN_MESSAGE, REST_PLAN_MESSAGE } from "./plan-text";
+import { BACK_TO_LOCAL_MESSAGE } from "./plan-text";
 import { useAiPlan } from "./useAiPlan";
 import { useNextSlot } from "./useNextSlot";
 
@@ -87,7 +88,11 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const [nextWeek, setNextWeek] = useState<PlannedWeek>();
   // While next week is on screen: the current one, and what the two began with.
   const [ahead, setAhead] = useState<WeekAhead | null>(null);
-  const aiPlan = useAiPlan({ input, onPlan: setPlan, plan });
+  const { planSource, showPlanFrom, ...aiPlan } = useAiPlan({ input, onPlan: setPlan, plan });
+  const comparison = useMemo(
+    () => planSource === "claude" ? comparePlans(input, plan) : null,
+    [input, plan, planSource],
+  );
 
   function showWeek(shown: PlannedWeek) {
     onReplan();
@@ -97,7 +102,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setTasks(shown.tasks);
     setPlan(shown.plan);
     setAcceptedPlan(shown.acceptedPlan);
-    aiPlan.showSavedPlan(shown);
+    showPlanFrom(shown.planSource);
   }
 
   function showCurrentWeek(saved: WeeklyPlannerSnapshot) {
@@ -127,8 +132,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     tasks,
     plan,
     acceptedPlan,
-    ...aiPlan.review,
-  }), [acceptedPlan, aiPlan.review, coreFixedEvents, plan, routineExceptions, settings, tasks]);
+    planSource,
+  }), [acceptedPlan, coreFixedEvents, plan, planSource, routineExceptions, settings, tasks]);
   const savedSnapshot = useMemo(
     () => ahead
       ? savedWithNext(ahead, shown, { calendarDecisions, drafts })
@@ -190,15 +195,20 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
    */
   function replan(change: Partial<WeekContents>, followed = plan) {
     const next = { coreFixedEvents, routineExceptions, settings, tasks, ...change };
-    const nextRest = restOfWeek(schedulingInputOf(next), followed, Date.now());
-    const nextPlan = planRest(nextRest);
+    const nextPlan = planAt(schedulingInputOf(next), followed, Date.now());
     onReplan();
     setCoreFixedEvents(next.coreFixedEvents);
     setRoutineExceptions(next.routineExceptions);
     setSettings(next.settings);
     setTasks(next.tasks);
     setPlan(nextPlan);
-    aiPlan.showLocalPlan(nextRest.started.length > 0 ? REST_PLAN_MESSAGE : LOCAL_PLAN_MESSAGE);
+    showPlanFrom("deterministic");
+  }
+
+  /** Puts the local scheduler's plan of the same week in place of the AI plan. */
+  function returnToLocalPlan() {
+    replan({});
+    showPlanFrom("deterministic", BACK_TO_LOCAL_MESSAGE);
   }
 
   function commitWeeklyCoachAction(
@@ -306,12 +316,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     addFromCalendar,
     addFromSyllabus,
     addTask,
-    aiPlan: {
-      ...aiPlan.review,
-      message: planNow.feasibility === "infeasible" ? infeasiblePlanMessage(planNow) : aiPlan.message,
-      request: aiPlan.request,
-      state: aiPlan.state,
-    },
+    /** Asking for an AI plan and, while one is on screen, what it changes. */
+    aiPlan: { ...aiPlan, comparison, returnToLocalPlan },
     availability: input.availability,
     changeWorkRhythm,
     commitWeeklyCoachAction,
@@ -324,6 +330,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     handover,
     hasNextWeek,
     hasOwnWork,
+    hasStartedWork: rest.started.length > 0,
     hasWorkLeft: rest.input.tasks.length > 0,
     hideHandover: () => setHandover(null),
     importTarget,

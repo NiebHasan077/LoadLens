@@ -1,107 +1,53 @@
 import { evaluationConsent } from "../evaluations/consent.ts";
+import type { AiPlanResponse } from "../lib/loadlens/ai-plan-request.ts";
+import { AI_PLAN_TARGET_MS } from "../lib/loadlens/ai-time-budgets.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
+
+// Asks a running LoadLens for AI plans of the demo week and prints one line for
+// each. Every run is paid for: see rule 3 in CLAUDE.md.
+//
+//   node --experimental-strip-types scripts/evaluate-claude-schedule-prompts.ts [url] [runs] [alternatives]
+//
+// With alternatives, each run also asks for that many other plans in a row.
 
 const baseUrl = process.argv[2] ?? process.env.LOADLENS_EVAL_URL ?? "http://localhost:3001";
-const firstIteration = Number(process.argv[3] ?? 1);
-const lastIteration = Number(process.argv[4] ?? 25);
-const alternativeRequest = Number(process.argv[5] ?? 0);
-const runCount = Number(process.argv[6] ?? 1);
-const scenario = createDemoScenario();
-const input = {
-  fixedEvents: scenario.fixedEvents,
-  tasks: scenario.tasks,
-  availability: scenario.availability,
-  settings: scenario.settings,
-};
-let previousPlanBlocks: Array<{
-  taskId: string;
-  startAt: string;
-  endAt: string;
-}> = [];
+const runCount = Number(process.argv[3] ?? 1);
+const alternativeCount = Number(process.argv[4] ?? 0);
+const { availability, fixedEvents, settings, tasks } = createDemoScenario();
+const input = { availability, fixedEvents, settings, tasks };
 
-if (alternativeRequest > 0) {
-  const initialResponse = await fetch(`${baseUrl}/api/claude/plan-proposal`, {
+async function askForPlan(alternativeRequest: number, previousPlanBlocks: AiPlanResponse["plan"]["blocks"]) {
+  const startedAt = Date.now();
+  const response = await fetch(`${baseUrl}/api/claude/plan-proposal`, {
     method: "POST",
     headers: { "content-type": "application/json", ...evaluationConsent() },
-    body: JSON.stringify({ input, alternativeRequest: 0 }),
+    body: JSON.stringify({ input, alternativeRequest, previousPlanBlocks }),
   });
-  const initialResult = await initialResponse.json() as {
-    message?: string;
-    plan?: { blocks?: typeof previousPlanBlocks };
-  };
-  if (!initialResponse.ok || !initialResult.plan?.blocks) {
-    throw new Error(
-      initialResult.message ?? "Could not generate the initial plan for alternative testing",
-    );
-  }
-  previousPlanBlocks = initialResult.plan.blocks;
+  const result = await response.json() as AiPlanResponse & { code?: string };
+  const latencyMs = Date.now() - startedAt;
+  return { latencyMs, plan: response.ok ? result.plan : null, result, status: response.status };
 }
 
-for (let iteration = firstIteration; iteration <= lastIteration; iteration += 1) {
-  for (let run = 1; run <= runCount; run += 1) {
-    const startedAt = Date.now();
-    try {
-      const response = await fetch(`${baseUrl}/api/claude/plan-proposal`, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...evaluationConsent() },
-        body: JSON.stringify({
-          input,
-          promptIteration: iteration,
-          alternativeRequest,
-          previousPlanBlocks,
-        }),
-      });
-      const result = await response.json() as {
-        code?: string;
-        message?: string;
-        reason?: string;
-        quality?: {
-          score: number;
-          valid: boolean;
-          blockCount: number;
-          reserveConsumedMinutes: number;
-          softPreferenceViolations: number;
-        };
-        plan?: { id?: string };
-        explanation?: {
-          headline: string;
-          summary: string;
-          whyThisPlan: string[];
-          tradeoffs: string[];
-        };
-        generationAttempts?: number;
-      };
-      console.log(JSON.stringify({
-        iteration,
-        run,
-        alternativeRequest,
-        status: response.status,
-        valid: response.ok && result.quality?.valid === true,
-        score: result.quality?.score ?? null,
-        blockCount: result.quality?.blockCount ?? null,
-        reserveConsumedMinutes: result.quality?.reserveConsumedMinutes ?? null,
-        softPreferenceViolations: result.quality?.softPreferenceViolations ?? null,
-        planId: result.plan?.id ?? null,
-        generationAttempts: result.generationAttempts ?? null,
-        headline: result.explanation?.headline ?? null,
-        whyThisPlan: result.explanation?.whyThisPlan ?? null,
-        tradeoffs: result.explanation?.tradeoffs ?? null,
-        latencyMs: Date.now() - startedAt,
-        error: response.ok
-          ? null
-          : result.reason ?? result.message ?? result.code ?? "Unknown error",
-      }));
-    } catch (error) {
-      console.log(JSON.stringify({
-        iteration,
-        run,
-        alternativeRequest,
-        status: 0,
-        valid: false,
-        score: null,
-        latencyMs: Date.now() - startedAt,
-        error: error instanceof Error ? error.message : "Unknown request failure",
-      }));
-    }
+for (let run = 1; run <= runCount; run += 1) {
+  let previousPlanBlocks: AiPlanResponse["plan"]["blocks"] = [];
+  for (let alternativeRequest = 0; alternativeRequest <= alternativeCount; alternativeRequest += 1) {
+    const { latencyMs, plan, result, status } = await askForPlan(alternativeRequest, previousPlanBlocks);
+    console.log(JSON.stringify({
+      run,
+      alternativeRequest,
+      status,
+      code: result.code ?? null,
+      latencyMs,
+      isOnTarget: plan !== null && latencyMs <= AI_PLAN_TARGET_MS,
+      generationAttempts: result.generationAttempts ?? null,
+      movedBlocks: plan && comparePlans(input, plan).moves.length,
+      blocks: plan && plan.blocks.length,
+      blocksOutsidePreferredHours: plan && plan.metrics.softPreferenceViolations,
+      minutesOnBusiestDay: plan && plan.metrics.peakDailyFlexibleMinutes,
+      dailySpreadMinutes: plan && plan.metrics.dailyFlexibleLoadSpreadMinutes,
+    }));
+    if (!plan) break;
+    previousPlanBlocks = plan.blocks;
   }
 }

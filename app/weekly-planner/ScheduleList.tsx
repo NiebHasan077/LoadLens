@@ -8,11 +8,13 @@ import { sourceLabels } from "./calendar";
 
 export function ScheduleList({
   events,
+  moved,
   tasks,
   plan,
   timeZone,
 }: {
   events: FixedEvent[];
+  moved: Map<string, string>;
   tasks: FlexibleTask[];
   plan: Plan;
   timeZone: string;
@@ -35,7 +37,10 @@ export function ScheduleList({
               title: task.title,
               startAt: block.startAt,
               endAt: block.endAt,
-              kind: `${task.priority[0].toUpperCase()}${task.priority.slice(1)} · Planned`,
+              kind: [
+                `${task.priority[0].toUpperCase()}${task.priority.slice(1)} · Planned`,
+                ...(moved.has(block.id) ? [moved.get(block.id)] : []),
+              ].join(" · "),
             },
           ]
         : [];

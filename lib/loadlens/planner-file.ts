@@ -1,5 +1,4 @@
 import { MOST_DECISIONS } from "./calendar-import.ts";
-import { CLAUDE_NARRATIVE } from "./claude-schedule.ts";
 import {
   PLANNER_STATE_SCHEMA_VERSION,
   type CoursePlannerSnapshot,
@@ -9,7 +8,6 @@ import {
 } from "./persistence.ts";
 import {
   assertUniqueIds,
-  finiteNumber,
   integer,
   isRecord,
   LONGEST_TITLE,
@@ -121,11 +119,6 @@ function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
     plan: parsePlanOf(value.plan, tasks, settings),
     acceptedPlan: orNull(value.acceptedPlan, parsePlan),
     planSource: oneOf(value.planSource, ["deterministic", "claude"] as const, "Plan source"),
-    claudeExplanation: orNull(value.claudeExplanation, CLAUDE_NARRATIVE.check),
-    claudeQualityScore: orNull(value.claudeQualityScore, (score) =>
-      finiteNumber(score, "Plan score", 0, 100)),
-    claudeGenerationAttempts: orNull(value.claudeGenerationAttempts, (attempts) =>
-      integer(attempts, "Plan attempts", 1, 100)),
   };
 }
 

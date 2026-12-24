@@ -16,11 +16,12 @@ flowchart LR
     T --> E
     C["Student input"] --> D
     D --> E["Planning state"]
-    E --> F["Fallback, required blocks, and legal starts"]
-    F --> G["Server-only AI placements plus rationale"]
+    E --> F["Local plan, required blocks, and legal starts"]
+    F --> G["Server-only AI placements"]
     G --> H["Deterministic schedule validator"]
-    F --> H
-    H --> I["Proposed plan, heatmap, and review"]
+    F --> I["Proposed plan, heatmap, and review"]
+    H --> I
+    I --> W["Plan Comparison: what the AI plan moved"]
     E <--> L["D1 planner-state snapshots"]
     J["Server-only AI task parser"] --> K["Editable task draft"]
     K --> E
@@ -53,11 +54,13 @@ flowchart LR
 
 - Pure deterministic TypeScript with no network or LLM dependency
 - Accepts normalized events, tasks, preferences, and horizon
-- Produces a deterministic fallback plus immutable required block definitions
+- Produces the Local Plan plus immutable required block definitions
 - Optimizes Daily Flexible Load before applying Work Rhythm preferences
 - Enumerates legal start timestamps for every required block
-- Validates model-generated blocks, metrics, reserve use, and reason codes before display
-- Produces an identical fallback for identical input
+- Validates model-generated blocks and measures their plan itself before display
+- Compares an AI Plan with the Local Plan of the same moment and says what moved
+  and why (`lib/loadlens/plan-comparison.ts`)
+- Produces an identical Local Plan for identical input
 
 ### Server-side AI gateway
 
@@ -77,8 +80,9 @@ flowchart LR
   schedule generation at medium.
 - Tells a refusal and a truncated answer apart from other output failures. A
   truncated Claude answer gets one larger retry inside the same time budget.
-- Writes one usage line per model request to the server log, with counts,
-  names and timings only
+- Writes one `ai_call` line per model request to the server log, and one
+  `ai_plan` line per AI Plan a student asked for, with counts, names and timings
+  only
 - Requests structured JSON for task parsing and schedule generation
 - Marks each route's fixed system prompt for the prompt cache; the student's
   data follows it in the user message, so the shared prefix can be reused
@@ -110,10 +114,11 @@ is provider-neutral and configured through the server environment:
   year, looks the quoted words up in the text, and tells the browser whether
   they are there and state the day (`lib/loadlens/syllabus.ts`).
 - `/api/claude/plan-proposal` receives normalized scheduling input, builds exact
-  required blocks and a schema-constrained legal-start choice for each block,
-  then requests the complete schedule plus its plan review. The server derives
-  block end times and validates the full result, including peak daily flexible
-  load and daily-load spread. A failure keeps the deterministic fallback.
+  required blocks and the legal starts of each block, then asks the model for one
+  start per block and nothing else. The server derives block end times and
+  validates the full result, including peak daily flexible load and daily-load
+  spread. A plan that fails a check is sent back with the reason, up to twice. A
+  failure changes nothing on the student's calendar.
 - `/api/claude/coach` receives one bounded request plus only the active
   planner state. The server normalizes a minimized Coach context, calls the
   independently configured Coach model once, validates the strict response,
@@ -129,9 +134,16 @@ enum, range, permission, or one-target validation.
 All routes use schema-constrained output, one time budget per request
 (30 seconds for the Coach and the task draft, 120 seconds for a syllabus or a
 schedule, with every attempt and the fallback given only what is left),
-`Cache-Control: no-store`, server-side environment variables, and a manual or
-deterministic fallback when the AI provider is unavailable. The browser cannot
+`Cache-Control: no-store`, server-side environment variables, and a way on
+without a model when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
+
+An AI Plan is meant to be ready within 20 seconds (`AI_PLAN_TARGET_MS`). The
+`ai_plan` line in the server log says how each request went: `outcome` (`ready`,
+`failed` or `cancelled`), `durationMs` over all attempts, `isOnTarget`, `attempts`,
+and `rejections`, a code for each plan that was turned down. In Workers Logs,
+filter on `event = "ai_plan"` and look at the share with `isOnTarget` and at the
+codes that come up most.
 
 The AI routes refuse, with status 403, a request whose `Origin` is not the
 app's own, so another site cannot make its visitors' browsers spend the AI
@@ -330,13 +342,14 @@ client (T3). The limit counts depend on single conditional upserts with
 
 ## Failure behavior
 
-- AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
+- AI provider unavailable: allow structured manual task entry, and keep the plan that is on screen.
 - No AI Consent, or one to an older AI Notice: refuse before any model call or count, ask for a reload, which shows today's notice, and keep the local planner.
 - Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
 - Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
 - One address's daily AI requests used: refuse that address before any model call until midnight UTC, say so, and keep the local planner.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
-- Malformed model output: reject it and keep the editable draft or fallback plan.
+- Malformed model output: reject it and keep the editable draft or the plan that is on screen.
+- An AI Plan that fails, or an answer to a request the student has since changed: drop it. An AI Plan from before stays too.
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
 - Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
 - No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.

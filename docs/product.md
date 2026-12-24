@@ -21,7 +21,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 1. Load a sample student's recurring classes, work hours, and mock Canvas deadlines.
 2. An imported assignment appears in an Estimate Needed inbox.
 3. The student confirms duration, splitting, deadline, and Must/Should/Could priority.
-4. LoadLens derives safe block constraints; Claude generates their placements and explains the schedule in the same response.
+4. LoadLens plans the week. On request, Claude places the same blocks, and LoadLens says what that moves and why.
 5. Deterministic validation rejects any broken generated schedule and preserves unplaceable work visibly.
 6. The student changes or removes one commitment and requests replanning.
 7. LoadLens produces a feasible plan and explains what changed.
@@ -61,7 +61,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 - A fixed 20% capacity reserve is protected when possible
 - Unplaceable work remains visible
 - Changes produce a new proposed plan; accepted plans are not silently modified
-- Claude generates placements for every required work block, with a deterministic fallback
+- Claude generates placements for every required work block, and the local plan stays on screen until they pass every check
 - Students may request an Alternative Proposal from unchanged inputs
 - Calendar blocks open an editor for event times or task scheduling constraints
 
@@ -109,8 +109,8 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 
 - Parse natural-language input into an editable task draft
 - Generate a complete schedule from immutable blocks and legal start choices
-- Return the schedule and its grounded plan review in the same structured response
 - Validate every generated schedule before it becomes a Proposed Plan
+- Compare it with the local plan in LoadLens's own words, not the model's
 - Require confirmation before parsed task data enters planning
 
 ### Implemented LoadLens Coach MVP

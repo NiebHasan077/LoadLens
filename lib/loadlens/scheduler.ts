@@ -1,6 +1,5 @@
 import { workThatCanWait } from "./later-work.ts";
 import type {
-  AvailabilityWindow,
   FeasibilityState,
   FixedEvent,
   FlexibleTask,
@@ -24,6 +23,7 @@ import {
 } from "./scheduling-helpers.ts";
 import { localDate, localMinuteOfDay } from "./zoned-time.ts";
 
+/** A quarter hour in which the student may work, taken or not. */
 type WorkingSlot = {
   start: number;
   end: number;
@@ -154,13 +154,13 @@ export function assertPlannable(input: SchedulingInput) {
   });
 }
 
-function buildSlots(
-  availability: AvailabilityWindow[],
-  fixedEvents: FixedEvent[],
-  input: SchedulingInput,
-) {
-  const horizonStart = toMs(input.settings.horizonStartAt);
-  const horizonEnd = toMs(input.settings.horizonEndAt);
+/**
+ * The input's week as quarter hours, and what each of its days holds. This is
+ * the one rule for which of them are free and which are preferred.
+ */
+export function buildSlots({ availability, fixedEvents, settings }: SchedulingInput) {
+  const horizonStart = toMs(settings.horizonStartAt);
+  const horizonEnd = toMs(settings.horizonEndAt);
   const allowed = availability.filter((window) => window.preference === "allowed");
   const preferred = availability.filter(
     (window) => window.preference === "preferred",
@@ -176,7 +176,7 @@ function buildSlots(
     return {
       start,
       end,
-      dayKey: localDate(start, input.settings.timezone),
+      dayKey: localDate(start, settings.timezone),
       preferred: preferred.some(isIn),
       occupied: fixedEvents.some(isIn),
     };
@@ -196,7 +196,7 @@ function buildSlots(
   });
   days.forEach((capacity) => {
     const reserve = Math.ceil(
-      capacity.freeSlots * (input.settings.capacityReservePercent / 100),
+      capacity.freeSlots * (settings.capacityReservePercent / 100),
     );
     capacity.usableSlots = Math.max(0, capacity.freeSlots - reserve);
   });
@@ -206,7 +206,7 @@ function buildSlots(
 
 /** The local dates on which the input leaves time for flexible work. */
 export function datesWithFreeTime(input: SchedulingInput) {
-  return [...buildSlots(input.availability, input.fixedEvents, input).days.keys()];
+  return [...buildSlots(input).days.keys()];
 }
 
 function detectFixedConflicts(events: FixedEvent[]) {
@@ -418,6 +418,32 @@ function inferUnscheduledReason(
   return "no-capacity-before-deadline";
 }
 
+/** The blocks that lie outside the preferred hours, and those that do not fit the work rhythm. */
+export function blocksOutsidePreferences(
+  input: SchedulingInput,
+  blocks: ScheduledTaskBlock[],
+  { slots }: Pick<ReturnType<typeof buildSlots>, "slots"> = buildSlots(input),
+) {
+  const { timezone, workRhythm } = input.settings;
+  const slotByStart = new Map(slots.map((slot) => [slot.start, slot]));
+  return {
+    outsidePreferredHours: blocks.filter((block) => {
+      for (let cursor = toMs(block.startAt); cursor < toMs(block.endAt); cursor += SLOT_MS) {
+        if (!slotByStart.get(cursor)?.preferred) return true;
+      }
+      return false;
+    }),
+    outsideWorkRhythm: blocks.filter((block) =>
+      workRhythmDistanceMinutes(toMs(block.startAt), blockMinutes(block), timezone, workRhythm) > 0
+    ),
+  };
+}
+
+/** The minutes of the protected reserve that a plan uses. */
+export function reserveConsumedMinutes({ issues }: Pick<Plan, "issues">) {
+  return issues.find(({ code }) => code === "capacity-reserve-consumed")?.minutes ?? 0;
+}
+
 /**
  * What blocks placed in the input's week mean for it: the numbers of the plan,
  * what needs attention, and whether everything fits. A caller that has already
@@ -426,19 +452,10 @@ function inferUnscheduledReason(
 export function measurePlan(
   input: SchedulingInput,
   { blocks, unscheduled }: Pick<Plan, "blocks" | "unscheduled">,
-  { slots, days } = buildSlots(input.availability, input.fixedEvents, input),
+  { slots, days } = buildSlots(input),
 ): Pick<Plan, "feasibility" | "metrics" | "issues"> {
-  const { timezone, workRhythm } = input.settings;
-  const slotByStart = new Map(slots.map((slot) => [slot.start, slot]));
-  const outsidePreferredHours = blocks.filter((block) => {
-    for (let cursor = toMs(block.startAt); cursor < toMs(block.endAt); cursor += SLOT_MS) {
-      if (!slotByStart.get(cursor)?.preferred) return true;
-    }
-    return false;
-  });
-  const outsideWorkRhythm = blocks.filter((block) =>
-    workRhythmDistanceMinutes(toMs(block.startAt), blockMinutes(block), timezone, workRhythm) > 0
-  );
+  const { timezone } = input.settings;
+  const { outsidePreferredHours, outsideWorkRhythm } = blocksOutsidePreferences(input, blocks, { slots });
   const priorityOf = new Map(input.tasks.map((task) => [task.id, task.priority]));
   const canWait = workThatCanWait(input, unscheduled);
   const unscheduledWork = (priority: Priority) =>
@@ -448,7 +465,7 @@ export function measurePlan(
   const { dailyMinutes, ...loadBalance } = calculateLoadBalance(blocks, timezone, [...days.keys()]);
   const total = (countSlots: (day: DayCapacity, date: string) => number) =>
     [...days].reduce((slotCount, [date, day]) => slotCount + countSlots(day, date), 0) * SLOT_MINUTES;
-  const reserveConsumedMinutes = total((day, date) =>
+  const reserveMinutes = total((day, date) =>
     Math.max(0, (dailyMinutes.get(date) ?? 0) / SLOT_MINUTES - day.usableSlots));
 
   const metrics = {
@@ -487,12 +504,12 @@ export function measurePlan(
       minutes: metrics.unscheduledShouldMinutes,
     });
   }
-  if (reserveConsumedMinutes > 0) {
+  if (reserveMinutes > 0) {
     issues.push({
       code: "capacity-reserve-consumed",
       severity: "warning",
       relatedIds: [],
-      minutes: reserveConsumedMinutes,
+      minutes: reserveMinutes,
     });
   }
   if (outsidePreferredHours.length > 0 || outsideWorkRhythm.length > 0) {
@@ -527,11 +544,7 @@ export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] 
   schedulerRuns += 1;
   assertPlannable(input);
   const fixedConflicts = detectFixedConflicts(input.fixedEvents);
-  const { slots, days } = buildSlots(
-    input.availability,
-    input.fixedEvents,
-    input,
-  );
+  const { slots, days } = buildSlots(input);
   started.forEach((block) => {
     const day = days.get(localDate(block.startAt, input.settings.timezone));
     if (day) day.startedMinutes += blockMinutes(block);

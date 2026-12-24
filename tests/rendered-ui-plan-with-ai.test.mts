@@ -5,14 +5,24 @@ import type { SchedulingInput } from "../lib/loadlens/types.ts";
 import { type OpenApp, openApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+import { lastSavedWeek } from "./helpers/saved-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
 
 // These tests click through the Weekly Planner's Plan with AI button in the
 // built app in Chromium, so run `pnpm build` first. The model is a stub that
-// returns the local scheduler's own plan for the week the page sent.
+// returns the local scheduler's own plan for the week the page sent, with a few
+// blocks at another time where a test asks for it.
 
 const LOCAL = "Local scheduler · constraints validated";
 const AI = "AI-generated · constraints validated";
+
+/** Two blocks of the demo week at other times that every rule allows. */
+const MOVES = {
+  "2026-09-17T08:00:00-05:00": "2026-09-17T16:00:00-05:00",
+  "2026-09-19T12:00:00-05:00": "2026-09-19T15:00:00-05:00",
+};
+const MOVED = "This is the AI plan. 2 of 13 blocks start at another time than in the local plan.";
+const FAILED = "The AI could not make a plan this time, and nothing on your calendar has changed. You can try again.";
 
 function planRequests(app: OpenApp) {
   return app.requests.filter((request) => request.method === "POST" && request.path === "/api/claude/plan-proposal");
@@ -27,6 +37,8 @@ function lastWeekSent(app: OpenApp | null) {
 
 function planner(page: Page) {
   const calendar = page.getByTestId("weekly-planner").locator(".calendar-card");
+  const marker = page.getByTestId("ai-plan-marker");
+  const status = marker.getByRole("status");
   return {
     // The kicker above the week grid names the engine behind the plan shown.
     async engine() {
@@ -35,7 +47,16 @@ function planner(page: Page) {
       assert.equal(local + ai, 1, "the week grid names exactly one engine");
       return local ? "local" : "ai";
     },
-    review: page.getByTestId("claude-schedule-card"),
+    /** The lines above the calendar about the AI plan. */
+    lines: () => status.locator("p").allInnerTexts(),
+    /** The names of the week's flexible blocks, in the order of the days. */
+    blocks: () => calendar.locator(".calendar-block.task").evaluateAll(
+      (found) => found.map((block) => block.getAttribute("aria-label")),
+    ),
+    calendar,
+    marker,
+    status,
+    review: page.getByTestId("plan-review-card"),
     planWithAi: page.getByRole("button", { name: "Plan with AI", exact: true }),
     tryAnother: page.getByRole("button", { name: "Try another AI plan", exact: true }),
   };
@@ -46,6 +67,15 @@ async function replanFromTaskEditor(page: Page) {
   const editor = page.getByRole("dialog");
   await editor.getByRole("button", { name: "Save task and replan" }).click();
   await editor.waitFor({ state: "detached" });
+}
+
+/** Holds the model's answers back until `release`. */
+function holdBack() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
 }
 
 test("the week starts on the local scheduler, and only Plan with AI asks for an AI plan", async () => {
@@ -60,12 +90,16 @@ test("the week starts on the local scheduler, and only Plan with AI asks for an 
 
     // No AI on load, and no planning-method switch to choose it.
     assert.equal(await view.engine(), "local");
+    assert.deepEqual(await view.lines(), []);
     assert.equal(planRequests(app).length, 0);
     assert.equal(await page.getByText(/Planning method/i).count(), 0);
-    assert.equal(await page.getByText(/Validated fallback proposal/i).count(), 0);
 
+    // The stub answers with the local plan, so there is nothing to go back to.
     await view.planWithAi.click();
-    await view.review.getByText("Required work fits while capacity stays protected").waitFor();
+    await view.status.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await view.lines(), ["This is the AI plan. Every block starts at the same time as in the local plan."]);
+    assert.equal(await page.getByRole("button", { name: "Use the local plan" }).count(), 0);
+    assert.equal(await view.calendar.getByText("Moved by the AI").count(), 0);
     assert.equal(await view.engine(), "ai");
     assert.equal(await view.review.getByText(AI, { exact: true }).count(), 1);
     assert.equal(planRequests(app).length, 1);
@@ -74,6 +108,7 @@ test("the week starts on the local scheduler, and only Plan with AI asks for an 
     await replanFromTaskEditor(page);
     await app.idle();
     assert.equal(await view.engine(), "local");
+    assert.deepEqual(await view.lines(), []);
     assert.equal(await view.review.getByText(LOCAL, { exact: true }).count(), 1);
     assert.equal(planRequests(app).length, 1);
 
@@ -86,6 +121,218 @@ test("the week starts on the local scheduler, and only Plan with AI asks for an 
     assert.equal(fetchStub.calls.length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the local plan stays until the AI plan is ready, and then LoadLens says what moved and why", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const { held, release } = holdBack();
+  const fetchStub = stubFetch(async () => {
+    await held;
+    return claudeReply(validSchedule(lastWeekSent(app), MOVES));
+  });
+  try {
+    app = await openApp();
+    const { page } = app;
+    const view = planner(page);
+    const localBlocks = await view.blocks();
+
+    await view.planWithAi.click();
+    await view.status.getByText("An AI plan is on its way.").waitFor();
+    assert.equal(await view.engine(), "local");
+    assert.deepEqual(await view.blocks(), localBlocks);
+    assert.equal(await view.planWithAi.isDisabled(), true);
+
+    release();
+    await view.status.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await view.lines(), [MOVED]);
+    assert.equal(await view.engine(), "ai");
+
+    // The blocks that moved say so in the calendar, and in the list of the week.
+    const aiBlocks = await view.blocks();
+    assert.deepEqual(aiBlocks.filter((block) => !localBlocks.includes(block)), [
+      "Grade weekly lab submissions, 4:00 PM to 5:00 PM, moved from Thu 8:00 AM, must task",
+      "Groceries, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, should task",
+    ]);
+    assert.equal(await view.calendar.locator(".calendar-block.moved").count(), 2);
+    await view.calendar.getByText("Moved by the AI").waitFor();
+    await view.calendar.getByText("View an accessible schedule list").click();
+    await view.calendar.getByText("Should · Planned · moved from Sat 12:00 PM").waitFor();
+
+    // The review holds both plans side by side and names each move.
+    const comparison = view.review.locator("#plan-comparison");
+    assert.deepEqual(await comparison.locator("tr").evaluateAll(
+      (rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)),
+    ), [
+      ["", "AI plan", "Local plan"],
+      ["Blocks outside 9 AM to 8 PM", "2", "3"],
+      ["Work on the busiest day", "4h", "4h"],
+      ["Gap between the busiest and the lightest day", "2h 30m", "2h 30m"],
+    ]);
+    assert.deepEqual(await comparison.getByRole("listitem").allInnerTexts(), [
+      "Grade weekly lab submissions (1h): Thu 4:00 PM instead of Thu 8:00 AM. Now within 9 AM to 8 PM.",
+      "Groceries (1h 30m): Sat 3:00 PM instead of Sat 12:00 PM. Comes later.",
+    ]);
+    // With less motion the page jumps, so the place where it lands can be read at once.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await view.marker.getByRole("link", { name: "See what moved" }).click();
+    const [top, headerEnds, screenEnds] = await page.evaluate(() => [
+      document.getElementById("plan-comparison")!.getBoundingClientRect().top,
+      document.querySelector(".topbar")!.getBoundingClientRect().bottom,
+      window.innerHeight,
+    ]);
+    assert.ok(top >= headerEnds && top < screenEnds / 2, `it starts at ${top}, below the header's ${headerEnds}`);
+
+    // Loading the page again brings both back, though only the AI plan is saved.
+    await app.idle();
+    await page.reload();
+    await view.status.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await view.lines(), [MOVED]);
+    assert.deepEqual(await view.blocks(), aiBlocks);
+
+    // The local plan is one press away, and so is the AI plan after it.
+    await view.marker.getByRole("button", { name: "Use the local plan" }).click();
+    assert.deepEqual(await view.lines(), ["You are back on the local plan. Choose Plan with AI to see an AI plan again."]);
+    assert.deepEqual([await view.engine(), await view.blocks()], ["local", localBlocks]);
+    assert.equal(await view.planWithAi.evaluate((button) => button === document.activeElement), true);
+    assert.equal((await lastSavedWeek(app)).planSource, "deterministic");
+    await page.keyboard.press("Enter");
+    await view.status.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await view.blocks(), aiBlocks);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release();
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("going back to the local plan and to the AI plan again asks the model once", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const fetchStub = stubFetch(() => claudeReply(validSchedule(lastWeekSent(app), {
+    ...MOVES,
+    "2026-09-14T12:45:00-05:00": "2026-09-14T19:00:00-05:00",
+    "2026-09-18T16:00:00-05:00": "2026-09-18T09:00:00-05:00",
+    "2026-09-20T09:00:00-05:00": "2026-09-20T10:15:00-05:00",
+    "2026-09-20T19:00:00-05:00": "2026-09-20T15:00:00-05:00",
+  })));
+  try {
+    app = await openApp();
+    const view = planner(app.page);
+    const last = view.review.getByText("Sun 3:00 PM instead of Sun 7:00 PM. Comes sooner.");
+    for (let round = 1; round <= 2; round += 1) {
+      await view.planWithAi.click();
+      await view.status.getByText("This is the AI plan. 6 of 13 blocks start at another time").waitFor();
+      // Only the first five are in view, so that the review stays short.
+      assert.equal(await last.isVisible(), false);
+      await view.review.getByText("1 more", { exact: true }).click();
+      assert.equal(await last.isVisible(), true);
+      await view.review.getByRole("button", { name: "Use the local plan" }).click();
+      await view.status.getByText("You are back on the local plan.").waitFor();
+    }
+    assert.equal(fetchStub.calls.length, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a change to the week while the AI works drops the request, whatever comes of it", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const dropped = [
+    "You changed what is on screen before the AI plan was ready, so LoadLens dropped that request. Choose Plan with AI to ask again.",
+  ];
+  const restoreWarnings = quietServerWarnings();
+  try {
+    for (const hasPlan of [true, false]) {
+      let app: OpenApp | null = null;
+      const { held, release } = holdBack();
+      const fetchStub = stubFetch(async () => {
+        await held;
+        return claudeReply(hasPlan ? validSchedule(lastWeekSent(app), MOVES) : { placements: [] });
+      });
+      try {
+        app = await openApp();
+        const { page } = app;
+        const view = planner(page);
+        await view.planWithAi.click();
+        await view.status.getByText("An AI plan is on its way.").waitFor();
+
+        await replanFromTaskEditor(page);
+        assert.deepEqual(await view.lines(), dropped);
+        assert.equal(await view.planWithAi.isEnabled(), true);
+        const blocks = await view.blocks();
+        release();
+        await app.idle();
+        assert.deepEqual([await view.engine(), await view.lines(), await view.blocks()], ["local", dropped, blocks]);
+
+        // The next change to the week leaves nothing more to say about it.
+        await replanFromTaskEditor(page);
+        assert.deepEqual(await view.lines(), []);
+        assert.deepEqual(app.errors, []);
+      } finally {
+        release();
+        await app?.close();
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreWarnings();
+    restoreEnvironment();
+  }
+});
+
+test("a request that brings no plan leaves the week as it is, on the local plan as on the AI plan", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const { held, release } = holdBack();
+  // The first request gets answers without a schedule. The second gets a plan,
+  // which the third repeats and so is turned down as no other plan.
+  const fetchStub = stubFetch(async () => {
+    const asked = planRequests(app!).length;
+    if (asked === 1) return claudeReply({ placements: [] });
+    if (asked === 3) await held;
+    return claudeReply(validSchedule(lastWeekSent(app), MOVES));
+  });
+  const restoreWarnings = quietServerWarnings();
+  try {
+    app = await openApp();
+    const { page } = app;
+    const view = planner(page);
+    const localBlocks = await view.blocks();
+
+    await view.planWithAi.click();
+    await view.status.getByText(FAILED).waitFor();
+    assert.deepEqual([await view.engine(), await view.lines(), await view.blocks()], ["local", [FAILED], localBlocks]);
+
+    await view.planWithAi.click();
+    await view.status.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await view.lines(), [MOVED]);
+    const aiBlocks = await view.blocks();
+    const review = await view.review.innerText();
+
+    // The AI plan and its review stay while another one is made, and after that fails.
+    await view.tryAnother.click();
+    await view.status.getByText("Another AI plan is on its way.").waitFor();
+    assert.equal(await view.engine(), "ai");
+    assert.deepEqual([await view.blocks(), await view.review.innerText()], [aiBlocks, review]);
+    release();
+    await view.status.getByText(FAILED).waitFor();
+    assert.deepEqual([await view.engine(), await view.lines()], ["ai", [FAILED, MOVED]]);
+    assert.deepEqual([await view.blocks(), await view.review.innerText()], [aiBlocks, review]);
+    assert.equal(planRequests(app).length, 3);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release();
+    restoreWarnings();
     await app?.close();
     fetchStub.restore();
     restoreEnvironment();
@@ -112,7 +359,7 @@ test("after the saved week fails to load, Plan with AI still answers, and nothin
     await page.getByText("Saved week did not load. Changes are not saved; reload to try again.").waitFor();
     const saves = app.requests.filter((request) => request.method === "PUT").length;
     await view.planWithAi.click();
-    await view.review.getByText("Required work fits while capacity stays protected").waitFor();
+    await view.status.getByText("This is the AI plan.").waitFor();
     assert.equal(await view.engine(), "ai");
     await new Promise((resolve) => setTimeout(resolve, 800));
     await app.idle();
@@ -120,51 +367,6 @@ test("after the saved week fails to load, Plan with AI still answers, and nothin
     assert.deepEqual(app.errors, []);
   } finally {
     restoreWarnings();
-    await app?.close();
-    fetchStub.restore();
-    restoreEnvironment();
-  }
-});
-
-test("while another AI plan is prepared, the current AI plan and its review score stay on screen", async () => {
-  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
-  let app: OpenApp | null = null;
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  // The second plan repeats the first, which the route turns down for an
-  // alternative request; the test looks only at the wait before that.
-  const fetchStub = stubFetch(async (_call, index) => {
-    if (index > 0) await held;
-    return claudeReply(validSchedule(lastWeekSent(app)));
-  });
-  try {
-    app = await openApp();
-    const { page } = app;
-    const view = planner(page);
-
-    await view.planWithAi.click();
-    await view.review.getByText("Required work fits while capacity stays protected").waitFor();
-    const score = view.review.getByText(/^Quality \d+$/);
-    const scoreBefore = await score.textContent();
-    const blocksBefore = await page.getByRole("button", { name: /, .* task$/ }).count();
-
-    await view.tryAnother.click();
-    await view.review.getByText("Preparing AI proposal", { exact: true }).waitFor();
-    await view.review.getByRole("status").getByText(/generating the schedule/).waitFor();
-    assert.equal(await view.engine(), "ai");
-    assert.equal(await score.count(), 1, "the review score of the current AI plan stays");
-    assert.equal(await score.textContent(), scoreBefore);
-    assert.equal(await page.getByRole("button", { name: /, .* task$/ }).count(), blocksBefore);
-    assert.equal(planRequests(app).length, 2);
-
-    release();
-    await view.review.getByText("Preparing AI proposal", { exact: true }).waitFor({ state: "detached" });
-    await app.idle();
-    assert.deepEqual(app.errors, []);
-  } finally {
-    release();
     await app?.close();
     fetchStub.restore();
     restoreEnvironment();

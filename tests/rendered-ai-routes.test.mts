@@ -520,7 +520,7 @@ test("schedule proposal: a refusal or a truncated answer never enters the repair
       const result = await post("/api/claude/plan-proposal", { input });
       assert.equal(result.status, 502);
       assert.equal(result.body.code, "claude_refused");
-      assert.match(String(result.body.message), /kept the deterministic fallback plan/);
+      assert.match(String(result.body.message), /Your plan has not changed, and the local scheduler still works\.$/);
       assert.doesNotMatch(JSON.stringify(result.body), /private explanation|cyber/);
       assert.equal(refused.calls.length, 1);
     } finally {
@@ -532,7 +532,7 @@ test("schedule proposal: a refusal or a truncated answer never enters the repair
       const result = await post("/api/claude/plan-proposal", { input });
       assert.equal(result.status, 502);
       assert.equal(result.body.code, "claude_truncated");
-      assert.match(String(result.body.message), /kept the deterministic fallback plan/);
+      assert.match(String(result.body.message), /Your plan has not changed, and the local scheduler still works\.$/);
       assert.equal(truncated.calls.length, 2, "one larger retry, and no repair attempts");
       assert.equal(truncated.calls[1].body.max_tokens, 32_000);
     } finally {
@@ -586,29 +586,33 @@ test("schedule proposal: answers 503 when unconfigured or when the provider fail
   }
 });
 
-test("schedule proposal: tries three times, then answers 502 with a plain message and logs the validation reason", async () => {
+test("schedule proposal: tries three times, then answers 502 with a plain message and logs the reasons' codes", async () => {
   const input = demoInput();
   const restoreEnvironment = withEnvironment(claudeKey);
-  const fetchStub = stubFetch(() => claudeReply({ placements: {} }));
+  // First an answer that is no schedule, then one whose first two blocks start at the same time.
+  const { placements } = validSchedule(input);
+  const [first] = placements;
+  const overlapping = { placements: placements.map((placement, index) =>
+    index === 2 ? { ...placement, startAt: first.startAt } : placement) };
+  const fetchStub = stubFetch((_call, index) => claudeReply(index === 0 ? { placements: {} } : overlapping));
   const warnings = captureWarnings();
   try {
     const result = await post("/api/claude/plan-proposal", { input });
     warnings.restore();
     assert.equal(result.status, 502);
-    assert.equal(result.body.code, "invalid_claude_schedule");
+    assert.equal(result.body.code, "invalid_model_output");
     assert.equal("reason" in result.body, false);
-    assert.doesNotMatch(JSON.stringify(result.body), /unexpected schedule shape/);
-    assert.ok(
-      warnings.lines.some((line) => /failed deterministic validation.*unexpected schedule shape/.test(line)),
-      warnings.lines.join("\n"),
-    );
+    assert.equal(warnings.lines.length, 1);
+    assert.match(warnings.lines[0], /AI schedule output failed validation.*shape, overlap, overlap/);
+    // A block's id comes from the task's, which can hold words of the student.
+    assert.doesNotMatch(JSON.stringify([result.body, warnings.lines]), /algo-problem-set|Overlapping placements/);
     assert.equal(fetchStub.calls.length, 3);
 
     const userContent = (call: (typeof fetchStub.calls)[number]) =>
       (call.body.messages as Array<{ content: string }>)[0].content;
     assert.doesNotMatch(userContent(fetchStub.calls[0]), /validationError/);
-    assert.match(userContent(fetchStub.calls[1]), /validationError/);
-    assert.match(userContent(fetchStub.calls[2]), /validationError/);
+    assert.match(userContent(fetchStub.calls[1]), /validationError.*unexpected schedule shape/s);
+    assert.match(userContent(fetchStub.calls[2]), /validationError.*Overlapping placements: algo-problem-set/s);
     for (const call of fetchStub.calls) {
       assert.equal(call.body.max_tokens, 16_000);
       assert.equal((call.body.output_config as { effort: string }).effort, "medium");
@@ -655,6 +659,7 @@ test("schedule proposal: returns a validated plan and repairs after one rejected
     try {
       const result = await post("/api/claude/plan-proposal", { input });
       assert.equal(result.status, 200);
+      assert.deepEqual(Object.keys(result.body), ["plan", "generationAttempts"]);
       assert.equal(result.body.generationAttempts, 1);
       const plan = result.body.plan as { metrics: { scheduledMinutes: number } };
       assert.equal(plan.metrics.scheduledMinutes, buildPlan(input).metrics.scheduledMinutes);
@@ -773,7 +778,7 @@ test("call count: the most provider requests one schedule request can make", asy
     try {
       const result = await post("/api/claude/plan-proposal", { input });
       assert.equal(result.status, 502);
-      assert.equal(result.body.code, "invalid_claude_schedule");
+      assert.equal(result.body.code, "invalid_model_output");
       assert.equal(fetchStub.calls.length, 9);
       assert.equal(claudeCalls, 6);
     } finally {
@@ -991,6 +996,23 @@ test("usage log: each route names itself, and the schedule route numbers its att
   }
 });
 
+test("usage log: an AI plan writes a line of its own, with nothing of the student's week in it", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const log = captureUsageLog("ai_plan");
+  const input = demoInput();
+  const schedule = stubFetch((_call, index) => claudeReply(index === 0 ? { placements: {} } : validSchedule(input)));
+  try {
+    assert.equal((await post("/api/claude/plan-proposal", { input })).status, 200);
+    assert.deepEqual(log.records().map(({ durationMs, ...rest }) => [typeof durationMs, rest]), [
+      ["number", { event: "ai_plan", outcome: "ready", attempts: 2, rejections: ["shape"], isOnTarget: true }],
+    ]);
+  } finally {
+    schedule.restore();
+    log.restore();
+    restoreEnvironment();
+  }
+});
+
 const claudeWithFallback = {
   ANTHROPIC_API_KEY: "sk-ant-test",
   OPENROUTER_API_KEY: "sk-or-test",
@@ -1040,7 +1062,7 @@ test("fallback: a schedule that fails validation is repaired by Claude, not sent
   try {
     const result = await post("/api/claude/plan-proposal", { input: demoInput() });
     assert.equal(result.status, 502);
-    assert.equal(result.body.code, "invalid_claude_schedule");
+    assert.equal(result.body.code, "invalid_model_output");
     assert.deepEqual(
       fetchStub.calls.map((call) => new URL(call.url).host),
       ["api.anthropic.com", "api.anthropic.com", "api.anthropic.com"],

@@ -68,15 +68,6 @@ function fullWeek(): WeeklyPlannerSnapshot {
     plan: planAt(schedulingInputOf(week), week.plan, NOW),
     acceptedPlan: { ...week.plan, status: "accepted" },
     planSource: "claude",
-    claudeExplanation: {
-      headline: "A calm week",
-      summary: "The reading comes first.",
-      whyThisPlan: ["The essay has two mornings.", "Friday stays light."],
-      tradeoffs: ["The thesis has no room."],
-      nextStep: "Start with the reading.",
-    },
-    claudeQualityScore: 91,
-    claudeGenerationAttempts: 2,
     calendarDecisions: [`${LAB.source.externalTime} lab@school`, `${at(SATURDAY, "12:00")} survey`],
   };
 }
@@ -159,6 +150,15 @@ test("a file that LoadLens did not save is refused", () => {
   }
 });
 
+test("a copy from when the AI explained its own plan loads without that", () => {
+  const loaded = readChanged(BOTH_WEEKS, ({ state }: { state: WeeklyPlannerSnapshot }) => {
+    for (const week of [state, state.nextWeek]) {
+      Object.assign(week!, { claudeExplanation: { headline: "A calm week" }, claudeQualityScore: 91, claudeGenerationAttempts: 2 });
+    }
+  });
+  assert.deepEqual(loaded, { state: BOTH_WEEKS });
+});
+
 test("a file of the other planner, or of a newer LoadLens, says so", () => {
   assert.deepEqual(readPlannerFile("weekly", plannerFile("courses", DRAFT, NOW).text), {
     problem: "This copy holds a course draft. Load it in the Course planner.",
@@ -216,8 +216,6 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["a plan without its numbers", ({ plan }) => { delete (plan as Partial<typeof plan>).metrics; }],
     ["an accepted plan without blocks", (week) => { delete (week.acceptedPlan as Partial<typeof week.plan>).blocks; }],
     ["a plan from nowhere", (week) => { week.planSource = "stars" as never; }],
-    ["an explanation without a headline", (week) => { week.claudeExplanation = { summary: "Fine" } as never; }],
-    ["a score in words", (week) => { week.claudeQualityScore = "high" as never; }],
     ["no tasks at all", (week) => { delete (week as Partial<Week>).tasks; }],
     ["one decision without a list", (week) => { week.calendarDecisions = "all" as never; }],
     ["a decision that is no text", (week) => { week.calendarDecisions = [7 as never]; }],

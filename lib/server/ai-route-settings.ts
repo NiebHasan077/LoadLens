@@ -34,6 +34,6 @@ export const CLAUDE_ROUTE_SETTINGS: Record<AiRoute, ClaudeRouteSettings> = {
   // Mostly copying, but some days have to be worked out from others. A long
   // syllabus with 60 deadlines takes about 5,000 tokens to answer.
   syllabus: { effort: "medium", maxTokens: 16_000, readsEffortSetting: false },
-  // The hardest call: a full week of placements plus the explanation.
+  // The hardest call: a start for every block of a full week.
   schedule: { effort: "medium", maxTokens: 16_000, readsEffortSetting: true },
 };

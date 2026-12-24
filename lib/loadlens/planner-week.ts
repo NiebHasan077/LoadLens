@@ -25,6 +25,9 @@ export function isWithinAWeek(
   return Date.parse(horizonEndAt) - Date.parse(horizonStartAt) <= LONGEST_HORIZON_MS;
 }
 
+/** The hours of every day in which flexible work is best planned. */
+export const PREFERRED_HOURS = { startsAt: "09:00", endsAt: "20:00", label: "9 AM to 8 PM" } as const;
+
 /** When flexible work may be planned on each day, and when it is best planned. */
 export function studyHours({ dates, timeZone }: PlannerWeek): AvailabilityWindow[] {
   return dates.flatMap((date, day) => {
@@ -38,8 +41,8 @@ export function studyHours({ dates, timeZone }: PlannerWeek): AvailabilityWindow
       },
       {
         id: `preferred-${date}`,
-        startAt: zonedIso(date, "09:00", timeZone),
-        endAt: zonedIso(date, "20:00", timeZone),
+        startAt: zonedIso(date, PREFERRED_HOURS.startsAt, timeZone),
+        endAt: zonedIso(date, PREFERRED_HOURS.endsAt, timeZone),
         preference: "preferred" as const,
       },
     ];

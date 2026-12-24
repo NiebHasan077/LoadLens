@@ -6,8 +6,10 @@ import type {
   Plan,
   WorkRhythm,
 } from "@/lib/loadlens/types";
-import type { AiPlanState } from "./ClaudeScheduleCard";
+import { AiPlanMarker } from "./AiPlanMarker";
+import { engineLabel, moveLabel } from "./plan-text";
 import { ScheduleList } from "./ScheduleList";
+import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 import { WeekGrid } from "./WeekGrid";
 import { WorkloadHeatmap } from "./WorkloadHeatmap";
 import { WorkRhythmSelect } from "./WorkRhythm";
@@ -20,7 +22,7 @@ export type CalendarView = "schedule" | "heatmap";
  * import, and a new event or task.
  */
 export function CalendarCard({
-  aiPlanState,
+  aiPlan: { comparison, isWaiting, notice },
   calendarView,
   canCreateAt,
   coachButtonRef,
@@ -37,14 +39,15 @@ export function CalendarCard({
   onImport,
   onPlanWithAi,
   onReadSyllabus,
+  onUseLocalPlan,
   onWorkRhythmChange,
   plan,
-  planSource,
+  planWithAiRef,
   tasks,
   week,
   workRhythm,
 }: {
-  aiPlanState: AiPlanState;
+  aiPlan: Pick<WeeklyPlannerState["aiPlan"], "comparison" | "isWaiting" | "notice">;
   calendarView: CalendarView;
   canCreateAt: (date: string, startMinute: number) => boolean;
   coachButtonRef: RefObject<HTMLButtonElement | null>;
@@ -62,23 +65,22 @@ export function CalendarCard({
   onPlanWithAi: () => void;
   /** Null where no AI is set up, without which nothing reads a syllabus. */
   onReadSyllabus: (() => void) | null;
+  onUseLocalPlan: () => void;
   onWorkRhythmChange: (workRhythm: WorkRhythm) => void;
   plan: Plan;
-  planSource: "deterministic" | "claude";
+  planWithAiRef: RefObject<HTMLButtonElement | null>;
   tasks: FlexibleTask[];
   week: PlannerWeek;
   workRhythm: WorkRhythm;
 }) {
+  const isAiPlan = comparison !== null;
+  const moved = new Map((comparison?.moves ?? []).map((move) => [move.block.id, moveLabel(move, week.timeZone)]));
   return (
     <section className="calendar-card">
       <div className="section-heading">
         <div>
           <span className="section-kicker">
-            {calendarView === "heatmap"
-              ? "30-minute effort signal"
-              : planSource === "claude"
-                ? "AI-generated · constraints validated"
-                : "Local scheduler · constraints validated"}
+            {calendarView === "heatmap" ? "30-minute effort signal" : engineLabel(isAiPlan)}
           </span>
           <h2>{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
           {calendarView === "heatmap" ? (
@@ -96,17 +98,14 @@ export function CalendarCard({
             <div className="calendar-action-row">
               <WorkRhythmSelect onChange={onWorkRhythmChange} value={workRhythm} />
               <button
-                aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
+                aria-label={isAiPlan ? "Try another AI plan" : "Plan with AI"}
                 className="ghost-button"
-                disabled={aiPlanState === "loading" || !hasWorkLeft}
+                disabled={isWaiting || !hasWorkLeft}
                 onClick={onPlanWithAi}
+                ref={planWithAiRef}
                 type="button"
               >
-                {aiPlanState === "loading"
-                  ? "Planning…"
-                  : planSource === "claude"
-                    ? "↻ Try another AI plan"
-                    : "✦ Plan with AI"}
+                {isWaiting ? "Planning…" : isAiPlan ? "↻ Try another AI plan" : "✦ Plan with AI"}
               </button>
               <button
                 className="coach-open-button"
@@ -157,6 +156,7 @@ export function CalendarCard({
               <span><i className="legend-must" /> Must</span>
               <span><i className="legend-should" /> Should</span>
               <span><i className="legend-could" /> Could</span>
+              {moved.size > 0 && <span><i className="legend-moved" /> Moved by the AI</span>}
             </div>
           ) : (
             <div className="heat-scale" role="img" aria-label="Continuous workload intensity scale from 0 rest to 255 peak effort">
@@ -171,6 +171,13 @@ export function CalendarCard({
           )}
         </div>
       </div>
+      <AiPlanMarker
+        comparison={comparison}
+        isWaiting={isWaiting}
+        notice={notice}
+        onUseLocalPlan={onUseLocalPlan}
+        plan={plan}
+      />
       {calendarView === "heatmap" ? (
         <WorkloadHeatmap
           events={events}
@@ -182,6 +189,7 @@ export function CalendarCard({
         <WeekGrid
           canCreateAt={canCreateAt}
           events={events}
+          moved={moved}
           onCreateAt={onCreateAt}
           onEditEvent={onEditEvent}
           onEditTask={onEditTask}
@@ -190,7 +198,7 @@ export function CalendarCard({
           week={week}
         />
       )}
-      <ScheduleList events={events} tasks={tasks} plan={plan} timeZone={week.timeZone} />
+      <ScheduleList events={events} moved={moved} tasks={tasks} plan={plan} timeZone={week.timeZone} />
     </section>
   );
 }

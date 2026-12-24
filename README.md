@@ -20,6 +20,8 @@ practical question:
 - Adapts flexible work to Early Bird, Flexible, or Night Owl preferences.
 - Displays the same schedule as calendar blocks or a continuous workload
   heatmap.
+- Plans without AI, and on request lets an AI model place the work, then shows
+  what that plan moves and why. One press brings the local plan back.
 - Preserves planner changes across refreshes with a small Cloudflare D1 store.
 - Saves a copy of a week or a course draft to a file, and loads it again in any
   browser.

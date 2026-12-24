@@ -293,12 +293,13 @@ test("a new week drops the AI plan request and the Coach's Undo of the week befo
     assert.deepEqual(before.tasks.map((left) => left.id), ["thesis"]);
 
     await view.planner.getByRole("button", { name: "Plan with AI", exact: true }).click();
-    await page.getByText("Preparing AI proposal", { exact: true }).waitFor();
+    const marker = page.getByTestId("ai-plan-marker").getByRole("status");
+    await marker.getByText("An AI plan is on its way.").waitFor();
     const now = "2026-12-27T21:05:00-06:00";
     await app.setTime(now);
     await view.startNewWeek.click();
     await view.notice.waitFor();
-    assert.equal(await page.getByText("Preparing AI proposal", { exact: true }).count(), 0);
+    assert.match(await marker.innerText(), /^You changed what is on screen before the AI plan was ready/);
     await view.openCoach();
     await view.drawer.waitFor();
     assert.equal(await undo.count(), 0);

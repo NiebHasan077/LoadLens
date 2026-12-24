@@ -1,4 +1,3 @@
-import type { ClaudeScheduleNarrative } from "./claude-schedule.ts";
 import type { WeeklyCommitment } from "./course-planner.ts";
 import type { RoutineExceptions } from "./routines.ts";
 import type {
@@ -45,10 +44,8 @@ export type PlannedWeek = {
   tasks: FlexibleTask[];
   plan: Plan;
   acceptedPlan: Plan | null;
+  /** The scheduler or, for an AI plan, the model. */
   planSource: "deterministic" | "claude";
-  claudeExplanation: ClaudeScheduleNarrative | null;
-  claudeQualityScore: number | null;
-  claudeGenerationAttempts: number | null;
 };
 
 /**

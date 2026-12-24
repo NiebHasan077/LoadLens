@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
@@ -9,8 +10,8 @@ import { sourceLabels } from "./calendar";
 import { CalendarCard, type CalendarView } from "./CalendarCard";
 import { CanvasNewsCard } from "./CanvasNews";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
-import { ClaudeScheduleCard } from "./ClaudeScheduleCard";
 import { canCreateTaskAt, taskAtSlot } from "./new-task";
+import { PlanReviewCard } from "./PlanReviewCard";
 import { PlanMetrics, PlanStatus } from "./PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { EmptyWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
@@ -36,6 +37,7 @@ export function WeeklyPlanner({
   planner: WeeklyPlannerState;
 }) {
   const [dialog, setDialog] = useState<WeekDialog | null>(null);
+  const planWithAiRef = useRef<HTMLButtonElement>(null);
   const { isAvailable: hasAi, withConsent } = useAiConsent();
   const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
 
@@ -52,6 +54,15 @@ export function WeeklyPlanner({
     const { news } = canvas;
     setDialog({ kind: "import", canvasText: news?.kind === "entries" ? news.text : undefined });
     if (news) canvas.endNews();
+  }
+
+  /**
+   * The button for this goes away with the AI plan, so the focus moves on to
+   * the one that asks for an AI plan. That is off until a request has ended.
+   */
+  function showLocalPlan() {
+    flushSync(aiPlan.returnToLocalPlan);
+    planWithAiRef.current?.focus();
   }
 
   const weeklyContextualCard = useMemo(
@@ -129,7 +140,7 @@ export function WeeklyPlanner({
 
       <div className="workspace-grid">
         <CalendarCard
-          aiPlanState={aiPlan.state}
+          aiPlan={aiPlan}
           calendarView={calendarView}
           canCreateAt={(date, startMinute) => canCreateTaskAt(newTaskContext, date, startMinute)}
           coachButtonRef={coach.weeklyCoachButtonRef}
@@ -147,9 +158,10 @@ export function WeeklyPlanner({
           onImport={openImport}
           onPlanWithAi={() => withConsent(aiPlan.request)}
           onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
+          onUseLocalPlan={showLocalPlan}
           onWorkRhythmChange={planner.changeWorkRhythm}
           plan={plan}
-          planSource={aiPlan.planSource}
+          planWithAiRef={planWithAiRef}
           tasks={tasks}
           week={week}
           workRhythm={settings.workRhythm}
@@ -163,13 +175,14 @@ export function WeeklyPlanner({
             </div>
             <p>Check what fits, what needs attention, and how well the proposal matches your preferred work rhythm.</p>
           </div>
-          <ClaudeScheduleCard
-            generationAttempts={aiPlan.claudeGenerationAttempts}
-            explanation={aiPlan.claudeExplanation}
-            message={aiPlan.message}
-            plan={planNow}
-            qualityScore={aiPlan.claudeQualityScore}
-            state={aiPlan.state}
+          <PlanReviewCard
+            comparison={aiPlan.comparison}
+            hasStartedWork={planner.hasStartedWork}
+            onUseLocalPlan={showLocalPlan}
+            plan={plan}
+            planNow={planNow}
+            timeZone={week.timeZone}
+            workRhythm={settings.workRhythm}
           />
           <AcceptPlanCard
             acceptedPlan={planner.acceptedPlan}

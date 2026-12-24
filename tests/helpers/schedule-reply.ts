@@ -3,8 +3,12 @@ import { buildClaudePlanningContext } from "../../lib/loadlens/claude-schedule.t
 import { buildPlan } from "../../lib/loadlens/scheduler.ts";
 import type { SchedulingInput } from "../../lib/loadlens/types.ts";
 
-/** The local scheduler's own plan, written in the shape the model must return. */
-export function validSchedule(input: SchedulingInput) {
+/**
+ * The local scheduler's own plan, written in the shape the model must return.
+ * `moves` gives blocks another start: the one in the local plan, then the new one.
+ */
+export function validSchedule(input: SchedulingInput, moves: Record<string, string> = {}) {
+  const newStarts = new Map(Object.entries(moves).map(([from, to]) => [Date.parse(from), to]));
   const baseline = buildPlan(input);
   const context = buildClaudePlanningContext(input);
   const unusedBlocks = [...baseline.blocks];
@@ -17,19 +21,12 @@ export function validSchedule(input: SchedulingInput) {
             requiredBlock.durationMinutes,
       );
       assert.notEqual(matchingIndex, -1);
-      const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
-      return { blockId: requiredBlock.id, startAt: matchingBlock.startAt };
+      const [{ startAt }] = unusedBlocks.splice(matchingIndex, 1);
+      const newStart = newStarts.get(Date.parse(startAt));
+      newStarts.delete(Date.parse(startAt));
+      return { blockId: requiredBlock.id, startAt: newStart ?? startAt };
     }),
   );
-  return {
-    placements,
-    headline: "Required work fits while capacity stays protected",
-    summary: "The generated schedule places required work before its deadlines and preserves the available capacity reserve.",
-    whyThisPlan: [
-      "Required priorities are placed before their deadlines.",
-      "Preferred work windows protect capacity and reduce avoidable pressure.",
-    ],
-    tradeoffs: ["Some optional work remains later in the planning horizon."],
-    nextStep: "Review the proposed blocks before accepting this schedule.",
-  };
+  assert.deepEqual([...newStarts], [], "the local plan has a block at the start of every move");
+  return { placements };
 }

@@ -74,9 +74,6 @@ export function saved(
     }),
     acceptedPlan: null,
     planSource: "deterministic",
-    claudeExplanation: null,
-    claudeQualityScore: null,
-    claudeGenerationAttempts: null,
     ...changes,
   };
 }
@@ -84,9 +81,6 @@ export function saved(
 /** The parts of a saved week that belong to one week, as the planner has them on screen. */
 export function onScreen({
   acceptedPlan,
-  claudeExplanation,
-  claudeGenerationAttempts,
-  claudeQualityScore,
   coreFixedEvents,
   plan,
   planSource,
@@ -102,8 +96,5 @@ export function onScreen({
     plan,
     acceptedPlan,
     planSource,
-    claudeExplanation,
-    claudeQualityScore,
-    claudeGenerationAttempts,
   };
 }

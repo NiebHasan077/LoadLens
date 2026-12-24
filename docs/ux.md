@@ -50,9 +50,9 @@ interface will stay intentionally small and improve in this order.
 - Keep **Add task** beside the calendar controls as the weekly view’s single
   primary creation action.
 - Remove demo-only controls such as surprise meeting injection.
-- Load the Claude-generated schedule and its plan review together; do not require
-  a second explanation action. Explain the privacy and validation boundary in
-  the same card. Deterministic feasibility remains primary.
+- Show an AI Plan and what it moved together; do not require a second action.
+  Say in the same card what the AI chose and what LoadLens checked. Feasibility
+  remains primary.
 - Open forms only when requested and return the student to the updated verdict
   after confirmation.
 
@@ -169,6 +169,9 @@ semester and **Course planner** for start-of-semester section selection.
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
+- A marker above the calendar for an AI plan: that it is on its way, then how many
+  blocks start at another time than in the local plan, with **See what moved** and
+  **Use the local plan**
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
@@ -272,6 +275,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - Peak daily flexible load, daily load spread, and active flexible-work days
 - A “How does this plan fit your week?” review covering feasibility, load
   distribution, honored preferences, and unavoidable tradeoffs
+- For an AI plan, a table with its numbers beside those of the local plan, and a
+  list of what moved: each block with both times and what that changes, such as
+  “Now in your preferred hours” or “Comes later”. The first five are open and the
+  rest fold away. LoadLens writes all of it from the two plans
 - Accept Plan button
 - When an accepted plan exists, show a change summary before replacement
 
@@ -279,22 +286,30 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 
 - **Needs estimates:** Imported deadlines exist but cannot yet be scheduled.
 - **Ready to plan:** All Must-task estimates required for the demo are confirmed.
-- **Planning:** Claude is generating block placements while deterministic validation remains pending.
+- **Planning:** An AI plan is on its way. The plan on screen stays, and the student can go on working with it.
 - **Plan proposed:** Results await approval.
 - **Plan accepted:** Current approved arrangement is visible.
 - The plan review appears as a full-width responsive card grid beneath the
-  calendar rather than a tall right rail. Claude's review and the student's
+  calendar rather than a tall right rail. The review and the student's
   decision are prominent; preference, estimates, and tradeoffs form a balanced
   second row.
 - **Save schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
   Future edits and replans remain separate proposals until the student chooses
   a replacement.
 - **Inputs changed:** Accepted plan remains intact; replanning is available.
-- **Claude unavailable:** Manual entry remains functional and the deterministic fallback stays reviewable.
+- **AI unavailable:** Manual entry remains functional, and the plan on screen stays reviewable.
 - **Plan engine:** Every load and every edit plans with the local scheduler,
   which works without AI. An AI plan is requested only from **Plan with AI**.
-  The plan heading names the engine that built the plan on screen. A Claude
-  failure leaves the local plan in place and never blocks edits or replans.
+  The plan heading names the engine that built the plan on screen. An AI request
+  that fails changes nothing on the calendar, never blocks edits or replans, and
+  an AI plan from before stays.
+- **Waiting for an AI plan:** The local plan stays on screen and can be edited.
+  An edit, a replan or **Load the newer week** drops the request, which the marker
+  says, so an answer never lands on a week it was not made for.
+- **AI plan on screen:** Each block that starts at another time than in the local
+  plan has a purple corner, and its name says where it was. The list view says it
+  in words. **Use the local plan** brings the local plan back without asking a
+  model, and puts the keyboard focus on **Plan with AI**.
 - **AI Notice:** The first use of **Plan with AI**, the Coach or the task parser
   shows what each of them sends to an AI model, who receives it and how long they
   keep it. **Turn on AI** goes on with what the student wanted, and **Not now**
@@ -303,7 +318,7 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   turns AI off. Without an AI provider there is neither notice nor card.
 - **Week under way:** A replan, an AI plan, a Coach change and its Undo move
   only work that has not started. Started work stays where it was and counts
-  as done, which the plan review says after a local replan.
+  as done, which the plan review says for both kinds of plan.
   **Plan with AI** is off once no work is left. The verdict, the numbers, the
   card beside the title and the Coach describe the rest of the week and follow
   the clock while the page stays open, without saving anything.

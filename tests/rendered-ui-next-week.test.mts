@@ -251,10 +251,11 @@ test("switching weeks drops the AI plan request and the Coach's Undo of the week
     const before = await lastSavedWeek(app);
 
     await view.planner.getByRole("button", { name: "Plan with AI", exact: true }).click();
-    const preparing = page.getByText("Preparing AI proposal", { exact: true });
-    await preparing.waitFor();
+    const marker = page.getByTestId("ai-plan-marker").getByRole("status");
+    await marker.getByText("An AI plan is on its way.").waitFor();
     await view.nextWeek.click();
-    await preparing.waitFor({ state: "detached" });
+    await marker.getByText(/^You changed what is on screen before the AI plan was ready/).waitFor();
+    assert.doesNotMatch(await marker.innerText(), /on its way/);
     await openCoach();
     await drawer.waitFor();
     assert.equal(await undo.count(), 0);

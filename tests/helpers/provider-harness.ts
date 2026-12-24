@@ -136,13 +136,13 @@ export function neverAnswers(call: CapturedCall) {
   });
 }
 
-/** Collects the AI usage lines written to `console.log`, and returns an undo. */
-export function captureUsageLog() {
+/** Collects the usage lines of one kind written to `console.log`, and returns an undo. */
+export function captureUsageLog(event: "ai_call" | "ai_plan" = "ai_call") {
   const original = console.log;
   const lines: string[] = [];
   console.log = (...values: unknown[]) => {
     const [first] = values;
-    if (typeof first === "string" && first.startsWith("{") && first.includes('"ai_call"')) {
+    if (typeof first === "string" && first.startsWith("{") && first.includes(`"${event}"`)) {
       lines.push(first);
     } else {
       original(...values);

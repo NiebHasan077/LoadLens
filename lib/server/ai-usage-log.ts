@@ -1,9 +1,12 @@
+import { AI_PLAN_TARGET_MS } from "../loadlens/ai-time-budgets.ts";
+import type { RejectionReason } from "../loadlens/claude-schedule.ts";
 import type { AiProvider } from "./ai-provider.ts";
 import type { AiRoute } from "./ai-route-settings.ts";
 
 // One line per request to a model provider, so cost and latency can be read
-// from the server log. A line holds counts, names and timings only. Prompt
-// text, student text, model output and keys never go in it.
+// from the server log, and one per AI plan that a student asked for. A line
+// holds counts, names and timings only. Prompt text, student text, model
+// output and keys never go in it.
 
 /** What a single request to a provider reports about itself. */
 export type AiRequestUsage = {
@@ -71,11 +74,30 @@ export function replyName(value: unknown): string | null {
   return typeof value === "string" && REPLY_NAME_PATTERN.test(value) ? value : null;
 }
 
+/** What became of an AI plan that a student asked for, with every attempt at it. */
+export type AiPlanRecord = {
+  outcome: "ready" | "failed" | "cancelled";
+  /** From the first request to a model until the plan was ready, or until there was none to wait for. */
+  durationMs: number;
+  attempts: number;
+  /** Why each plan that did not pass validation was turned down, in order. */
+  rejections: Array<RejectionReason | "unknown">;
+};
+
 /** Writes the line. A broken log must never fail the request it describes. */
-export function logAiUsage(record: AiUsageRecord) {
+function writeLine(record: object) {
   try {
     console.log(JSON.stringify(record));
   } catch {
     // Nothing to do: the call's own result matters more than its log line.
   }
+}
+
+export function logAiUsage(record: AiUsageRecord) {
+  writeLine(record);
+}
+
+export function logAiPlan(record: AiPlanRecord) {
+  const isOnTarget = record.outcome === "ready" && record.durationMs <= AI_PLAN_TARGET_MS;
+  writeLine({ event: "ai_plan", ...record, isOnTarget });
 }

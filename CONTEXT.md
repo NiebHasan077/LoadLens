@@ -100,12 +100,20 @@ _Avoid_: Export, backup, calendar file
 
 ## Plan outputs
 
+**Local Plan**:
+The plan that LoadLens's own scheduler makes, without a model. It is on screen from the start, and stays there when an AI plan fails.
+_Avoid_: Fallback plan, baseline, draft plan
+
 **Claude Candidate Plan**:
 An LLM-returned arrangement that is not eligible for student review until deterministic validation succeeds.
 _Avoid_: Proposed Plan, accepted schedule
 
+**AI Plan**:
+A Claude Candidate Plan that has passed every scheduling validator and is therefore a Proposed Plan.
+_Avoid_: Claude plan, smart plan, optimized plan
+
 **Proposed Plan**:
-A deterministic fallback or Claude Candidate Plan that has passed every scheduling validator and awaits student review.
+A Local Plan or an AI Plan that has passed every scheduling validator and awaits student review.
 _Avoid_: Schedule
 
 **Alternative Proposal**:
@@ -143,6 +151,10 @@ _Avoid_: Recommendation
 **Plan Review**:
 A concise account of how a Proposed Plan fits the student's week, including feasibility, Load Balance, honored Soft Preferences, and disclosed Tradeoffs.
 _Avoid_: Why this plan, scheduling decision, approval
+
+**Plan Comparison**:
+What LoadLens finds when it holds an AI Plan against the Local Plan of the same week at the same moment: the numbers of both, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
+_Avoid_: AI explanation, rationale, quality score
 
 ## Data and AI
 
