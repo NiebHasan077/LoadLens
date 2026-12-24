@@ -59,6 +59,8 @@ function screen({ page }: OpenApp) {
     dates: planner.locator(".intro-row .eyebrow"),
     heading: planner.getByRole("heading", { level: 1 }),
     ended: planner.getByRole("region", { name: "Go on to the new week when you are ready" }),
+    /** The rows of the Tradeoffs card. */
+    attention: planner.locator(".attention-list article"),
     /** What each day of the grid holds, with its times. */
     grid: () => planner.locator(".day-track").evaluateAll((tracks) => tracks.map((track) =>
       [...track.querySelectorAll(".calendar-block")].map((block) => block.getAttribute("aria-label") ?? ""))),
@@ -94,6 +96,11 @@ test("a student plans next week, and finds this week as it was", async () => {
     await openSavedWeek(app, CURRENT);
     const thisGrid = await view.grid();
     assert.ok(holds(thisGrid, "Essay") && holds(thisGrid, "Dentist") && !holds(thisGrid, "Term paper"));
+    // The term paper is not missing here, so the AI can plan the rest.
+    await view.planner.locator(".status-panel").getByText("4h can wait until the week after.").waitFor();
+    await view.planner.getByLabel("Planning metrics").getByText("4h can wait until the week after").waitFor();
+    assert.deepEqual(await view.attention.allTextContents(), ["Term paper4h can wait until the week after.Edit"]);
+    assert.ok(await view.planner.getByRole("button", { name: "Plan with AI", exact: true }).isEnabled());
     const savesBefore = saves(app);
 
     await view.nextWeek.click();

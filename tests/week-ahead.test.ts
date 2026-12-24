@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { waitingMinutes } from "../lib/loadlens/later-work.ts";
 import { newWeekAfter, savedWithNext, weekAhead } from "../lib/loadlens/new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
@@ -107,10 +108,9 @@ test("the current week keeps every block, and only the work that next week does 
     poster: 1_440,
   });
   assert.deepEqual(current.plan.unscheduled.map(({ taskId }) => taskId), ["poster"]);
-  const missing = ({ issues }: Plan) => issues.filter(({ code }) => code.endsWith("-unscheduled"))
-    .map(({ minutes, relatedIds }) => [relatedIds.join(), minutes]);
-  assert.deepEqual(missing(busy.plan), [["poster,reading", 1_500], ["thesis", 1_440 - THESIS_THIS_WEEK]]);
-  assert.deepEqual(missing(current.plan), [["poster", 1_440]]);
+  assert.equal(waitingMinutes(busy.plan), 1_440 - THESIS_THIS_WEEK + 60);
+  assert.equal(waitingMinutes(current.plan), 0);
+  assert.equal(current.plan.metrics.unscheduledMustMinutes, 1_440);
   assert.deepEqual(
     [current.coreFixedEvents, current.drafts, current.settings],
     [busy.coreFixedEvents, busy.drafts, busy.settings],
@@ -119,7 +119,7 @@ test("the current week keeps every block, and only the work that next week does 
   // The numbers of a week in progress are worked out again, and agree.
   const thursday = Date.parse(at(THURSDAY, "10:07"));
   const asOfThursday = planAsOf(schedulingInputOf(current), current.plan, thursday);
-  assert.equal(asOfThursday.metrics.unscheduledShouldMinutes, 0);
+  assert.equal(waitingMinutes(asOfThursday), 0);
   assert.equal(asOfThursday.metrics.scheduledMinutes, busy.plan.metrics.scheduledMinutes);
 });
 

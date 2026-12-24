@@ -1,3 +1,4 @@
+import { workThatCanWait } from "./later-work.ts";
 import type {
   AvailabilityWindow,
   FeasibilityState,
@@ -15,6 +16,7 @@ import type {
 import {
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
+  PRIORITY_RANK,
   SLOT_MINUTES,
   SLOT_MS,
   slotStarts,
@@ -41,12 +43,6 @@ type PlacementState = {
   slots: WorkingSlot[];
   days: Map<string, DayCapacity>;
   blocks: ScheduledTaskBlock[];
-};
-
-const priorityRank: Record<Priority, number> = {
-  must: 0,
-  should: 1,
-  could: 2,
 };
 
 function toMs(value: string) {
@@ -444,8 +440,9 @@ export function measurePlan(
     workRhythmDistanceMinutes(toMs(block.startAt), blockMinutes(block), timezone, workRhythm) > 0
   );
   const priorityOf = new Map(input.tasks.map((task) => [task.id, task.priority]));
+  const canWait = workThatCanWait(input, unscheduled);
   const unscheduledWork = (priority: Priority) =>
-    unscheduled.filter((item) => priorityOf.get(item.taskId) === priority);
+    unscheduled.filter(({ taskId }) => priorityOf.get(taskId) === priority && !canWait.has(taskId));
   const unscheduledMinutes = (priority: Priority) =>
     unscheduledWork(priority).reduce((total, item) => total + item.remainingMinutes, 0);
   const { dailyMinutes, ...loadBalance } = calculateLoadBalance(blocks, timezone, [...days.keys()]);
@@ -543,7 +540,7 @@ export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] 
   const horizonStart = toMs(input.settings.horizonStartAt);
   const tasks = [...input.tasks].sort(
     (a, b) =>
-      priorityRank[a.priority] - priorityRank[b.priority] ||
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
       toMs(a.deadlineAt) - toMs(b.deadlineAt) ||
       a.id.localeCompare(b.id),
   );

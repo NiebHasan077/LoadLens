@@ -238,6 +238,10 @@ type Plan = {
 
 ## Metrics and issues
 
+`unscheduled` lists all work that got no time in the week. The unscheduled
+numbers and issues leave Waiting Work out, so what is in the list and not in the
+numbers can wait (`waitingMinutes` in `lib/loadlens/later-work.ts`).
+
 ```ts
 type PlanMetrics = {
   availableMinutes: number;

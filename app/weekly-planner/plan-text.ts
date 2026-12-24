@@ -1,5 +1,6 @@
 // Sentences that describe a plan, shared by the planner's summary, review and save cards.
 
+import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { Plan } from "@/lib/loadlens/types";
 import { formatDuration } from "./calendar";
 
@@ -19,7 +20,7 @@ export function infeasiblePlanMessage(plan: Plan) {
   return plan.metrics.unscheduledMustMinutes > 0 ? TOO_MUCH_WORK_MESSAGE : CLASH_MESSAGE;
 }
 
-export function planSummary(plan: Plan) {
+function fitSummary(plan: Plan, work: string) {
   if (plan.feasibility === "infeasible") {
     const missing = plan.metrics.unscheduledMustMinutes;
     return missing > 0
@@ -35,7 +36,13 @@ export function planSummary(plan: Plan) {
     }
     return "Required work fits, but at least one preference or should-do task needs attention.";
   }
-  return "All must-do and should-do work fits while preserving your protected capacity.";
+  return `All must-do and should-do ${work} fits while preserving your protected capacity.`;
+}
+
+export function planSummary(plan: Plan) {
+  const waiting = waitingMinutes(plan);
+  if (waiting === 0) return fitSummary(plan, "work");
+  return `${fitSummary(plan, "work that cannot wait")} ${formatDuration(waiting)} can wait until the week after.`;
 }
 
 export function statusLabel(plan: Plan) {

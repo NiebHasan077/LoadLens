@@ -13,6 +13,7 @@ import type {
   PlanningSettings,
 } from "./types.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
+import { waitingMinutes } from "./later-work.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
@@ -245,7 +246,8 @@ export function weeklyStateFingerprint(state: WeeklyCoachState) {
 export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): WeeklyCoachContext {
   const rest = restOfWeek(state, state.plan, now);
   const isUnderWay = rest.input !== state;
-  const { feasibility, issues, metrics } = planAsOf(state, state.plan, now);
+  const { feasibility, issues, metrics, unscheduled } = planAsOf(state, state.plan, now);
+  const waiting = waitingMinutes({ metrics, unscheduled });
   const [busiestDay, busiestMinutes] = weeklyBusiestDay(
     state.fixedEvents,
     state.plan,
@@ -270,6 +272,9 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     { id: "weekly.unscheduled-must", label: "Unscheduled Must minutes", value: metrics.unscheduledMustMinutes },
     { id: "weekly.unscheduled-should", label: "Unscheduled Should minutes", value: metrics.unscheduledShouldMinutes },
     { id: "weekly.unscheduled-could", label: "Unscheduled Could minutes", value: metrics.unscheduledCouldMinutes },
+    ...(waiting > 0
+      ? [{ id: "weekly.can-wait", label: "Unscheduled minutes that can wait until the week after", value: waiting }]
+      : []),
     { id: "weekly.issue-codes", label: "Plan issue codes", value: issues.map((issue) => issue.code).sort() },
   ];
   return {

@@ -169,8 +169,8 @@ export function WeeklyPlanner({
             mealsMissed={planner.mealsMissed}
             onEdit={edit}
             plan={planNow}
+            settings={settings}
             tasks={tasks}
-            timeZone={week.timeZone}
           />
         </section>
       </div>

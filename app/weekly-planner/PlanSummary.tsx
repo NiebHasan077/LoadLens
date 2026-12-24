@@ -1,3 +1,4 @@
+import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type {
   Plan,
   PlanningSettings,
@@ -31,6 +32,7 @@ export function PlanMetrics({
   plan: Plan;
   settings: PlanningSettings;
 }) {
+  const waiting = waitingMinutes(plan);
   return (
     <section className="metric-grid" aria-label="Planning metrics">
       <article>
@@ -50,7 +52,11 @@ export function PlanMetrics({
       <article>
         <span>Must-do unscheduled</span>
         <strong>{formatDuration(plan.metrics.unscheduledMustMinutes)}</strong>
-        <small>{plan.metrics.unscheduledMustMinutes ? "Needs a tradeoff" : "Nothing hidden"}</small>
+        <small>
+          {plan.metrics.unscheduledMustMinutes
+            ? "Needs a tradeoff"
+            : waiting > 0 ? `${formatDuration(waiting)} can wait until the week after` : "Nothing hidden"}
+        </small>
       </article>
       <article>
         <span>Workload balance gap</span>

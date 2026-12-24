@@ -2,6 +2,8 @@
 // Coach context (T2), so all of them use one slot size and one rule for
 // overlaps and hashes. Local days and times come from zoned-time.ts.
 
+import type { Priority } from "./types.ts";
+
 export const SLOT_MINUTES = 15;
 export const SLOT_MS = SLOT_MINUTES * 60 * 1000;
 export const MAX_SPLIT_BLOCK_MINUTES = 120;
@@ -9,6 +11,9 @@ export const MAX_SPLIT_BLOCK_MINUTES = 120;
 export function roundUpToSlot(value: number) {
   return Math.ceil(value / SLOT_MS) * SLOT_MS;
 }
+
+/** The order in which priorities get time. */
+export const PRIORITY_RANK: Record<Priority, number> = { must: 0, should: 1, could: 2 };
 
 /** The longest minimum block with which this much work still adds up out of split blocks. */
 export function longestMinimumBlock(minutes: number) {

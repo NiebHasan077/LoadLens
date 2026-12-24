@@ -1881,6 +1881,29 @@ expect more gates.
   form takes exactly those that the scheduler can plan. Lint 0, typecheck 0,
   456 unit tests, build, 145 rendered tests, Coach evaluation 30 of 30.
 
+### P24. Work that can wait is not missing
+
+- **Status:** done. Waiting Work in the glossary. Found in P1c, and seen in
+  every picture of P14.
+- **Why:** a term paper that starts or is due after this week, and has no time
+  in it, made the week "Needs a change" with "5h of must-do work cannot fit
+  before its deadline". That is not true, and it turned **Plan with AI** off for
+  the whole week.
+- **Done when:** work that can still be done after the week does not count
+  against it, is still shown, and does not turn the AI plan off. Work due on
+  the Monday after, with too little time left then, still counts.
+- **Scope:** how a week is judged and described. The scheduler places the same
+  blocks as before.
+- **Result:** Unscheduled Work is missing only when it is due in the week, or so
+  soon after it that half of the study hours in between cannot hold it, together
+  with the other work that waits for them. All other work is Waiting Work: the
+  status, the numbers and the Tradeoffs card say that it can wait until the week
+  after, the Coach gets it as a fact, and the AI plans the rest. Half of the
+  hours is an estimate, since a week does not know the events of the next one;
+  the view of next week (P14) does. A week of 100 tasks that all wait takes 3 ms
+  longer to judge. Lint 0, typecheck 0, 489 unit tests, build, 159
+  rendered tests, Coach evaluation 30 of 30. All 20 deliberate breaks are caught.
+
 ## Findings not yet scheduled
 
 - **Reading a time zone's clock takes about half of the planning time.**
@@ -1913,10 +1936,10 @@ expect more gates.
   task but not change it, which also shows only after a paid request. Since P1c
   this is common, because work that comes along into a new week is often due
   after it. A task should only need to start in the week. Found in P1e.
-- **Work that starts after this week reads as missing work.** A task that can
-  only start next week makes this one "Needs a change", with "6h of must-do
-  work cannot fit before its deadline", although it was never meant for this
-  week. The scheduler should leave it out until its week. Found in P1c.
+- **Must-do work that could wait takes the reserve first.** When a week is
+  full, the scheduler puts must-do work into the protected reserve, also when it
+  is due only weeks later (P24). Leaving the reserve alone would keep the week
+  from reading "At risk", and would leave more for the week after. Found in P24.
 - **A deleted meal or commute stays deleted.** The Coach can delete one, and
   once its Undo is gone, only Reset brings it back. Since P1c it stays away in
   every new week too. Found in P1c.

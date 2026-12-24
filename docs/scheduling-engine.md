@@ -85,7 +85,8 @@ if either measure is worse than the validated deterministic fallback.
 Any of the following is true:
 
 - Fixed events overlap
-- Any Must-task duration remains unscheduled before its deadline
+- Any Must-task duration remains unscheduled before its deadline, unless it can
+  wait
 - A hard constraint would have to be violated
 
 ### At Risk
@@ -93,7 +94,7 @@ Any of the following is true:
 No Infeasible condition exists, but one or more are true:
 
 - Reserve capacity was consumed
-- Any Should-task duration remains unscheduled
+- Any Should-task duration remains unscheduled, unless it can wait
 - A soft preference was violated
 
 ### Feasible
@@ -104,6 +105,17 @@ No Infeasible condition exists, but one or more are true:
 - No soft preference is violated
 
 Could work may remain unscheduled without changing Feasible to At Risk, but it must remain visible.
+
+### Waiting Work
+
+Unscheduled Work can wait when its deadline is after the week and the study
+hours in between can hold it (`lib/loadlens/later-work.ts`). Half of those hours
+count as free, since classes, meals and the reserve take the rest, and all
+Waiting Work that is due by then and at least as important shares them. So 7
+hours due on the Monday night after the week can wait, and two tasks of 6 hours
+cannot both. A task that starts only after the week always waits, since nothing
+in this week could help it. Waiting Work is in no unscheduled number of the
+plan and causes no issue, but the planner still shows it.
 
 ## Replanning
 
@@ -160,7 +172,7 @@ validation, or accept a plan.
 - Split blocks meet the minimum size
 - No block occurs after its task deadline
 - Reserve is protected unless required for Must work
-- Impossible Must work produces Infeasible
+- Impossible Must work produces Infeasible, and Must work that can wait does not
 - Identical input produces an identical deterministic fallback
 - Flexible work is spread across eligible dates before time-of-day preferences
 - Early Bird and Night Owl settings shift work without violating availability

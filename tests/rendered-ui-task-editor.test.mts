@@ -234,6 +234,18 @@ test("a task that got no time opens from What needs attention, to be changed or 
     // Monday has two hours before 10 AM, so neither task gets a block to click.
     const dueEarly = { deadlineAt: at(MONDAY, "10:00"), splitting: { allowed: false } } as const;
     const fileName = "CHEM2100_lab_report_group_seven_final_version_for_submission.docx";
+    // What can wait is listed too, after what cannot, whatever its priority.
+    await openSavedWeek(app, savedWeek(DECEMBER_WEEK, {
+      tasks: [
+        task("Thesis", 60, { earliestStartAt: at("2026-12-28", "08:00"), deadlineAt: at("2027-01-08", "17:00") }),
+        task("Book club", 150, { ...dueEarly, priority: "could" }),
+      ],
+    }));
+    assert.deepEqual(await page.locator(".attention-list p").allTextContents(), [
+      "2h 30m cannot fit before its deadline.",
+      "1h can wait until the week after.",
+    ]);
+
     await openSavedWeek(app, savedWeek(DECEMBER_WEEK, {
       tasks: [task("Club poster", 150, dueEarly), task(fileName, 150, dueEarly)],
     }));

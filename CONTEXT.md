@@ -120,6 +120,10 @@ _Avoid_: Completed task, progress, past plan
 Flexible-task duration that the engine cannot place without breaking planning rules.
 _Avoid_: Backlog
 
+**Waiting Work**:
+Unscheduled Work that can still be done after the week, before its deadline. It is shown, and does not count against the week's Feasibility State.
+_Avoid_: Backlog, overflow, deferred work
+
 **Feasibility State**:
 An explainable classification of a plan as Feasible, At Risk, or Infeasible.
 _Avoid_: Wellness score, productivity score

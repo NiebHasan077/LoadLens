@@ -2,6 +2,7 @@
 // task estimates, and the tradeoffs the plan discloses.
 import { formatTime } from "@/lib/loadlens/calendar-display";
 import { clashesOf } from "@/lib/loadlens/clashes";
+import { workThatCanWait } from "@/lib/loadlens/later-work";
 import type { MissedMeal } from "@/lib/loadlens/routines";
 import type {
   FixedEvent,
@@ -101,29 +102,32 @@ export function TaskEstimatesCard({
 
 /**
  * What is wrong with the plan, by name: events that overlap, and Unscheduled
- * Work. A task that got no time has no block in the calendar to open it from,
- * and one event can hide another there, so each one can be edited here.
+ * Work, also what of it can wait. A task that got no time has no block in the
+ * calendar to open it from, and one event can hide another there, so each one
+ * can be edited here.
  */
 export function TradeoffsCard({
   events,
   mealsMissed,
   onEdit,
   plan,
+  settings,
   tasks,
-  timeZone,
 }: {
   events: FixedEvent[];
   mealsMissed: MissedMeal[];
   onEdit: (target: CalendarEditTarget) => void;
   plan: Plan;
+  settings: PlanningSettings;
   tasks: FlexibleTask[];
-  timeZone: string;
 }) {
+  const { timezone: timeZone } = settings;
   const clashes = clashesOf(plan, events);
+  const canWait = workThatCanWait({ settings, tasks }, plan.unscheduled);
   const unscheduledTasks = plan.unscheduled.flatMap(({ remainingMinutes, taskId }) => {
     const task = tasks.find((candidate) => candidate.id === taskId);
-    return task ? [{ remainingMinutes, task }] : [];
-  });
+    return task ? [{ canWait: canWait.has(taskId), remainingMinutes, task }] : [];
+  }).sort((left, right) => Number(left.canWait) - Number(right.canWait));
   return (
     <section className="rail-card tradeoffs-review-card">
       <div className="section-heading compact">
@@ -152,12 +156,12 @@ export function TradeoffsCard({
               </div>
             </article>
           ))}
-          {unscheduledTasks.map(({ remainingMinutes, task }) => (
+          {unscheduledTasks.map(({ canWait, remainingMinutes, task }) => (
             <article key={task.id}>
               <span className={`priority-dot ${task.priority}`} />
               <div>
                 <strong>{task.title}</strong>
-                <p>{formatDuration(remainingMinutes)} cannot fit before its deadline.</p>
+                <p>{formatDuration(remainingMinutes)} {canWait ? "can wait until the week after." : "cannot fit before its deadline."}</p>
               </div>
               <button
                 aria-label={`Edit ${task.title}`}

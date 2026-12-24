@@ -132,7 +132,8 @@ semester and **Course planner** for start-of-semester section selection.
 - Schedule/workload toggle: exact event blocks or continuous 30-minute effort intensity
 - Fixed events and scheduled task blocks use distinct visual treatments
 - Reserve remains visually unfilled rather than appearing as unexplained empty space
-- Unscheduled work appears in a persistent side panel
+- Unscheduled work appears in a persistent side panel, which says what of it can
+  wait until the week after
 - Add Fixed Event and Add Flexible Task actions. The event form takes a title,
   one or more days of the week, a start and an end, a kind and a place, and adds
   one event for each day. An end before the start is on the next day, which the
