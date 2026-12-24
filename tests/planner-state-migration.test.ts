@@ -124,6 +124,8 @@ test("migration: an old database ends with the same table as a new one", () => {
       { name: "payload", pk: 0 },
       { name: "updated_at", pk: 0 },
       { name: "opened_at", pk: 0 },
+      { name: "saved_by", pk: 0 },
+      { name: "save_number", pk: 0 },
     ],
   );
 });

@@ -1,4 +1,5 @@
 import type { PersistenceStatus } from "@/lib/loadlens/persistence";
+import type { WorkspaceView } from "./useWorkspaceView";
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
   loading: "Loading saved data…",
@@ -6,6 +7,7 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
   saved: "Changes saved",
   error: "Storage unavailable",
   "load-failed": "Saved week did not load. Changes are not saved; reload to try again.",
+  outdated: "Changes not saved",
 };
 
 /**
@@ -20,10 +22,10 @@ export function AppHeader({
   workspaceView,
 }: {
   onResetWeek: () => void;
-  onWorkspaceViewChange: (view: "week" | "courses") => void;
+  onWorkspaceViewChange: (view: WorkspaceView) => void;
   persistenceStatus: PersistenceStatus;
   showsSampleData: boolean;
-  workspaceView: "week" | "courses";
+  workspaceView: WorkspaceView;
 }) {
   return (
     <header className="topbar">
@@ -59,9 +61,11 @@ export function AppHeader({
             <span className={`storage-status ${persistenceStatus}`} role="status">
               <i /> {persistenceLabels[persistenceStatus]}
             </span>
-            <button className="reset-data-button" onClick={onResetWeek} type="button">
-              Reset weekly data
-            </button>
+            {persistenceStatus !== "outdated" && (
+              <button className="reset-data-button" onClick={onResetWeek} type="button">
+                Reset weekly data
+              </button>
+            )}
           </>
         )}
         {showsSampleData && <span className="demo-badge"><i /> Sample data</span>}

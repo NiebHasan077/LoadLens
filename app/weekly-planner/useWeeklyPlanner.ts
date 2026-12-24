@@ -49,9 +49,10 @@ function currentWeekInBrowser() {
  *
  * Until `ready` the week is not known: a saved one may still arrive, and the
  * server, which renders the page first, knows neither the student's date nor
- * their time zone. Show no week before then.
+ * their time zone. Show no week before then. `isShown` is false while the
+ * Course Planner is on screen instead.
  */
-export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
+export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onReplan: () => void }) {
   const [opening] = useState(currentWeekInBrowser);
   const [settings, setSettings] = useState(opening.settings);
   const { horizonStartAt, timezone } = settings;
@@ -81,7 +82,6 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   const [claudeGenerationAttempts, setClaudeGenerationAttempts] = useState<number | null>(null);
   const [alternativeReferenceBlocks, setAlternativeReferenceBlocks] = useState<Plan["blocks"]>([]);
   const [planSource, setPlanSource] = useState<"deterministic" | "claude">("deterministic");
-  const [workspaceView, setWorkspaceView] = useState<"week" | "courses">("week");
   const [proposalAttempt, setProposalAttempt] = useState(0);
   const [aiPlanRequested, setAiPlanRequested] = useState(false);
   const [handover, setHandover] = useState<Handover | null>(null);
@@ -106,7 +106,6 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
     setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
     setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
-    setWorkspaceView(saved.workspaceView ?? "week");
     const savedClaudePlanIsReady =
       !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
     setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
@@ -117,12 +116,11 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
   /**
    * Shows a saved week or, once that is over, the week that follows it. The
    * Course Planner has no place to say what stayed behind, so a student who
-   * comes back to that view finds the ended week waiting in this one.
+   * comes back to that one finds the ended week waiting here.
    */
   function openWeek(saved: WeeklyPlannerSnapshot) {
     const now = Date.now();
-    const goesOn = weekIsOver(saved.settings, now) && saved.workspaceView !== "courses";
-    const next = goesOn ? newWeekAfter(saved, now) : null;
+    const next = isShown && weekIsOver(saved.settings, now) ? newWeekAfter(saved, now) : null;
     showWeek(next?.week ?? saved);
     setHandover(next?.handover ?? null);
   }
@@ -139,8 +137,7 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     claudeExplanation,
     claudeQualityScore,
     claudeGenerationAttempts,
-    workspaceView,
-  }), [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, plan, planSource, routineExceptions, settings, tasks, workspaceView]);
+  }), [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, plan, planSource, routineExceptions, settings, tasks]);
   const {
     ready: persistenceReady,
     reset: resetSavedPlanner,
@@ -381,11 +378,9 @@ export function useWeeklyPlanner({ onReplan }: { onReplan: () => void }) {
     resetWeeklyPlanner,
     saveEvent,
     saveTask,
-    setWorkspaceView,
     settings,
     startNewWeek,
     tasks,
     week,
-    workspaceView,
   };
 }

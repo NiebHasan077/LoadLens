@@ -52,6 +52,8 @@ export type OpenApp = {
   idle(quietMs?: number): Promise<void>;
   /** Sets the time of the page and the server, which then stands still while timers run on. */
   setTime(now: string): Promise<void>;
+  /** Opens the app in another tab of the same browser. `page` is the first one. */
+  openTab(): Promise<Page>;
   close(): Promise<void>;
 };
 
@@ -219,25 +221,35 @@ export async function openApp(options: {
     await browserContext.route("**/*", (route) =>
       new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
     );
-    const page = await browserContext.newPage();
-    // A screen answers a click in milliseconds, so a test that waits this long
-    // has found a break; it fails now rather than after the 30 s default.
-    page.setDefaultTimeout(10_000);
-    page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
+    const openTab = async () => {
+      const tab = await browserContext.newPage();
+      // A screen answers a click in milliseconds, so a test that waits this long
+      // has found a break; it fails now rather than after the 30 s default.
+      tab.setDefaultTimeout(10_000);
+      tab.on("pageerror", (error) => errors.push(`page: ${error.message}`));
+      await tab.goto(origin);
+      await waitUntilLoaded(tab);
+      return tab;
+    };
     const setTime = async (now: string) => {
       setServerTime(now);
-      await page.clock.setFixedTime(now);
+      await browserContext.clock.setFixedTime(now);
     };
     if (options.now) await setTime(options.now);
-    await page.goto(origin);
-    await page.getByText("Changes saved").waitFor();
+    const page = await openTab();
     if (options.start !== "new") await page.getByRole("button", { name: "Load demo week" }).click();
-    return { page, requests, errors, idle, setTime, close };
+    return { page, requests, errors, idle, setTime, openTab, close };
   } catch (error) {
     // Without this the server would keep the test process alive.
     await close();
     throw error;
   }
+}
+
+/** Waits until the planner that a page shows has loaded what is saved. */
+export async function waitUntilLoaded(page: Page) {
+  // Each planner shows only its own save status.
+  await page.getByText("Changes saved").or(page.getByText("Draft saved")).waitFor();
 }
 
 /**

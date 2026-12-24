@@ -1,12 +1,12 @@
+import type { PlannerStateScope, Revision, SaveBasis } from "../lib/loadlens/persistence.ts";
 import { getLoadLensRuntimeEnv } from "./runtime-env.ts";
 import { storageFailure } from "./storage-error.ts";
 
-export type PlannerStateScope = "weekly" | "courses";
-
-type PlannerStateRow = {
-  schema_version: number;
+type SavedPlan = {
   payload: string;
-  updated_at: string;
+  revision: Revision;
+  schemaVersion: number;
+  updatedAt: string;
 };
 
 /**
@@ -33,17 +33,14 @@ function plannerDatabase() {
   return d1;
 }
 
-function selectPlannerState(
-  d1: ReturnType<typeof plannerDatabase>,
-  ownerId: string,
-  scope: PlannerStateScope,
-) {
-  return d1
-    .prepare(
-      "SELECT schema_version, payload, updated_at FROM planner_states WHERE owner_id = ? AND scope = ?",
-    )
-    .bind(ownerId, scope)
-    .first<PlannerStateRow>();
+// Whether a stored plan is one that the page behind a SaveBasis knows of: the
+// one it says it replaces, or an earlier save of its own. The second part is
+// for a page that never heard back about that save. The same count passes too,
+// since a browser may send a request again when its connection drops.
+const KNOWN_TO_PAGE = "((saved_by = ? AND save_number = ?) OR (saved_by = ? AND save_number <= ?))";
+
+function knownToPage({ replaces, revision }: SaveBasis) {
+  return [replaces?.page ?? null, replaces?.save ?? null, revision.page, revision.save];
 }
 
 /**
@@ -55,16 +52,23 @@ function selectPlannerState(
 export async function readPlannerState(
   ownerId: string,
   scope: PlannerStateScope,
-): Promise<PlannerStateRow | null> {
+): Promise<SavedPlan | null> {
   const d1 = plannerDatabase();
   const row = await d1
     .prepare(`
-      SELECT schema_version, payload, updated_at,
+      SELECT schema_version, payload, updated_at, saved_by, save_number,
         opened_at < datetime('now', '-1 day') AS mark_due
       FROM planner_states WHERE owner_id = ? AND scope = ?
     `)
     .bind(ownerId, scope)
-    .first<PlannerStateRow & { mark_due: number }>();
+    .first<{
+      schema_version: number;
+      payload: string;
+      updated_at: string;
+      saved_by: string;
+      save_number: number;
+      mark_due: number;
+    }>();
   if (!row) return null;
   if (row.mark_due) {
     try {
@@ -77,41 +81,77 @@ export async function readPlannerState(
       console.warn(failure.message, failure.details);
     }
   }
-  return { schema_version: row.schema_version, payload: row.payload, updated_at: row.updated_at };
+  return {
+    payload: row.payload,
+    revision: { page: row.saved_by, save: row.save_number },
+    schemaVersion: row.schema_version,
+    updatedAt: row.updated_at,
+  };
 }
 
-/** Saves a plan, which also counts as opening it. */
+/**
+ * Saves a plan, which also counts as opening it. Returns false, and changes
+ * nothing, when the stored plan is not one that the sending page knows of:
+ * another page has saved since, or deleted the plan that this one replaces.
+ */
 export async function writePlannerState(
   ownerId: string,
   scope: PlannerStateScope,
   schemaVersion: number,
   payload: string,
-) {
+  basis: SaveBasis,
+): Promise<boolean> {
   const d1 = plannerDatabase();
-  await d1
+  const { page, save } = basis.revision;
+  const update = await d1
     .prepare(`
-      INSERT INTO planner_states (owner_id, scope, schema_version, payload, updated_at, opened_at)
-      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-      ON CONFLICT(owner_id, scope) DO UPDATE SET
-        schema_version = excluded.schema_version,
-        payload = excluded.payload,
+      UPDATE planner_states SET
+        schema_version = ?,
+        payload = ?,
+        saved_by = ?,
+        save_number = ?,
         updated_at = CURRENT_TIMESTAMP,
         opened_at = CURRENT_TIMESTAMP
+      WHERE owner_id = ? AND scope = ? AND ${KNOWN_TO_PAGE}
     `)
-    .bind(ownerId, scope, schemaVersion, payload)
+    .bind(schemaVersion, payload, page, save, ownerId, scope, ...knownToPage(basis))
     .run();
-  return selectPlannerState(d1, ownerId, scope);
+  if (update.meta.changes > 0) return true;
+  if (basis.replaces) return false;
+
+  // The page found nothing stored. Of several such pages the first one wins.
+  const insert = await d1
+    .prepare(`
+      INSERT INTO planner_states (owner_id, scope, schema_version, payload, saved_by, save_number)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(owner_id, scope) DO NOTHING
+    `)
+    .bind(ownerId, scope, schemaVersion, payload, page, save)
+    .run();
+  return insert.meta.changes > 0;
 }
 
+/**
+ * Deletes a saved plan. Returns false, and keeps it, when `basis` is given and
+ * the stored plan is not one that the page behind it knows of. A page whose
+ * plan did not load gives none, because it knows of no plan.
+ */
 export async function deletePlannerState(
   ownerId: string,
   scope: PlannerStateScope,
-) {
+  basis: SaveBasis | null,
+): Promise<boolean> {
   const d1 = plannerDatabase();
-  await d1
-    .prepare("DELETE FROM planner_states WHERE owner_id = ? AND scope = ?")
-    .bind(ownerId, scope)
+  const deleted = await d1
+    .prepare(`DELETE FROM planner_states WHERE owner_id = ? AND scope = ? ${basis ? `AND ${KNOWN_TO_PAGE}` : ""}`)
+    .bind(ownerId, scope, ...(basis ? knownToPage(basis) : []))
     .run();
+  if (deleted.meta.changes > 0) return true;
+  const left = await d1
+    .prepare("SELECT 1 AS found FROM planner_states WHERE owner_id = ? AND scope = ?")
+    .bind(ownerId, scope)
+    .first();
+  return left === null;
 }
 
 /**

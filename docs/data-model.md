@@ -227,6 +227,8 @@ type PlannerStateRecord = {
   payload: string; // serialized WeeklyPlannerSnapshot or CoursePlannerSnapshot
   updatedAt: string;
   openedAt: string; // last opened or saved, refreshed at most once a day
+  savedBy: string; // the revision: the random name of the page that saved it,
+  saveNumber: number; // and which of that page's saves it was
 };
 ```
 
@@ -235,6 +237,8 @@ validated proposal, and the Accepted Plan. The course snapshot includes selected
 section IDs and student-added weekly commitments. The anonymous owner ID is held
 in an HTTP-only cookie, and reset deletes only that owner's selected scope. A
 daily job deletes a snapshot nobody has opened for a year (`db/planner-state.ts`).
+A save names the revision it replaces and is refused when another one is stored
+by then ([architecture](architecture.md#mvp-persistence)).
 
 ## LoadLens Coach data boundary
 

@@ -95,6 +95,10 @@ keys with gitleaks (rules in `.gitleaks.toml`).
 - Tables come only from the migrations in `drizzle/`; the app never creates
   them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
   server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.
+- Planner state is saved only through `lib/loadlens/planner-store.ts`. A save
+  names the stored revision it replaces, and the server refuses it when another
+  page has saved since. Keep out of a snapshot what is not the student's work,
+  such as the view on screen: changing it would outdate every other open tab.
 - When drizzle-kit's SQL cannot do a change, such as moving data between
   columns, write it by hand in a `pnpm db:generate --custom` migration, then
   run `pnpm db:generate` again so drizzle/meta records the new schema.

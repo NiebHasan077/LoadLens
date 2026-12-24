@@ -36,7 +36,6 @@ export function startingWeek(
     claudeExplanation: null,
     claudeQualityScore: null,
     claudeGenerationAttempts: null,
-    workspaceView: "week",
   };
 }
 

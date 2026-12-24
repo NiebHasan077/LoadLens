@@ -43,7 +43,16 @@ function ownerIn(setCookie: string | null) {
   return match[1];
 }
 
-const saved = { schemaVersion: 1, state: { note: "saved week" } };
+type Revision = { page: string; save: number };
+
+const PAGE = "page-a-0123456789";
+
+/** A save as a page of the app sends it, by default the first one of a page that found nothing stored. */
+function saveOf(state: unknown, revision: Revision = { page: PAGE, save: 1 }, replaces: Revision | null = null) {
+  return { schemaVersion: 1, state, revision, replaces };
+}
+
+const saved = saveOf({ note: "saved week" });
 
 /** Collects console lines of one kind, as the server log would show them. */
 function captureConsole(method: "warn" | "log") {
@@ -145,10 +154,10 @@ test("planner state: a save over the size limit is refused with 413, and a large
   const cookie = "loadlens_owner=0123456789abcdef-valid";
   const limit = REQUEST_BODY_LIMITS.plannerState;
 
-  const oversized = await call(database, "PUT", { cookie, body: { schemaVersion: 1, state: { note: "x".repeat(limit) } } });
+  const oversized = await call(database, "PUT", { cookie, body: saveOf({ note: "x".repeat(limit) }) });
   assert.equal(oversized.status, 413);
 
-  const large = { schemaVersion: 1, state: { note: "x".repeat(limit - 1_000) } };
+  const large = saveOf({ note: "x".repeat(limit - 1_000) });
   assert.equal((await call(database, "PUT", { cookie, body: large })).status, 200);
   assert.deepEqual((await call(database, "GET", { cookie })).body?.state, large.state);
 });
@@ -247,6 +256,142 @@ test("planner state: an upload that breaks off is refused, not logged as a stora
   assert.equal(response.status, 400);
   assert.equal(((await response.json()) as Record<string, unknown>).message, "Planner state did not arrive in full.");
   assert.deepEqual(warnings.lines.filter((line) => /storage failed/.test(line)), []);
+});
+
+// Every save says which page sent it, how many saves that page has sent, and
+// which stored save it replaces, so that a page left open cannot put its old
+// plan over newer work (P16).
+
+const OTHER_PAGE = "page-b-0123456789";
+const BROWSER = "loadlens_owner=0123456789abcdef-valid";
+
+/** Saves a note as `[page, count]`, replacing the stored `[page, count]` that the page knows of. */
+async function saveNote(
+  database: { prepare(sql: string): unknown },
+  note: string,
+  [page, save]: [string, number],
+  replaces: [string, number] | null,
+) {
+  const basis = replaces && { page: replaces[0], save: replaces[1] };
+  return (await call(database, "PUT", { cookie: BROWSER, body: saveOf({ note }, { page, save }, basis) })).status;
+}
+
+async function storedNote(database: { prepare(sql: string): unknown }) {
+  const { body } = await call(database, "GET", { cookie: BROWSER });
+  return [(body?.state as { note: string } | null)?.note ?? null, body?.revision];
+}
+
+test("revisions: a page left open cannot save over what another page has saved since", async () => {
+  const database = createFakeD1();
+  assert.deepEqual(await storedNote(database), [null, null]);
+  assert.equal(await saveNote(database, "first", [PAGE, 1], null), 200);
+  assert.deepEqual(await storedNote(database), ["first", { page: PAGE, save: 1 }]);
+
+  // Another page loads that and saves a change of its own.
+  assert.equal(await saveNote(database, "newer", [OTHER_PAGE, 1], [PAGE, 1]), 200);
+  assert.equal(await saveNote(database, "old", [PAGE, 2], [PAGE, 1]), 409);
+  assert.deepEqual(await storedNote(database), ["newer", { page: OTHER_PAGE, save: 1 }]);
+
+  // Once the first page has loaded the newer plan, it can save again.
+  assert.equal(await saveNote(database, "newest", [PAGE, 3], [OTHER_PAGE, 1]), 200);
+  assert.deepEqual(await storedNote(database), ["newest", { page: PAGE, save: 3 }]);
+});
+
+test("revisions: a page is never refused for its own earlier save, also when the answer to it was lost", async () => {
+  const database = createFakeD1();
+  // The page hears nothing about its first two saves, so it still takes the
+  // database for empty when it sends the third.
+  assert.equal(await saveNote(database, "one", [PAGE, 1], null), 200);
+  assert.equal(await saveNote(database, "two", [PAGE, 2], null), 200);
+  assert.equal(await saveNote(database, "three", [PAGE, 3], null), 200);
+  // A browser may send a request again when its connection drops.
+  assert.equal(await saveNote(database, "three", [PAGE, 3], null), 200);
+  assert.deepEqual(await storedNote(database), ["three", { page: PAGE, save: 3 }]);
+});
+
+test("revisions: a save that arrives after a later one of the same page does not replace it", async () => {
+  const database = createFakeD1();
+  await saveNote(database, "first", [PAGE, 1], null);
+  assert.equal(await saveNote(database, "later", [PAGE, 3], [PAGE, 1]), 200);
+  assert.equal(await saveNote(database, "earlier", [PAGE, 2], [PAGE, 1]), 409);
+  assert.deepEqual(await storedNote(database), ["later", { page: PAGE, save: 3 }]);
+});
+
+test("revisions: with nothing stored, only a page that found nothing may save, and only the first of them", async () => {
+  const database = createFakeD1();
+  // The plan this page loaded has been deleted since, by a reset elsewhere.
+  assert.equal(await saveNote(database, "deleted", [PAGE, 2], [PAGE, 1]), 409);
+  assert.deepEqual(await storedNote(database), [null, null]);
+
+  assert.equal(await saveNote(database, "first", [PAGE, 1], null), 200);
+  assert.equal(await saveNote(database, "second", [OTHER_PAGE, 1], null), 409);
+  assert.deepEqual(await storedNote(database), ["first", { page: PAGE, save: 1 }]);
+});
+
+test("revisions: a reset deletes only a plan that its page knows of", async () => {
+  const database = createFakeD1();
+  const reset = async (revision?: Revision, replaces: Revision | null = null) =>
+    (await call(database, "DELETE", { cookie: BROWSER, body: revision && { revision, replaces } })).status;
+
+  await saveNote(database, "first", [PAGE, 1], null);
+  await saveNote(database, "newer", [OTHER_PAGE, 1], [PAGE, 1]);
+  assert.equal(await reset({ page: PAGE, save: 1 }, { page: PAGE, save: 1 }), 409);
+  assert.equal(await reset({ page: PAGE, save: 1 }), 409);
+  assert.deepEqual(await storedNote(database), ["newer", { page: OTHER_PAGE, save: 1 }]);
+
+  // The page that saved it, and one that has loaded it, can delete it.
+  assert.equal(await reset({ page: OTHER_PAGE, save: 1 }), 204);
+  assert.deepEqual(await storedNote(database), [null, null]);
+  await saveNote(database, "again", [OTHER_PAGE, 2], null);
+  assert.equal(await reset({ page: PAGE, save: 1 }, { page: OTHER_PAGE, save: 2 }), 204);
+  assert.deepEqual(await storedNote(database), [null, null]);
+  assert.equal(await reset({ page: PAGE, save: 1 }, { page: OTHER_PAGE, save: 2 }), 204, "nothing is left to delete");
+
+  // A page whose plan did not load knows nothing of it, and may still start over.
+  await saveNote(database, "does not load", [PAGE, 1], null);
+  assert.equal(await reset(), 204);
+  assert.deepEqual(await storedNote(database), [null, null]);
+});
+
+test("revisions: a save or a reset that does not say clearly what it replaces is refused as invalid", async () => {
+  const database = createFakeD1();
+  await saveNote(database, "first", [PAGE, 1], null);
+  const revision = { page: PAGE, save: 2 };
+  const replaces = { page: PAGE, save: 1 };
+  const unclear: Array<[string, unknown]> = [
+    ["no revision", { replaces }],
+    ["no word on what it replaces", { revision }],
+    ["a nameless page", { revision: { page: "", save: 2 }, replaces }],
+    ["a page name that is no text", { revision: { page: 7, save: 2 }, replaces }],
+    ["an endless page name", { revision: { page: "x".repeat(65), save: 2 }, replaces }],
+    ["a save that is no whole number", { revision: { page: PAGE, save: 1.5 }, replaces }],
+    ["a save counted in text", { revision: { page: PAGE, save: "2" }, replaces }],
+    ["replacing something unnamed", { revision, replaces: { save: 1 } }],
+    ["replacing a list", { revision, replaces: [replaces] }],
+  ];
+  for (const [what, basis] of unclear) {
+    const save = await call(database, "PUT", {
+      cookie: BROWSER,
+      body: { schemaVersion: 1, state: { note: "unclear" }, ...(basis as object) },
+    });
+    assert.equal(save.status, 400, `a save with ${what}`);
+    assert.equal((await call(database, "DELETE", { cookie: BROWSER, body: basis })).status, 400, `a reset with ${what}`);
+  }
+  assert.deepEqual(await storedNote(database), ["first", { page: PAGE, save: 1 }]);
+});
+
+test("revisions: a plan stored before they existed opens, and a page that loaded it can save over it", async () => {
+  const database = createFakeD1({ migratedBefore: "0007" });
+  database.sqlite
+    .prepare("INSERT INTO planner_states (owner_id, scope, schema_version, payload) VALUES (?, 'weekly', 1, ?)")
+    .run("0123456789abcdef-valid", JSON.stringify({ note: "old" }));
+  database.migrateFrom("0007");
+
+  const [note, revision] = await storedNote(database) as [string, Revision];
+  assert.equal(note, "old");
+  assert.equal(await saveNote(database, "blind", [PAGE, 1], null), 409);
+  assert.equal(await saveNote(database, "new", [PAGE, 1], [revision.page, revision.save]), 200);
+  assert.deepEqual(await storedNote(database), ["new", { page: PAGE, save: 1 }]);
 });
 
 // Saved plans are stored per browser (owner) and planner (scope), and a daily

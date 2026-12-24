@@ -135,6 +135,9 @@ semester and **Course planner** for start-of-semester section selection.
   the current week and asks first when it would delete the student's own week;
   when the saved plan does not load, the indicator says so, the planner shows
   the week it starts with, and nothing is saved until a later load succeeds
+- When another tab has saved a newer week, a notice that stays in view says that
+  changes here are not saved and offers **Load the newer week**; the Course
+  Planner does the same for its draft
 - In the current week, the free slots and the task form begin at the next
   quarter hour and move on while the page stays open
 

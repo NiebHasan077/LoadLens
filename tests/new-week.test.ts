@@ -54,7 +54,6 @@ function saved(
     claudeExplanation: null,
     claudeQualityScore: null,
     claudeGenerationAttempts: null,
-    workspaceView: "week",
     ...changes,
   };
 }
@@ -239,7 +238,7 @@ test("imported drafts come along until their deadline", () => {
 test("the new week keeps the student's settings and is planned from now on", () => {
   const input = week([task("essay", 300), task("thesis", 100 * 60, { deadlineAt: at("2027-01-15", "17:00") })]);
   const settings = { ...input.settings, workRhythm: "early-bird" as const, capacityReservePercent: 25 };
-  const before = saved({ ...input, settings }, { workspaceView: "courses", planSource: "claude", claudeQualityScore: 90 });
+  const before = saved({ ...input, settings }, { planSource: "claude", claudeQualityScore: 90 });
   const { week: next } = newWeekAfter({ ...before, acceptedPlan: before.plan }, NOW);
   assert.ok(isWeeklyPlannerSnapshot(next));
   assert.deepEqual(next.settings, {
@@ -257,8 +256,8 @@ test("the new week keeps the student's settings and is planned from now on", () 
   assert.ok(next.plan.blocks.length > 0);
   assert.ok(next.plan.blocks.every((block) => Date.parse(block.startAt) >= NOW));
   assert.deepEqual(
-    [next.acceptedPlan, next.planSource, next.claudeQualityScore, next.workspaceView],
-    [null, "deterministic", null, "courses"],
+    [next.acceptedPlan, next.planSource, next.claudeQualityScore],
+    [null, "deterministic", null],
   );
 });
 

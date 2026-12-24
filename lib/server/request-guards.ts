@@ -13,12 +13,14 @@
  *   and a small planning context.
  * - Planner state: 17 KB for the demo week, 121 KB for the quadruple week.
  *   Saving gets the most room, because a refused save loses the student's work.
+ * - Planner reset: under 300 bytes, which only name the plan it deletes.
  */
 export const REQUEST_BODY_LIMITS = {
   coach: 100_000,
   schedule: 100_000,
   taskDraft: 8_000,
   plannerState: 150_000,
+  plannerReset: 1_000,
 } as const;
 
 /**

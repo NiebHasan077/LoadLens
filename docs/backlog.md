@@ -1638,7 +1638,7 @@ expect more gates.
 
 ### P16. A tab left open cannot overwrite newer work
 
-- **Status:** todo. Found when reviewing P1c.
+- **Status:** done, waits for its second review. Found when reviewing P1c.
 - **Why:** every tab saves its whole planner and the last save wins. A tab left
   open since last week, once the student changes anything in it, puts the old
   week back over the new one that another tab has saved since, and the work in
@@ -1647,6 +1647,25 @@ expect more gates.
 - **Done when:** a save that is based on an older state than the stored one is
   refused, the planner says so and offers to load the newer state, and a single
   open tab never sees this, also after a save whose answer was lost.
+- **Result:** every save names the page that sent it, that page's count of
+  saves, and the stored save it replaces (migration 0007). The server changes
+  the row only when it knows that save or it is an earlier one of the same
+  page, and answers 409 otherwise, so neither an old tab nor a save that
+  arrives late can replace newer work. A reset follows the same rule, so an old
+  tab that shows an empty week cannot delete a week planned since. A refused
+  page saves nothing more and shows a notice that stays in view, with **Load the
+  newer week** or **Load the newer draft**.
+  Two things had to change for tabs side by side: a planner now saves only what
+  differs from the stored state, not once after every load, and which planner
+  is on screen moved from the saved week to the tab, because switching to the
+  Course Planner would have outdated every other tab. As a side effect, a visit
+  that changes nothing stores nothing, and **Reset can lose to a pending save**
+  is fixed: a reset drops the save that waits and lets one on its way arrive
+  first. The saving logic is now `lib/loadlens/planner-store.ts`, with tests of
+  its own.
+  Lint 0, typecheck 0, 379 unit tests, build, 128 rendered tests, four of them
+  with two or three real tabs, and Coach evaluation 30 of 30. 42 deliberate
+  breaks: 41 caught at once, and one after closing a gap in a test.
 
 ### P17. Open a task that does not fit
 
@@ -1816,17 +1835,6 @@ expect more gates.
   proposal card and its composer could be components of their own, in the
   same way, with the browser tests from T5 as the check. Found in T6.
 
-- **Reset can lose to a pending save.** Both planners save 350 ms after
-  the last change, and once after they load. Reset deletes the saved state
-  and reloads the page, but it does not cancel a save that is still waiting.
-  When Reset is pressed just before that save fires, the save can reach the
-  server after the delete, and the reload brings the old week back. The new
-  saving test showed it in about half of its runs when it pressed Reset
-  300 ms after a load, with the same rate before and after T6 pass 5, so
-  that pass did not cause it. The test now waits for the save first. Fix
-  in `usePlannerPersistence`: once a reset starts, cancel the pending save
-  and send no more. Found in T6.
-
 - **Two Weekly Planner buttons share the name "Ask LoadLens".** The
   planner's own button opens the Coach, and the contextual card's button
   sends the card's suggested question. A screen reader that lists buttons
@@ -1955,7 +1963,8 @@ expect more gates.
 - **A saved plan the app cannot read counts as empty and is saved over.**
   `loadPlannerState` returns nothing for a saved state with another schema
   version, and the hook skips one that `isSnapshot` rejects, so the planner
-  saves its sample over it 350 ms later. It cannot happen today, since the
+  saves its sample over it, since P16 with the first change for another version
+  and still at once for a rejected one. It cannot happen today, since the
   server accepts only version 1, but it could after a version change or a
   rollback. Treat an unreadable plan like a failed load. Found in T13's
   second review.

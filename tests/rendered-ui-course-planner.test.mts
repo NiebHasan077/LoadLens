@@ -19,7 +19,7 @@ function draftSaves(app: OpenApp) {
 }
 
 async function waitForDraftSave(app: OpenApp, after: number, matches: (draft: SavedDraft) => boolean) {
-  // The draft is saved 350 ms after the last change, and once after it loads.
+  // The draft is saved 350 ms after the last change.
   await eventually(
     () => draftSaves(app).slice(after).some(matches),
     "the Course Planner never saved the change",
@@ -67,24 +67,22 @@ test("the Course Planner saves its draft, restores it after a reload, and Reset 
     await club.waitFor();
     await waitForDraftSave(app, 0, (draft) => hasClub(draft) && withoutDataStructures(draft));
 
-    // The app reopens on the Course Planner with the same draft.
+    // The app reopens on the Course Planner with the same draft. It would save
+    // whatever differs from the stored one, so all of the draft came back.
     const savesBeforeReload = draftSaves(app).length;
     await page.reload();
     planner = page.getByTestId("course-planner");
     await planner.getByText("Draft saved").waitFor();
-    await waitForDraftSave(app, savesBeforeReload, (draft) => hasClub(draft) && withoutDataStructures(draft));
+    await app.idle();
+    assert.equal(draftSaves(app).length, savesBeforeReload);
     assert.equal(await dataStructures.isChecked(), false);
     await club.waitFor();
-    // The save that follows the load holds exactly what was saved before it.
-    assert.deepEqual(draftSaves(app)[savesBeforeReload], draftSaves(app)[savesBeforeReload - 1]);
 
     // Changing the view saves nothing, since the draft did not change.
-    const savesBeforeViewChange = draftSaves(app).length;
     await planner.getByTestId("course-heatmap-toggle").click();
     await planner.getByRole("button", { name: "Schedule", exact: true }).click();
-    await new Promise((resolve) => setTimeout(resolve, 800));
     await app.idle();
-    assert.equal(draftSaves(app).length, savesBeforeViewChange);
+    assert.equal(draftSaves(app).length, savesBeforeReload);
 
     // Reset course draft deletes it and reloads the sample draft.
     const reloaded = page.waitForEvent("load");
@@ -249,6 +247,36 @@ test("when its saved draft fails to load, the Course Planner says so, saves noth
     assert.deepEqual(app.errors, []);
   } finally {
     restoreWarnings();
+    await app.close();
+  }
+});
+
+test("a tab left open cannot save over a newer course draft: it says so, and loads the newer one when asked", async () => {
+  const app = await openApp();
+  try {
+    const first = await openCoursePlanner(app);
+    const secondTab = await app.openTab();
+    const second = secondTab.getByTestId("course-planner");
+    await courseOption(first, "CS 2500").click();
+    await waitForDraftSave(app, 0, withoutDataStructures);
+
+    // The second tab still has the course, and the student adds a weekly task there.
+    const dataStructures = second.getByTestId("course-toggle-cs-2500-a");
+    assert.ok(await dataStructures.isChecked());
+    await second.getByRole("button", { name: /^Club meeting/ }).click();
+    await second.getByRole("dialog").getByRole("button", { name: "Add task" }).click();
+    const notice = second.getByRole("alert").filter({ hasText: "This draft was changed in another tab. Changes here are not saved." });
+    await notice.waitFor();
+    await second.getByText("Changes not saved").waitFor();
+    assert.equal(await second.getByText("are kept after refresh").count(), 0);
+    assert.equal(await second.getByRole("button", { name: "Reset course draft" }).count(), 0);
+
+    await notice.getByRole("button", { name: "Load the newer draft" }).click();
+    await second.getByText("Draft saved").waitFor();
+    assert.equal(await dataStructures.isChecked(), false);
+    assert.equal(await second.getByRole("button", { name: "Remove Club meeting" }).count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
     await app.close();
   }
 });

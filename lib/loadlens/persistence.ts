@@ -11,14 +11,31 @@ import type {
 
 export const PLANNER_STATE_SCHEMA_VERSION = 1;
 
-/** The Weekly Planner shows no week until its load ends, so a load that hangs must fail. */
-const LOAD_TIMEOUT_MS = 10_000;
+/**
+ * The Weekly Planner shows no week until its load ends, and a reset waits for
+ * a save on its way, so a request that hangs must fail.
+ */
+const REQUEST_TIMEOUT_MS = 10_000;
+
+export type PlannerStateScope = "weekly" | "courses";
 
 /**
  * "load-failed": the saved state did not load, so the planner shows the state
  * it starts with and saves nothing until a later load succeeds.
+ * "outdated": another page has saved a newer state since this one loaded, so
+ * this one saves nothing more. Loading the page again shows the newer state.
  */
-export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed";
+export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed" | "outdated";
+
+/** Which save a stored state comes from: the page that sent it, and that page's count of its saves. */
+export type Revision = { page: string; save: number };
+
+/**
+ * What a page says with a save or a reset: its own latest save, and the stored
+ * one it knows of, null when it found nothing stored. The server refuses it
+ * when something else is stored by now.
+ */
+export type SaveBasis = { replaces: Revision | null; revision: Revision };
 
 export type WeeklyPlannerSnapshot = {
   settings: PlanningSettings;
@@ -32,7 +49,6 @@ export type WeeklyPlannerSnapshot = {
   claudeExplanation: ClaudeScheduleNarrative | null;
   claudeQualityScore: number | null;
   claudeGenerationAttempts: number | null;
-  workspaceView?: "week" | "courses";
 };
 
 export type CoursePlannerSnapshot = {
@@ -44,6 +60,7 @@ type LoadResponse<T> = {
   state: T | null;
   schemaVersion: number | null;
   updatedAt: string | null;
+  revision: Revision | null;
   message?: string;
 };
 
@@ -61,10 +78,7 @@ export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerS
     Array.isArray(value.drafts) &&
     isRecord(value.plan) &&
     (value.acceptedPlan === null || isRecord(value.acceptedPlan)) &&
-    (value.planSource === "deterministic" || value.planSource === "claude") &&
-    (value.workspaceView === undefined ||
-      value.workspaceView === "week" ||
-      value.workspaceView === "courses")
+    (value.planSource === "deterministic" || value.planSource === "claude")
   );
 }
 
@@ -85,42 +99,41 @@ async function readResponse<T>(response: Response) {
   return result;
 }
 
-export async function loadPlannerState<T>(scope: "weekly" | "courses") {
+/** The stored state, null when there is none, and the save it comes from. */
+export async function loadPlannerState<T>(scope: PlannerStateScope) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     cache: "no-store",
     // It covers the answer's body too, not only its start.
-    signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  const result = await readResponse<T>(response);
-  return result.schemaVersion === PLANNER_STATE_SCHEMA_VERSION
-    ? result.state
-    : null;
+  const { revision, schemaVersion, state } = await readResponse<T>(response);
+  return { revision, state: schemaVersion === PLANNER_STATE_SCHEMA_VERSION ? state : null };
 }
 
-export async function savePlannerState<T>(
-  scope: "weekly" | "courses",
-  state: T,
-) {
+/** Whether the server did what was asked, or "outdated" when something newer is stored. */
+async function outcome(response: Response, failure: string): Promise<"done" | "outdated"> {
+  if (response.ok) return "done";
+  if (response.status === 409) return "outdated";
+  const result = await response.json() as { message?: string };
+  throw new Error(result.message ?? failure);
+}
+
+export async function savePlannerState<T>(scope: PlannerStateScope, state: T, basis: SaveBasis) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      schemaVersion: PLANNER_STATE_SCHEMA_VERSION,
-      state,
-    }),
+    body: JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, ...basis }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) {
-    const result = await response.json() as { message?: string };
-    throw new Error(result.message ?? "LoadLens could not save your changes.");
-  }
+  return outcome(response, "LoadLens could not save your changes.");
 }
 
-export async function clearPlannerState(scope: "weekly" | "courses") {
+/** Deletes the stored state. A page whose state did not load gives no basis, and deletes what is there. */
+export async function clearPlannerState(scope: PlannerStateScope, basis: SaveBasis | null) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     method: "DELETE",
+    ...(basis && { headers: { "content-type": "application/json" }, body: JSON.stringify(basis) }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) {
-    const result = await response.json() as { message?: string };
-    throw new Error(result.message ?? "LoadLens could not reset saved data.");
-  }
+  return outcome(response, "LoadLens could not reset saved data.");
 }

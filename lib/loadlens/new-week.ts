@@ -124,10 +124,7 @@ export function newWeekAfter(
   const drafts = saved.drafts.filter(hasTime);
 
   return {
-    week: {
-      ...startingWeek({ coreFixedEvents, drafts, routineExceptions, settings, tasks }, now),
-      workspaceView: saved.workspaceView ?? "week",
-    },
+    week: startingWeek({ coreFixedEvents, drafts, routineExceptions, settings, tasks }, now),
     handover: {
       endedWeek,
       repeated: titles(saved.coreFixedEvents.filter(comesAlong)),

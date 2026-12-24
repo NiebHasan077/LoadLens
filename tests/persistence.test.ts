@@ -29,7 +29,6 @@ test("recognizes the weekly planner snapshot written by LoadLens", () => {
       claudeExplanation: null,
       claudeQualityScore: null,
       claudeGenerationAttempts: null,
-      workspaceView: "courses",
     }),
     true,
   );

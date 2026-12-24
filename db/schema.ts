@@ -6,7 +6,9 @@ import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
 // its browser last opened or saved it; the daily job deletes a plan nobody
 // opens for a year (db/planner-state.ts). opened_at has no index on purpose:
 // the job reads the whole table once a day, while an index would add a D1
-// row write to every save.
+// row write to every save. saved_by and save_number say which page of the app
+// sent the plan and which of that page's saves it was, so that a page left
+// open cannot save over newer work. Plans from before P16 have the defaults.
 export const plannerStates = sqliteTable(
   "planner_states",
   {
@@ -16,6 +18,8 @@ export const plannerStates = sqliteTable(
     payload: text("payload").notNull(),
     updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
     openedAt: text("opened_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    savedBy: text("saved_by").notNull().default(""),
+    saveNumber: integer("save_number").notNull().default(0),
   },
   (table) => [primaryKey({ columns: [table.ownerId, table.scope] })],
 );

@@ -17,6 +17,7 @@ import {
 } from "./course-planner/task-draft";
 import { CourseCalendarDialog } from "./course-planner/CourseCalendarDialog";
 import { CourseInsightsCard } from "./course-planner/CourseInsightsCard";
+import { OutdatedNotice } from "./OutdatedNotice";
 import { CoursePicker } from "./course-planner/CoursePicker";
 import {
   type CourseCalendarView,
@@ -31,6 +32,7 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
   saved: "Draft saved",
   error: "Storage unavailable",
   "load-failed": "Saved draft did not load. Changes are not saved; reload to try again.",
+  outdated: "Changes not saved",
 };
 
 export function CoursePlanner({
@@ -171,16 +173,19 @@ export function CoursePlanner({
         </div>
       </div>
 
+      {persistenceStatus === "outdated" && <OutdatedNotice shown="draft" />}
       <div className="planner-storage-bar">
         <span className={`storage-status ${persistenceStatus}`} role="status">
           <i /> {persistenceLabels[persistenceStatus]}
         </span>
-        {persistenceStatus !== "load-failed" && (
+        {persistenceStatus !== "load-failed" && persistenceStatus !== "outdated" && (
           <span>Course selections and weekly tasks are kept after refresh.</span>
         )}
-        <button className="reset-data-button" onClick={resetDraft} type="button">
-          Reset course draft
-        </button>
+        {persistenceStatus !== "outdated" && (
+          <button className="reset-data-button" onClick={resetDraft} type="button">
+            Reset course draft
+          </button>
+        )}
       </div>
 
       <section className="course-metrics" aria-label="Course plan metrics">

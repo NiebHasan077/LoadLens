@@ -152,10 +152,37 @@ a:focus-visible {
 .storage-status.loading i { background: #d59a4e; }
 
 .storage-status.error,
-.storage-status.load-failed { color: #a64c3e; }
+.storage-status.load-failed,
+.storage-status.outdated { color: #a64c3e; }
 
 .storage-status.error i,
-.storage-status.load-failed i { background: #c85c4b; }
+.storage-status.load-failed i,
+.storage-status.outdated i { background: #c85c4b; }
+
+.outdated-notice {
+  align-items: center;
+  background: white;
+  border: 1px solid #c85c4b;
+  border-radius: 14px;
+  bottom: 20px;
+  box-shadow: 0 14px 40px rgba(13, 25, 17, 0.24);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  left: 20px;
+  max-width: min(560px, calc(100vw - 40px));
+  padding: 14px 16px;
+  position: fixed;
+  z-index: 40;
+}
+
+.outdated-notice p {
+  color: #a64c3e;
+  flex: 1 1 230px;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
 
 .reset-data-button {
   background: transparent;

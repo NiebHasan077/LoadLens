@@ -39,8 +39,11 @@ import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
 import { type CalendarView, CalendarCard } from "./weekly-planner/CalendarCard";
 import { AppHeader } from "./AppHeader";
+import { OutdatedNotice } from "./OutdatedNotice";
+import { useWorkspaceView } from "./useWorkspaceView";
 
 export function LoadLensApp() {
+  const [workspaceView, showView] = useWorkspaceView();
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskFormSeed, setTaskFormSeed] = useState<EditableTask | null>(null);
   const [taskFormVersion, setTaskFormVersion] = useState(0);
@@ -93,13 +96,12 @@ export function LoadLensApp() {
     resetWeeklyPlanner,
     saveEvent,
     saveTask,
-    setWorkspaceView,
     settings,
     startNewWeek,
     tasks,
     week,
-    workspaceView,
   } = useWeeklyPlanner({
+    isShown: workspaceView === "week",
     onReplan: () => dispatchCoach("weekly", { type: "set-undo", undo: null }),
   });
 
@@ -212,11 +214,12 @@ export function LoadLensApp() {
     <main>
       <AppHeader
         onResetWeek={resetWeeklyPlanner}
-        onWorkspaceViewChange={setWorkspaceView}
+        onWorkspaceViewChange={showView}
         persistenceStatus={persistenceStatus}
         showsSampleData={isDemo || workspaceView === "courses"}
         workspaceView={workspaceView}
       />
+      {workspaceView === "week" && persistenceStatus === "outdated" && <OutdatedNotice shown="week" />}
 
       {editingTarget && (
         <CalendarItemEditor

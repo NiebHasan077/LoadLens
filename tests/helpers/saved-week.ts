@@ -2,13 +2,13 @@
 // earlier, and opens it in the built app.
 
 import assert from "node:assert/strict";
-import type { WeeklyPlannerSnapshot } from "../../lib/loadlens/persistence.ts";
+import type { Revision, WeeklyPlannerSnapshot } from "../../lib/loadlens/persistence.ts";
 import { PLANNER_STATE_SCHEMA_VERSION } from "../../lib/loadlens/persistence.ts";
 import type { PlannerWeek } from "../../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../../lib/loadlens/routines.ts";
 import { buildPlan } from "../../lib/loadlens/scheduler.ts";
 import type { FixedEvent, FlexibleTask } from "../../lib/loadlens/types.ts";
-import { eventually, type OpenApp } from "./browser-app.ts";
+import { waitUntilLoaded, type OpenApp } from "./browser-app.ts";
 import { demoWeekMovedTo } from "./moved-week.ts";
 
 export const WEEKLY_STATE = "/api/planner-state?scope=weekly";
@@ -40,34 +40,42 @@ export function savedWeek(
     claudeExplanation: null,
     claudeQualityScore: null,
     claudeGenerationAttempts: null,
-    workspaceView: "week",
   };
 }
 
-function saves(app: OpenApp) {
-  return app.requests.filter((request) => request.method === "PUT" && request.path === WEEKLY_STATE);
+/** What the server holds for this browser's week now. */
+export function storedWeek(app: OpenApp) {
+  return app.page.evaluate(
+    async (path) => (await fetch(path)).json() as Promise<{
+      revision: Revision | null;
+      state: WeeklyPlannerSnapshot | null;
+    }>,
+    WEEKLY_STATE,
+  );
 }
 
-/** Saves the week and reloads the page, at `now` when that is given. */
+/** Saves the week as another tab would and reloads the page, at `now` when that is given. */
 export async function openSavedWeek(app: OpenApp, state: WeeklyPlannerSnapshot, now?: string) {
-  // The planner saves once after it loads, which must not come after this save.
-  await eventually(() => saves(app).length > 0, "the planner never saved the week it opened with");
+  // A save by the page that is open now must not come after this one.
   await app.idle();
+  const { revision: replaces } = await storedWeek(app);
+  const revision: Revision = { page: "another-tab", save: 1 };
   const status = await app.page.evaluate(
     async ([path, body]) =>
       (await fetch(path, { method: "PUT", headers: { "content-type": "application/json" }, body })).status,
-    [WEEKLY_STATE, JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state })],
+    [WEEKLY_STATE, JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, replaces, revision })],
   );
   assert.equal(status, 200);
   if (now) await app.setTime(now);
   await app.page.reload();
-  // Each planner's view shows only its own save status.
-  await app.page.getByText(state.workspaceView === "courses" ? "Draft saved" : "Changes saved").waitFor();
+  await waitUntilLoaded(app.page);
   await app.idle();
 }
 
-/** The week in the last save, once the planner has saved its last change. */
+/** The stored week, once the planner has saved its last change. */
 export async function lastSavedWeek(app: OpenApp) {
   await app.idle();
-  return (JSON.parse(saves(app).at(-1)?.body ?? "{}") as { state: WeeklyPlannerSnapshot }).state;
+  const { state } = await storedWeek(app);
+  assert.ok(state, "no week is stored");
+  return state;
 }

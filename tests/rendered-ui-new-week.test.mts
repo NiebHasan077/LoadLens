@@ -3,6 +3,7 @@ import test from "node:test";
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
+import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import type { FlexibleTask } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { type OpenApp, openApp, speedUpIntervals } from "./helpers/browser-app.ts";
@@ -123,16 +124,14 @@ test("a student who returns after their week finds the new one, with their class
 });
 
 test("an empty week that is over gives way to the new one without a notice", async () => {
-  const app = await openApp({ start: "new", now: "2026-12-23T15:07:00-06:00" });
+  const wednesday = "2026-12-23T15:07:00-06:00";
+  const app = await openApp({ start: "new", now: wednesday });
   try {
     const { page } = app;
     const view = screen(app);
-    await page.getByText("Changes saved").waitFor();
     assert.equal(await view.dates.textContent(), ENDED);
-    assert.deepEqual((await lastSavedWeek(app)).tasks, []);
 
-    await app.setTime(NEXT_WEDNESDAY);
-    await page.reload();
+    await openSavedWeek(app, currentWeek(Date.parse(wednesday), "America/Chicago"), NEXT_WEDNESDAY);
     await page.getByRole("button", { name: "Load demo week" }).waitFor();
     assert.equal(await view.dates.textContent(), NEXT);
     assert.equal(await view.planner.getByText("A new week", { exact: true }).count(), 0);
@@ -181,7 +180,8 @@ test("a student who comes back to the Course Planner finds their ended week wait
     const { page } = app;
     const view = screen(app);
     const paper = task("term-paper", "Term paper", { earliestStartAt: "2026-12-28T08:00:00-06:00" });
-    const before: WeeklyPlannerSnapshot = { ...savedWeek(WEEK, { tasks: [paper] }), workspaceView: "courses" };
+    const before = savedWeek(WEEK, { tasks: [paper] });
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
     await openSavedWeek(app, before, NEXT_WEDNESDAY);
     assert.equal(await view.planner.count(), 0);
     // The Course Planner could not say what stayed behind, so nothing has yet.
@@ -194,10 +194,7 @@ test("a student who comes back to the Course Planner finds their ended week wait
     await view.startNewWeek.click();
     await view.notice.waitFor();
     assert.equal(await view.dates.textContent(), NEXT);
-    assert.deepEqual(
-      await lastSavedWeek(app),
-      weekAfter({ ...before, workspaceView: "week" }, NEXT_WEDNESDAY),
-    );
+    assert.deepEqual(await lastSavedWeek(app), weekAfter(before, NEXT_WEDNESDAY));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

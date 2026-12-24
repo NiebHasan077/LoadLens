@@ -210,6 +210,22 @@ the Course Planner is shown, so each has its own year. `opened_at` has no
 index: the job reads the table once a day, while an index would add a D1 row
 write to every save.
 
+Every open page holds its own copy of a snapshot, so a page left open must not
+save its old copy over newer work (P16). Each save carries a revision, which is
+the page's random name and its count of saves, and names the stored revision it
+replaces. `db/planner-state.ts` changes the row, in one statement, only when it
+holds that revision or an earlier save of the same page; anything else is
+answered with 409. The second case covers a save whose answer was lost. A reset
+follows the same rule, except after a failed load, when the page knows of no
+revision and deletes what is there. On a 409 the page is outdated: it saves
+nothing more and offers to load the newer snapshot. The page's side is
+`lib/loadlens/planner-store.ts`. It saves only what differs from the stored
+snapshot, so a tab that only looks never outdates another.
+
+Which planner is on screen is not part of a snapshot. Each tab keeps it in
+`sessionStorage`, and a new tab opens on the last one shown, from
+`localStorage` (`app/useWorkspaceView.ts`).
+
 Every table, the planner snapshots and the AI limit counts alike, comes from
 the migrations in `drizzle/`, which `pnpm db:generate` writes from
 `db/schema.ts`. The app never creates a table. When one is missing, the request
