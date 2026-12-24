@@ -98,8 +98,8 @@ test("a task added in the Weekly Planner is planned into the week, saved, and st
     await dialog.getByLabel("Priority").selectOption("must");
 
     // Rules the browser cannot check itself stop the form and change
-    // nothing: a minimum block longer than the task, a name of spaces only,
-    // and a deadline that is not after the start.
+    // nothing: a minimum block longer than the task, more work than a task
+    // may hold, a name of spaces only, and a deadline that is not after the start.
     const refusal = async () => {
       await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
       return dialog.getByRole("alert").textContent();
@@ -107,6 +107,9 @@ test("a task added in the Weekly Planner is planned into the week, saved, and st
     await dialog.getByLabel("Can be split?").selectOption("true");
     await dialog.getByLabel("Minimum block (minutes)").fill("120");
     assert.equal(await refusal(), "Minimum block must be a 15-minute multiple no longer than the task.");
+    await dialog.getByLabel("Duration (minutes)").fill("1455");
+    assert.match((await refusal()) ?? "", /^A task can take at most 1,440 minutes/);
+    await dialog.getByLabel("Duration (minutes)").fill("90");
     await dialog.getByLabel("Can be split?").selectOption("false");
     await dialog.getByLabel("Task name").fill("   ");
     assert.equal(await refusal(), "Give the task a name.");
@@ -243,10 +246,16 @@ test("a task that got no time opens from What needs attention, to be changed or 
     // The name has no place to break, and must not push its button off the page.
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
 
+    // 150 minutes cannot be blocks of 90 to 120, so that split would never get any time.
     await edit("Club poster").click();
     await editor.getByLabel("Complete by").fill(`${FRIDAY}T17:00`);
+    await editor.getByLabel("Can be split?").selectOption("true");
+    await editor.getByLabel("Minimum block (minutes)").fill("90");
     await editor.getByRole("button", { name: "Save task and replan" }).click();
-    await onGrid("Club poster").waitFor();
+    assert.match((await editor.getByRole("alert").textContent()) ?? "", /a minimum block of 75 minutes or less/);
+    await editor.getByLabel("Minimum block (minutes)").fill("75");
+    await editor.getByRole("button", { name: "Save task and replan" }).click();
+    await onGrid("Club poster").first().waitFor();
     assert.equal(await edit("Club poster").count(), 0);
 
     await edit(fileName).click();

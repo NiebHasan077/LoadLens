@@ -10,6 +10,12 @@ export function roundUpToSlot(value: number) {
   return Math.ceil(value / SLOT_MS) * SLOT_MS;
 }
 
+/** The longest minimum block with which this much work still adds up out of split blocks. */
+export function longestMinimumBlock(minutes: number) {
+  const blockCount = Math.ceil(minutes / MAX_SPLIT_BLOCK_MINUTES);
+  return Math.floor(minutes / blockCount / SLOT_MINUTES) * SLOT_MINUTES;
+}
+
 /** The start of each slot that lies wholly in one of the ranges, once and in order, however they overlap. */
 export function slotStarts(ranges: readonly { start: number; end: number }[]) {
   const starts = new Set<number>();

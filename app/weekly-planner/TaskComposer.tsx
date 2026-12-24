@@ -14,7 +14,9 @@ import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { newManualTaskId } from "@/lib/loadlens/new-ids";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
+import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { weekOf } from "@/lib/loadlens/planner-week";
+import { problemWithTask } from "@/lib/loadlens/task-form";
 import { Dialog } from "../Dialog";
 
 export type EditableTask = {
@@ -126,53 +128,26 @@ function TaskComposer({
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFormError("");
-    const duration = Number(editable.estimatedMinutes);
-    const minimumBlock = Number(editable.minimumBlockMinutes);
-    if (!Number.isInteger(duration) || duration <= 0 || duration % 15 !== 0) {
-      setFormError("Duration must be a positive multiple of 15 minutes.");
-      return;
-    }
-    if (
-      editable.splittingAllowed === "true" &&
-      (!Number.isInteger(minimumBlock) ||
-        minimumBlock < 15 ||
-        minimumBlock > duration ||
-        minimumBlock % 15 !== 0)
-    ) {
-      setFormError("Minimum block must be a 15-minute multiple no longer than the task.");
-      return;
-    }
-
-    const title = editable.title.trim();
-    if (!title) {
-      setFormError("Give the task a name.");
-      return;
-    }
-    const earliestStartAt = editable.earliestStartAt
-      ? fromLocalInput(editable.earliestStartAt, context.timezone)
-      : context.horizonStartAt;
-    const deadlineAt = fromLocalInput(editable.deadlineAt, context.timezone);
-    if (Date.parse(earliestStartAt) >= Date.parse(deadlineAt)) {
-      setFormError("The deadline must be after the earliest start.");
-      return;
-    }
-
-    onAdd({
+    const task: FlexibleTask = {
       id: newManualTaskId(takenTaskIds),
-      title,
-      earliestStartAt,
-      deadlineAt,
-      estimatedMinutes: duration,
+      title: editable.title.trim(),
+      earliestStartAt: editable.earliestStartAt
+        ? fromLocalInput(editable.earliestStartAt, context.timezone)
+        : context.horizonStartAt,
+      deadlineAt: fromLocalInput(editable.deadlineAt, context.timezone),
+      estimatedMinutes: Number(editable.estimatedMinutes),
       priority: editable.priority as Priority,
       splitting:
         editable.splittingAllowed === "true"
-          ? { allowed: true, minimumBlockMinutes: minimumBlock }
+          ? { allowed: true, minimumBlockMinutes: Number(editable.minimumBlockMinutes) }
           : { allowed: false },
       preferredLocation: editable.preferredLocation || undefined,
       source: { kind: "manual", label: "Student confirmed" },
       estimateConfirmed: true,
-    });
+    };
+    const problem = problemWithTask(task);
+    setFormError(problem ?? "");
+    if (!problem) onAdd(task);
   }
 
   return (
@@ -223,6 +198,7 @@ function TaskComposer({
         <label>
           Task name
           <input
+            maxLength={LONGEST_TITLE}
             onChange={(event) => update("title", event.target.value)}
             placeholder="Prepare lab notes"
             required

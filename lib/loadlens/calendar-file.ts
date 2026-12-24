@@ -11,12 +11,12 @@ import {
   type Component,
   type Zones,
 } from "./ical.ts";
+import { LONGEST_TITLE } from "./planner-items.ts";
 import { parseRepeatRule, repeatDates } from "./repeat-rule.ts";
 import { stableHash } from "./scheduling-helpers.ts";
 import { addDays, localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
-const LONGEST_TITLE = 120;
 // With the date and the number that an id can end in, it stays under the 120
 // characters that the Coach accepts. Outlook's UIDs alone have 112.
 const LONGEST_UID = 100;

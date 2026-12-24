@@ -7,6 +7,7 @@ import {
   placeOf,
   type EventDraft,
 } from "@/lib/loadlens/event-form";
+import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import type { PlannerWeek } from "@/lib/loadlens/planner-week";
 import type { FixedEvent } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
@@ -66,7 +67,7 @@ export function EventComposerDialog({
         <label className="editor-wide">
           Title
           <input
-            maxLength={120}
+            maxLength={LONGEST_TITLE}
             onChange={(event) => update({ title: event.target.value })}
             placeholder="Chemistry 101"
             required

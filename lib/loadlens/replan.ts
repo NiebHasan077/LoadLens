@@ -1,10 +1,9 @@
 import { isDemoWeek } from "./fixtures.ts";
 import { buildPlan, calculateLoadBalance, datesWithFreeTime, measurePlan } from "./scheduler.ts";
 import {
-  MAX_SPLIT_BLOCK_MINUTES,
+  longestMinimumBlock,
   minutesOf,
   roundUpToSlot,
-  SLOT_MINUTES,
   SLOT_MS,
   stableHash,
 } from "./scheduling-helpers.ts";
@@ -36,9 +35,8 @@ function whatIsLeft(task: FlexibleTask, doneMinutes: number): FlexibleTask[] {
   if (!task.splitting.allowed) return [{ ...task, estimatedMinutes }];
   // The student's shortest block may no longer divide what is left: 150
   // minutes are not two blocks of 90 to 120. Then the blocks get shorter.
-  const blockCount = Math.ceil(estimatedMinutes / MAX_SPLIT_BLOCK_MINUTES);
-  const evenBlockMinutes = Math.floor(estimatedMinutes / blockCount / SLOT_MINUTES) * SLOT_MINUTES;
-  const minimumBlockMinutes = Math.min(task.splitting.minimumBlockMinutes, evenBlockMinutes);
+  const minimumBlockMinutes =
+    Math.min(task.splitting.minimumBlockMinutes, longestMinimumBlock(estimatedMinutes));
   return [{ ...task, estimatedMinutes, splitting: { allowed: true, minimumBlockMinutes } }];
 }
 

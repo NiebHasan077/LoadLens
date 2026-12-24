@@ -203,8 +203,12 @@ test("events that overlap are named where the week needs attention, and each can
     await page.getByText("Change or delete one of the events that overlap, and LoadLens plans the week again.").waitFor();
 
     await attention.getByRole("button", { name: "Edit Dentist" }).click();
+    const save = view.editor.getByRole("button", { name: "Save event and replan" });
+    await view.editor.getByLabel("Starts").fill("2026-12-23T11:00");
+    await save.click();
+    assert.equal(await view.editor.getByRole("alert").textContent(), "The event must end after it starts.");
     await view.editor.getByLabel("Starts").fill("2026-12-22T11:00");
-    await view.editor.getByRole("button", { name: "Save event and replan" }).click();
+    await save.click();
     await attention.getByText("Advising and Dentist overlap").waitFor({ state: "detached" });
     assert.equal(await status.locator("strong").textContent(), "Feasible");
     // The missing dinner is no reason to change the week, but stays in view.

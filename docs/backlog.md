@@ -1823,6 +1823,23 @@ expect more gates.
   A browser test opens a week with 260 more events. Lint 0, typecheck 0, 415
   unit tests, build, 136 rendered tests, Coach evaluation 30 of 30.
 
+### P23. The task forms refuse what LoadLens cannot use
+
+- **Status:** done. Two findings, from P1c and P1d, that P7 needs: a saved
+  file must hold only what LoadLens takes back.
+- **Why:** the task form and the editor accept a task of any length, and the
+  form a name of any length, but the Coach refuses the whole week for one task
+  of over 24 hours or one name of over 120 characters. A split whose blocks
+  cannot add up, such as 150 minutes in blocks of 90 to 120, never gets any
+  time, and the plan says only that there is no room for it.
+- **Done when:** both forms name the problem and keep the dialog open.
+- **Result:** `lib/loadlens/task-form.ts` checks a task for both forms, which
+  had a copy of the rules each, and says which minimum block would add up. The
+  tests hold it to the other two: at each limit the Coach takes the task, one
+  step further it does not, and of eight lengths with every minimum block the
+  form takes exactly those that the scheduler can plan. Lint 0, typecheck 0,
+  456 unit tests, build, 145 rendered tests, Coach evaluation 30 of 30.
+
 ## Findings not yet scheduled
 
 - **What disappears from a calendar stays in the planner.** An import offers
@@ -1845,10 +1862,6 @@ expect more gates.
   task but not change it, which also shows only after a paid request. Since P1c
   this is common, because work that comes along into a new week is often due
   after it. A task should only need to start in the week. Found in P1e.
-- **One task of over 24 hours stops the Coach for the whole week.** The task
-  form and the editor accept any length, but the Coach's request takes at most
-  1,440 minutes for each task, so every message is answered with "The Coach
-  request or active planner context is invalid." Found in P1c.
 - **Work that starts after this week reads as missing work.** A task that can
   only start next week makes this one "Needs a change", with "6h of must-do
   work cannot fit before its deadline", although it was never meant for this
@@ -1872,10 +1885,12 @@ expect more gates.
   rest of the week and not today's started work, so the AI may put more on
   today than the local scheduler would. Sending it needs a new validated field
   in the request and a line in the prompt, so also a live check. Found in P1d.
-- **A split task with a shortest block over two hours is never planned.** Split
-  blocks last at most 120 minutes, but the task form, the editor and the Coach
-  accept a longer minimum, and all of the task's time is then unscheduled with
-  no hint why. They should refuse it. Found in P1d.
+- **The Coach accepts a split that never gets any time.** Split blocks last at
+  most 120 minutes, so 150 minutes cannot be blocks of 90 or more, and all of
+  the task's time is then unscheduled with no hint why. The task form and the
+  editor refuse this since P23. The Coach should say it in its answer, since a
+  refusal after the paid request says only that it "could not validate that
+  response". Found in P1d.
 - **The Coach refuses events outside study hours at the ends of the week.** It
   takes the study hours, Monday 8 AM to Sunday 9 PM, for the whole week, so an
   early Monday class or a late Sunday shift is "outside this planning week".

@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
+import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
+import { problemWithTask } from "@/lib/loadlens/task-form";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -72,12 +74,12 @@ export function CalendarItemEditor({
     }
     const nextStart = fromLocalInput(startAt, timeZone);
     const nextEnd = fromLocalInput(endAt, timeZone);
-    if (Date.parse(nextStart) >= Date.parse(nextEnd)) {
-      setError(target.kind === "event" ? "The event must end after it starts." : "The deadline must be after the earliest start.");
-      return;
-    }
 
     if (target.kind === "event") {
+      if (Date.parse(nextStart) >= Date.parse(nextEnd)) {
+        setError("The event must end after it starts.");
+        return;
+      }
       onSaveEvent({
         ...target.event,
         title: title.trim(),
@@ -89,38 +91,21 @@ export function CalendarItemEditor({
       return;
     }
 
-    const estimatedMinutes = Number(duration);
-    const minimumBlockMinutes = Number(minimumBlock);
-    if (
-      !Number.isInteger(estimatedMinutes) ||
-      estimatedMinutes <= 0 ||
-      estimatedMinutes % 15 !== 0
-    ) {
-      setError("Task duration must be a positive multiple of fifteen minutes.");
-      return;
-    }
-    if (
-      splittingAllowed &&
-      (!Number.isInteger(minimumBlockMinutes) ||
-        minimumBlockMinutes < 15 ||
-        minimumBlockMinutes > estimatedMinutes ||
-        minimumBlockMinutes % 15 !== 0)
-    ) {
-      setError("The minimum block must be a fifteen-minute multiple no longer than the task.");
-      return;
-    }
-    onSaveTask({
+    const task: FlexibleTask = {
       ...target.task,
       title: title.trim(),
       earliestStartAt: nextStart,
       deadlineAt: nextEnd,
-      estimatedMinutes,
+      estimatedMinutes: Number(duration),
       priority,
       preferredLocation: location,
       splitting: splittingAllowed
-        ? { allowed: true, minimumBlockMinutes }
+        ? { allowed: true, minimumBlockMinutes: Number(minimumBlock) }
         : { allowed: false },
-    });
+    };
+    const problem = problemWithTask(task);
+    if (problem) setError(problem);
+    else onSaveTask(task);
   }
 
   const routine = target.kind === "event" && isRoutineEvent(target.event);
@@ -144,7 +129,7 @@ export function CalendarItemEditor({
       <form className="calendar-editor-form" onSubmit={submit}>
         <label className="editor-wide">
           Title
-          <input maxLength={120} onChange={(event) => setTitle(event.target.value)} value={title} />
+          <input maxLength={LONGEST_TITLE} onChange={(event) => setTitle(event.target.value)} value={title} />
         </label>
         <label>
           {target.kind === "event" ? "Starts" : "Do not schedule before"}
