@@ -1768,6 +1768,21 @@ expect more gates.
   typecheck 0, 379 unit tests, build, 130 rendered tests, Coach evaluation 30
   of 30, and seven deliberate breaks, all caught.
 
+### P21. Room in the planner's hook and page
+
+- **Status:** done. Found when specifying P4.
+- **Why:** `useWeeklyPlanner.ts` and `LoadLensApp.tsx` stood at 395 and 393
+  lines, just under the limit of 400 from T6, and P4 to P11 add to both.
+- **Done when:** both have room, and the page is the same as before.
+- **Result:** the AI plan request and its review moved to `useAiPlan.ts`, the
+  weekly page to `WeeklyPlanner.tsx`, its dialogs to `WeekDialogs.tsx`, of which
+  one is open at a time, and the task for a calendar slot to `new-task.ts`. The
+  hook has 284 lines now and `LoadLensApp.tsx` 92. The HTML of twelve states of
+  the page, such as each dialog in an empty and in the demo week, holds the same
+  lines as before; only the dialogs moved to the start of the page's section.
+  Lint 0, typecheck 0, 414 unit tests, build, 135 rendered tests, Coach
+  evaluation 30 of 30.
+
 ## Findings not yet scheduled
 
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each

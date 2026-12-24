@@ -12,7 +12,7 @@ import {
   type Zones,
 } from "./ical.ts";
 import { parseRepeatRule, repeatDates } from "./repeat-rule.ts";
-import { addDays, daysBetween, localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
+import { addDays, localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const LONGEST_TITLE = 120;

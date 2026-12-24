@@ -1,0 +1,168 @@
+import { useMemo, useState } from "react";
+import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
+import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
+import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
+import { ContextualCoachCard } from "../ContextualCoachCard";
+import { sourceLabels } from "./calendar";
+import { CalendarCard, type CalendarView } from "./CalendarCard";
+import type { CalendarEditTarget } from "./CalendarItemEditor";
+import { ClaudeScheduleCard } from "./ClaudeScheduleCard";
+import { canCreateTaskAt, taskAtSlot } from "./new-task";
+import { PlanMetrics, PlanStatus } from "./PlanSummary";
+import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
+import { EmptyWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
+import type { WeeklyCoach } from "./useWeeklyCoach";
+import type { WeeklyPlannerState } from "./useWeeklyPlanner";
+import { WeekDialogs, type WeekDialog } from "./WeekDialogs";
+import { WorkRhythmCard } from "./WorkRhythm";
+
+/** The Weekly Planner's page: the week, its plan, and what the student should decide about it. */
+export function WeeklyPlanner({
+  calendarView,
+  coach,
+  onCalendarViewChange,
+  planner,
+}: {
+  calendarView: CalendarView;
+  coach: WeeklyCoach;
+  onCalendarViewChange: (view: CalendarView) => void;
+  planner: WeeklyPlannerState;
+}) {
+  const [dialog, setDialog] = useState<WeekDialog | null>(null);
+  const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
+
+  // A new task can start from now on, not at the start of a week in progress.
+  const newTaskContext = {
+    timezone: settings.timezone,
+    horizonStartAt: planStartAt,
+    horizonEndAt: settings.horizonEndAt,
+  };
+  const edit = (target: CalendarEditTarget) => setDialog({ kind: "edit", target });
+
+  const weeklyContextualCard = useMemo(
+    () => selectWeeklyContextualPrompt(buildWeeklyCoachContext({
+      fixedEvents,
+      tasks,
+      availability,
+      settings,
+      plan,
+    }, nextSlot)),
+    [availability, fixedEvents, nextSlot, plan, settings, tasks],
+  );
+
+  return (
+    <section className="page-shell" id="top" data-testid="weekly-planner">
+      {dialog && (
+        <WeekDialogs
+          dialog={dialog}
+          newTaskContext={newTaskContext}
+          onClose={() => setDialog(null)}
+          onDiscuss={coach.openCoachForTarget}
+          planner={planner}
+        />
+      )}
+
+      <div className="intro-row">
+        <div>
+          <p className="eyebrow">{weekRangeLabel(week)}</p>
+          <h1>Is this week actually doable?</h1>
+          <p className="intro-copy">
+            LoadLens turns classes, deadlines, and personal commitments into an honest capacity plan.
+          </p>
+        </div>
+        <div className="intro-side-stack">
+          <PlanStatus plan={planNow} />
+          <ContextualCoachCard
+            card={weeklyContextualCard}
+            onAsk={coach.openCoachFromContextualPrompt}
+          />
+        </div>
+      </div>
+
+      {planner.handover && <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />}
+      {planner.isOver ? (
+        <EndedWeekCard onStartNewWeek={planner.startNewWeek} />
+      ) : planner.isEmpty && (
+        <EmptyWeekCard onAddTask={() => setDialog({ kind: "task" })} onLoadDemoWeek={planner.loadDemoWeek} />
+      )}
+
+      <PlanMetrics
+        isUnderWay={planStartAt !== settings.horizonStartAt}
+        plan={planNow}
+        settings={settings}
+      />
+
+      <div className="workspace-grid">
+        <CalendarCard
+          aiPlanState={aiPlan.state}
+          calendarView={calendarView}
+          canCreateAt={(date, startMinute) => canCreateTaskAt(newTaskContext, date, startMinute)}
+          coachButtonRef={coach.weeklyCoachButtonRef}
+          events={fixedEvents}
+          hasWorkLeft={planner.hasWorkLeft}
+          onAddEvent={() => setDialog({ kind: "event" })}
+          onAddTask={() => setDialog({ kind: "task" })}
+          onAskCoach={coach.openCoach}
+          onCalendarViewChange={onCalendarViewChange}
+          onCreateAt={(date, startMinute) =>
+            setDialog({ kind: "task", seed: taskAtSlot(newTaskContext, date, startMinute) })}
+          onEditEvent={(event) => edit({ kind: "event", event })}
+          onEditTask={(task) => edit({ kind: "task", task })}
+          onPlanWithAi={aiPlan.request}
+          onWorkRhythmChange={planner.changeWorkRhythm}
+          plan={plan}
+          planSource={aiPlan.planSource}
+          tasks={tasks}
+          week={week}
+          workRhythm={settings.workRhythm}
+        />
+
+        <section className="planning-rail" aria-labelledby="plan-review-title">
+          <div className="plan-review-heading">
+            <div>
+              <span className="section-kicker">Review and decide</span>
+              <h2 id="plan-review-title">Review this schedule</h2>
+            </div>
+            <p>Check what fits, what needs attention, and how well the proposal matches your preferred work rhythm.</p>
+          </div>
+          <ClaudeScheduleCard
+            generationAttempts={aiPlan.claudeGenerationAttempts}
+            explanation={aiPlan.claudeExplanation}
+            message={aiPlan.message}
+            plan={planNow}
+            qualityScore={aiPlan.claudeQualityScore}
+            state={aiPlan.state}
+          />
+          <AcceptPlanCard
+            acceptedPlan={planner.acceptedPlan}
+            onAccept={planner.acceptPlan}
+            plan={plan}
+          />
+          <WorkRhythmCard plan={planNow} workRhythm={settings.workRhythm} />
+          <TaskEstimatesCard drafts={planner.drafts} onConfirm={planner.confirmDraft} settings={settings} />
+          <TradeoffsCard
+            events={fixedEvents}
+            mealsMissed={planner.mealsMissed}
+            onEdit={edit}
+            plan={planNow}
+            tasks={tasks}
+            timeZone={week.timeZone}
+          />
+        </section>
+      </div>
+
+      <section className="source-strip">
+        <div>
+          <span className="section-kicker">Transparent sources</span>
+          <h2>Every item says where it came from.</h2>
+        </div>
+        <div className="source-list">
+          {Object.entries(sourceLabels).map(([key, label]) => (
+            <span key={key}><i className={`source-dot ${key}`} />{label}</span>
+          ))}
+        </div>
+        {planner.isDemo && <p>Course and Canvas records are sample data in this prototype.</p>}
+      </section>
+    </section>
+  );
+}

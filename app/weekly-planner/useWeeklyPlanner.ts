@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ClaudeScheduleNarrative } from "@/lib/loadlens/claude-schedule";
+import { useMemo, useState } from "react";
 import { isDemoWeek } from "@/lib/loadlens/fixtures";
 import { newWeekAfter, weekIsOver, type Handover } from "@/lib/loadlens/new-week";
 import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
-import { planAsOf, planRest, restOfWeek, withStarted } from "@/lib/loadlens/replan";
+import { planAsOf, planRest, restOfWeek } from "@/lib/loadlens/replan";
 import {
   changeRoutine,
   isRoutineEvent,
@@ -17,16 +16,9 @@ import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "@/lib/loadl
 import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
-import { aiPlanFailureMessage } from "@/lib/loadlens/ai-plan-request";
 import { usePlannerPersistence } from "../usePlannerPersistence";
-import type { AiPlanState } from "./ClaudeScheduleCard";
-import {
-  infeasiblePlanMessage,
-  LOCAL_PLAN_MESSAGE,
-  NOTHING_TO_PLAN_MESSAGE,
-  REST_PLAN_MESSAGE,
-} from "./plan-text";
-import { requestAiPlanForWeek } from "./request-ai-plan";
+import { infeasiblePlanMessage, LOCAL_PLAN_MESSAGE, REST_PLAN_MESSAGE } from "./plan-text";
+import { useAiPlan } from "./useAiPlan";
 import { useNextSlot } from "./useNextSlot";
 
 const RESET_QUESTION =
@@ -44,9 +36,9 @@ function currentWeekInBrowser() {
 }
 
 /**
- * The Weekly Planner's week: its commitments, tasks and plan, the AI plan
- * request, and saving. Every change replans with the local scheduler, and
- * `onReplan` runs first, so the caller can drop what a new plan makes stale.
+ * The Weekly Planner's week: its commitments, tasks and plan, and saving. Every
+ * change replans with the local scheduler, and `onReplan` runs first, so the
+ * caller can drop what a new plan makes stale.
  *
  * Until `ready` the week is not known: a saved one may still arrive, and the
  * server, which renders the page first, knows neither the student's date nor
@@ -77,26 +69,10 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const planStartAt = rest.input.settings.horizonStartAt;
   const planNow = useMemo(() => planAsOf(input, plan, nextSlot), [input, nextSlot, plan]);
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
-  const [claudeState, setClaudeState] = useState<AiPlanState>("idle");
-  const [claudeExplanation, setClaudeExplanation] = useState<ClaudeScheduleNarrative | null>(null);
-  const [claudeMessage, setClaudeMessage] = useState(LOCAL_PLAN_MESSAGE);
-  const [claudeQualityScore, setClaudeQualityScore] = useState<number | null>(null);
-  const [claudeGenerationAttempts, setClaudeGenerationAttempts] = useState<number | null>(null);
-  const [alternativeReferenceBlocks, setAlternativeReferenceBlocks] = useState<Plan["blocks"]>([]);
-  const [planSource, setPlanSource] = useState<"deterministic" | "claude">("deterministic");
-  const [proposalAttempt, setProposalAttempt] = useState(0);
-  const [aiPlanRequested, setAiPlanRequested] = useState(false);
   const [handover, setHandover] = useState<Handover | null>(null);
-
-  /** An AI request, and what another one should differ from, belong to the plan they began with. */
-  function dropAiRequest() {
-    setAlternativeReferenceBlocks([]);
-    setProposalAttempt(0);
-    setAiPlanRequested(false);
-  }
+  const aiPlan = useAiPlan({ input, onPlan: setPlan, plan });
 
   function showWeek(saved: WeeklyPlannerSnapshot) {
-    const savedPlanNeedsAChange = saved.plan.feasibility === "infeasible";
     setSettings(saved.settings);
     setCoreFixedEvents(saved.coreFixedEvents);
     setRoutineExceptions(saved.routineExceptions);
@@ -104,15 +80,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setDrafts(saved.drafts);
     setPlan(saved.plan);
     setAcceptedPlan(saved.acceptedPlan);
-    setPlanSource(savedPlanNeedsAChange ? "deterministic" : saved.planSource);
-    setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
-    setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
-    setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
-    const savedClaudePlanIsReady =
-      !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
-    setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
-    setClaudeMessage(savedClaudePlanIsReady ? "" : LOCAL_PLAN_MESSAGE);
-    dropAiRequest();
+    aiPlan.showSavedPlan(saved);
   }
 
   /**
@@ -135,11 +103,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     drafts,
     plan,
     acceptedPlan,
-    planSource,
-    claudeExplanation,
-    claudeQualityScore,
-    claudeGenerationAttempts,
-  }), [acceptedPlan, claudeExplanation, claudeGenerationAttempts, claudeQualityScore, coreFixedEvents, drafts, plan, planSource, routineExceptions, settings, tasks]);
+    ...aiPlan.review,
+  }), [acceptedPlan, aiPlan.review, coreFixedEvents, drafts, plan, routineExceptions, settings, tasks]);
   const {
     ready: persistenceReady,
     reset: resetSavedPlanner,
@@ -198,13 +163,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setSettings(next.settings);
     setTasks(next.tasks);
     setPlan(nextPlan);
-    setPlanSource("deterministic");
-    setClaudeState("idle");
-    setClaudeExplanation(null);
-    setClaudeMessage(nextRest.started.length > 0 ? REST_PLAN_MESSAGE : LOCAL_PLAN_MESSAGE);
-    setClaudeQualityScore(null);
-    setClaudeGenerationAttempts(null);
-    dropAiRequest();
+    aiPlan.showLocalPlan(nextRest.started.length > 0 ? REST_PLAN_MESSAGE : LOCAL_PLAN_MESSAGE);
   }
 
   function commitWeeklyCoachAction(
@@ -223,63 +182,6 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   function changeWorkRhythm(workRhythm: WorkRhythm) {
     replan({ settings: { ...settings, workRhythm } });
   }
-
-  useEffect(() => {
-    if (!persistenceReady || !aiPlanRequested) return;
-    let cancelled = false;
-    // The AI plans only what has not started, and its plan keeps the rest.
-    const toPlan = restOfWeek(input, plan, Date.now());
-    const fallback = planRest(toPlan);
-    const isInfeasible = fallback.feasibility === "infeasible";
-    if (isInfeasible || fallback.blocks.length === toPlan.started.length) {
-      Promise.resolve().then(() => {
-        if (cancelled) return;
-        setPlan(fallback);
-        setPlanSource("deterministic");
-        setClaudeExplanation(null);
-        setClaudeQualityScore(null);
-        setClaudeGenerationAttempts(null);
-        setClaudeState("idle");
-        setClaudeMessage(isInfeasible ? LOCAL_PLAN_MESSAGE : NOTHING_TO_PLAN_MESSAGE);
-        setAiPlanRequested(false);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
-    const firstStart = Date.parse(toPlan.input.settings.horizonStartAt);
-    requestAiPlanForWeek(
-      toPlan.input,
-      fallback.inputFingerprint,
-      proposalAttempt,
-      alternativeReferenceBlocks.filter((block) => Date.parse(block.startAt) >= firstStart),
-    )
-      .then((result) => {
-        if (cancelled) return;
-        setPlan(withStarted(toPlan, result.plan));
-        setPlanSource("claude");
-        setClaudeExplanation(result.explanation);
-        setClaudeQualityScore(result.quality.score);
-        setClaudeGenerationAttempts(result.generationAttempts);
-        setClaudeState("ready");
-        setAiPlanRequested(false);
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        setPlan(fallback);
-        setPlanSource("deterministic");
-        setClaudeExplanation(null);
-        setClaudeQualityScore(null);
-        setClaudeGenerationAttempts(null);
-        setClaudeMessage(aiPlanFailureMessage(error));
-        setClaudeState("failed");
-        setAiPlanRequested(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [aiPlanRequested, alternativeReferenceBlocks, input, persistenceReady, plan, proposalAttempt]);
 
   function confirmDraft(task: FlexibleTask) {
     replan({ tasks: [...tasks, task] });
@@ -327,20 +229,6 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     return true;
   }
 
-  // The only place an AI plan request starts. When the plan on screen already
-  // came from the AI, the request asks for one that differs from it.
-  // The review of an AI plan stays in state while a different one is prepared,
-  // so a snapshot saved meanwhile still describes the plan it holds.
-  function requestAiPlan() {
-    setClaudeState("loading");
-    setClaudeMessage("");
-    if (planSource === "claude") {
-      setAlternativeReferenceBlocks(plan.blocks);
-      setProposalAttempt((current) => current + 1);
-    }
-    setAiPlanRequested(true);
-  }
-
   function acceptPlan() {
     setAcceptedPlan({ ...plan, status: "accepted" });
   }
@@ -354,13 +242,14 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     acceptPlan,
     addEvents,
     addTask,
+    aiPlan: {
+      ...aiPlan.review,
+      message: planNow.feasibility === "infeasible" ? infeasiblePlanMessage(planNow) : aiPlan.message,
+      request: aiPlan.request,
+      state: aiPlan.state,
+    },
     availability,
     changeWorkRhythm,
-    claudeExplanation,
-    claudeGenerationAttempts,
-    claudeMessage: planNow.feasibility === "infeasible" ? infeasiblePlanMessage(planNow) : claudeMessage,
-    claudeQualityScore,
-    claudeState,
     commitWeeklyCoachAction,
     confirmDraft,
     currentWeeklyCoachState,
@@ -379,11 +268,9 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     persistenceStatus,
     plan,
     planNow,
-    planSource,
     mealsMissed: missedMeals(coreFixedEvents, routineExceptions, week, Date.parse(planStartAt)),
     planStartAt,
     ready: persistenceReady,
-    requestAiPlan,
     resetWeeklyPlanner,
     saveEvent,
     saveTask,
@@ -393,3 +280,5 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     week,
   };
 }
+
+export type WeeklyPlannerState = ReturnType<typeof useWeeklyPlanner>;

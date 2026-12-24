@@ -206,3 +206,5 @@ export function useWeeklyCoach({
     weeklyCoachButtonRef,
   };
 }
+
+export type WeeklyCoach = ReturnType<typeof useWeeklyCoach>;

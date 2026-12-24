@@ -1,0 +1,73 @@
+import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEditor";
+import { EventComposerDialog } from "./EventComposer";
+import type { NewTaskContext } from "./new-task";
+import { TaskComposerDialog, type EditableTask } from "./TaskComposer";
+import type { WeeklyPlannerState } from "./useWeeklyPlanner";
+
+/** The one dialog that is open over the week. */
+export type WeekDialog =
+  | { kind: "edit"; target: CalendarEditTarget }
+  | { kind: "event" }
+  | { kind: "task"; seed?: EditableTask };
+
+/** The dialogs that change the week. Each one closes once its change is made. */
+export function WeekDialogs({
+  dialog,
+  newTaskContext,
+  onClose,
+  onDiscuss,
+  planner,
+}: {
+  dialog: WeekDialog;
+  newTaskContext: NewTaskContext;
+  onClose: () => void;
+  onDiscuss: (target: CalendarEditTarget) => void;
+  planner: WeeklyPlannerState;
+}) {
+  /** The change, and then the end of the dialog that asked for it. */
+  function closingAfter<Arguments extends unknown[]>(change: (...given: Arguments) => void) {
+    return (...given: Arguments) => {
+      change(...given);
+      onClose();
+    };
+  }
+
+  switch (dialog.kind) {
+    case "edit":
+      return (
+        <CalendarItemEditor
+          onClose={onClose}
+          onDelete={closingAfter((target: CalendarEditTarget) => {
+            if (target.kind === "event") planner.deleteEvent(target.event.id);
+            else planner.deleteTask(target.task.id);
+          })}
+          onDiscuss={closingAfter(onDiscuss)}
+          onSaveEvent={closingAfter(planner.saveEvent)}
+          onSaveTask={closingAfter(planner.saveTask)}
+          target={dialog.target}
+          timeZone={planner.week.timeZone}
+        />
+      );
+    case "event":
+      return (
+        <EventComposerDialog
+          isWeekOver={planner.isOver}
+          onAdd={closingAfter(planner.addEvents)}
+          onClose={onClose}
+          takenEventIds={planner.fixedEvents.map((event) => event.id)}
+          week={planner.week}
+        />
+      );
+    case "task":
+      return (
+        <TaskComposerDialog
+          context={newTaskContext}
+          initialEditable={dialog.seed}
+          isWeekOver={planner.isOver}
+          onAdd={closingAfter(planner.addTask)}
+          onClose={onClose}
+          takenTaskIds={planner.tasks.map((task) => task.id)}
+        />
+      );
+  }
+}
