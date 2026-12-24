@@ -43,8 +43,9 @@ export const aiBudget = sqliteTable("ai_budget", {
   requests: integer("requests").notNull(),
 });
 
-// AI requests per client address in the current UTC minute (YYYY-MM-DDTHH:MM),
-// for the rate limit in lib/server/ai-rate-limit.ts. One row per address.
+// Requests per client address in the current UTC minute (YYYY-MM-DDTHH:MM), for
+// the rate limits in lib/server/ai-rate-limit.ts. One row per address for the AI
+// routes, and one named "calendar" and the address for Canvas calendars.
 export const aiRate = sqliteTable("ai_rate", {
   address: text("address").primaryKey().notNull(),
   windowStart: text("window_start").notNull(),

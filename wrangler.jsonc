@@ -15,8 +15,9 @@
   "compatibility_date": "2026-05-15",
   "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   // Keeps the server log lines, which hold the detail that error responses
-  // leave out.
-  "observability": { "enabled": true },
+  // leave out. Traces stay off, because a trace holds the address of every
+  // fetch, and one of those is a student's private Canvas calendar link.
+  "observability": { "enabled": true, "traces": { "enabled": false } },
   // Once a day (UTC) the scheduled handler in worker/index.ts deletes saved
   // plans nobody has opened for a year. Workers Free allows five Cron
   // Triggers per account; this is one.

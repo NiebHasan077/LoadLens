@@ -145,6 +145,11 @@ and the Offers that the student takes into Fixed Events and drafts:
   ticked. An all-day entry never is.
 - An item is known when its `id`, or its title and time, are in the planner. If
   the calendar has moved it since the import, the new time is an Offer.
+- For a connected Canvas calendar the browser remembers what the student has
+  decided: which items they added, and which ones they left out although those
+  were ticked. The next update offers such an item without a tick, also when it
+  was added and then deleted, until the calendar moves it. A decision is kept
+  until a week after the time of its item, and a reset of the week ends it.
 - An import brings a week to at most 100 events, tasks and drafts, which stays
   under the limits of the Coach, the AI plan and the saved week.
 

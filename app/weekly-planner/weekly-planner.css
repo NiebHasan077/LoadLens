@@ -799,6 +799,29 @@
   min-height: 16px;
 }
 
+.canvas-link {
+  align-items: end;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 8px 9px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+}
+
+.canvas-link-actions {
+  display: flex;
+  gap: 9px;
+}
+
+.canvas-link > p {
+  color: var(--muted);
+  font-size: 11px;
+  grid-column: 1 / -1;
+  line-height: 1.5;
+  margin: 0;
+}
+
 .calendar-editor-form .import-file {
   font-size: 12px;
   padding: 5px;
@@ -817,8 +840,12 @@
 
 .import-help {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.6;
+}
+
+.import-help p,
+.import-help ul {
   margin: 0;
   padding: 0;
 }
@@ -1215,7 +1242,8 @@
     flex-direction: column;
   }
 
-  .calendar-editor-form {
+  .calendar-editor-form,
+  .canvas-link {
     grid-template-columns: 1fr;
   }
 

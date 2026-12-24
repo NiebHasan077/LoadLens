@@ -1,6 +1,13 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { formatDay, formatTime, timesLabel, weekDatesLabel } from "@/lib/loadlens/calendar-display";
-import { readCalendar } from "@/lib/loadlens/calendar-file";
+import { LARGEST_CALENDAR, readCalendar } from "@/lib/loadlens/calendar-file";
 import {
   daysToRead,
   offersFrom,
@@ -8,16 +15,22 @@ import {
   type Offer,
   type WeekItems,
 } from "@/lib/loadlens/calendar-import";
+import { canvasFeedUrl, NOT_CANVAS_LINK_MESSAGE } from "@/lib/loadlens/canvas-link";
 import { placeOf } from "@/lib/loadlens/event-form";
 import { weekOf, type PlannerWeek } from "@/lib/loadlens/planner-week";
 import type { PlanningSettings } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
+import { CanvasLink } from "./CanvasLink";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
+import { requestCanvasCalendar, type CanvasAnswer } from "./request-canvas-calendar";
+import {
+  connectCanvas,
+  disconnectCanvas,
+  rememberDecisions,
+  useCanvasCalendar,
+} from "./useCanvasCalendar";
 
-/** Far more than a student's calendar holds, and still read in about two seconds. */
-const LARGEST_FILE = 15_000_000;
-
-type Found = { known: number; offers: Offer[]; unreadable: number };
+type Found = { isCanvas: boolean; known: number; offers: Offer[]; unreadable: number };
 
 const SECTIONS: Array<{ hint: string; kind: Offer["kind"]; title: string }> = [
   {
@@ -63,9 +76,9 @@ function whenOf(offer: Offer, timeZone: string) {
 }
 
 function noteOn(offer: Offer) {
-  if (offer.kind !== "events") return null;
-  if (offer.overlaps.length > 0) return `Overlaps ${listOf(offer.overlaps)}`;
-  return offer.isFree ? "Your calendar shows this time as free" : null;
+  if (offer.kind === "events" && offer.overlaps.length > 0) return `Overlaps ${listOf(offer.overlaps)}`;
+  if (offer.isDecided) return "You left this out or deleted it before";
+  return offer.kind === "events" && offer.isFree ? "Your calendar shows this time as free" : null;
 }
 
 function summaryOf({ known, offers, unreadable }: Found, week: PlannerWeek) {
@@ -121,8 +134,9 @@ function OfferRow({
 }
 
 /**
- * Reads a calendar file in the browser and shows what it offers the week, so
- * that only what the student ticks enters it. The file goes nowhere else.
+ * Reads the student's Canvas calendar or a calendar file, and shows what it
+ * offers the week, so that only what the student ticks enters it. A connected
+ * Canvas calendar is read as the dialog opens. A file never leaves the browser.
  */
 export function CalendarImportDialog({
   current,
@@ -139,28 +153,80 @@ export function CalendarImportDialog({
   onClose: () => void;
   settings: PlanningSettings;
 }) {
+  const obstacle = isDemo
+    ? "This is the demo week, and its dates are set. Reset weekly data starts your own week, which can take your calendar."
+    : isWeekOver
+      ? "This week is over. Start the new week first, and then import your calendar into it."
+      : null;
+  const canvas = useCanvasCalendar();
+  // The Canvas link that is being read. Another object is another request.
+  const [reading, setReading] = useState(() => canvas && !obstacle ? { url: canvas.url } : null);
   const [found, setFound] = useState<Found | null>(null);
   const [problem, setProblem] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const week = weekOf(settings);
 
-  async function read({ currentTarget: input }: ChangeEvent<HTMLInputElement>) {
-    const file = input.files?.[0];
+  /** Shows what a calendar offers the week, and says whether the text was one. */
+  function show(text: string, isCanvas: boolean, decided: readonly string[]) {
+    const calendar = readCalendar(text, daysToRead(settings));
+    if (!calendar) return false;
+    const { known, offers } = offersFrom(calendar.items, current, settings, Date.now(), new Set(decided));
+    setFound({ isCanvas, known, offers, unreadable: calendar.unreadable });
+    return true;
+  }
+
+  const showCanvas = useEffectEvent((url: string, answer: CanvasAnswer) => {
+    setReading(null);
+    if ("message" in answer) {
+      setProblem(answer.message);
+    } else if (show(answer.text, true, canvas?.url === url ? canvas.decided : [])) {
+      connectCanvas(url);
+    } else {
+      setProblem("What Canvas sent is not a calendar. Copy the link again from Calendar, then Calendar Feed.");
+    }
+  });
+
+  useEffect(() => {
+    if (!reading) return;
+    const request = new AbortController();
+    void requestCanvasCalendar(reading.url, request.signal).then((answer) => {
+      if (!request.signal.aborted) showCanvas(reading.url, answer);
+    });
+    return () => request.abort();
+  }, [reading]);
+
+  /** Drops what was read, or is being read, from either calendar. */
+  function clear() {
+    setReading(null);
     setFound(null);
     setProblem("");
+  }
+
+  function clearWithFile() {
+    clear();
+    // The browser would not report the same file when it is chosen again.
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  function readCanvas(link: string) {
+    clearWithFile();
+    const url = canvasFeedUrl(link);
+    if (url) setReading({ url });
+    else setProblem(NOT_CANVAS_LINK_MESSAGE);
+  }
+
+  async function readFile({ currentTarget: input }: ChangeEvent<HTMLInputElement>) {
+    const file = input.files?.[0];
+    clear();
     if (!file) return;
-    if (file.size > LARGEST_FILE) {
+    if (file.size > LARGEST_CALENDAR) {
       setProblem("This file is too large to be one student's calendar. Export a single calendar, then try again.");
       return;
     }
     const text = await file.text().catch(() => "");
     // The student may have chosen another file in the meantime.
     if (input.files?.[0] !== file) return;
-    const calendar = readCalendar(text, daysToRead(settings));
-    if (!calendar) {
-      setProblem("This file is not a calendar. Choose one whose name ends in .ics.");
-      return;
-    }
-    setFound({ unreadable: calendar.unreadable, ...offersFrom(calendar.items, current, settings, Date.now()) });
+    if (!show(text, false, [])) setProblem("This file is not a calendar. Choose one whose name ends in .ics.");
   }
 
   function change(changed: Offer) {
@@ -171,43 +237,67 @@ export function CalendarImportDialog({
     });
   }
 
+  // Canvas is read again next time, so to take nothing of what had a tick is an answer too.
+  const leavesAllOut = found !== null && found.isCanvas
+    && found.offers.some(({ isSuggested }) => isSuggested)
+    && !found.offers.some(({ isTaken }) => isTaken);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!found) return;
-    const nextProblem = problemWith(current, found.offers, settings, Date.now());
-    if (nextProblem) setProblem(nextProblem);
+    const nextProblem = leavesAllOut ? null : problemWith(current, found.offers, settings, Date.now());
+    if (nextProblem) {
+      setProblem(nextProblem);
+      return;
+    }
+    if (leavesAllOut) onClose();
     else onAdd(found.offers);
+    rememberDecisions(found.offers);
   }
 
-  const obstacle = isDemo
-    ? "This is the demo week, and its dates are set. Reset weekly data starts your own week, which can take your calendar."
-    : isWeekOver
-      ? "This week is over. Start the new week first, and then import your calendar into it."
-      : null;
   return (
     <Dialog
       closeLabel="Close calendar import"
       description={obstacle
-        ?? "LoadLens reads the file in your browser and shows what it found. Nothing enters your week until you add it."}
-      kicker="Calendar file"
+        ?? "LoadLens shows what it finds in your calendar. Nothing enters your week until you add it."}
+      kicker="Your calendar"
       onClose={onClose}
       title="Import a calendar"
     >
+      {!obstacle && (
+        <CanvasLink
+          calendar={canvas}
+          onDisconnect={() => {
+            clearWithFile();
+            disconnectCanvas();
+          }}
+          onRead={readCanvas}
+        />
+      )}
       <form className="calendar-editor-form" onSubmit={submit}>
         {!obstacle && (
           <label className="editor-wide">
-            Calendar file (.ics)
-            <input accept=".ics,text/calendar" className="import-file" onChange={read} type="file" />
+            Or a calendar file (.ics)
+            <input
+              accept=".ics,text/calendar"
+              className="import-file"
+              onChange={readFile}
+              ref={fileRef}
+              type="file"
+            />
           </label>
         )}
         {!obstacle && !found && (
-          <ul className="import-help editor-wide">
-            <li><b>Google Calendar</b>, on a computer: a calendar&apos;s Settings and sharing, then Export calendar</li>
-            <li><b>Calendar on a Mac</b>: File, Export, then Export again</li>
-            <li><b>Canvas</b>: Calendar, then Calendar Feed, whose link leads to the file</li>
-          </ul>
+          <div className="import-help editor-wide">
+            <p>Your browser reads the file itself and sends it nowhere. How to get one:</p>
+            <ul>
+              <li><b>Google Calendar</b>, on a computer: a calendar&apos;s Settings and sharing, then Export calendar</li>
+              <li><b>Calendar on a Mac</b>: File, Export, then Export again</li>
+            </ul>
+          </div>
         )}
         <div className="editor-wide" role="status">
+          {reading && <p className="import-summary">Reading your Canvas calendar…</p>}
           {found && <p className="import-summary">{summaryOf(found, week)}</p>}
         </div>
         {found && SECTIONS.map(({ hint, kind, title }) => {
@@ -228,7 +318,9 @@ export function CalendarImportDialog({
         <div className="calendar-editor-actions editor-wide">
           <button className="ghost-button" onClick={onClose} type="button">{obstacle ? "Close" : "Cancel"}</button>
           {found && found.offers.length > 0 && (
-            <button className="primary-button" type="submit">Add to my week</button>
+            <button className="primary-button" type="submit">
+              {leavesAllOut ? "Leave these out" : "Add to my week"}
+            </button>
           )}
         </div>
       </form>

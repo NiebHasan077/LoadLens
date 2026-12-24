@@ -166,6 +166,9 @@ uses a project-local D1-compatible store, which `pnpm db:migrate:local` sets up
 from the migrations in `drizzle/`. Hosted deployments must provide a D1 binding
 named `DB` with the same migrations applied.
 
+The link to a student's Canvas calendar stays in their browser. The server
+fetches the calendar with it, and stores and logs neither one.
+
 An anonymous HTTP-only cookie separates browser snapshots. The MVP does not
 provide accounts, cross-device sync, transcript persistence, or production
 institutional integrations.
@@ -196,11 +199,10 @@ Workers-compatible runtime, a `DB` binding, and the environment variables above.
 ## MVP boundaries
 
 - Course records are sample data, and so are the demo week's Canvas records. A
-  student's own week can take the events and deadlines of a calendar file
-  (`.ics`), such as an export from Google Calendar or the file behind a Canvas
-  calendar feed.
-- A Canvas calendar feed is the next planned integration; institution-approved
-  Canvas OAuth is a later adapter.
+  student's own week can take the events and deadlines of their Canvas calendar,
+  through its private link, or of a calendar file (`.ics`), such as an export from
+  Google Calendar.
+- Institution-approved Canvas OAuth is a later adapter.
 - AI output may vary and can take tens of seconds for a full week, so every
   result is validated and the local scheduler remains available.
 - LoadLens is a planning aid, not an authoritative university record or a

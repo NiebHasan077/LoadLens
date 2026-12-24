@@ -20,6 +20,7 @@ import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import { infeasiblePlanMessage, LOCAL_PLAN_MESSAGE, REST_PLAN_MESSAGE } from "./plan-text";
 import { useAiPlan } from "./useAiPlan";
+import { forgetDecisions } from "./useCanvasCalendar";
 import { useNextSlot } from "./useNextSlot";
 
 const RESET_QUESTION =
@@ -137,7 +138,9 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   function resetWeeklyPlanner() {
     const nothingToLose =
       persistenceReady && persistenceStatus !== "load-failed" && (isDemo || isEmpty);
-    if (nothingToLose || window.confirm(RESET_QUESTION)) resetSavedPlanner();
+    if (!nothingToLose && !window.confirm(RESET_QUESTION)) return;
+    forgetDecisions();
+    resetSavedPlanner();
   }
 
   /**

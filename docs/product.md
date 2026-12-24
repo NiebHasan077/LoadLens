@@ -163,7 +163,7 @@ The versioned Coach evaluation currently passes all 30 acceptance cases. See
 
 ## Post-MVP integration order
 
-1. Student-provided Canvas iCalendar feed
+1. Student-provided Canvas iCalendar feed (built, P3 in the backlog)
 2. Read-only Google or Outlook busy-time import
 3. Approved-block export through `.ics`
 4. Institution-approved Canvas OAuth adapter

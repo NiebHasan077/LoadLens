@@ -20,6 +20,8 @@ const LONGEST_TITLE = 120;
 // With the date and the number that an id can end in, it stays under the 120
 // characters that the Coach accepts. Outlook's UIDs alone have 112.
 const LONGEST_UID = 100;
+/** In bytes, far more than a student's calendar holds. A browser still reads it in about two seconds. */
+export const LARGEST_CALENDAR = 15_000_000;
 
 /** Something that a student's calendar says happens or is due. It enters no week until they confirm it. */
 export type ImportedItem = {

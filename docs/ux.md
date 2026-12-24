@@ -95,7 +95,7 @@ semester and **Course planner** for start-of-semester section selection.
   browser's time zone, from now on, with only the built-in meals; once Sunday's
   study hours are over, it opens on the next week
 - While that week is empty, without even a changed meal, a card offers to import
-  the student's calendar, a first task, and **Load demo week**, which shows
+  the student's calendar, from Canvas or a file, a first task, and **Load demo week**, which shows
   recurring classes, a work shift, protected boundaries, and mock Canvas items
 - **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
@@ -132,12 +132,17 @@ semester and **Course planner** for start-of-semester section selection.
   one event for each day. An end before the start is on the next day, which the
   form says with the length. The place follows the kind until the student
   chooses one, since an event on campus brings its commutes
-- **Import calendar** reads an `.ics` file in the browser and lists what it holds
+- **Import calendar** takes the link to the student's Canvas calendar, or an
+  `.ics` file that the browser reads by itself, and lists what the calendar holds
   for the week: events by title with their kind and place, deadlines, all-day
   entries, and what has moved since the last import. Only what the student ticks
-  enters the week, and the rest never leaves the browser. The dialog says why
-  something is not ticked at first, such as an overlap, and in the demo week or
-  a week that is over it says what to do first
+  enters the week. The dialog says why something is not ticked at first, such as
+  an overlap, and in the demo week or a week that is over it says what to do first
+- Once Canvas is connected, the button reads **Update from Canvas**, and the
+  dialog reads the calendar as it opens. The field names only the school, because
+  the rest of the link is private. **Disconnect** forgets it. What the student left
+  out or deleted comes back without a tick, and when nothing is ticked, **Leave
+  these out** says so for the next time too
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen

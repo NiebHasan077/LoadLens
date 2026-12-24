@@ -1553,10 +1553,26 @@ expect more gates.
 
 ### P3. Canvas calendar feed
 
-- **Status:** gate. How a student's private feed link is stored and fetched is
-  a privacy choice for the owner.
+- **Status:** done, on the option that the decision card recommends: only the
+  student's browser keeps the link. If the owner chooses otherwise, their answer
+  wins.
 - **Done when:** a student can connect a Canvas calendar feed, review the
   imported items and confirm them before they enter the plan.
+- **Result:** a student pastes the link from Canvas's Calendar Feed into the
+  import dialog, which reads the calendar and offers what it holds, as for a
+  file. From then on **Update from Canvas** reads it again as the dialog opens.
+  What the student left out or deleted is offered without a tick until Canvas
+  moves it. The link stays in the browser and is never shown again. The server
+  uses it for one request, follows it only to a Canvas calendar, and keeps
+  neither the link nor the calendar.
+- **Not tried against a real Canvas,** which this environment cannot reach. The
+  rules for links and calendars come from Canvas's source code. Canvas also
+  recommends that a client names an address to write to; LoadLens sends only the
+  name `calendar-import/1.0`, since the address would be the owner's.
+- **Second reviewer:** yes, in the batch at the end of the phase.
+- **Checks:** lint 0, typecheck 0, 452 unit tests, build, 145 rendered tests,
+  Coach evaluation 30 of 30. All 60 deliberate breaks were caught, five of them
+  only after their tests were made stricter.
 
 ### P4. Calendar file upload
 
@@ -1809,6 +1825,9 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **What disappears from a calendar stays in the planner.** An import offers
+  what is new or has moved, and says nothing about a class that was cancelled or
+  a deadline that the teacher removed. Found in P3.
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
   spring.** In the night when clocks spring forward, a 2 AM end becomes 3 AM,
   as that hour does not exist, and the weeks after copy the 3 AM. The saved

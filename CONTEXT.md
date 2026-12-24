@@ -32,6 +32,10 @@ _Avoid_: Synced task
 What a calendar import shows the student to take or leave out: the events of one title, a deadline, an all-day entry, or a new time for something imported before.
 _Avoid_: Suggestion, match
 
+**Canvas Calendar Link**:
+The private address under which Canvas gives a student's calendar to whoever has it. Only the student's browser keeps it.
+_Avoid_: Feed URL, subscription
+
 **Task Estimate**:
 The student-confirmed duration and splitting rules required before a flexible task can be scheduled.
 _Avoid_: AI prediction

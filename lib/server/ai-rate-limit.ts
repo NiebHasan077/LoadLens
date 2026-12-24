@@ -7,7 +7,8 @@ import {
   resolveLimitOptions,
 } from "./ai-limits.ts";
 
-// Each client address may make a set number of AI requests per minute (H8).
+// Each client address may make a set number of AI requests per minute (H8),
+// and so with the calendars that the server fetches from Canvas (P3).
 // The daily allowance (ai-allowance.ts) follows the browser's cookie, which a
 // script can drop; this limit follows the address, so a burst from one place
 // is refused before any model call. IPv6 clients are counted by their /64
@@ -27,7 +28,8 @@ const UNKNOWN_ADDRESS = "unknown";
 const RATE_LIMIT_MESSAGE =
   "Too many AI requests came from this network just now. Nothing was changed, the local planner still works, and AI requests are available again within a minute.";
 
-// The ai_rate table holds one row per address, reused each minute.
+// The ai_rate table holds one row per address and kind of request, reused each
+// minute. An AI request has the address alone as its key.
 // A later minute starts the count again. Within the same minute the request
 // is counted only while the address is under the limit, and no row comes
 // back when it is refused. A minute older than the stored one (clocks that
@@ -107,15 +109,40 @@ function nextMinute(now: Date) {
   return next;
 }
 
-/**
- * Counts one AI request for the address `request` came from. Returns null
- * when the request may go ahead, or the response to send instead: 429 once
- * the address has used this minute's requests, 503 when the limit cannot be
- * checked.
- */
+/** One kind of request that an address may make only so often in a minute. */
+type RateLimit = {
+  /** Keeps its count apart from the one for AI requests, which have none. */
+  kind?: string;
+  /** For the log. */
+  name: string;
+  perMinute: number;
+  /** What the student reads once the minute's requests are used up. */
+  refusal: string;
+  /** What the student reads when the count cannot be checked, unless that is about AI. */
+  unavailable?: { code: string; message: string };
+};
+
+/** Counts one AI request for the address `request` came from (`limitRequestRate`). */
 export async function limitAiRequestRate(
   request: Request,
   options: LimitOptions = {},
+): Promise<Response | null> {
+  return limitRequestRate(request, options, {
+    name: "AI rate limit",
+    perMinute: aiRequestsPerMinute(resolveLimitOptions(options).env),
+    refusal: RATE_LIMIT_MESSAGE,
+  });
+}
+
+/**
+ * Counts one request for the address it came from. Returns null when the
+ * request may go ahead, or the response to send instead: 429 once the address
+ * has used this minute's requests, 503 when the limit cannot be checked.
+ */
+export async function limitRequestRate(
+  request: Request,
+  options: LimitOptions,
+  limit: RateLimit,
 ): Promise<Response | null> {
   const resolved = resolveLimitOptions(options);
   const { now } = resolved;
@@ -123,15 +150,16 @@ export async function limitAiRequestRate(
   if (address === UNKNOWN_ADDRESS) {
     // Expected in local development. On Cloudflare it means something in
     // front of the worker drops the header, and every visitor shares a count.
-    resolved.warn("AI rate limit found no client address", {
+    resolved.warn(`${limit.name} found no client address`, {
       header: "cf-connecting-ip",
       effect: "requests without one share a single count",
     });
   }
   const outcome = await countRequest(resolved, {
-    name: "AI rate limit",
+    name: limit.name,
     count: COUNT_ONE_REQUEST,
-    values: [address, now.toISOString().slice(0, 16), aiRequestsPerMinute(resolved.env)],
+    values: [limit.kind ? `${limit.kind} ${address}` : address, now.toISOString().slice(0, 16), limit.perMinute],
+    unavailable: limit.unavailable,
   });
   if (outcome === "counted") return null;
   if (outcome !== "refused") return outcome;
@@ -141,7 +169,7 @@ export async function limitAiRequestRate(
     429,
     {
       code: "rate_limited",
-      message: RATE_LIMIT_MESSAGE,
+      message: limit.refusal,
       retryable: true,
       resetAt: resetAt.toISOString(),
     },

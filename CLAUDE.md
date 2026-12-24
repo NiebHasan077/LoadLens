@@ -88,7 +88,10 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   Check the current API documentation before changing provider code.
 - Every route reads its body with `readBodyText` and a limit from
   `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
-  call `crossSiteRefusal` before anything else.
+  and the Canvas calendar route call `crossSiteRefusal` before anything else.
+- The link to a student's Canvas calendar is a secret that only their browser
+  keeps (`app/weekly-planner/useCanvasCalendar.ts`). Never put it in a URL, a
+  snapshot, a table, a log line or an answer of the server.
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
   refusal it returns. It applies the rate limit per address, the daily

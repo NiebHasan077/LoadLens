@@ -23,6 +23,7 @@ import { addDays, localDate } from "./zoned-time.ts";
  * week of this size stays under all of them.
  */
 const MOST_WEEK_ITEMS = 100;
+const WEEK_MS = 7 * 24 * 60 * 60_000;
 
 /** What a week holds that a calendar can add to or change. */
 export type WeekItems = Pick<WeeklyPlannerSnapshot, "coreFixedEvents" | "drafts" | "tasks">;
@@ -31,7 +32,15 @@ type WeekItem = FixedEvent | FlexibleTask | ImportedTaskDraft;
 type ImportedEvent = Extract<ImportedItem, { kind: "event" }>;
 
 /** A part of the calendar that the student takes into the week or leaves out. */
-export type Offer = { id: string; title: string; isTaken: boolean } & (
+export type Offer = {
+  id: string;
+  title: string;
+  isTaken: boolean;
+  /** Whether it had its tick from the start. */
+  isSuggested: boolean;
+  /** Whether the student has added it or left it out before, at this same time. */
+  isDecided: boolean;
+} & (
   /** Something in the week whose time the calendar has changed since the import. */
   | { kind: "change"; current: WeekItem; item: ImportedItem }
   /** The events of one title. The place follows the kind until the student chooses one. */
@@ -62,6 +71,25 @@ function timeOf(item: ImportedItem | WeekItem) {
 function isSameTime(left: string, right: string) {
   const instants = (time: string) => time.split("/").map((part) => Date.parse(part)).join("/");
   return instants(left) === instants(right);
+}
+
+/** Names an item at its time, so that a decision about it ends when the calendar moves it. */
+function decisionOn(item: ImportedItem) {
+  return `${timeOf(item)} ${item.id}`;
+}
+
+/**
+ * What the student has decided about a calendar's items once they add these
+ * offers: what they take, and what they leave out although it had a tick. The
+ * next import offers those items without one, also when an item was added and
+ * then deleted. A decision is kept until a week after its time.
+ */
+export function decidedAfter(decided: readonly string[], offers: readonly Offer[], now: number) {
+  const items = offers.filter(({ isSuggested, isTaken }) => isSuggested || isTaken)
+    .flatMap((offer): ImportedItem[] => offer.kind === "events" ? offer.events : [offer.item]);
+  const endOf = (decision: string) => Date.parse(decision.split(" ")[0].split("/").at(-1) ?? "");
+  return [...new Set([...decided, ...items.map(decisionOn)])]
+    .filter((decision) => endOf(decision) > now - WEEK_MS);
 }
 
 /** The item of the week that a calendar's item is: the one imported from it, or one that the student typed in. */
@@ -97,11 +125,18 @@ export function offersFrom(
   current: WeekItems,
   settings: PlanningSettings,
   now: number,
+  decided: ReadonlySet<string> = new Set(),
 ): { offers: Offer[]; known: number } {
   const { dates, timeZone } = weekOf(settings);
   const sunday = dates[6];
   const hasTime = (deadlineAt: string) =>
     Date.parse(deadlineAt) > Math.max(now, Date.parse(settings.horizonStartAt));
+  /** The tick to start from. What the student has decided before gets none. */
+  const startingTick = (item: ImportedItem, isWanted: boolean) => {
+    const isDecided = decided.has(decisionOn(item));
+    const isSuggested = isWanted && !isDecided;
+    return { isDecided, isSuggested, isTaken: isSuggested };
+  };
   let known = 0;
   const changes: Offer[] = [];
   const added: ImportedItem[] = [];
@@ -112,7 +147,7 @@ export function offersFrom(
     } else if ([timeOf(match), match.source.externalTime ?? ""].some((time) => isSameTime(time, timeOf(item)))) {
       known += 1;
     } else if (item.kind === "event" || hasTime(item.deadlineAt)) {
-      changes.push({ kind: "change", id: match.id, title: match.title, current: match, item, isTaken: true });
+      changes.push({ kind: "change", id: match.id, title: match.title, current: match, item, ...startingTick(item, true) });
     }
   }
 
@@ -120,23 +155,26 @@ export function offersFrom(
     .filter(({ startAt }) => dates.includes(localDate(startAt, timeZone)));
   const busy: Array<Pick<FixedEvent, "endAt" | "startAt" | "title">> =
     [...withOffers(current, changes, settings, now).coreFixedEvents];
-  const eventOffers = [...Map.groupBy(events, ({ title }) => title)].map(([title, group]): Offer => {
+  // The dates of one title are one offer, but for those that the student has decided about.
+  const groups = Map.groupBy(events, (event) => `${decided.has(decisionOn(event))} ${event.title}`);
+  const eventOffers = [...groups.values()].map((group): Offer => {
     const overlapping = busy.filter((other) => group.some((event) => overlaps(
       Date.parse(event.startAt), Date.parse(event.endAt), Date.parse(other.startAt), Date.parse(other.endAt),
     )));
+    const [{ id, title }] = group;
     const isFree = group.every((event) => event.isFree);
-    const isTaken = !isFree && overlapping.length === 0;
-    if (isTaken) busy.push(...group);
+    const tick = startingTick(group[0], !isFree && overlapping.length === 0);
+    if (tick.isTaken) busy.push(...group);
     return {
       kind: "events",
-      id: group[0].id,
+      id,
       title,
       events: group,
       category: categoryOf(title),
       location: null,
       isFree,
       overlaps: [...new Set(overlapping.map((other) => other.title))],
-      isTaken,
+      ...tick,
     };
   });
 
@@ -147,7 +185,7 @@ export function offersFrom(
       id: item.id,
       title: item.title,
       item,
-      isTaken: item.kind === "deadline" && localDate(item.deadlineAt, timeZone) <= sunday,
+      ...startingTick(item, item.kind === "deadline" && localDate(item.deadlineAt, timeZone) <= sunday),
     }));
   return { offers: [...changes, ...eventOffers, ...deadlineOffers], known };
 }

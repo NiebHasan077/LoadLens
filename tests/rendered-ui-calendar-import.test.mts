@@ -1,74 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SourceReference } from "../lib/loadlens/types.ts";
-import { openApp, speedUpIntervals, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
+import { openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
+import {
+  chemistry,
+  GYM,
+  HOLIDAY,
+  icsFile,
+  importScreen,
+  LAB,
+  LAB_REPORT,
+  problemSet,
+  SEMINAR,
+  SURVEY,
+  TUESDAY_MORNING,
+  UNDATED,
+} from "./helpers/calendar-import.ts";
 import { at, DECEMBER_WEEK, FRIDAY, WEDNESDAY } from "./helpers/december-week.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests bring a calendar file into the Weekly Planner of the built app
 // in Chromium, so run `pnpm build` first. No AI is involved.
 
-// Tuesday, December 22, 2026, 9:07 AM in Chicago.
-const TUESDAY_MORNING = { now: "2026-12-22T15:07:00Z", start: "new" } as const;
-
-/** One weekly class on Mondays, Wednesdays and Fridays, from this hour to the next. */
-const chemistry = (hour: string) => [
-  "UID:chem@school",
-  `DTSTART;TZID=America/Chicago:20260824T${hour}0000`,
-  "DURATION:PT50M",
-  "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR",
-  "SUMMARY:CHEM 101",
-];
-const LAB = ["UID:lab@school", "DTSTART:20261224T190000Z", "DTEND:20261224T215000Z", "SUMMARY:Organic Lab"];
-const SEMINAR = ["UID:seminar@school", "DTSTART:20261224T200000Z", "DTEND:20261224T210000Z", "SUMMARY:Law seminar"];
-const GYM = ["UID:gym@home", "DTSTART:20261223T000000Z", "DTEND:20261223T010000Z", "TRANSP:TRANSPARENT", "SUMMARY:Gym with Jordan"];
-const problemSet = (date: string) =>
-  ["UID:event-assignment-9", `DTSTART;VALUE=DATE:${date}`, "SUMMARY:Problem set 9 [CHEM 101]"];
-const SURVEY = ["UID:event-assignment-10", "DTSTART:20261226T180000Z", "SUMMARY:Course survey"];
-const LAB_REPORT = ["UID:event-assignment-11", "DTSTART;VALUE=DATE:20261230", "SUMMARY:Lab report"];
-const HOLIDAY = ["UID:holiday@home", "DTSTART;VALUE=DATE:20261225", "SUMMARY:Christmas Day"];
-const UNDATED = ["UID:undated@home", "SUMMARY:No date"];
-
-function icsFile(...events: string[][]) {
-  const lines = events.flatMap((event) => ["BEGIN:VEVENT", ...event, "END:VEVENT"]);
-  const text = ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR", ""].join("\r\n");
-  return { name: "school.ics", mimeType: "text/calendar", buffer: Buffer.from(text) };
-}
-
-function screen({ page }: OpenApp) {
-  const planner = page.getByTestId("weekly-planner");
-  const dialog = page.getByRole("dialog", { name: "Import a calendar" });
-  const rows = (section: string) => dialog.locator("section.import-section", { has: page.getByRole("heading", { name: section, exact: true }) })
-    .getByRole("listitem");
-  return {
-    planner,
-    dialog,
-    file: dialog.getByLabel("Calendar file (.ics)"),
-    summary: dialog.getByRole("status"),
-    problem: dialog.getByRole("alert"),
-    add: dialog.getByRole("button", { name: "Add to my week" }),
-    row: (title: string) => dialog.getByRole("checkbox", { name: title }),
-    fields: (title: string) => dialog.getByRole("group", { name: `Kind and place of ${title}` }),
-    block: (title: string) => planner.locator(".calendar-block", { hasText: title }),
-    drafts: planner.locator(".estimate-card"),
-    /** The rows of a section, each with its tick. */
-    offers: async (section: string) => Promise.all((await rows(section).all()).map(async (row) => [
-      await row.getByRole("checkbox").isChecked(),
-      // The title, the times and a note, without the names of the fields beside them.
-      (await row.locator(".import-choice > span > *").allInnerTexts()).join(" | "),
-    ])),
-    async open() {
-      await planner.getByRole("button", { name: "Import calendar", exact: true }).click();
-      await dialog.waitFor();
-    },
-  };
-}
-
 test("what the student ticks in a calendar file enters the week, and nothing else does or leaves the browser", async () => {
   const app = await openApp(TUESDAY_MORNING);
   try {
     const { page } = app;
-    const view = screen(app);
+    const view = importScreen(app);
     await view.planner.getByRole("button", { name: "Import your calendar" }).click();
     await view.dialog.getByText("Google Calendar").waitFor();
     assert.equal(await view.add.count(), 0);
@@ -142,7 +100,7 @@ test("an imported deadline is planned once it has an estimate, and what is impor
   const app = await openApp(TUESDAY_MORNING);
   try {
     const { page } = app;
-    const view = screen(app);
+    const view = importScreen(app);
     await view.open();
     await view.file.setInputFiles(icsFile(LAB, problemSet("20261225"), SURVEY));
     await view.add.click();
@@ -179,7 +137,7 @@ test("an imported deadline is planned once it has an estimate, and what is impor
 test("a second import offers what is new or has moved since, and leaves the plan alone when nothing in it changes", async () => {
   const app = await openApp(TUESDAY_MORNING);
   try {
-    const view = screen(app);
+    const view = importScreen(app);
     await view.open();
     await view.file.setInputFiles(icsFile(chemistry("09"), problemSet("20261223")));
     await view.add.click();
@@ -232,7 +190,7 @@ test("a second import offers what is new or has moved since, and leaves the plan
 test("a file that is no calendar, is too large or has nothing for the week is refused in words", async () => {
   const app = await openApp(TUESDAY_MORNING);
   try {
-    const view = screen(app);
+    const view = importScreen(app);
     await view.open();
     const file = (name: string, buffer: Buffer) => ({ name, mimeType: "text/plain", buffer });
     await view.file.setInputFiles(file("notes.txt", Buffer.from("Chemistry on Monday")));
@@ -264,7 +222,7 @@ test("a file that is no calendar, is too large or has nothing for the week is re
 test("the demo week and a week that is over take no calendar, and say what to do instead", async () => {
   const demo = await openApp({ now: TUESDAY_MORNING.now });
   try {
-    const view = screen(demo);
+    const view = importScreen(demo);
     await view.open();
     await view.dialog.getByText("Reset weekly data starts your own week").waitFor();
     assert.equal(await view.file.count(), 0);
@@ -274,7 +232,7 @@ test("the demo week and a week that is over take no calendar, and say what to do
 
   const app = await openApp(TUESDAY_MORNING);
   try {
-    const view = screen(app);
+    const view = importScreen(app);
     // The page was open before the week ended, or it would show the new week.
     await speedUpIntervals(app);
     await openSavedWeek(app, savedWeek(DECEMBER_WEEK, { tasks: [] }), "2026-12-27T20:40:00-06:00");

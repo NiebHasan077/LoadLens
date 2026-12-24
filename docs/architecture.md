@@ -10,6 +10,8 @@ so mock data can later be replaced without changing the planning domain.
 flowchart LR
     A["Mock university schedule adapter"] --> D["Normalization layer"]
     B["Mock Canvas adapter"] --> D
+    S["Canvas calendar link or calendar file"] --> T["Offers that the student ticks"]
+    T --> E
     C["Student input"] --> D
     D --> E["Planning state"]
     E --> F["Fallback, required blocks, and legal starts"]
@@ -146,7 +148,9 @@ client address and UTC minute, kept in D1 (`ai_rate`, one row per address, 10
 requests by default, set with `AI_REQUESTS_PER_MINUTE_PER_ADDRESS`). The
 address is Cloudflare's `CF-Connecting-IP`, and an IPv6 client counts by its
 /64 network. A burst past the limit gets status 429 for the rest of the minute
-and does not use up the browser's allowance.
+and does not use up the browser's allowance. Fetching a Canvas calendar has a
+limit of its own in the same table, 30 a minute per address, in rows whose key
+begins with `calendar`.
 
 After the allowance comes a daily cap per client address, kept in D1
 (`ai_address_day`, one row per address reused each day, so it keeps only each
@@ -176,9 +180,16 @@ Each source returns normalized imported items and source metadata:
 - A calendar file, which the browser reads by itself: `calendar-file.ts` finds
   the items and `calendar-import.ts` offers them to the student, both in
   `lib/loadlens`. The server sees only what the student has added to the week.
+- The student's Canvas calendar, behind the private link that Canvas shows under
+  Calendar Feed. Canvas lets no page of another site read it, so the browser
+  sends the link to `/api/canvas-feed` (`lib/server/canvas-feed.ts`), which
+  fetches the calendar, passes it on and keeps neither. The browser then reads
+  it as it reads a file. It keeps the link and what the student decided about
+  the items in `localStorage` (`app/weekly-planner/useCanvasCalendar.ts`), and
+  reads the calendar again each time the student opens the import.
 - The mock university and Canvas records of the demo week.
-- Planned: a Canvas calendar feed, then Canvas OAuth after institutional
-  approval, and a university schedule when a supported source exists.
+- Planned: Canvas OAuth after institutional approval, and a university schedule
+  when a supported source exists.
 
 ## MVP persistence
 
@@ -243,7 +254,13 @@ client (T3). The limit counts depend on single conditional upserts with
 
 - Never prefix a provider key with a browser-exposed environment convention.
 - Never place a real key in fixtures, screenshots, logs, or client bundles.
-- Treat a future Canvas calendar-feed URL as a secret because possession may grant calendar access.
+- Treat a Canvas Calendar Link as a secret, because whoever has it can read the
+  student's calendar. Only the browser keeps it. It travels in the body of a
+  POST, since the address of a request is logged, and the server repeats it in no
+  answer, log line or table. The server follows it only over https to a Canvas
+  calendar on a public host, also after a redirect, so the route reaches nothing
+  else. `wrangler.jsonc` keeps traces off, because a trace holds the address of
+  every fetch.
 - Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
 - Do not send entire Canvas descriptions by default.
@@ -257,6 +274,7 @@ client (T3). The limit counts depend on single conditional upserts with
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
+- Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.
