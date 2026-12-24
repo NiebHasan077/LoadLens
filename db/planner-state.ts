@@ -1,5 +1,5 @@
 import type { PlannerStateScope, Revision, SaveBasis } from "../lib/loadlens/persistence.ts";
-import { getLoadLensRuntimeEnv } from "./runtime-env.ts";
+import { loadLensDatabase } from "./runtime-env.ts";
 import { storageFailure } from "./storage-error.ts";
 
 type SavedPlan = {
@@ -8,30 +8,6 @@ type SavedPlan = {
   schemaVersion: number;
   updatedAt: string;
 };
-
-/**
- * How long a saved plan may go unopened before the daily job deletes it. The
- * owner chose one year (T10), which is also how long the owner cookie lasts
- * after a browser's last visit.
- */
-export const UNUSED_PLAN_RETENTION_DAYS = 365;
-
-/**
- * The most plans one run of the daily job deletes. Each deleted plan costs
- * about two D1 row writes (the row and its primary key's index entry), so a
- * run stays well inside the free allowance of 100,000 a day that saves also
- * need. Any more wait for the next day's run.
- */
-export const CLEANUP_BATCH_SIZE = 2000;
-
-// The planner_states table comes from the migrations in drizzle/, never from
-// this code. Without them each call fails with "no such table", and the route
-// logs how to apply them (db/storage-error.ts).
-function plannerDatabase() {
-  const d1 = getLoadLensRuntimeEnv()?.DB;
-  if (!d1) throw new Error("LoadLens storage is unavailable.");
-  return d1;
-}
 
 // Whether a stored plan is one that the page behind a SaveBasis knows of: the
 // one it says it replaces, or an earlier save of its own. The second part is
@@ -44,7 +20,8 @@ function knownToPage({ replaces, revision }: SaveBasis) {
 }
 
 /**
- * Reads a saved plan and marks it opened, which keeps it from the daily job.
+ * Reads a saved plan and marks it opened, which keeps it from the daily job
+ * (db/unused-rows.ts).
  * The mark moves at most once a day, so most reads write nothing. A failed
  * mark is logged and the plan still opens: a failed load would leave the
  * student without their plan.
@@ -53,7 +30,7 @@ export async function readPlannerState(
   ownerId: string,
   scope: PlannerStateScope,
 ): Promise<SavedPlan | null> {
-  const d1 = plannerDatabase();
+  const d1 = loadLensDatabase();
   const row = await d1
     .prepare(`
       SELECT schema_version, payload, updated_at, saved_by, save_number,
@@ -101,7 +78,7 @@ export async function writePlannerState(
   payload: string,
   basis: SaveBasis,
 ): Promise<boolean> {
-  const d1 = plannerDatabase();
+  const d1 = loadLensDatabase();
   const { page, save } = basis.revision;
   const update = await d1
     .prepare(`
@@ -141,7 +118,7 @@ export async function deletePlannerState(
   scope: PlannerStateScope,
   basis: SaveBasis | null,
 ): Promise<boolean> {
-  const d1 = plannerDatabase();
+  const d1 = loadLensDatabase();
   const deleted = await d1
     .prepare(`DELETE FROM planner_states WHERE owner_id = ? AND scope = ? ${basis ? `AND ${KNOWN_TO_PAGE}` : ""}`)
     .bind(ownerId, scope, ...(basis ? knownToPage(basis) : []))
@@ -152,30 +129,4 @@ export async function deletePlannerState(
     .bind(ownerId, scope)
     .first();
   return left === null;
-}
-
-/**
- * The daily job (worker/index.ts): deletes up to CLEANUP_BATCH_SIZE plans
- * that no browser has opened for UNUSED_PLAN_RETENTION_DAYS before
- * `scheduledTime`, and returns how many it deleted. It waits one day more,
- * because a plan's opened mark can lag its last opening by up to a day, so
- * it never deletes a plan opened within the last year.
- */
-export async function deleteUnusedPlannerStates(scheduledTime: number) {
-  const d1 = plannerDatabase();
-  const result = await d1
-    .prepare(`
-      DELETE FROM planner_states WHERE rowid IN (
-        SELECT rowid FROM planner_states
-        WHERE opened_at < datetime(?, 'unixepoch', ?)
-        LIMIT ?
-      )
-    `)
-    .bind(
-      Math.floor(scheduledTime / 1000),
-      `-${UNUSED_PLAN_RETENTION_DAYS + 1} days`,
-      CLEANUP_BATCH_SIZE,
-    )
-    .run();
-  return result.meta.changes;
 }

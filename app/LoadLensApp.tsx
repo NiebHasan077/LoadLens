@@ -12,6 +12,7 @@ import type { CoachPlanner } from "@/lib/loadlens/coach-contracts";
 import type { CalendarView } from "./weekly-planner/CalendarCard";
 import { OpeningWeek } from "./weekly-planner/StartingWeek";
 import { WeeklyPlanner } from "./weekly-planner/WeeklyPlanner";
+import { useCanvasCalendar } from "./weekly-planner/useCanvasCalendar";
 import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
 import { AppHeader } from "./AppHeader";
@@ -47,6 +48,7 @@ export function LoadLensApp() {
     dispatch: (action) => dispatchCoach("weekly", action),
     weeklySession: coachSessions.weekly,
   });
+  const canvas = useCanvasCalendar({ isShown: workspaceView === "week", planner });
 
   return (
     <main>
@@ -82,6 +84,7 @@ export function LoadLensApp() {
       ) : (
         <WeeklyPlanner
           calendarView={calendarView}
+          canvas={canvas}
           coach={coach}
           onCalendarViewChange={setCalendarView}
           planner={planner}

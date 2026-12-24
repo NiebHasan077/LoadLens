@@ -684,9 +684,10 @@ deployment before this phase is done.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
-  and the secrets set in their own Cloudflare account. The app is deployed
-  there, and the AI routes are measured against the 10 ms CPU limit of Workers
-  Free before the public link changes. Requests reach the worker with
+  and the secrets set in their own Cloudflare account: the provider keys, and
+  `CANVAS_LINK_KEY`, which `openssl rand -base64 32` makes (P25). The app is
+  deployed there, and the AI routes are measured against the 10 ms CPU limit of
+  Workers Free before the public link changes. Requests reach the worker with
   `CF-Connecting-IP` set from the real visitor, since the rate limit and the
   daily cap per address count by it: requests from two networks must count
   under two addresses, or every visitor shares one count of 20 a day (the
@@ -1932,12 +1933,39 @@ expect more gates.
 
 ### P25. The Canvas link in the database, encrypted
 
-- **Status:** todo. The owner's answer (2026-12-24) to where P3 keeps the link.
+- **Status:** done. The owner's answer (2026-12-24) to where P3 keeps the link. A
+  Daily Look in the glossary.
 - **Why:** the planner can then look for new deadlines by itself, and the link
   outlives a cleared browser once sign-in exists (P12).
 - **Done when:** the database holds the link only encrypted, with a key that is
   not in the database; no answer, address or log line holds it; a connected
   planner looks for changes by itself once a day; and disconnecting deletes it.
+- **Design, server:** the table `canvas_links` has one row per owner. The link
+  is encrypted with AES-256-GCM under a new Worker secret, `CANVAS_LINK_KEY`,
+  and bound to its owner, so that a row copied to another owner opens nothing.
+  `/api/canvas-feed` says on GET whether a calendar is connected and to which
+  school, reads a new link and keeps it on POST, reads the kept one on a POST
+  without a link, and deletes it on DELETE. A link is kept only once Canvas has
+  answered with a calendar. The daily job deletes links that nobody has used for
+  a year, as it does with plans. Without the setting nothing can be connected,
+  and the planner offers calendar files only.
+- **Design, browser:** once a day the planner reads the connected calendar when
+  the student's own current week is on screen. If the calendar holds something
+  that the import would tick, a card says so, and the import dialog shows it.
+  Nothing enters the week without the student. What they have decided about
+  calendar items moves from the browser's storage into the saved week.
+- **Result:** the browser sends the link once and then never holds it. A look that
+  finds something shows a card until the student opens the import or presses
+  **Not now**; one that fails is made again on the next visit. A link that no
+  longer leads to a calendar is reported the same way. A new `CANVAS_LINK_KEY`
+  makes every kept link useless, which is the way to end them all at once. The
+  route and the daily job also ran in Cloudflare's own runtime (workerd), with a
+  stand-in for Canvas: a calendar of 5 MB arrives as it is read, and one of more
+  than 15 MB is cut off.
+- **Second reviewer:** yes, in the batch at the end of the phase.
+- **Checks:** lint 0, typecheck 0, 508 unit tests, build, 173 rendered tests,
+  Coach evaluation 30 of 30. All 49 deliberate breaks were caught, three of them
+  only after their tests were made stricter.
 
 ## Findings not yet scheduled
 

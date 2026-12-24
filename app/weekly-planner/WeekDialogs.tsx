@@ -3,23 +3,27 @@ import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEdito
 import { EventComposerDialog } from "./EventComposer";
 import type { NewTaskContext } from "./new-task";
 import { TaskComposerDialog, type EditableTask } from "./TaskComposer";
+import type { CanvasCalendar } from "./useCanvasCalendar";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 
 /** The one dialog that is open over the week. */
 export type WeekDialog =
   | { kind: "edit"; target: CalendarEditTarget }
   | { kind: "event" }
-  | { kind: "import" }
+  /** `canvasText` is a Canvas calendar that has just been read. */
+  | { kind: "import"; canvasText?: string }
   | { kind: "task"; seed?: EditableTask };
 
 /** The dialogs that change the week. Each one closes once its change is made. */
 export function WeekDialogs({
+  canvas,
   dialog,
   newTaskContext,
   onClose,
   onDiscuss,
   planner,
 }: {
+  canvas: CanvasCalendar;
   dialog: WeekDialog;
   newTaskContext: NewTaskContext;
   onClose: () => void;
@@ -63,13 +67,13 @@ export function WeekDialogs({
     case "import":
       return (
         <CalendarImportDialog
-          current={planner.calendarItems}
+          canvas={canvas}
+          canvasText={dialog.canvasText}
           isDemo={planner.isDemo}
           isWeekOver={planner.isOver}
           onAdd={closingAfter(planner.addFromCalendar)}
           onClose={onClose}
-          otherWeek={planner.otherWeek}
-          settings={planner.settings}
+          target={planner.importTarget}
         />
       );
     case "task":

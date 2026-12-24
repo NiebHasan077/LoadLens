@@ -1,4 +1,4 @@
-import type { DaysToRead, ImportedItem } from "./calendar-file.ts";
+import { readCalendar, type DaysToRead, type ImportedItem } from "./calendar-file.ts";
 import { placeOf } from "./event-form.ts";
 import { newImportedIds } from "./new-ids.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
@@ -23,10 +23,22 @@ import { addDays, localDate } from "./zoned-time.ts";
  * week of this size stays under all of them.
  */
 const MOST_WEEK_ITEMS = 100;
+/** The most decisions about calendar items that a saved week holds, so that it always has room for its items. */
+export const MOST_DECISIONS = 500;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 
 /** What a week holds that a calendar can add to or change. */
 export type WeekItems = Pick<WeeklyPlannerSnapshot, "coreFixedEvents" | "drafts" | "tasks">;
+
+/** The week on screen, as an import needs to know it. */
+export type ImportTarget = {
+  current: WeekItems;
+  /** What the student has decided about items of their Canvas calendar, as `decidedAfter` returns it. */
+  decisions: readonly string[];
+  /** The week that is planned beside the one on screen, whose deadlines are known too. */
+  otherWeek?: Pick<PlannedWeek, "settings" | "tasks">;
+  settings: PlanningSettings;
+};
 
 type WeekItem = FixedEvent | FlexibleTask | ImportedTaskDraft;
 type ImportedEvent = Extract<ImportedItem, { kind: "event" }>;
@@ -82,14 +94,16 @@ function decisionOn(item: ImportedItem) {
  * What the student has decided about a calendar's items once they add these
  * offers: what they take, and what they leave out although it had a tick. The
  * next import offers those items without one, also when an item was added and
- * then deleted. A decision is kept until a week after its time.
+ * then deleted. A decision is kept until a week after its time, or until there
+ * are MOST_DECISIONS newer ones.
  */
 export function decidedAfter(decided: readonly string[], offers: readonly Offer[], now: number) {
   const items = offers.filter(({ isSuggested, isTaken }) => isSuggested || isTaken)
     .flatMap((offer): ImportedItem[] => offer.kind === "events" ? offer.events : [offer.item]);
   const endOf = (decision: string) => Date.parse(decision.split(" ")[0].split("/").at(-1) ?? "");
   return [...new Set([...decided, ...items.map(decisionOn)])]
-    .filter((decision) => endOf(decision) > now - WEEK_MS);
+    .filter((decision) => endOf(decision) > now - WEEK_MS)
+    .slice(-MOST_DECISIONS);
 }
 
 /** The item of the week that a calendar's item is: the one imported from it, or one that the student typed in. */
@@ -128,7 +142,7 @@ export function offersFrom(
   now: number,
   { decided = new Set(), otherWeek }: {
     decided?: ReadonlySet<string>;
-    otherWeek?: Pick<PlannedWeek, "settings" | "tasks">;
+    otherWeek?: ImportTarget["otherWeek"];
   } = {},
 ): { offers: Offer[]; known: number } {
   const { dates, timeZone } = weekOf(settings);
@@ -195,6 +209,27 @@ export function offersFrom(
       ...startingTick(item, item.kind === "deadline" && localDate(item.deadlineAt, timeZone) <= sunday),
     }));
   return { offers: [...changes, ...eventOffers, ...deadlineOffers], known };
+}
+
+/** What a calendar holds for the week on screen. */
+export type Found = { isCanvas: boolean; known: number; offers: Offer[]; unreadable: number };
+
+/**
+ * Reads what a calendar offers the week on screen, or returns null when the text
+ * is no calendar. The student's decisions are about their Canvas calendar, so
+ * a file is offered whole each time.
+ */
+export function offersIn(
+  text: string,
+  isCanvas: boolean,
+  { current, decisions, otherWeek, settings }: ImportTarget,
+  now: number,
+): Found | null {
+  const calendar = readCalendar(text, daysToRead(settings));
+  if (!calendar) return null;
+  const decided = new Set(isCanvas ? decisions : []);
+  const { known, offers } = offersFrom(calendar.items, current, settings, now, { decided, otherWeek });
+  return { isCanvas, known, offers, unreadable: calendar.unreadable };
 }
 
 function sourceOf(item: ImportedItem): SourceReference {

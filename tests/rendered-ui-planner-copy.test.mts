@@ -69,14 +69,10 @@ test("a copy of the week opens in another browser, which then keeps it", async (
   const first = await openApp({ now: NOW, start: "new" });
   try {
     const { page } = first;
-    await page.evaluate(() => localStorage.setItem("loadlens-canvas", JSON.stringify({
-      url: "https://canvas.school.edu/feeds/calendars/user_secret.ics", decided: [],
-    })));
     await openSavedWeek(first, MY_WEEK);
     copy = await saveCopy(page);
     assert.equal(copy.name, `loadlens-week-${MONDAY}.json`);
     assert.match(await copyCard(page).status.innerText(), new RegExp(copy.name));
-    assert.doesNotMatch(copy.text, /user_secret|canvas\.school/);
     assert.deepEqual(first.errors, []);
   } finally {
     await first.close();
@@ -110,11 +106,8 @@ test("a copy replaces the student's own week only when they agree", async () => 
   const app = await openApp({ now: NOW, start: "new" });
   try {
     const { page } = app;
-    const own = savedWeek(DECEMBER_WEEK);
-    await openSavedWeek(app, own);
-    await page.evaluate(() => localStorage.setItem("loadlens-canvas", JSON.stringify({
-      url: "https://canvas.school.edu/feeds/calendars/user_secret.ics", decided: ["event-1/2026-12-22T15:00:00.000Z"],
-    })));
+    // What the student left out of this week can be offered to the one that takes its place.
+    await openSavedWeek(app, { ...savedWeek(DECEMBER_WEEK), calendarDecisions: ["2026-12-26T18:00:00.000Z survey"] });
     const savesBefore = saves(app);
     let questions = answerQuestions(page, "dismiss");
     await loadCopy(page, COPY_OF_MY_WEEK);
@@ -131,11 +124,6 @@ test("a copy replaces the student's own week only when they agree", async () => 
     await dentist(page).first().waitFor();
     assert.deepEqual(questions, [REPLACES_WEEK]);
     assert.deepEqual(await lastSavedWeek(app), MY_WEEK);
-    // What was left out of the replaced week can be offered to this one.
-    assert.deepEqual(
-      JSON.parse(await page.evaluate(() => localStorage.getItem("loadlens-canvas") ?? "")),
-      { url: "https://canvas.school.edu/feeds/calendars/user_secret.ics", decided: [] },
-    );
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

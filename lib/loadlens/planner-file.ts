@@ -1,3 +1,4 @@
+import { MOST_DECISIONS } from "./calendar-import.ts";
 import { CLAUDE_NARRATIVE } from "./claude-schedule.ts";
 import {
   PLANNER_STATE_SCHEMA_VERSION,
@@ -128,19 +129,33 @@ function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
   };
 }
 
+/** What belongs to no week: the drafts, and what the student has decided about their Canvas calendar. */
+function parseShared(value: Record<string, unknown>): Pick<WeeklyPlannerSnapshot, "calendarDecisions" | "drafts"> {
+  const { calendarDecisions, drafts } = value;
+  if (!Array.isArray(drafts)) throw new Error("Planner is invalid");
+  if (calendarDecisions === undefined) return { drafts: drafts.map(parseDraft) };
+  if (!Array.isArray(calendarDecisions) || calendarDecisions.length > MOST_DECISIONS) {
+    throw new Error("Calendar decisions are invalid");
+  }
+  return {
+    drafts: drafts.map(parseDraft),
+    calendarDecisions: calendarDecisions.map((decision) => text(decision, "Calendar decision", 200)),
+  };
+}
+
 /** The current week and, where the student has planned it, the next one. */
 function parseWeeks(value: unknown): WeeklyPlannerSnapshot {
-  if (!isRecord(value) || !Array.isArray(value.drafts)) throw new Error("Planner is invalid");
-  const drafts = value.drafts.map(parseDraft);
-  const week = parseWeek(value, drafts);
-  if (value.nextWeek === undefined) return { ...week, drafts };
-  const nextWeek = parseWeek(value.nextWeek, drafts);
+  if (!isRecord(value)) throw new Error("Planner is invalid");
+  const shared = parseShared(value);
+  const week = parseWeek(value, shared.drafts);
+  if (value.nextWeek === undefined) return { ...week, ...shared };
+  const nextWeek = parseWeek(value.nextWeek, shared.drafts);
   const { dates: [monday], timeZone } = weekOf(week.settings);
   const next = weekOf(nextWeek.settings);
   if (next.dates[0] !== addDays(monday, 7) || next.timeZone !== timeZone) {
     throw new Error("Next week does not follow the current one");
   }
-  return { ...week, drafts, nextWeek };
+  return { ...week, ...shared, nextWeek };
 }
 
 function parseCourseDraft(value: unknown): CoursePlannerSnapshot {

@@ -7,31 +7,22 @@ import {
   type FormEvent,
 } from "react";
 import { formatDay, formatTime, timesLabel, weekDatesLabel } from "@/lib/loadlens/calendar-display";
-import { LARGEST_CALENDAR, readCalendar } from "@/lib/loadlens/calendar-file";
+import { LARGEST_CALENDAR } from "@/lib/loadlens/calendar-file";
 import {
-  daysToRead,
-  offersFrom,
+  offersIn,
   problemWith,
+  type Found,
+  type ImportTarget,
   type Offer,
-  type WeekItems,
 } from "@/lib/loadlens/calendar-import";
 import { canvasFeedUrl, NOT_CANVAS_LINK_MESSAGE } from "@/lib/loadlens/canvas-link";
 import { placeOf } from "@/lib/loadlens/event-form";
-import type { PlannedWeek } from "@/lib/loadlens/persistence";
 import { weekOf, type PlannerWeek } from "@/lib/loadlens/planner-week";
-import type { PlanningSettings } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
+import type { CanvasAnswer } from "./canvas-requests";
 import { CanvasLink } from "./CanvasLink";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
-import { requestCanvasCalendar, type CanvasAnswer } from "./request-canvas-calendar";
-import {
-  connectCanvas,
-  disconnectCanvas,
-  rememberDecisions,
-  useCanvasCalendar,
-} from "./useCanvasCalendar";
-
-type Found = { isCanvas: boolean; known: number; offers: Offer[]; unreadable: number };
+import type { CanvasCalendar } from "./useCanvasCalendar";
 
 const SECTIONS: Array<{ hint: string; kind: Offer["kind"]; title: string }> = [
   {
@@ -137,69 +128,71 @@ function OfferRow({
 /**
  * Reads the student's Canvas calendar or a calendar file, and shows what it
  * offers the week, so that only what the student ticks enters it. A connected
- * Canvas calendar is read as the dialog opens. A file never leaves the browser.
+ * Canvas calendar is read as the dialog opens, unless its text is at hand. A
+ * file never leaves the browser.
  */
 export function CalendarImportDialog({
-  current,
+  canvas,
+  canvasText,
   isDemo,
   isWeekOver,
   onAdd,
   onClose,
-  otherWeek,
-  settings,
+  target,
 }: {
-  current: WeekItems;
+  canvas: CanvasCalendar;
+  canvasText?: string;
   isDemo: boolean;
   isWeekOver: boolean;
-  onAdd: (offers: Offer[]) => void;
+  /** Takes the offers with their ticks, of which there can be none for Canvas. */
+  onAdd: (offers: Offer[], isCanvas: boolean) => void;
   onClose: () => void;
-  /** The week that is planned beside the one on screen, whose deadlines are known too. */
-  otherWeek?: PlannedWeek;
-  settings: PlanningSettings;
+  target: ImportTarget;
 }) {
   const obstacle = isDemo
     ? "This is the demo week, and its dates are set. Reset weekly data starts your own week, which can take your calendar."
     : isWeekOver
       ? "This week is over. Start the new week first, and then import your calendar into it."
       : null;
-  const canvas = useCanvasCalendar();
-  // The Canvas link that is being read. Another object is another request.
-  const [reading, setReading] = useState(() => canvas && !obstacle ? { url: canvas.url } : null);
-  const [found, setFound] = useState<Found | null>(null);
+  const [found, setFound] = useState<Found | null>(() => canvasText !== undefined && !obstacle
+    ? offersIn(canvasText, true, target, Date.now())
+    : null);
+  // The Canvas calendar that is being read: the one behind a new link, or for
+  // null the connected one. Another object is another request.
+  const [reading, setReading] = useState<{ url: string | null } | null>(
+    () => canvas.school && !obstacle && !found ? { url: null } : null,
+  );
   const [problem, setProblem] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const week = weekOf(settings);
+  const week = weekOf(target.settings);
 
-  /** Shows what a calendar offers the week, and says whether the text was one. */
-  function show(text: string, isCanvas: boolean, decided: readonly string[]) {
-    const calendar = readCalendar(text, daysToRead(settings));
-    if (!calendar) return false;
-    const { known, offers } = offersFrom(calendar.items, current, settings, Date.now(), {
-      decided: new Set(decided),
-      otherWeek,
-    });
-    setFound({ isCanvas, known, offers, unreadable: calendar.unreadable });
-    return true;
+  /** Shows what a calendar offers the week, or says what is wrong when the text is none. */
+  function show(text: string, isCanvas: boolean, message: string) {
+    const calendar = offersIn(text, isCanvas, target, Date.now());
+    setFound(calendar);
+    setProblem(calendar ? "" : message);
   }
 
-  const showCanvas = useEffectEvent((url: string, answer: CanvasAnswer) => {
+  const readCanvas = useEffectEvent((url: string | null) => canvas.read(url));
+  const showCanvas = useEffectEvent((answer: CanvasAnswer) => {
     setReading(null);
-    if ("message" in answer) {
-      setProblem(answer.message);
-    } else if (show(answer.text, true, canvas?.url === url ? canvas.decided : [])) {
-      connectCanvas(url);
+    if ("text" in answer) {
+      show(answer.text, true, "LoadLens could not read what Canvas sent. Try again in a minute.");
+      canvas.endNews();
     } else {
-      setProblem("What Canvas sent is not a calendar. Copy the link again from Calendar, then Calendar Feed.");
+      setProblem(answer.message);
     }
   });
 
   useEffect(() => {
     if (!reading) return;
-    const request = new AbortController();
-    void requestCanvasCalendar(reading.url, request.signal).then((answer) => {
-      if (!request.signal.aborted) showCanvas(reading.url, answer);
+    let isCurrent = true;
+    void readCanvas(reading.url).then((answer) => {
+      if (isCurrent) showCanvas(answer);
     });
-    return () => request.abort();
+    return () => {
+      isCurrent = false;
+    };
   }, [reading]);
 
   /** Drops what was read, or is being read, from either calendar. */
@@ -215,11 +208,25 @@ export function CalendarImportDialog({
     if (fileRef.current) fileRef.current.value = "";
   }
 
-  function readCanvas(link: string) {
+  /** Reads the calendar behind what the student has pasted. */
+  function connect(link: string) {
     clearWithFile();
     const url = canvasFeedUrl(link);
     if (url) setReading({ url });
     else setProblem(NOT_CANVAS_LINK_MESSAGE);
+  }
+
+  function checkAgain() {
+    clearWithFile();
+    setReading({ url: null });
+  }
+
+  /** Says whether the calendar is disconnected now. */
+  async function disconnect() {
+    clearWithFile();
+    const message = await canvas.disconnect();
+    setProblem(message ?? "");
+    return message === null;
   }
 
   async function readFile({ currentTarget: input }: ChangeEvent<HTMLInputElement>) {
@@ -233,7 +240,7 @@ export function CalendarImportDialog({
     const text = await file.text().catch(() => "");
     // The student may have chosen another file in the meantime.
     if (input.files?.[0] !== file) return;
-    if (!show(text, false, [])) setProblem("This file is not a calendar. Choose one whose name ends in .ics.");
+    show(text, false, "This file is not a calendar. Choose one whose name ends in .ics.");
   }
 
   function change(changed: Offer) {
@@ -252,14 +259,11 @@ export function CalendarImportDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!found) return;
-    const nextProblem = leavesAllOut ? null : problemWith(current, found.offers, settings, Date.now());
-    if (nextProblem) {
-      setProblem(nextProblem);
-      return;
-    }
-    if (leavesAllOut) onClose();
-    else onAdd(found.offers);
-    rememberDecisions(found.offers);
+    const nextProblem = leavesAllOut
+      ? null
+      : problemWith(target.current, found.offers, target.settings, Date.now());
+    if (nextProblem) setProblem(nextProblem);
+    else onAdd(found.offers, found.isCanvas);
   }
 
   return (
@@ -271,20 +275,18 @@ export function CalendarImportDialog({
       onClose={onClose}
       title="Import a calendar"
     >
-      {!obstacle && (
+      {!obstacle && canvas.canConnect && (
         <CanvasLink
-          calendar={canvas}
-          onDisconnect={() => {
-            clearWithFile();
-            disconnectCanvas();
-          }}
-          onRead={readCanvas}
+          onCheckAgain={checkAgain}
+          onConnect={connect}
+          onDisconnect={disconnect}
+          school={canvas.school}
         />
       )}
       <form className="calendar-editor-form" onSubmit={submit}>
         {!obstacle && (
           <label className="editor-wide">
-            Or a calendar file (.ics)
+            {canvas.canConnect ? "Or a calendar file (.ics)" : "Calendar file (.ics)"}
             <input
               accept=".ics,text/calendar"
               className="import-file"

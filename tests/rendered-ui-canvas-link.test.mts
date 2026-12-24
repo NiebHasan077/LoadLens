@@ -13,7 +13,8 @@ import {
   TUESDAY_MORNING,
 } from "./helpers/calendar-import.ts";
 import { at, FRIDAY } from "./helpers/december-week.ts";
-import { stubFetch } from "./helpers/provider-harness.ts";
+import { createFakeD1 } from "./helpers/fake-d1.ts";
+import { stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek } from "./helpers/saved-week.ts";
 
 // These tests connect a Canvas calendar in the built app in Chromium, so run
@@ -21,6 +22,8 @@ import { lastSavedWeek } from "./helpers/saved-week.ts";
 
 const SECRET = "user_Ab3dEf6hIj9kLm2n";
 const FEED = `https://school.instructure.com/feeds/calendars/${SECRET}.ics`;
+const WEDNESDAY_MORNING = "2026-12-23T15:07:00Z";
+const THURSDAY_MORNING = "2026-12-24T15:07:00Z";
 
 /** Opens the app next to a Canvas that answers what `canvas.answer` says at the time. */
 async function openWithCanvas(...events: string[][]) {
@@ -31,16 +34,31 @@ async function openWithCanvas(...events: string[][]) {
     },
   };
   canvas.holds(...events);
+  const database = createFakeD1();
+  /** What the server keeps, and whether it can do so just now. */
+  const storage = {
+    isBusy: false,
+    links: () => database.sqlite.prepare("SELECT link FROM canvas_links").all().map(({ link }) => String(link)),
+    prepare(sql: string) {
+      if (storage.isBusy && sql.includes("canvas_links")) throw new Error("D1_ERROR: storage is busy");
+      return database.prepare(sql);
+    },
+  };
+  const restoreEnvironment = withEnvironment({ CANVAS_LINK_KEY: Buffer.alloc(32, 7).toString("base64") });
   const stub = stubFetch(() => canvas.answer());
+  const restore = () => {
+    stub.restore();
+    restoreEnvironment();
+  };
   try {
-    const app = await openApp(TUESDAY_MORNING);
+    const app = await openApp({ ...TUESDAY_MORNING, database: storage });
     const close = async () => {
-      stub.restore();
+      restore();
       await app.close();
     };
-    return { app, calls: stub.calls, canvas, close };
+    return { app, calls: stub.calls, canvas, close, storage };
   } catch (error) {
-    stub.restore();
+    restore();
     throw error;
   }
 }
@@ -53,6 +71,9 @@ function canvasScreen(app: OpenApp) {
     ...view,
     link,
     button,
+    /** The cards that the planner shows by itself. */
+    news: view.planner.getByRole("region", { name: "Canvas has something new for your week" }),
+    refusal: view.planner.getByRole("region", { name: "LoadLens can no longer read your calendar" }),
     async connect(url = FEED) {
       await link.fill(url);
       await button("Connect").click();
@@ -64,12 +85,19 @@ function canvasScreen(app: OpenApp) {
     async closed() {
       await view.dialog.waitFor({ state: "detached" });
     },
-    kept: () => app.page.evaluate(() => localStorage.getItem("loadlens-canvas")),
+    /** Opens the planner again, at this time when it is given. */
+    async visit(now?: string) {
+      await app.idle();
+      if (now) await app.setTime(now);
+      await app.page.reload();
+      await waitUntilLoaded(app.page);
+      await app.idle();
+    },
   };
 }
 
-test("a connected Canvas calendar is read as the dialog opens, and its link stays in the browser", async () => {
-  const { app, calls, canvas, close } = await openWithCanvas(chemistry("09"), LAB, problemSet("20261223"), SURVEY);
+test("a connected Canvas calendar is read as the dialog opens, and its link is sent once and kept encrypted", async () => {
+  const { app, calls, canvas, close, storage } = await openWithCanvas(chemistry("09"), LAB, problemSet("20261223"), SURVEY);
   try {
     const { page } = app;
     const view = canvasScreen(app);
@@ -94,8 +122,7 @@ test("a connected Canvas calendar is read as the dialog opens, and its link stay
 
     // The teacher gives more time and another deadline. One click shows both.
     canvas.holds(chemistry("09"), LAB, problemSet("20261225"), SURVEY, LAB_REPORT);
-    await page.reload();
-    await waitUntilLoaded(page);
+    await view.visit();
     await view.update();
     await view.summary.getByText("4 entries of it are in your planner already.").waitFor();
     assert.deepEqual(await view.offers("Moved in your calendar"), [
@@ -116,12 +143,15 @@ test("a connected Canvas calendar is read as the dialog opens, and its link stay
     await view.summary.getByText("5 entries of it are in your planner already.").waitFor();
     assert.deepEqual(await view.offers("Deadlines"), deadlines);
 
-    const asked = { method: "POST", path: "/api/canvas-feed", body: JSON.stringify({ link: FEED }) };
-    assert.deepEqual(app.requests.filter((request) => JSON.stringify(request).includes(SECRET)), [asked, asked, asked]);
+    const asked = app.requests.filter(({ method, path }) => method === "POST" && path === "/api/canvas-feed");
+    assert.deepEqual(asked.map(({ body }) => body), [JSON.stringify({ link: FEED }), "{}", "{}"]);
+    assert.equal(app.requests.filter((request) => JSON.stringify(request).includes(SECRET)).length, 1);
     assert.deepEqual(calls.map(({ url }) => url), [FEED, FEED, FEED]);
-    assert.ok(!JSON.stringify(second).includes(SECRET));
-    assert.ok(!(await page.content()).includes(SECRET));
-    assert.ok((await view.kept())?.includes(FEED));
+    const browser = await page.evaluate(() => `${JSON.stringify(localStorage)} ${document.documentElement.outerHTML}`);
+    for (const place of [browser, JSON.stringify(second), JSON.stringify(storage.links())]) {
+      assert.ok(!place.includes(SECRET), "the link is readable");
+    }
+    assert.equal(storage.links().length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
     await close();
@@ -173,7 +203,7 @@ test("a student can leave out all that Canvas suggests, and a reset week is offe
 });
 
 test("a link without a calendar behind it connects nothing, and a file still works", async () => {
-  const { app, canvas, close } = await openWithCanvas();
+  const { app, canvas, close, storage } = await openWithCanvas();
   try {
     const view = canvasScreen(app);
     const webPage = (status: number) => () => new Response("<!DOCTYPE html><html></html>", { status });
@@ -185,7 +215,7 @@ test("a link without a calendar behind it connects nothing, and a file still wor
     canvas.answer = webPage(200);
     await view.button("Connect").click();
     await view.problem.getByText("What Canvas sent is not a calendar.").waitFor();
-    assert.equal(await view.kept(), null);
+    assert.deepEqual(storage.links(), []);
 
     await view.file.setInputFiles(icsFile(SURVEY));
     await view.row("Course survey").waitFor();
@@ -195,18 +225,43 @@ test("a link without a calendar behind it connects nothing, and a file still wor
     await view.row("Organic Lab").waitFor();
     assert.equal(await view.row("Course survey").count(), 0);
     assert.equal(await view.file.evaluate((field: HTMLInputElement) => field.files?.length), 0);
-
-    // The planner behind the dialog and another tab know at once.
+    // The planner behind the dialog knows at once.
     await view.planner.getByText("Update from Canvas", { exact: true }).waitFor();
-    const other = await app.openTab();
-    await other.getByRole("button", { name: "Update from Canvas" }).waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await close();
+  }
+});
+
+test("disconnecting deletes the link, and says so when it could not", async () => {
+  const { app, close, storage } = await openWithCanvas(LAB);
+  try {
+    const view = canvasScreen(app);
+    await view.open();
+    await view.connect();
+    await view.row("Organic Lab").waitFor();
+    const otherTab = canvasScreen({ ...app, page: await app.openTab() });
+
+    storage.isBusy = true;
     await view.button("Disconnect").click();
+    await view.problem.getByText("LoadLens could not delete the link just now. Try again in a minute.").waitFor();
+    assert.equal(await view.link.inputValue(), "https://school.instructure.com/…");
+    storage.isBusy = false;
+    await view.button("Disconnect").click();
+    await view.button("Connect").waitFor();
+    assert.equal(await view.problem.count(), 0);
     assert.equal(await view.row("Organic Lab").count(), 0);
     assert.equal(await view.link.inputValue(), "");
     assert.ok(await view.link.evaluate((field) => field === document.activeElement), "the focus is lost");
-    assert.equal(await view.kept(), null);
+    assert.deepEqual(storage.links(), []);
     await view.planner.getByText("Import calendar", { exact: true }).waitFor();
-    await other.getByRole("button", { name: "Import calendar", exact: true }).waitFor();
+
+    // Another tab learns of it when it asks for the calendar.
+    await otherTab.update();
+    await otherTab.problem.getByText("LoadLens no longer has the link to your Canvas calendar.").waitFor();
+    await otherTab.connect();
+    await otherTab.row("Organic Lab").waitFor();
+    assert.equal(storage.links().length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
     await close();
@@ -234,11 +289,109 @@ test("a file that is chosen while Canvas still answers is the one that counts", 
     await app.idle();
     assert.deepEqual(await view.offers("Deadlines"), [[true, "Course survey | Due Sat, Dec 26, 12:00 PM"]]);
     assert.equal(await view.row("Organic Lab").count(), 0);
-    assert.equal(await view.problem.count(), 0, "the request that ended early is no failure");
+    assert.equal(await view.problem.count(), 0);
     // It is the file that the student leaves out, and a file is offered whole each time.
     await view.row("Course survey").uncheck();
     await view.add.click();
     await view.problem.getByText("Tick what should enter your week.").waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await close();
+  }
+});
+
+test("once a day the planner looks for changes in Canvas, and offers what it finds", async () => {
+  const { app, calls, canvas, close } = await openWithCanvas();
+  try {
+    const view = canvasScreen(app);
+    await view.open();
+    await view.connect();
+    await view.summary.getByText("This calendar has no events in your week").waitFor();
+    // The student has just seen the calendar, so today there is nothing to look for.
+    canvas.holds(chemistry("09"), LAB, problemSet("20261225"), SURVEY, LAB_REPORT);
+    await view.visit();
+    assert.equal(calls.length, 1);
+    assert.equal(await view.news.count(), 0);
+
+    await view.visit(WEDNESDAY_MORNING);
+    await view.news.getByText(
+      "CHEM 101, Organic Lab, Problem set 9 [CHEM 101], and 1 more. Nothing enters your week until you add it.",
+    ).waitFor();
+    assert.equal(calls.length, 2);
+    // It is one card at a time, and next week is another matter.
+    const emptyWeek = view.planner.getByRole("region", { name: "Bring in your calendar" });
+    assert.equal(await emptyWeek.count(), 0);
+    await app.page.getByRole("button", { name: "Next week" }).click();
+    await emptyWeek.waitFor();
+    assert.equal(await view.news.count(), 0);
+    await app.page.getByRole("button", { name: "This week" }).click();
+    await view.news.waitFor();
+    await app.idle();
+    assert.equal(calls.length, 2);
+
+    // The planner looks again on each visit until the student has reacted. Then it shows what it has at hand.
+    await view.visit();
+    await view.news.getByRole("button", { name: "See what is new" }).click();
+    await view.row("Course survey").uncheck();
+    await view.add.click();
+    await view.closed();
+    assert.equal(await view.news.count(), 0);
+    const { coreFixedEvents, drafts } = await lastSavedWeek(app);
+    assert.equal(coreFixedEvents.length, 4);
+    assert.deepEqual(drafts.map(({ title }) => title), ["Problem set 9 [CHEM 101]"]);
+    await view.visit();
+    assert.equal(calls.length, 3);
+
+    // What the student left out is no news the day after, and one look says so. What the teacher moves is news.
+    await view.visit(THURSDAY_MORNING);
+    await view.visit();
+    assert.equal(calls.length, 4);
+    assert.equal(await view.news.count(), 0);
+    canvas.holds(problemSet("20261226"));
+    await view.visit("2026-12-25T15:07:00Z");
+    await view.news.getByRole("button", { name: "Not now" }).click();
+    await view.news.waitFor({ state: "detached" });
+    await view.visit();
+    assert.equal(calls.length, 5);
+    assert.equal(await view.news.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await close();
+  }
+});
+
+test("a look at Canvas that fails is made again on the next visit, and a link that leads nowhere is reported", async () => {
+  const { app, calls, canvas, close, storage } = await openWithCanvas();
+  try {
+    const { page } = app;
+    const view = canvasScreen(app);
+    await view.open();
+    await view.connect();
+    await view.summary.getByText("This calendar has no events in your week").waitFor();
+
+    // Only a student whose own current week is on screen has a use for a look.
+    await app.setTime(WEDNESDAY_MORNING);
+    await page.getByRole("button", { name: "Close calendar import" }).click();
+    await page.getByRole("button", { name: "Course Planner" }).click();
+    await view.visit();
+    assert.equal(calls.length, 1);
+    canvas.answer = () => new Response(null, { status: 503 });
+    await page.getByRole("button", { name: "Weekly Planner" }).click();
+    await app.idle();
+    assert.equal(calls.length, 2);
+    assert.equal(await view.news.count() + await view.refusal.count(), 0);
+
+    canvas.answer = () => new Response(null, { status: 404 });
+    await view.visit();
+    assert.equal(calls.length, 3);
+    await view.refusal.getByRole("button", { name: "Connect it again" }).click();
+    await view.problem.getByText("Your link no longer leads to a Canvas calendar. Disconnect it").waitFor();
+    assert.equal(await view.refusal.count(), 0);
+    await view.button("Disconnect").click();
+    canvas.holds(LAB);
+    await view.connect(FEED.replace(SECRET, "user_new"));
+    await view.row("Organic Lab").waitFor();
+    assert.equal(storage.links().length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
     await close();

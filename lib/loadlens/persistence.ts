@@ -58,6 +58,8 @@ export type PlannedWeek = {
 export type WeeklyPlannerSnapshot = PlannedWeek & {
   drafts: ImportedTaskDraft[];
   nextWeek?: PlannedWeek;
+  /** What the student has decided about items of their Canvas calendar, from `decidedAfter` in calendar-import.ts. */
+  calendarDecisions?: string[];
 };
 
 export type CoursePlannerSnapshot = {
@@ -95,6 +97,7 @@ export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerS
     isRecord(value) &&
     Array.isArray(value.drafts) &&
     (value.nextWeek === undefined || isPlannedWeek(value.nextWeek)) &&
+    (value.calendarDecisions === undefined || Array.isArray(value.calendarDecisions)) &&
     isPlannedWeek(value)
   );
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CLEANUP_BATCH_SIZE, UNUSED_PLAN_RETENTION_DAYS } from "../db/planner-state.ts";
+import { CLEANUP_BATCH_SIZE, UNUSED_RETENTION_DAYS } from "../db/unused-rows.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 
@@ -430,6 +430,13 @@ function openedAt(database: FakeD1) {
   return String(database.sqlite.prepare("SELECT opened_at FROM planner_states").get()?.opened_at);
 }
 
+const NO_LINKS = "Canvas cleanup deleted 0 Canvas links that nobody had used for a year.";
+
+function linkOwners(database: FakeD1) {
+  return database.sqlite.prepare("SELECT owner_id FROM canvas_links ORDER BY owner_id").all()
+    .map((row) => String(row.owner_id));
+}
+
 function ownersLeft(database: FakeD1) {
   return database.sqlite
     .prepare("SELECT owner_id FROM planner_states ORDER BY owner_id")
@@ -538,8 +545,8 @@ test("cleanup: the daily job deletes plans nobody opened for over a year, keeps 
   );
   // The job waits one day past the year, because opening a plan marks it at
   // most once a day: it never deletes a plan opened within the last year.
-  insert.run("owner-a-unopened-a-year-and-a-day", "weekly", sqliteTime(now - (UNUSED_PLAN_RETENTION_DAYS + 1) * DAY - 60_000));
-  insert.run("owner-b-unopened-a-year-and-hours", "weekly", sqliteTime(now - UNUSED_PLAN_RETENTION_DAYS * DAY - 12 * 60 * 60 * 1000));
+  insert.run("owner-a-unopened-a-year-and-a-day", "weekly", sqliteTime(now - (UNUSED_RETENTION_DAYS + 1) * DAY - 60_000));
+  insert.run("owner-b-unopened-a-year-and-hours", "weekly", sqliteTime(now - UNUSED_RETENTION_DAYS * DAY - 12 * 60 * 60 * 1000));
   insert.run("owner-c-opened-last-month", "courses", sqliteTime(now - 30 * DAY));
 
   const logs = captureConsole("log");
@@ -549,7 +556,34 @@ test("cleanup: the daily job deletes plans nobody opened for over a year, keeps 
     logs.restore();
   }
   assert.deepEqual(ownersLeft(database), ["owner-b-unopened-a-year-and-hours", "owner-c-opened-last-month"]);
-  assert.deepEqual(logs.lines, ["Planner cleanup deleted 1 saved plan that nobody had opened for a year."]);
+  assert.deepEqual(logs.lines, [
+    "Planner cleanup deleted 1 saved plan that nobody had opened for a year.",
+    NO_LINKS,
+  ]);
+});
+
+test("cleanup: the daily job deletes the Canvas links that nobody used for over a year", async () => {
+  const database = createFakeD1();
+  const now = Date.parse("2027-06-01T09:30:00Z");
+  const insert = database.sqlite.prepare("INSERT INTO canvas_links (owner_id, link, used_at) VALUES (?, 'sealed', ?)");
+  insert.run("owner-a-unused-a-year-and-a-day", sqliteTime(now - (UNUSED_RETENTION_DAYS + 1) * DAY - 60_000));
+  insert.run("owner-b-unused-a-year-and-hours", sqliteTime(now - UNUSED_RETENTION_DAYS * DAY - 12 * 60 * 60 * 1000));
+  insert.run("owner-c-used-last-month", sqliteTime(now - 30 * DAY));
+
+  const logs = captureConsole("log");
+  try {
+    await runCleanup(database, now);
+  } finally {
+    logs.restore();
+  }
+  assert.deepEqual(
+    linkOwners(database),
+    ["owner-b-unused-a-year-and-hours", "owner-c-used-last-month"],
+  );
+  assert.deepEqual(logs.lines, [
+    "Planner cleanup deleted 0 saved plans that nobody had opened for a year.",
+    "Canvas cleanup deleted 1 Canvas link that nobody had used for a year.",
+  ]);
 });
 
 test("cleanup: one run deletes a bounded number of plans, and the next run deletes the rest", async () => {
@@ -573,7 +607,9 @@ test("cleanup: one run deletes a bounded number of plans, and the next run delet
   }
   assert.deepEqual(logs.lines, [
     `Planner cleanup deleted ${CLEANUP_BATCH_SIZE} saved plans that nobody had opened for a year. More remain for the next run.`,
+    NO_LINKS,
     "Planner cleanup deleted 1 saved plan that nobody had opened for a year.",
+    NO_LINKS,
   ]);
 });
 
@@ -588,4 +624,27 @@ test("cleanup: a database without the migrations fails the run and logs how to a
   const hints = warnings.lines.filter((line) =>
     /^Planner cleanup failed: the database has no planner_states table\. Apply the migrations in drizzle\//.test(line));
   assert.equal(hints.length, 1);
+});
+
+test("cleanup: a table that cannot be cleaned fails the run and keeps the job from no other", async () => {
+  const database = createFakeD1();
+  const now = Date.parse("2027-06-01T09:30:00Z");
+  const old = sqliteTime(now - 400 * DAY);
+  database.sqlite.exec(`
+    INSERT INTO planner_states (owner_id, scope, schema_version, payload, opened_at) VALUES ('a', 'weekly', 1, '{}', '${old}');
+    INSERT INTO canvas_links (owner_id, link, used_at) VALUES ('a', 'sealed', '${old}');
+    CREATE TRIGGER busy BEFORE DELETE ON planner_states BEGIN SELECT RAISE(ABORT, 'storage is busy'); END;
+  `);
+  const warnings = captureWarnings();
+  const logs = captureConsole("log");
+  try {
+    await assert.rejects(runCleanup(database, now), /storage is busy/);
+  } finally {
+    logs.restore();
+    warnings.restore();
+  }
+  assert.deepEqual([ownersLeft(database), linkOwners(database)], [["a"], []]);
+  assert.deepEqual(logs.lines, ["Canvas cleanup deleted 1 Canvas link that nobody had used for a year."]);
+  assert.equal(warnings.lines.length, 1);
+  assert.match(warnings.lines[0], /^Planner cleanup failed .*storage is busy/);
 });

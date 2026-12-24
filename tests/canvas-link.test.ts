@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canvasFeedUrl, keptCanvasCalendar } from "../lib/loadlens/canvas-link.ts";
+import { canvasFeedUrl } from "../lib/loadlens/canvas-link.ts";
 
 const FEED = "https://school.instructure.com/feeds/calendars/user_Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb3dEf6h.ics";
 
@@ -63,15 +63,5 @@ test("a link that does not lead to a name on the internet is refused", () => {
     "school.instructure.com.",
   ]) {
     assert.equal(canvasFeedUrl(`https://${host}/feeds/calendars/user_1.ics`), null, host);
-  }
-});
-
-test("what the browser kept is a Canvas calendar only while its link is one", () => {
-  const calendar = { url: FEED, decided: ["2026-12-25T23:59:00-06:00 event-assignment-9"] };
-  assert.deepEqual(keptCanvasCalendar(JSON.stringify(calendar)), calendar);
-  assert.deepEqual(keptCanvasCalendar(JSON.stringify({ url: FEED })), { url: FEED, decided: [] });
-  assert.deepEqual(keptCanvasCalendar(JSON.stringify({ url: FEED, decided: ["a", 1, null] })), { url: FEED, decided: ["a"] });
-  for (const text of [null, "", "{", "null", "7", "[]", "{}", '{"url":7}', '{"url":"https://school.instructure.com/calendar"}']) {
-    assert.equal(keptCanvasCalendar(text), null, String(text));
   }
 });

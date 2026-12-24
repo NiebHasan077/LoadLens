@@ -79,6 +79,25 @@ Keep the key server-side. Do not add it to source code, use a `VITE_` or
 The generator and Coach settings stay independent even when they use the same
 model. This lets deployments tune latency and cost without changing validation.
 
+### Connect Canvas calendars
+
+Calendar files (`.ics`) work without any setting. So that students can connect
+their Canvas calendar too, give the server a key of its own, which encrypts the
+private link to each calendar. This prints one:
+
+```bash
+openssl rand -base64 32
+```
+
+Put it into `.env.local`:
+
+```dotenv
+CANVAS_LINK_KEY=the_line_that_openssl_printed
+```
+
+Keep this key as secret as the others. With another key the kept links no longer
+open, and students connect their calendar again.
+
 ## 4. Start LoadLens
 
 ```bash

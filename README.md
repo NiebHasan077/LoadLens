@@ -178,8 +178,12 @@ both planners shows the notice again and turns AI off. Without a provider key
 nothing is sent and nothing is asked. [ADR 0005](docs/adr/0005-ask-before-data-reaches-a-model.md)
 has the reasons.
 
-The link to a student's Canvas calendar stays in their browser. The server
-fetches the calendar with it, and stores and logs neither one.
+Whoever has the link to a student's Canvas calendar can read that calendar. The
+database keeps the link encrypted, with a key that only the server has, and no
+page shows it again. The server reads the calendar with it when the student
+opens the import, and once a day when they open their planner, and stores and
+logs nothing of the calendar. **Disconnect** deletes the link, and so does a
+year without use. Without `CANVAS_LINK_KEY`, LoadLens takes calendar files only.
 
 An anonymous HTTP-only cookie separates browser snapshots. The MVP does not
 provide accounts, cross-device sync, transcript persistence, or production

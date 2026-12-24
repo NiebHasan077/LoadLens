@@ -8,6 +8,7 @@ import {
   daysToRead,
   decidedAfter,
   offersFrom,
+  offersIn,
   problemWith,
   withOffers,
   type Offer,
@@ -16,6 +17,7 @@ import {
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FlexibleTask, ImportedTaskDraft } from "../lib/loadlens/types.ts";
+import { icsText, LAB, SURVEY, UNDATED } from "./helpers/calendar-import.ts";
 import {
   at,
   event,
@@ -378,6 +380,33 @@ test("a decision is kept until a week after its time, so for as long as its week
   const endOfWeek = Date.parse(at(SUNDAY, "23:59"));
   assert.deepEqual(decidedAfter(decided, offers, endOfWeek), decided);
   assert.deepEqual(decidedAfter(decided, [], monday + 7 * 24 * 60 * 60_000), [decided[1]]);
+});
+
+test("only so many decisions are kept as a saved week has room for, the latest ones", () => {
+  const earlier = Array.from({ length: 500 }, (_, index) => `${at(FRIDAY, "12:00")} earlier-${index}`);
+  const { offers } = offersOf([due("Survey", SUNDAY)]);
+  const [survey] = decidedAfter([], offers, NOW);
+  assert.deepEqual(decidedAfter(earlier, offers, NOW), [...earlier.slice(1), survey]);
+});
+
+test("a calendar is read for the week on screen, and the student's decisions are about Canvas only", () => {
+  const text = icsText(LAB, SURVEY, UNDATED);
+  const target = { current: EMPTY, decisions: [], settings };
+  const first = offersIn(text, true, target, NOW);
+  assert.ok(first);
+  const shown = ({ offers }: { offers: Offer[] }) => offers.map(({ isTaken, title }) => [title, isTaken]);
+  assert.deepEqual(shown(first), [["Organic Lab", true], ["Course survey", true]]);
+  assert.deepEqual([first.isCanvas, first.known, first.unreadable], [true, 0, 1]);
+
+  const decisions = decidedAfter([], first.offers.slice(1), NOW);
+  const read = (isCanvas: boolean) => offersIn(text, isCanvas, { ...target, decisions }, NOW);
+  assert.deepEqual(shown(read(true) ?? assert.fail()), [["Organic Lab", true], ["Course survey", false]]);
+  assert.deepEqual(shown(read(false) ?? assert.fail()), shown(first));
+
+  const { drafts } = withOffers(EMPTY, first.offers, settings, NOW);
+  const again = offersIn(text, true, { ...target, current: { ...EMPTY, drafts } }, NOW);
+  assert.deepEqual([again?.known, again?.offers.map(({ title }) => title)], [1, ["Organic Lab"]]);
+  assert.equal(offersIn("<!DOCTYPE html>", true, target, NOW), null);
 });
 
 test("a deadline that moves before the time a task may start opens the whole week to it", () => {

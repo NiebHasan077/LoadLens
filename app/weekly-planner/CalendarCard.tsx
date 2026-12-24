@@ -8,7 +8,6 @@ import type {
 } from "@/lib/loadlens/types";
 import type { AiPlanState } from "./ClaudeScheduleCard";
 import { ScheduleList } from "./ScheduleList";
-import { useCanvasCalendar } from "./useCanvasCalendar";
 import { WeekGrid } from "./WeekGrid";
 import { WorkloadHeatmap } from "./WorkloadHeatmap";
 import { WorkRhythmSelect } from "./WorkRhythm";
@@ -27,6 +26,7 @@ export function CalendarCard({
   coachButtonRef,
   events,
   hasWorkLeft,
+  isCanvasConnected,
   onAddEvent,
   onAddTask,
   onAskCoach,
@@ -49,6 +49,7 @@ export function CalendarCard({
   coachButtonRef: RefObject<HTMLButtonElement | null>;
   events: FixedEvent[];
   hasWorkLeft: boolean;
+  isCanvasConnected: boolean;
   onAddEvent: () => void;
   onAddTask: () => void;
   onAskCoach: (trigger: HTMLButtonElement) => void;
@@ -65,7 +66,6 @@ export function CalendarCard({
   week: PlannerWeek;
   workRhythm: WorkRhythm;
 }) {
-  const canvas = useCanvasCalendar();
   return (
     <section className="calendar-card">
       <div className="section-heading">
@@ -121,7 +121,7 @@ export function CalendarCard({
               </button>
             </div>
             <button className="ghost-button" onClick={onImport} type="button">
-              {canvas ? "Update from Canvas" : "Import calendar"}
+              {isCanvasConnected ? "Update from Canvas" : "Import calendar"}
             </button>
             <div className="view-toggle" aria-label="Calendar display">
               <button

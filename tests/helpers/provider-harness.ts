@@ -4,7 +4,7 @@
 
 import { currentFetchResponder, setFetchResponder } from "./network-guard.ts";
 
-const PROVIDER_ENV_KEYS = [
+const SERVER_SETTINGS = [
   "AI_PROVIDER",
   "AI_DAILY_REQUESTS_PER_OWNER",
   "AI_DAILY_REQUESTS_PER_ADDRESS",
@@ -23,14 +23,15 @@ const PROVIDER_ENV_KEYS = [
   "ANTHROPIC_EFFORT",
   "ANTHROPIC_COACH_MODEL",
   "ANTHROPIC_COACH_EFFORT",
+  "CANVAS_LINK_KEY",
 ] as const;
 
-type ProviderEnvKey = (typeof PROVIDER_ENV_KEYS)[number];
+type ServerSetting = (typeof SERVER_SETTINGS)[number];
 
-/** Clears every provider setting, applies `values`, and returns an undo. */
-export function withEnvironment(values: Partial<Record<ProviderEnvKey, string>>) {
-  const previous = PROVIDER_ENV_KEYS.map((key) => [key, process.env[key]] as const);
-  for (const key of PROVIDER_ENV_KEYS) delete process.env[key];
+/** Clears every setting of the server, applies `values`, and returns an undo. */
+export function withEnvironment(values: Partial<Record<ServerSetting, string>>) {
+  const previous = SERVER_SETTINGS.map((key) => [key, process.env[key]] as const);
+  for (const key of SERVER_SETTINGS) delete process.env[key];
   Object.assign(process.env, values);
   return () => {
     for (const [key, value] of previous) {

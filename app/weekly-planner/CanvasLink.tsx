@@ -1,25 +1,28 @@
 import { useRef, useState } from "react";
-import type { CanvasCalendar } from "@/lib/loadlens/canvas-link";
 
 /**
  * Where a student connects their Canvas calendar. Once it is connected, the
  * field names only the school, because the rest of the link is a secret.
  */
 export function CanvasLink({
-  calendar,
+  onCheckAgain,
+  onConnect,
   onDisconnect,
-  onRead,
+  school,
 }: {
-  calendar: CanvasCalendar | null;
-  onDisconnect: () => void;
-  onRead: (link: string) => void;
+  onCheckAgain: () => void;
+  onConnect: (link: string) => void;
+  /** Says whether the calendar is disconnected now. */
+  onDisconnect: () => Promise<boolean>;
+  /** The host of the school whose calendar is connected. */
+  school: string | null;
 }) {
   const [link, setLink] = useState("");
   const fieldRef = useRef<HTMLInputElement>(null);
 
-  function disconnect() {
+  async function disconnect() {
+    if (!await onDisconnect()) return;
     setLink("");
-    onDisconnect();
     // The button goes away, and the field takes a new link.
     fieldRef.current?.focus();
   }
@@ -29,7 +32,8 @@ export function CanvasLink({
       className="canvas-link"
       onSubmit={(event) => {
         event.preventDefault();
-        onRead(calendar?.url ?? link);
+        if (school) onCheckAgain();
+        else onConnect(link);
       }}
     >
       <label>
@@ -37,20 +41,20 @@ export function CanvasLink({
         <input
           autoComplete="off"
           onChange={(event) => setLink(event.target.value)}
-          readOnly={calendar !== null}
+          readOnly={school !== null}
           ref={fieldRef}
           spellCheck={false}
-          value={calendar ? `${new URL(calendar.url).origin}/…` : link}
+          value={school ? `https://${school}/…` : link}
         />
       </label>
       <div className="canvas-link-actions">
-        <button className="ghost-button" type="submit">{calendar ? "Check again" : "Connect"}</button>
-        {calendar && <button className="ghost-button" onClick={disconnect} type="button">Disconnect</button>}
+        <button className="ghost-button" type="submit">{school ? "Check again" : "Connect"}</button>
+        {school && <button className="ghost-button" onClick={disconnect} type="button">Disconnect</button>}
       </div>
       <p>
-        {calendar
-          ? "Only this browser keeps the link. LoadLens reads your Canvas calendar each time you open this window."
-          : "In Canvas, open Calendar, then Calendar Feed, and copy the link. Anyone who has it can read your calendar, so only this browser keeps it. The LoadLens server fetches the calendar with it, and stores neither."}
+        {school
+          ? "LoadLens keeps your link encrypted. It reads your Canvas calendar when you open this window, and once a day when you open your planner. Disconnect deletes the link."
+          : "In Canvas, open Calendar, then Calendar Feed, and copy the link. Anyone who has it can read your calendar, so LoadLens keeps it encrypted and never shows it again. Once a day, when you open your planner, LoadLens looks for changes."}
       </p>
     </form>
   );

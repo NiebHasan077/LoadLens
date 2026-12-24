@@ -33,8 +33,12 @@ What a calendar import shows the student to take or leave out: the events of one
 _Avoid_: Suggestion, match
 
 **Canvas Calendar Link**:
-The private address under which Canvas gives a student's calendar to whoever has it. Only the student's browser keeps it.
+The private address under which Canvas gives a student's calendar to whoever has it. The database keeps it encrypted, and no page shows it again.
 _Avoid_: Feed URL, subscription
+
+**Daily Look**:
+The planner's own check, once a day, whether a connected Canvas calendar holds something new for the current week. It only tells the student; nothing enters the week by itself.
+_Avoid_: Sync, auto-import
 
 **Task Estimate**:
 The student-confirmed duration and splitting rules required before a flexible task can be scheduled.

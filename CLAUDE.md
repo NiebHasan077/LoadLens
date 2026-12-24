@@ -89,9 +89,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
 - Every route reads its body with `readBodyText` and a limit from
   `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
   and the Canvas calendar route call `crossSiteRefusal` before anything else.
-- The link to a student's Canvas calendar is a secret that only their browser
-  keeps (`app/weekly-planner/useCanvasCalendar.ts`). Never put it in a URL, a
-  snapshot, a table, a log line or an answer of the server.
+- The link to a student's Canvas calendar is a secret. The database holds it only
+  as `lib/server/canvas-link-key.ts` has encrypted it. Never put it in a URL, a
+  snapshot, a log line or an answer of the server.
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
   refusal it returns. It asks for the student's AI Consent, then applies the rate
@@ -117,7 +117,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
-  It holds no account id, token or key; provider keys are Worker secrets.
+  It holds no account id, token or key; the provider keys and `CANVAS_LINK_KEY`
+  are Worker secrets.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

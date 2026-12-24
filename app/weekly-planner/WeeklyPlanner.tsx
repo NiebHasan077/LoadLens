@@ -7,12 +7,14 @@ import { ContextualCoachCard } from "../ContextualCoachCard";
 import { PlannerCopy } from "../PlannerCopy";
 import { sourceLabels } from "./calendar";
 import { CalendarCard, type CalendarView } from "./CalendarCard";
+import { CanvasNewsCard } from "./CanvasNews";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { ClaudeScheduleCard } from "./ClaudeScheduleCard";
 import { canCreateTaskAt, taskAtSlot } from "./new-task";
 import { PlanMetrics, PlanStatus } from "./PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { EmptyWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
+import type { CanvasCalendar } from "./useCanvasCalendar";
 import type { WeeklyCoach } from "./useWeeklyCoach";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 import { WeekChoice } from "./WeekChoice";
@@ -22,11 +24,13 @@ import { WorkRhythmCard } from "./WorkRhythm";
 /** The Weekly Planner's page: the week, its plan, and what the student should decide about it. */
 export function WeeklyPlanner({
   calendarView,
+  canvas,
   coach,
   onCalendarViewChange,
   planner,
 }: {
   calendarView: CalendarView;
+  canvas: CanvasCalendar;
   coach: WeeklyCoach;
   onCalendarViewChange: (view: CalendarView) => void;
   planner: WeeklyPlannerState;
@@ -43,6 +47,13 @@ export function WeeklyPlanner({
   };
   const edit = (target: CalendarEditTarget) => setDialog({ kind: "edit", target });
 
+  /** Opens the import with what is new in Canvas, where the planner has found something. */
+  function openImport() {
+    const { news } = canvas;
+    setDialog({ kind: "import", canvasText: news?.kind === "entries" ? news.text : undefined });
+    if (news) canvas.endNews();
+  }
+
   const weeklyContextualCard = useMemo(
     () => selectWeeklyContextualPrompt(buildWeeklyCoachContext({
       fixedEvents,
@@ -58,6 +69,7 @@ export function WeeklyPlanner({
     <section className="page-shell" id="top" data-testid="weekly-planner">
       {dialog && (
         <WeekDialogs
+          canvas={canvas}
           dialog={dialog}
           newTaskContext={newTaskContext}
           onClose={() => setDialog(null)}
@@ -95,13 +107,16 @@ export function WeeklyPlanner({
       {planner.handover && !planner.isNextWeek && (
         <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
       )}
+      <div role="status">
+        {canvas.news && <CanvasNewsCard news={canvas.news} onClose={canvas.endNews} onShow={openImport} />}
+      </div>
       {planner.isCurrentWeekOver ? (
         <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={planner.startNewWeek} />
-      ) : planner.isEmpty && (
+      ) : planner.isEmpty && !canvas.news && (
         <EmptyWeekCard
           isNextWeek={planner.isNextWeek}
           onAddTask={() => setDialog({ kind: "task" })}
-          onImport={() => setDialog({ kind: "import" })}
+          onImport={openImport}
           onLoadDemoWeek={planner.isNextWeek || planner.hasNextWeek ? null : planner.loadDemoWeek}
         />
       )}
@@ -120,6 +135,7 @@ export function WeeklyPlanner({
           coachButtonRef={coach.weeklyCoachButtonRef}
           events={fixedEvents}
           hasWorkLeft={planner.hasWorkLeft}
+          isCanvasConnected={canvas.school !== null}
           onAddEvent={() => setDialog({ kind: "event" })}
           onAddTask={() => setDialog({ kind: "task" })}
           onAskCoach={coach.openCoach}
@@ -128,7 +144,7 @@ export function WeeklyPlanner({
             setDialog({ kind: "task", seed: taskAtSlot(newTaskContext, date, startMinute) })}
           onEditEvent={(event) => edit({ kind: "event", event })}
           onEditTask={(task) => edit({ kind: "task", task })}
-          onImport={() => setDialog({ kind: "import" })}
+          onImport={openImport}
           onPlanWithAi={() => withConsent(aiPlan.request)}
           onWorkRhythmChange={planner.changeWorkRhythm}
           plan={plan}

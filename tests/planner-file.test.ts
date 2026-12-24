@@ -18,6 +18,7 @@ import {
   DECEMBER_WEEK,
   event,
   MONDAY,
+  onScreen,
   SATURDAY,
   SUNDAY,
   task,
@@ -72,15 +73,14 @@ function fullWeek(): WeeklyPlannerSnapshot {
     },
     claudeQualityScore: 91,
     claudeGenerationAttempts: 2,
+    calendarDecisions: [`${LAB.source.externalTime} lab@school`, `${at(SATURDAY, "12:00")} survey`],
   };
 }
 
 /** The same week once the student has saved the schedule of the next one. */
 function withNextWeek(week: WeeklyPlannerSnapshot) {
   const ahead = weekAhead(week);
-  const { drafts: later, ...next } = ahead.next;
-  assert.ok(later.every((draft) => week.drafts.includes(draft)));
-  return savedWithNext(ahead, { ...next, acceptedPlan: next.plan }, week.drafts);
+  return savedWithNext(ahead, { ...onScreen(ahead.next), acceptedPlan: ahead.next.plan }, week);
 }
 
 const FULL_WEEK = fullWeek();
@@ -215,6 +215,10 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["an explanation without a headline", (week) => { week.claudeExplanation = { summary: "Fine" } as never; }],
     ["a score in words", (week) => { week.claudeQualityScore = "high" as never; }],
     ["no tasks at all", (week) => { delete (week as Partial<Week>).tasks; }],
+    ["one decision without a list", (week) => { week.calendarDecisions = "all" as never; }],
+    ["a decision that is no text", (week) => { week.calendarDecisions = [7 as never]; }],
+    ["a decision as long as a page", (week) => { week.calendarDecisions = ["x".repeat(201)]; }],
+    ["more decisions than LoadLens keeps", (week) => { week.calendarDecisions = Array(501).fill("x"); }],
   ];
   assert.ok("state" in readChanged(FULL_WEEK, () => undefined));
   for (const [name, change] of changes) {

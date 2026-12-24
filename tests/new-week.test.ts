@@ -208,6 +208,12 @@ test("imported drafts come along until their deadline", () => {
   assert.deepEqual(handover.tooLate, ["quiz"]);
 });
 
+test("what the student has decided about their calendar comes along", () => {
+  const calendarDecisions = [`${at("2027-01-01", "12:00")} survey`];
+  assert.deepEqual(newWeekAfter(saved(week([]), { calendarDecisions }), NOW).week.calendarDecisions, calendarDecisions);
+  assert.equal("calendarDecisions" in newWeekAfter(saved(week([])), NOW).week, false);
+});
+
 test("the new week keeps the student's settings and is planned from now on", () => {
   const input = week([task("essay", 300), task("thesis", 100 * 60, { deadlineAt: at("2027-01-15", "17:00") })]);
   const settings = { ...input.settings, workRhythm: "early-bird" as const, capacityReservePercent: 25 };

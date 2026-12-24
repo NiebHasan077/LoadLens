@@ -22,22 +22,22 @@ function settingsReadByServerCode() {
     if (!file.endsWith(".ts")) continue;
     const source = readFileSync(new URL(file, directory), "utf8");
     // Read as `env.NAME`, or named in a string such as "ANTHROPIC_API_KEY".
-    for (const match of source.matchAll(/(?:\benv\.|")((?:AI|ANTHROPIC|OPENROUTER)_[A-Z0-9_]+)\b/g)) {
+    for (const match of source.matchAll(/(?:\benv\.|")((?:AI|ANTHROPIC|CANVAS|OPENROUTER)_[A-Z0-9_]+)\b/g)) {
       names.add(match[1]);
     }
   }
   return [...names].sort();
 }
 
-test(".env.example names every AI setting the server reads", () => {
+test(".env.example names every setting the server reads", () => {
   const read = settingsReadByServerCode();
-  assert.ok(read.includes("AI_PROVIDER") && read.includes("ANTHROPIC_COACH_MODEL"));
+  assert.ok(["AI_PROVIDER", "ANTHROPIC_COACH_MODEL", "CANVAS_LINK_KEY"].every((name) => read.includes(name)));
   for (const name of read) {
     assert.ok(exampleSettings.has(name), `${name} is read by the server but missing from .env.example`);
   }
 });
 
-test(".env.example names no AI setting the server ignores", () => {
+test(".env.example names no setting the server ignores", () => {
   const read = new Set(settingsReadByServerCode());
   for (const name of exampleSettings.keys()) {
     assert.ok(read.has(name), `${name} is in .env.example but nothing reads it`);

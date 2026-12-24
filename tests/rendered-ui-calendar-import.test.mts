@@ -30,6 +30,8 @@ test("what the student ticks in a calendar file enters the week, and nothing els
     await view.planner.getByRole("button", { name: "Import your calendar" }).click();
     await view.dialog.getByText("Google Calendar").waitFor();
     assert.equal(await view.add.count(), 0);
+    // The server has no key to encrypt a link with, so it takes none.
+    assert.equal(await view.dialog.getByLabel("Canvas calendar link").count(), 0);
     await view.file.setInputFiles(icsFile(
       chemistry("09"), LAB, SEMINAR, GYM, problemSet("20261223"), SURVEY, LAB_REPORT, HOLIDAY, UNDATED,
     ));
@@ -82,6 +84,8 @@ test("what the student ticks in a calendar file enters the week, and nothing els
       ["Problem set 9 [CHEM 101]", at(WEDNESDAY, "23:59")],
       ["Lab report", at("2026-12-30", "23:59")],
     ]);
+    // A file is offered whole each time, so nothing remembers what was left out of it.
+    assert.equal(saved.calendarDecisions, undefined);
     const sent = JSON.stringify(app.requests);
     for (const leftOut of ["Gym with Jordan", "Course survey", "Christmas Day"]) assert.ok(!sent.includes(leftOut), leftOut);
 

@@ -191,12 +191,15 @@ Each source returns normalized imported items and source metadata:
   the items and `calendar-import.ts` offers them to the student, both in
   `lib/loadlens`. The server sees only what the student has added to the week.
 - The student's Canvas calendar, behind the private link that Canvas shows under
-  Calendar Feed. Canvas lets no page of another site read it, so the browser
-  sends the link to `/api/canvas-feed` (`lib/server/canvas-feed.ts`), which
-  fetches the calendar, passes it on and keeps neither. The browser then reads
-  it as it reads a file. It keeps the link and what the student decided about
-  the items in `localStorage` (`app/weekly-planner/useCanvasCalendar.ts`), and
-  reads the calendar again each time the student opens the import.
+  Calendar Feed. Canvas lets no page of another site read it, so
+  `/api/canvas-feed` (`lib/server/canvas-feed.ts`) fetches it and passes it on,
+  and the browser reads it as it reads a file. The link arrives once, when the
+  student connects the calendar, and D1 keeps it encrypted (P25, see
+  [Security boundaries](#security-boundaries)). From then on the browser only
+  asks for the calendar: each time the student opens the import, and once a day
+  by itself while their own current week is on screen (the Daily Look, in
+  `app/weekly-planner/useCanvasCalendar.ts`). What a look finds is shown on a
+  card, and nothing enters the week without the student.
 - The mock university and Canvas records of the demo week.
 - Planned: Canvas OAuth after institutional approval, and a university schedule
   when a supported source exists.
@@ -206,8 +209,8 @@ Each source returns normalized imported items and source metadata:
 Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
 
 - `weekly` stores edited fixed events, Routine Exceptions, confirmed tasks,
-  outstanding drafts, Work Rhythm, the displayed Proposed Plan, and the Accepted
-  Plan.
+  outstanding drafts, Work Rhythm, the displayed Proposed Plan, the Accepted
+  Plan, and what the student has decided about items of their Canvas calendar.
 - `courses` stores selected section IDs and weekly commitments.
 
 An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
@@ -225,12 +228,17 @@ planner (`owner_id`, `scope`). Opening or saving it sets `opened_at`, at most
 once a day for opening. A snapshot nobody opens for a year is deleted, as the
 owner chose (T10): once a day a Cron Trigger (`wrangler.jsonc`) runs the
 scheduled handler in `worker/index.ts`, which deletes up to 2,000 such rows a
-run and logs how many. It waits a day past the year, because the open mark
-can lag by up to a day, so it never deletes a snapshot opened within the last
-year. The weekly snapshot loads on every visit, the course snapshot only when
-the Course Planner is shown, so each has its own year. `opened_at` has no
-index: the job reads the table once a day, while an index would add a D1 row
-write to every save.
+run (`db/unused-rows.ts`) and logs how many. It waits a day past the year,
+because the open mark can lag by up to a day, so it never deletes a snapshot
+opened within the last year. The weekly snapshot loads on every visit, the
+course snapshot only when the Course Planner is shown, so each has its own
+year. `opened_at` has no index: the job reads the table once a day, while an
+index would add a D1 row write to every save.
+
+The link to a connected Canvas calendar is a row of its own, in `canvas_links`,
+one for each owner (P25). Reading the calendar sets `used_at`, at most once a
+day, and the same job deletes a link that nobody has used for a year. It is no
+part of a snapshot, so neither the browser nor a Planner Copy ever holds it.
 
 Every open page holds its own copy of a snapshot, so a page left open must not
 save its old copy over newer work (P16). Each save carries a revision, which is
@@ -277,8 +285,8 @@ the migrations in `drizzle/`, which `pnpm db:generate` writes from
 fails with the usual plain error and the server log names the table and the
 command that applies the migrations (`db/storage-error.ts`).
 
-The app reaches D1 one way: prepared statements written in SQL, in
-`db/planner-state.ts` and `lib/server/ai-limits.ts`. Drizzle is only the tool
+The app reaches D1 one way: prepared statements written in SQL, in the modules
+of `db/` and in `lib/server/ai-limits.ts`. Drizzle is only the tool
 that writes the migrations from `db/schema.ts`; no runtime code uses its
 client (T3). The limit counts depend on single conditional upserts with
 `RETURNING`, which read most plainly as SQL, and the Worker stays smaller.
@@ -288,12 +296,19 @@ client (T3). The limit counts depend on single conditional upserts with
 - Never prefix a provider key with a browser-exposed environment convention.
 - Never place a real key in fixtures, screenshots, logs, or client bundles.
 - Treat a Canvas Calendar Link as a secret, because whoever has it can read the
-  student's calendar. Only the browser keeps it. It travels in the body of a
-  POST, since the address of a request is logged, and the server repeats it in no
-  answer, log line or table. The server follows it only over https to a Canvas
-  calendar on a public host, also after a redirect, so the route reaches nothing
-  else. `wrangler.jsonc` keeps traces off, because a trace holds the address of
-  every fetch.
+  student's calendar. It arrives in the body of a POST, since the address of a
+  request is logged, and no answer or log line repeats it. The server follows it
+  only over https to a Canvas calendar on a public host, also after a redirect,
+  so the route reaches nothing else. `wrangler.jsonc` keeps traces off, because a
+  trace holds the address of every fetch.
+- Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
+  AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
+  additional data. A copy of the database alone opens no calendar, and a row
+  copied to another owner opens nothing. Whoever has the database and the key can
+  read every connected calendar, which the owner accepted for the Daily Look
+  (P25). A new key is the way to end all links at once: the kept ones no longer
+  open, and students connect again. D1 can restore a deleted row for seven days
+  on Workers Free (Time Travel), still encrypted.
 - Send a model nothing before the student has agreed to the current AI Notice.
 - Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
@@ -309,7 +324,8 @@ client (T3). The limit counts depend on single conditional upserts with
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
-- Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in.
+- Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
+- No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.

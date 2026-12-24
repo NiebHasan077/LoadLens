@@ -2,9 +2,9 @@
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
 import type { D1Database, ScheduledController } from "@cloudflare/workers-types";
-import { CLEANUP_BATCH_SIZE, deleteUnusedPlannerStates } from "../db/planner-state";
 import { setLoadLensRuntimeEnv } from "../db/runtime-env";
 import { storageFailure } from "../db/storage-error";
+import { CLEANUP_BATCH_SIZE, deleteUnusedRows } from "../db/unused-rows";
 import { runWithIncomingRequest } from "../lib/server/request-signal";
 
 interface Env {
@@ -30,6 +30,12 @@ interface ExecutionContext {
 // dangerouslyAllowSVG: true in next.config.js and uncomment below:
 // const imageConfig: ImageConfig = { dangerouslyAllowSVG: true };
 
+/** What the daily job deletes once nobody has used it for a year, in the words of the log. */
+const CLEANUPS = [
+  { name: "Planner cleanup", table: "planner_states", row: "saved plan", used: "opened" },
+  { name: "Canvas cleanup", table: "canvas_links", row: "Canvas link", used: "used" },
+] as const;
+
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     setLoadLensRuntimeEnv(env);
@@ -52,24 +58,28 @@ const worker = {
   },
 
   /**
-   * The daily Cron Trigger in wrangler.jsonc: deletes saved plans nobody has
-   * opened for a year (db/planner-state.ts). The log gets the count only. A
-   * failure is logged like a request's and fails the run, which Cloudflare
-   * then shows as failed.
+   * The daily Cron Trigger in wrangler.jsonc: deletes the saved plans and the
+   * Canvas links that nobody has used for a year (db/unused-rows.ts). The log
+   * gets the counts only. A failure is logged like a request's. It keeps the
+   * job from no other table, and fails the run, which Cloudflare then shows as
+   * failed.
    */
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     setLoadLensRuntimeEnv(env);
-    let deleted: number;
-    try {
-      deleted = await deleteUnusedPlannerStates(controller.scheduledTime);
-    } catch (error) {
-      const failure = storageFailure("Planner cleanup failed", error);
-      console.warn(failure.message, failure.details);
-      throw error;
+    const errors: unknown[] = [];
+    for (const { name, row, table, used } of CLEANUPS) {
+      try {
+        const deleted = await deleteUnusedRows(table, controller.scheduledTime);
+        const rows = deleted === 1 ? `1 ${row}` : `${deleted} ${row}s`;
+        const more = deleted >= CLEANUP_BATCH_SIZE ? " More remain for the next run." : "";
+        console.log(`${name} deleted ${rows} that nobody had ${used} for a year.${more}`);
+      } catch (error) {
+        const failure = storageFailure(`${name} failed`, error);
+        console.warn(failure.message, failure.details);
+        errors.push(error);
+      }
     }
-    const plans = deleted === 1 ? "1 saved plan" : `${deleted} saved plans`;
-    const more = deleted >= CLEANUP_BATCH_SIZE ? " More remain for the next run." : "";
-    console.log(`Planner cleanup deleted ${plans} that nobody had opened for a year.${more}`);
+    if (errors.length > 0) throw errors[0];
   },
 };
 

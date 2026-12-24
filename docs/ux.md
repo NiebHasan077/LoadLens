@@ -147,9 +147,15 @@ semester and **Course planner** for start-of-semester section selection.
   an overlap, and in the demo week or a week that is over it says what to do first
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
-  the rest of the link is private. **Disconnect** forgets it. What the student left
+  the rest of the link is private. **Disconnect** deletes it. What the student left
   out or deleted comes back without a tick, and when nothing is ticked, **Leave
   these out** says so for the next time too
+- Once a day, while the student's own current week is on screen, the planner looks
+  into the connected calendar by itself. A card above the week names up to three
+  things that are new or have moved. **See what is new** opens the dialog with
+  them, and **Not now** ends the card until the next day. The card also says when
+  the link no longer leads to a calendar. A look that finds nothing, or fails,
+  shows nothing
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen

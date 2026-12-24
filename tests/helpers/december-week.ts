@@ -2,7 +2,7 @@
 // 27, 2026, in Chicago, with only the events and tasks that a test names.
 
 import { createDemoScenario } from "../../lib/loadlens/fixtures.ts";
-import type { WeeklyPlannerSnapshot } from "../../lib/loadlens/persistence.ts";
+import type { PlannedWeek, WeeklyPlannerSnapshot } from "../../lib/loadlens/persistence.ts";
 import { studyHours, weekOf, type PlannerWeek } from "../../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../../lib/loadlens/routines.ts";
 import { buildPlan } from "../../lib/loadlens/scheduler.ts";
@@ -78,5 +78,32 @@ export function saved(
     claudeQualityScore: null,
     claudeGenerationAttempts: null,
     ...changes,
+  };
+}
+
+/** The parts of a saved week that belong to one week, as the planner has them on screen. */
+export function onScreen({
+  acceptedPlan,
+  claudeExplanation,
+  claudeGenerationAttempts,
+  claudeQualityScore,
+  coreFixedEvents,
+  plan,
+  planSource,
+  routineExceptions,
+  settings,
+  tasks,
+}: WeeklyPlannerSnapshot): PlannedWeek {
+  return {
+    settings,
+    coreFixedEvents,
+    routineExceptions,
+    tasks,
+    plan,
+    acceptedPlan,
+    planSource,
+    claudeExplanation,
+    claudeQualityScore,
+    claudeGenerationAttempts,
   };
 }

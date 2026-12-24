@@ -11,7 +11,6 @@ import { currentHorizon, hasEnded, schedulingInputOf, startingWeek, startOfNextW
 import type {
   FixedEvent,
   FlexibleTask,
-  ImportedTaskDraft,
   PlanningSettings,
   SourceReference,
 } from "./types.ts";
@@ -159,10 +158,15 @@ export function newWeekAfter(
   now: number,
 ): { week: WeeklyPlannerSnapshot; handover: Handover } {
   const { nextWeek } = saved;
+  // What the student has decided about their calendar is about no week in particular.
+  const decided = saved.calendarDecisions && { calendarDecisions: saved.calendarDecisions };
   if (nextWeek && hasEnded(nextWeek.settings, now)) {
     // The student was away for that week too, so it is the one to go on from.
     const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
-    return newWeekAfter({ ...nextWeek, drafts: saved.drafts, tasks: withMoreWork(nextWeek.tasks, left) }, now);
+    return newWeekAfter(
+      { ...nextWeek, ...decided, drafts: saved.drafts, tasks: withMoreWork(nextWeek.tasks, left) },
+      now,
+    );
   }
   const settings = nextWeek?.settings
     ?? { ...saved.settings, ...currentHorizon(now, saved.settings.timezone) };
@@ -187,7 +191,7 @@ export function newWeekAfter(
 
   const goesOn = ({ id }: FlexibleTask) => nextWeek?.tasks.some((task) => task.id === id) ?? false;
   return {
-    week: nextWeek ? plannedWeek(nextWeek, { drafts, tasks }, now) : followingWeek(),
+    week: { ...(nextWeek ? plannedWeek(nextWeek, { drafts, tasks }, now) : followingWeek()), ...decided },
     handover: {
       endedWeek,
       isPlanned: nextWeek !== undefined,
@@ -232,16 +236,18 @@ export function weekAhead(saved: WeeklyPlannerSnapshot): WeekAhead {
 }
 
 /**
- * What to save while next week is on screen as `shown`. Looking at it changes
- * nothing. With the first change it is the student's own, and the work that it
- * takes over leaves the current week.
+ * What to save while next week is on screen as `shown`, with what belongs to no
+ * week. Looking at it changes nothing. With the first change it is the student's
+ * own, and the work that it takes over leaves the current week.
  */
 export function savedWithNext(
   { current, next, saved }: WeekAhead,
   shown: PlannedWeek,
-  drafts: ImportedTaskDraft[],
+  { calendarDecisions, drafts }: Pick<WeeklyPlannerSnapshot, "calendarDecisions" | "drafts">,
 ): WeeklyPlannerSnapshot {
   const before = new Map<string, unknown>(Object.entries(next));
   const isUnchanged = Object.entries(shown).every(([part, value]) => before.get(part) === value);
-  return isUnchanged ? { ...saved, drafts } : { ...current, drafts, nextWeek: shown };
+  return isUnchanged
+    ? { ...saved, drafts, calendarDecisions }
+    : { ...current, drafts, nextWeek: shown, calendarDecisions };
 }

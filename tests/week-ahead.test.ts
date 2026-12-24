@@ -12,6 +12,7 @@ import {
   DECEMBER_WEEK,
   event,
   MONDAY,
+  onScreen,
   saved,
   SATURDAY,
   task,
@@ -26,6 +27,8 @@ import { generatedWeek, seeded } from "./helpers/generated-week.ts";
 const NEXT_MONDAY = Date.parse(at("2026-12-28", "08:00"));
 const NEXT_WEDNESDAY = Date.parse(at("2026-12-30", "10:07"));
 const LATER = { deadlineAt: at("2027-01-08", "17:00") };
+/** What the student has decided about their Canvas calendar. */
+const DECISIONS = [`${at(THURSDAY, "12:00")} choir`];
 const DAY = 86_400_000;
 
 const statistics: FixedEvent = {
@@ -47,16 +50,10 @@ function minutesById(tasks: FlexibleTask[]) {
   return Object.fromEntries(tasks.map(({ estimatedMinutes, id }) => [id, estimatedMinutes]));
 }
 
-/** The parts of a week that the planner has on screen, which keeps the drafts apart. */
-function onScreen({ drafts, ...shown }: WeeklyPlannerSnapshot): PlannedWeek {
-  assert.ok(drafts);
-  return shown;
-}
-
 /** What the planner saves once the student has changed something in next week. */
 function planningAhead(before: WeeklyPlannerSnapshot, change: (next: PlannedWeek) => PlannedWeek = (next) => next) {
   const ahead = weekAhead(before);
-  const { nextWeek, ...current } = savedWithNext(ahead, change({ ...onScreen(ahead.next), acceptedPlan: ahead.next.plan }), before.drafts);
+  const { nextWeek, ...current } = savedWithNext(ahead, change({ ...onScreen(ahead.next), acceptedPlan: ahead.next.plan }), before);
   assert.ok(nextWeek);
   return { ...current, nextWeek };
 }
@@ -78,6 +75,7 @@ const busy = saved(week([
   task("reading", 60, { earliestStartAt: at("2027-01-01", "12:00"), deadlineAt: at("2027-01-02", "17:00") }),
 ], [statistics, dentist, ...retreat]), {
   drafts: [draft("quiz", at(SATURDAY, "17:00")), draft("project", LATER.deadlineAt), draft("someday")],
+  calendarDecisions: DECISIONS,
 });
 const THESIS_THIS_WEEK = plannedMinutes(busy.plan, "thesis");
 
@@ -133,20 +131,21 @@ test("a planned next week is shown as the student left it", () => {
   const extra = task("extra", 120, { ...LATER, earliestStartAt: at("2026-12-28", "08:00") });
   const ahead = planningAhead(busy, (next) => ({ ...withTask(next, extra), planSource: "claude", claudeQualityScore: 88 }));
   const { current, next } = weekAhead(ahead);
-  assert.deepEqual(next, { ...ahead.nextWeek, drafts: next.drafts });
+  assert.deepEqual(next, { ...ahead.nextWeek, drafts: next.drafts, calendarDecisions: DECISIONS });
   assert.deepEqual(next.drafts.map(({ id }) => id), ["project", "someday"]);
   assert.equal(current, ahead);
 });
 
 test("looking at next week saves nothing, and its first change saves both weeks", () => {
-  const { drafts } = busy;
   const ahead = weekAhead(busy);
   const shown = onScreen(ahead.next);
-  assert.equal(JSON.stringify(savedWithNext(ahead, shown, drafts)), JSON.stringify(busy));
+  assert.equal(JSON.stringify(savedWithNext(ahead, shown, busy)), JSON.stringify(busy));
 
-  // A draft that the student removes there belongs to neither week.
-  const fewer = drafts.slice(1);
-  assert.deepEqual(savedWithNext(ahead, shown, fewer), { ...busy, drafts: fewer });
+  // A draft that the student removes there belongs to neither week, and neither does a decision about their calendar.
+  const fewer = busy.drafts.slice(1);
+  assert.deepEqual(savedWithNext(ahead, shown, { ...busy, drafts: fewer }), { ...busy, drafts: fewer });
+  const calendarDecisions = [...DECISIONS, "2027-01-02T12:00:00-06:00 survey"];
+  assert.deepEqual(savedWithNext(ahead, shown, { ...busy, calendarDecisions }), { ...busy, calendarDecisions });
 
   const changes: Array<Partial<PlannedWeek>> = [
     { tasks: [...shown.tasks] },
@@ -160,20 +159,20 @@ test("looking at next week saves nothing, and its first change saves both weeks"
   ];
   for (const change of changes) {
     const nextWeek = { ...shown, ...change };
-    assert.deepEqual(savedWithNext(ahead, nextWeek, drafts), { ...ahead.current, nextWeek }, Object.keys(change).join());
+    assert.deepEqual(savedWithNext(ahead, nextWeek, busy), { ...ahead.current, nextWeek }, Object.keys(change).join());
   }
 
   // The same holds for a next week that is the student's own already.
   const own = planningAhead(busy);
   const again = weekAhead(own);
-  assert.equal(JSON.stringify(savedWithNext(again, onScreen(again.next), drafts)), JSON.stringify(own));
+  assert.equal(JSON.stringify(savedWithNext(again, onScreen(again.next), own)), JSON.stringify(own));
 });
 
 test("once the current week is over, the week that the student planned takes its place", () => {
-  const nextWeek = { ...weekAhead(busy).next, planSource: "claude" as const, claudeQualityScore: 88 };
+  const nextWeek = { ...onScreen(weekAhead(busy).next), planSource: "claude" as const, claudeQualityScore: 88 };
   const ahead = planningAhead(busy, () => ({ ...nextWeek, acceptedPlan: nextWeek.plan }));
   const { handover, week: opened } = newWeekAfter(ahead, NEXT_WEDNESDAY);
-  assert.deepEqual(opened, { ...ahead.nextWeek, drafts: opened.drafts });
+  assert.deepEqual(opened, { ...ahead.nextWeek, drafts: opened.drafts, calendarDecisions: DECISIONS });
   assert.equal("nextWeek" in opened, false);
   assert.equal(handover.isPlanned, true);
   // The classes came along when the student planned it.
@@ -237,6 +236,7 @@ test("a student who was away for the planned week too goes on from it", () => {
     Date.parse(at("2027-01-06", "10:07")),
   );
   assert.deepEqual(handover.endedWeek.dates[0], "2026-12-28");
+  assert.deepEqual(opened.calendarDecisions, DECISIONS);
   assert.deepEqual([handover.isPlanned, handover.repeated, handover.oneOff], [false, ["Statistics"], ["Train"]]);
   assert.deepEqual(opened.coreFixedEvents.map(({ startAt }) => startAt), [at("2027-01-05", "13:00")]);
   // The thesis was planned to its end in the week that is over now, and the grant never got any time.

@@ -13,8 +13,9 @@
  *   and a small planning context.
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
  *   134 KB for two weeks that hold as much as a calendar import may bring them
- *   to (100 items each, with long titles). Saving gets the most room, because
- *   a refused save loses the student's work.
+ *   to (100 items each, with long titles). The student's decisions about their
+ *   Canvas calendar add up to 83 KB (500 of them, with the longest ids). Saving
+ *   gets the most room, because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  */

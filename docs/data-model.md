@@ -152,11 +152,12 @@ and the Offers that the student takes into Fixed Events and drafts:
   ticked. An all-day entry never is.
 - An item is known when its `id`, or its title and time, are in the planner. If
   the calendar has moved it since the import, the new time is an Offer.
-- For a connected Canvas calendar the browser remembers what the student has
-  decided: which items they added, and which ones they left out although those
-  were ticked. The next update offers such an item without a tick, also when it
-  was added and then deleted, until the calendar moves it. A decision is kept
-  until a week after the time of its item, and a reset of the week ends it.
+- For a connected Canvas calendar the weekly snapshot holds what the student has
+  decided (`calendarDecisions`): which items they added, and which ones they left
+  out although those were ticked. The next update offers such an item without a
+  tick, also when it was added and then deleted, until the calendar moves it. A
+  decision is kept until a week after the time of its item, at most 500 of them,
+  and a reset of the week ends it.
 - An import brings a week to at most 100 events, tasks and drafts, which stays
   under the limits of the Coach, the AI plan and the saved week.
 
@@ -303,9 +304,20 @@ The weekly snapshot includes student-editable planning inputs, the current
 validated proposal, and the Accepted Plan. The course snapshot includes selected
 section IDs and student-added weekly commitments. The anonymous owner ID is held
 in an HTTP-only cookie, and reset deletes only that owner's selected scope. A
-daily job deletes a snapshot nobody has opened for a year (`db/planner-state.ts`).
+daily job deletes a snapshot nobody has opened for a year (`db/unused-rows.ts`).
 A save names the revision it replaces and is refused when another one is stored
 by then ([architecture](architecture.md#mvp-persistence)).
+
+```ts
+type CanvasLinkRecord = {
+  ownerId: string; // the primary key
+  link: string; // the Canvas Calendar Link, encrypted for this owner
+  usedAt: string; // when the calendar was last read, refreshed at most once a day
+};
+```
+
+The daily job deletes a link that nobody has used for a year, and **Disconnect**
+deletes it at once.
 
 ## Planner copy
 
