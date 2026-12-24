@@ -1560,9 +1560,20 @@ expect more gates.
 
 ### P4. Calendar file upload
 
-- **Status:** todo
+- **Status:** done. Built before P3, which sends its feed through the same check.
 - **Done when:** an uploaded `.ics` file goes through the same parser and the
   same confirmation step.
+- **Result:** **Import calendar** reads a file in the browser and offers what it
+  holds for the week, ticked at first where that is safe (see the data model for
+  the rules). What the student takes becomes Fixed Events and drafts; the rest
+  is sent nowhere. A second import offers only what is new or what the calendar
+  has moved, and leaves alone what the student moved. Imported items can be
+  deleted, and the Coach reads but does not change them. The rules are in
+  `lib/loadlens/calendar-import.ts`, and the dialog in
+  `app/weekly-planner/CalendarImport.tsx`.
+- **Checks:** lint 0, typecheck 0, 431 unit tests, build, 141 rendered tests,
+  Coach evaluation 30 of 30. All 49 deliberate breaks were caught, three of
+  them only after their tests were made stricter.
 
 ### P5. Disclosure and opt-in
 

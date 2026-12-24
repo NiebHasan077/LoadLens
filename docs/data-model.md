@@ -40,12 +40,18 @@ scheduling engine to database queries.
 
 ```ts
 type SourceReference = {
-  kind: "mock-university" | "mock-canvas" | "manual";
+  kind: "mock-university" | "mock-canvas" | "calendar" | "manual";
   externalId?: string;
+  externalTime?: string;
   label: string;
   importedAt?: string;
 };
 ```
+
+`externalId` is the id of the Imported Item, and `externalTime` its time in the
+calendar at the import: an ISO 8601 interval for an event, or the deadline. A
+later import tells by them what the calendar has changed from what the student
+has. A class that is copied into a new week takes both along to its new date.
 
 Future adapter kinds can be added without changing schedule-item semantics.
 
@@ -122,11 +128,25 @@ file or feed, for a stretch of days in the student's time zone:
   be a holiday as well as something due, so only the student can make it a
   deadline, at the end of its last day.
 - The `id` stays the same each time the calendar is read: the entry's UID, with
-  the date for one of a series.
+  the date for one of a series. A UID of more than 100 characters is cut and
+  ends in a hash of the whole.
 - A time is read in the zone the file names, by the browser's rules for that zone
   or by the file's own, and otherwise on the student's clock.
 - Entries that make no sense are counted and passed over. Descriptions,
   locations and participants are not read.
+
+`lib/loadlens/calendar-import.ts` turns them into Offers for the week on screen,
+and the Offers that the student takes into Fixed Events and drafts:
+
+- The events of one title are one Offer, with a kind guessed from the title. It
+  is ticked at first unless the calendar shows the time as free or something
+  else takes place then.
+- Deadlines are offered from now to the end of next week, and this week's are
+  ticked. An all-day entry never is.
+- An item is known when its `id`, or its title and time, are in the planner. If
+  the calendar has moved it since the import, the new time is an Offer.
+- An import brings a week to at most 100 events, tasks and drafts, which stays
+  under the limits of the Coach, the AI plan and the saved week.
 
 ## Imported task draft
 
@@ -143,7 +163,8 @@ type ImportedTaskDraft = {
 };
 ```
 
-Mock Canvas deadlines become drafts until the student confirms the missing scheduling fields.
+Mock Canvas deadlines, and those from a student's calendar, become drafts until
+the student confirms the missing scheduling fields.
 
 ## Availability and preferences
 

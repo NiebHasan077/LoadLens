@@ -9,6 +9,7 @@ import type {
   Priority,
 } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
+import { isSample } from "./calendar";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
 export type CalendarEditTarget =
@@ -123,7 +124,7 @@ export function CalendarItemEditor({
   }
 
   const routine = target.kind === "event" && isRoutineEvent(target.event);
-  const canDelete = item.source.kind === "manual" && !routine;
+  const canDelete = !isSample(item.source) && !routine;
   return (
     <Dialog
       closeLabel="Close editor"

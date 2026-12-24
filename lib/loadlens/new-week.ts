@@ -1,3 +1,4 @@
+import { idLater } from "./calendar-file.ts";
 import { isDemoWeek } from "./fixtures.ts";
 import type { WeeklyPlannerSnapshot } from "./persistence.ts";
 import { weekOf, type PlannerWeek } from "./planner-week.ts";
@@ -5,7 +6,7 @@ import { restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { roundUpToSlot } from "./scheduling-helpers.ts";
 import { currentHorizon, hasEnded, startingWeek } from "./starting-week.ts";
-import type { FixedEvent, PlanningSettings } from "./types.ts";
+import type { FixedEvent, PlanningSettings, SourceReference } from "./types.ts";
 import { addDays, daysBetween, localDate, toZonedIso, weekdayIndex, zonedIso } from "./zoned-time.ts";
 
 // The week that follows a saved one. Nothing says yet which events repeat, so
@@ -36,6 +37,16 @@ export function weekIsOver(settings: PlanningSettings, now: number) {
   return !isDemoWeek(settings) && hasEnded(settings, now);
 }
 
+/** The source of an event that is copied to a later week, where it stands for the calendar's next one. */
+function sourceLater(source: SourceReference, days: number, move: (instant: string) => string): SourceReference {
+  if (!source.externalId || !source.externalTime) return source;
+  return {
+    ...source,
+    externalId: idLater(source.externalId, days),
+    externalTime: source.externalTime.split("/").map(move).join("/"),
+  };
+}
+
 /** The event on the same weekday of the week with these dates, at the same local time. */
 function onSameWeekday(event: FixedEvent, { dates, timeZone }: PlannerWeek): FixedEvent {
   const date = localDate(event.startAt, timeZone);
@@ -44,12 +55,13 @@ function onSameWeekday(event: FixedEvent, { dates, timeZone }: PlannerWeek): Fix
     const local = toZonedIso(instant, timeZone);
     return zonedIso(addDays(local.slice(0, 10), days), local.slice(11, 16), timeZone);
   };
+  const source = sourceLater(event.source, days, move);
   const startAt = move(event.startAt);
   const endAt = move(event.endAt);
-  if (Date.parse(endAt) > Date.parse(startAt)) return { ...event, startAt, endAt };
+  if (Date.parse(endAt) > Date.parse(startAt)) return { ...event, source, startAt, endAt };
   // In a night when the clocks change, those times may leave nothing between them.
   const duration = Date.parse(event.endAt) - Date.parse(event.startAt);
-  return { ...event, startAt, endAt: toZonedIso(Date.parse(startAt) + duration, timeZone) };
+  return { ...event, source, startAt, endAt: toZonedIso(Date.parse(startAt) + duration, timeZone) };
 }
 
 /**

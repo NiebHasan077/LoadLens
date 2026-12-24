@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readCalendar } from "../lib/loadlens/calendar-file.ts";
+import { idLater, readCalendar } from "../lib/loadlens/calendar-file.ts";
 
 const TWO_WEEKS = { from: "2026-12-21", to: "2027-01-03", timeZone: "America/Chicago" };
 
@@ -284,6 +284,32 @@ test("events that share an id are kept apart, and a copy is dropped", () => {
   assert.equal(new Set(labs.map(({ id }) => id)).size, 2);
   // An id is required, but some files leave it out.
   assert.equal(items(calendar(vevent("DTSTART:20261221T150000Z\nDURATION:PT1H\nSUMMARY:Lab"))).length, 1);
+});
+
+test("a long id is cut to what the planner accepts, and stays the same and its own", () => {
+  // As Outlook writes them: the ids of one mailbox share a long beginning.
+  const uid = (end: string) => `event-assignment-${"040000008200E00074C5B7101A82E008".repeat(5)}${end}`;
+  const text = calendar(
+    vevent(`UID:${uid("1")}\nDTSTART:20261222T150000Z\nDTEND:20261222T160000Z\nRRULE:FREQ=DAILY;COUNT=2\nSUMMARY:Class`),
+    vevent(`UID:${uid("2")}\nDTSTART;VALUE=DATE:20261223\nSUMMARY:Essay`),
+    vevent(`UID:${uid("1")}\nDTSTART:20261222T180000Z\nDTEND:20261222T190000Z\nRRULE:FREQ=DAILY;COUNT=2\nSUMMARY:Lab`),
+  );
+  const read = items(text);
+  const ids = read.map(({ id }) => id);
+  assert.equal(new Set(ids).size, 5);
+  assert.ok(ids.every((id) => id.length <= 120));
+  assert.deepEqual(ids, items(text).map(({ id }) => id));
+  // Two calendars may hold one each, so the ids differ without the other in sight.
+  const alone = (end: string) => items(calendar(vevent(`UID:${uid(end)}\nDTSTART;VALUE=DATE:20261223\nSUMMARY:Essay`)))[0].id;
+  assert.notEqual(alone("1"), alone("2"));
+  // What names a Canvas assignment comes first, so it is still read as one.
+  assert.equal(read.find(({ title }) => title === "Essay")?.kind, "deadline");
+});
+
+test("the id of an occurrence leads to a later one of its series", () => {
+  assert.equal(idLater("class-1@school/2026-12-23", 7), "class-1@school/2026-12-30");
+  assert.equal(idLater("class-1@school/2026-12-23/2", 14), "class-1@school/2027-01-06/2");
+  assert.equal(idLater("event-calendar-event-7", 7), "event-calendar-event-7");
 });
 
 test("a file that is not a calendar is refused", () => {

@@ -42,9 +42,11 @@ function WeekCard({
 
 export function EmptyWeekCard({
   onAddTask,
+  onImport,
   onLoadDemoWeek,
 }: {
   onAddTask: () => void;
+  onImport: () => void;
   onLoadDemoWeek: () => void;
 }) {
   return (
@@ -54,17 +56,20 @@ export function EmptyWeekCard({
           <button className="ghost-button" onClick={onLoadDemoWeek} type="button">
             Load demo week
           </button>
-          <button className="primary-button" onClick={onAddTask} type="button">
+          <button className="ghost-button" onClick={onAddTask} type="button">
             Add a task
+          </button>
+          <button className="primary-button" onClick={onImport} type="button">
+            Import your calendar
           </button>
         </>
       }
       kicker="Your week is empty"
-      title="Add your first task, or look around first"
+      title="Bring in your calendar, or look around first"
       titleId="empty-week-title"
     >
       <p>
-        Give a task its duration and deadline, and LoadLens finds the time for it. The demo week shows a sample student&apos;s classes, deadlines and plan.
+        Your calendar holds your classes and deadlines already, and you choose what enters the week. You can also add a task with its duration and deadline, and LoadLens finds the time for it. The demo week shows a sample student&apos;s classes, deadlines and plan.
       </p>
     </WeekCard>
   );

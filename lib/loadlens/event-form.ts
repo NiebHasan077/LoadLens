@@ -1,4 +1,4 @@
-import { newManualEventIds } from "./manual-ids.ts";
+import { newManualEventIds } from "./new-ids.ts";
 import type { PlannerWeek } from "./planner-week.ts";
 import type { FixedEvent, LocationKind } from "./types.ts";
 import { addDays, zonedIso } from "./zoned-time.ts";

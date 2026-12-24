@@ -16,7 +16,8 @@ export type CalendarView = "schedule" | "heatmap";
 
 /**
  * The week on a calendar or as a workload heatmap, with the planner's actions
- * above it: work rhythm, Plan with AI, the Coach, and a new event or task.
+ * above it: work rhythm, Plan with AI, the Coach, a calendar to import, and a
+ * new event or task.
  */
 export function CalendarCard({
   aiPlanState,
@@ -32,6 +33,7 @@ export function CalendarCard({
   onCreateAt,
   onEditEvent,
   onEditTask,
+  onImport,
   onPlanWithAi,
   onWorkRhythmChange,
   plan,
@@ -53,6 +55,7 @@ export function CalendarCard({
   onCreateAt: (date: string, startMinute: number) => void;
   onEditEvent: (event: FixedEvent) => void;
   onEditTask: (task: FlexibleTask) => void;
+  onImport: () => void;
   onPlanWithAi: () => void;
   onWorkRhythmChange: (workRhythm: WorkRhythm) => void;
   plan: Plan;
@@ -115,6 +118,9 @@ export function CalendarCard({
                 + Add task
               </button>
             </div>
+            <button className="ghost-button" onClick={onImport} type="button">
+              Import calendar
+            </button>
             <div className="view-toggle" aria-label="Calendar display">
               <button
                 aria-pressed={calendarView === "schedule"}

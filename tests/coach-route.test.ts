@@ -628,6 +628,34 @@ test("fails closed for unavailable service and invalid model output without retr
   ]]);
 });
 
+test("the Coach reads what came from a calendar, and changes none of it", async () => {
+  const title = "Organic Lab";
+  // The longest id that an import gives: a cut UID, a date and a number.
+  const externalId = `${"u".repeat(100)}/${MONDAY}/12`;
+  const externalTime = `${at(MONDAY, "09:00")}/${at(MONDAY, "09:50")}`;
+  const lab = {
+    ...event("imported-1", at(MONDAY, "09:00"), at(MONDAY, "09:50")),
+    title,
+    source: { kind: "calendar" as const, label: "Calendar", externalId, externalTime },
+  };
+  const input = week([], [lab]);
+  const state = { ...input, plan: buildPlan(input) };
+  let payload = "";
+  const { response, result } = await run(body({ state }), {
+    type: "change_proposal",
+    message: "Move the lab.",
+    operation: "update",
+    itemKind: "fixed-event",
+    targetId: lab.id,
+    changes: { ...emptyCoachChanges(), title: "Lab" },
+  }, { inspectCall: (call) => { payload = JSON.stringify(call); } });
+  assert.equal(response.status, 200);
+  assert.equal(result.type, "limitation");
+  assert.ok(payload.includes(title));
+  // The model has no use for the ids that tie an event to the student's calendar.
+  assert.ok(!payload.includes(externalId));
+});
+
 test("turns unknown and protected proposal targets into safe non-action responses", async () => {
   const unknown = await run(body(), {
     type: "change_proposal",

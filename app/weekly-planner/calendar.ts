@@ -6,6 +6,7 @@ import {
   CALENDAR_VISIBLE_MINUTES,
   formatCalendarMinute,
 } from "@/lib/loadlens/calendar-display";
+import type { SourceReference } from "@/lib/loadlens/types";
 import { weekdayIndex } from "@/lib/loadlens/zoned-time";
 
 export const DISPLAY_START_MINUTES = CALENDAR_START_MINUTE;
@@ -25,8 +26,14 @@ export function dayName(date: string) {
 export const sourceLabels = {
   "mock-university": "University",
   "mock-canvas": "Canvas",
+  calendar: "Calendar",
   manual: "Personal",
 };
+
+/** Whether an item is sample data. The student can change that, but not delete it. */
+export function isSample({ kind }: SourceReference) {
+  return kind === "mock-university" || kind === "mock-canvas";
+}
 
 export function formatDuration(minutes: number) {
   const hours = Math.floor(minutes / 60);

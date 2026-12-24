@@ -41,7 +41,7 @@ test("a saved week shows its own dates and local times, across a clock change an
     await planner.getByText("View an accessible schedule list").click();
     const listed = planner.getByRole("listitem").filter({ hasText: "Brunch" }).locator("time");
     assert.equal(await listed.textContent(), "Sun · 10:00 AM–11:00 AM");
-    assert.match(await page.locator(".estimate-card .source-row").first().textContent() ?? "", /Due Wed · 9:00 AM/);
+    assert.match(await page.locator(".estimate-card .source-row").first().textContent() ?? "", /Due Wed, Oct 28 · 9:00 AM/);
 
     // The task form starts in this week, from the button and from a free slot.
     await planner.getByRole("button", { name: "+ Add task" }).click();

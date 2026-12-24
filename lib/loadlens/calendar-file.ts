@@ -12,10 +12,14 @@ import {
   type Zones,
 } from "./ical.ts";
 import { parseRepeatRule, repeatDates } from "./repeat-rule.ts";
+import { stableHash } from "./scheduling-helpers.ts";
 import { addDays, localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const LONGEST_TITLE = 120;
+// With the date and the number that an id can end in, it stays under the 120
+// characters that the Coach accepts. Outlook's UIDs alone have 112.
+const LONGEST_UID = 100;
 
 /** Something that a student's calendar says happens or is due. It enters no week until they confirm it. */
 export type ImportedItem = {
@@ -59,7 +63,13 @@ function titleOf(entry: Component) {
 }
 
 function uidOf(entry: Component) {
-  return valueOf(entry, "UID") || `${titleOf(entry)}/${valueOf(entry, "DTSTART") ?? valueOf(entry, "DUE") ?? ""}`;
+  const uid = valueOf(entry, "UID") || `${titleOf(entry)}/${valueOf(entry, "DTSTART") ?? valueOf(entry, "DUE") ?? ""}`;
+  return uid.length <= LONGEST_UID ? uid : `${uid.slice(0, LONGEST_UID - 8)}~${stableHash(uid)}`;
+}
+
+/** The id of the one that many days later in the same series, or the same id for an entry of its own. */
+export function idLater(id: string, days: number) {
+  return id.replace(/\/(\d{4}-\d{2}-\d{2})(?=(\/\d+)?$)/, (_, date: string) => `/${addDays(date, days)}`);
 }
 
 function occurrenceAt(start: CalendarTime, { timeZone, zones }: Reader): Occurrence {

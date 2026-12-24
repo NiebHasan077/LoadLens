@@ -171,13 +171,14 @@ way.
 
 ### Source adapters
 
-Each adapter returns normalized imported items and source metadata. Planned adapters are:
+Each source returns normalized imported items and source metadata:
 
-- `MockUniversityScheduleAdapter` for the MVP
-- `MockCanvasAdapter` for the MVP
-- `CanvasIcalAdapter` after the MVP
-- `CanvasOAuthAdapter` after institutional approval
-- `UniversityScheduleAdapter` when a supported institutional source exists
+- A calendar file, which the browser reads by itself: `calendar-file.ts` finds
+  the items and `calendar-import.ts` offers them to the student, both in
+  `lib/loadlens`. The server sees only what the student has added to the week.
+- The mock university and Canvas records of the demo week.
+- Planned: a Canvas calendar feed, then Canvas OAuth after institutional
+  approval, and a university schedule when a supported source exists.
 
 ## MVP persistence
 

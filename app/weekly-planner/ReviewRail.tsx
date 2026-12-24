@@ -67,10 +67,12 @@ export function AcceptPlanCard({
 export function TaskEstimatesCard({
   drafts,
   onConfirm,
+  onRemove,
   settings,
 }: {
   drafts: ImportedTaskDraft[];
   onConfirm: (task: FlexibleTask) => void;
+  onRemove: (id: string) => void;
   settings: PlanningSettings;
 }) {
   return (
@@ -84,7 +86,7 @@ export function TaskEstimatesCard({
       </div>
       {drafts.length ? (
         drafts.map((draft) => (
-          <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} settings={settings} />
+          <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} onRemove={onRemove} settings={settings} />
         ))
       ) : (
         <div className="empty-state">

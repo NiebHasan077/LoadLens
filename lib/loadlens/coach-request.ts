@@ -119,7 +119,7 @@ function assertUniqueIds(items: readonly { id: string }[], field: string) {
 function parseSource(value: unknown): SourceReference {
   if (!isRecord(value)) throw new Error("Source is invalid");
   const source: SourceReference = {
-    kind: oneOf(value.kind, ["mock-university", "mock-canvas", "manual"] as const, "Source kind"),
+    kind: oneOf(value.kind, ["mock-university", "mock-canvas", "calendar", "manual"] as const, "Source kind"),
     label: text(value.label, "Source label", 120),
   };
   const externalId = optionalText(value.externalId, "Source external id", 120);

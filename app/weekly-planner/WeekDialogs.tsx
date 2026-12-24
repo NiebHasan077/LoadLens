@@ -1,3 +1,4 @@
+import { CalendarImportDialog } from "./CalendarImport";
 import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEditor";
 import { EventComposerDialog } from "./EventComposer";
 import type { NewTaskContext } from "./new-task";
@@ -8,6 +9,7 @@ import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 export type WeekDialog =
   | { kind: "edit"; target: CalendarEditTarget }
   | { kind: "event" }
+  | { kind: "import" }
   | { kind: "task"; seed?: EditableTask };
 
 /** The dialogs that change the week. Each one closes once its change is made. */
@@ -56,6 +58,17 @@ export function WeekDialogs({
           onClose={onClose}
           takenEventIds={planner.fixedEvents.map((event) => event.id)}
           week={planner.week}
+        />
+      );
+    case "import":
+      return (
+        <CalendarImportDialog
+          current={planner}
+          isDemo={planner.isDemo}
+          isWeekOver={planner.isOver}
+          onAdd={closingAfter(planner.addFromCalendar)}
+          onClose={onClose}
+          settings={planner.settings}
         />
       );
     case "task":

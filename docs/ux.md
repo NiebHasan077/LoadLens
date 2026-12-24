@@ -94,9 +94,9 @@ semester and **Course planner** for start-of-semester section selection.
 - With nothing saved, the Weekly Planner opens on the current week in the
   browser's time zone, from now on, with only the built-in meals; once Sunday's
   study hours are over, it opens on the next week
-- While that week is empty, without even a changed meal, a card offers a first
-  task and **Load demo week**, which shows recurring classes, a work shift,
-  protected boundaries, and mock Canvas items
+- While that week is empty, without even a changed meal, a card offers to import
+  the student's calendar, a first task, and **Load demo week**, which shows
+  recurring classes, a work shift, protected boundaries, and mock Canvas items
 - **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
 - When the saved week is over, the planner opens on the current week instead,
@@ -110,7 +110,8 @@ semester and **Course planner** for start-of-semester section selection.
 
 ### 2. Estimate Needed inbox
 
-- Lists imported deadlines that lack confirmed duration
+- Lists imported deadlines that lack confirmed duration. One from the student's
+  own calendar starts without a guess and can be removed
 - Opens a compact confirmation form:
   - Duration
   - Must/Should/Could
@@ -131,6 +132,12 @@ semester and **Course planner** for start-of-semester section selection.
   one event for each day. An end before the start is on the next day, which the
   form says with the length. The place follows the kind until the student
   chooses one, since an event on campus brings its commutes
+- **Import calendar** reads an `.ics` file in the browser and lists what it holds
+  for the week: events by title with their kind and place, deadlines, all-day
+  entries, and what has moved since the last import. Only what the student ticks
+  enters the week, and the rest never leaves the browser. The dialog says why
+  something is not ticked at first, such as an overlap, and in the demo week or
+  a week that is over it says what to do first
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
@@ -151,8 +158,8 @@ accessible name and schedule list.
 Every visible calendar block is an edit target. Fixed events expose exact start,
 end, category, and location. Flexible-task blocks expose task duration,
 priority, splitting, earliest start, and deadline, then trigger replanning.
-An event or task that the student entered can be deleted there, one at a time.
-A sample item, a meal or a commute cannot.
+An event or task that the student entered or imported can be deleted there, one
+at a time. A sample item, a meal or a commute cannot.
 Editing one generated routine occurrence creates a Routine Exception instead of
 changing the entire template. Changing it back to what the template says ends
 the exception. No form accepts a task whose deadline is not after its start.

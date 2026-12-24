@@ -1,0 +1,372 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { timesLabel } from "../lib/loadlens/calendar-display.ts";
+import type { ImportedItem } from "../lib/loadlens/calendar-file.ts";
+import {
+  categoryOf,
+  changePlan,
+  daysToRead,
+  offersFrom,
+  problemWith,
+  withOffers,
+  type Offer,
+  type WeekItems,
+} from "../lib/loadlens/calendar-import.ts";
+import { newWeekAfter } from "../lib/loadlens/new-week.ts";
+import { startingWeek } from "../lib/loadlens/starting-week.ts";
+import type { FlexibleTask, ImportedTaskDraft } from "../lib/loadlens/types.ts";
+import { at, event, FRIDAY, MONDAY, SUNDAY, task, THURSDAY, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
+
+const { settings } = week([]);
+const NOW = Date.parse(at(TUESDAY, "10:07"));
+const NEXT_WEDNESDAY = "2026-12-30";
+const EMPTY: WeekItems = { coreFixedEvents: [], drafts: [], tasks: [] };
+
+/** An event that a calendar holds, as the reader returns it. */
+function lesson(title: string, date: string, start: string, end: string, changes: { id?: string; isFree?: boolean } = {}) {
+  const seriesId = `${title}@school`;
+  return {
+    kind: "event", id: `${seriesId}/${date}`, seriesId, title, isFree: false, startAt: at(date, start), endAt: at(date, end), ...changes,
+  } as const satisfies ImportedItem;
+}
+
+function due(title: string, date: string, time = "23:59", kind: "deadline" | "all-day" = "deadline") {
+  return { kind, id: `event-assignment-${title}`, title, deadlineAt: at(date, time) } as const satisfies ImportedItem;
+}
+
+function offersOf(items: ImportedItem[], current: WeekItems = EMPTY, now = NOW) {
+  return offersFrom(items, current, settings, now);
+}
+
+/** The week once the student has added the offers as they are ticked at first. */
+function importing(items: ImportedItem[], current: WeekItems = EMPTY, now = NOW) {
+  return withOffers(current, offersOf(items, current, now).offers, settings, now);
+}
+
+/** The task that a draft becomes once the student has said how long it takes. */
+function estimated({ id, title, deadlineAt, source }: ImportedTaskDraft, changes: Partial<FlexibleTask> = {}) {
+  return task(id, 120, { title, deadlineAt, source, ...changes });
+}
+
+const ticked = (offers: Offer[]) => offers.filter(({ isTaken }) => isTaken).map(({ title }) => title);
+
+test("the events of one title in the week are one offer, with its times, a kind and a place that follows it", () => {
+  const chemistry = [
+    lesson("CHEM 101", MONDAY, "09:00", "09:50"),
+    lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"),
+    lesson("CHEM 101", FRIDAY, "13:00", "14:50"),
+  ];
+  const { known, offers } = offersOf([
+    lesson("CHEM 101", "2026-12-18", "09:00", "09:50"),
+    ...chemistry,
+    lesson("Choir", SUNDAY, "18:00", "19:00"),
+    lesson("CHEM 101", "2026-12-28", "09:00", "09:50"),
+  ]);
+  assert.equal(known, 0);
+  assert.deepEqual(offers, [
+    {
+      kind: "events", id: chemistry[0].id, title: "CHEM 101", events: chemistry, category: "class", location: null, isFree: false, overlaps: [], isTaken: true,
+    },
+    {
+      kind: "events", id: `Choir@school/${SUNDAY}`, title: "Choir", events: [lesson("Choir", SUNDAY, "18:00", "19:00")], category: "personal", location: null, isFree: false, overlaps: [], isTaken: true,
+    },
+  ]);
+  assert.equal(timesLabel(chemistry, settings.timezone), "Mon, Wed 9:00 AM–9:50 AM; Fri 1:00 PM–2:50 PM");
+});
+
+test("an event that is free, or overlaps the week or an earlier offer, waits for the student's tick", () => {
+  const current = { ...EMPTY, coreFixedEvents: [event("Dentist", at(TUESDAY, "14:00"), at(TUESDAY, "15:00"))] };
+  const { offers } = offersOf([
+    lesson("Lab", MONDAY, "10:00", "12:00"),
+    lesson("Seminar", MONDAY, "11:00", "12:30"),
+    lesson("Drop-in hour", MONDAY, "12:15", "13:00"),
+    lesson("Reading", MONDAY, "16:00", "17:00", { isFree: true }),
+    lesson("Shift", TUESDAY, "14:30", "18:00"),
+    lesson("Yoga", TUESDAY, "15:00", "16:00"),
+  ], current);
+  assert.deepEqual(ticked(offers), ["Lab", "Drop-in hour", "Yoga"]);
+  const details = offers.map((offer) => offer.kind === "events" ? [offer.title, offer.isFree, offer.overlaps] : []);
+  assert.deepEqual(details, [
+    ["Lab", false, []],
+    ["Seminar", false, ["Lab"]],
+    // The seminar is not ticked, so it takes no time.
+    ["Drop-in hour", false, []],
+    ["Reading", true, []],
+    ["Shift", false, ["Dentist"]],
+    ["Yoga", false, []],
+  ]);
+});
+
+test("deadlines are offered from now to the end of next week, and only this week's are ticked", () => {
+  const { offers } = offersOf([
+    due("Essay", TUESDAY, "10:07"),
+    due("Quiz 4", TUESDAY, "10:08"),
+    due("Holiday", THURSDAY, "23:59", "all-day"),
+    due("Problem set", SUNDAY),
+    due("Lab report", NEXT_WEDNESDAY),
+    due("Portfolio", "2027-01-03"),
+    due("Final paper", "2027-01-04", "00:00"),
+  ]);
+  assert.deepEqual(offers.map(({ kind, title }) => [kind, title]), [
+    ["deadline", "Quiz 4"],
+    ["all-day", "Holiday"],
+    ["deadline", "Problem set"],
+    ["deadline", "Lab report"],
+    ["deadline", "Portfolio"],
+  ]);
+  assert.deepEqual(ticked(offers), ["Quiz 4", "Problem set"]);
+
+  // Before the week begins, a deadline that comes before it leaves no time to plan.
+  const early = offersOf([due("Reading", MONDAY, "08:00"), due("Survey", MONDAY, "09:00")], EMPTY, Date.parse(at("2026-12-20", "22:00")));
+  assert.deepEqual(early.offers.map(({ title }) => title), ["Survey"]);
+});
+
+test("what the student takes becomes fixed events and drafts that say where they came from", () => {
+  const items = [
+    lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"),
+    lesson("CHEM 101", FRIDAY, "09:00", "09:50"),
+    lesson("Shift at the library", THURSDAY, "16:00", "20:00"),
+    due("Problem set", FRIDAY),
+    due("Lab report", NEXT_WEDNESDAY),
+  ];
+  const current = { ...EMPTY, tasks: [task(`imported-${NOW}`, 60)] };
+  const offers = offersOf(items, current).offers.map((offer): Offer =>
+    offer.title === "CHEM 101" && offer.kind === "events" ? { ...offer, category: "class", location: "online" } : offer);
+  const next = withOffers(current, offers, settings, NOW);
+  assert.deepEqual(next.coreFixedEvents, [
+    {
+      id: `imported-${NOW + 1}`,
+      title: "CHEM 101",
+      startAt: at(WEDNESDAY, "09:00"),
+      endAt: at(WEDNESDAY, "09:50"),
+      category: "class",
+      location: "online",
+      source: {
+        kind: "calendar",
+        label: "Calendar",
+        externalId: `CHEM 101@school/${WEDNESDAY}`,
+        externalTime: `${at(WEDNESDAY, "09:00")}/${at(WEDNESDAY, "09:50")}`,
+      },
+    },
+    {
+      id: `imported-${NOW + 2}`,
+      title: "CHEM 101",
+      startAt: at(FRIDAY, "09:00"),
+      endAt: at(FRIDAY, "09:50"),
+      category: "class",
+      location: "online",
+      source: {
+        kind: "calendar",
+        label: "Calendar",
+        externalId: `CHEM 101@school/${FRIDAY}`,
+        externalTime: `${at(FRIDAY, "09:00")}/${at(FRIDAY, "09:50")}`,
+      },
+    },
+    {
+      id: `imported-${NOW + 3}`,
+      title: "Shift at the library",
+      startAt: at(THURSDAY, "16:00"),
+      endAt: at(THURSDAY, "20:00"),
+      category: "work",
+      // A shift on campus would bring two commutes with it.
+      location: "off-campus",
+      source: {
+        kind: "calendar",
+        label: "Calendar",
+        externalId: `Shift at the library@school/${THURSDAY}`,
+        externalTime: `${at(THURSDAY, "16:00")}/${at(THURSDAY, "20:00")}`,
+      },
+    },
+  ]);
+  assert.deepEqual(next.drafts, [{
+    id: `imported-${NOW + 4}`,
+    title: "Problem set",
+    deadlineAt: at(FRIDAY, "23:59"),
+    confirmationState: "estimate-needed",
+    source: {
+      kind: "calendar",
+      label: "Calendar",
+      externalId: "event-assignment-Problem set",
+      externalTime: at(FRIDAY, "23:59"),
+    },
+  }]);
+  assert.deepEqual(next.tasks, current.tasks);
+});
+
+test("a deadline alone leaves the plan as it is, since a draft is in no plan", () => {
+  const items = [lesson("Choir", THURSDAY, "18:00", "19:00"), due("Survey", FRIDAY)];
+  const plans = (offers: Offer[], kinds: string[]) =>
+    changePlan(offers.map((offer) => ({ ...offer, isTaken: kinds.includes(offer.kind) })));
+  const { offers } = offersOf(items);
+  assert.equal(plans(offers, ["deadline"]), false);
+  assert.equal(plans(offers, ["events"]), true);
+
+  const { coreFixedEvents, drafts } = importing(items);
+  const moved = [due("Survey", SUNDAY)];
+  assert.equal(plans(offersOf(moved, { coreFixedEvents, drafts, tasks: [] }).offers, ["change"]), false);
+  const tasks = drafts.map((draft) => estimated(draft));
+  assert.equal(plans(offersOf(moved, { coreFixedEvents, drafts: [], tasks }).offers, ["change"]), true);
+});
+
+test("reading the same calendar again offers nothing twice, whatever the student has changed since", () => {
+  const items = [
+    lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"),
+    lesson("Choir", THURSDAY, "18:00", "19:00"),
+    due("Problem set", FRIDAY),
+    due("Survey", SUNDAY),
+  ];
+  const first = importing(items);
+  const [chemistry, choir] = first.coreFixedEvents;
+  const [problemSet, survey] = first.drafts;
+  const current = {
+    coreFixedEvents: [
+      { ...chemistry, startAt: at(WEDNESDAY, "10:00"), endAt: at(WEDNESDAY, "10:50") },
+      { ...choir, title: "Choir practice" },
+    ],
+    drafts: [survey],
+    // The student said how long the problem set takes and gave it an earlier deadline.
+    tasks: [estimated(problemSet, { deadlineAt: at(THURSDAY, "12:00") })],
+  };
+  assert.deepEqual(offersOf(items, current), { known: 4, offers: [] });
+
+  // A move that the student has already made by hand is no news either.
+  const moved = lesson("CHEM 101", WEDNESDAY, "10:00", "10:50");
+  assert.deepEqual(offersOf([moved], current), { known: 1, offers: [] });
+});
+
+test("an entry that the student typed in at the same time counts as known", () => {
+  const typed = event("Choir", at(THURSDAY, "18:00"), at(THURSDAY, "19:00"));
+  const current = { ...EMPTY, coreFixedEvents: [typed], tasks: [task("Survey", 30, { deadlineAt: at(FRIDAY, "12:00") })] };
+  const items = [lesson("Choir", THURSDAY, "18:00", "19:00"), due("Survey", FRIDAY, "12:00")];
+  assert.deepEqual(offersOf(items, current), { known: 2, offers: [] });
+
+  const moved = [lesson("Choir", THURSDAY, "19:00", "20:00"), due("Survey", FRIDAY, "13:00")];
+  assert.deepEqual(offersOf(moved, current).offers.map(({ kind, title }) => [kind, title]), [
+    ["events", "Choir"],
+    ["deadline", "Survey"],
+  ]);
+});
+
+test("a time that changed in the calendar since the import is offered as a change, and only the time changes", () => {
+  const first = importing([
+    lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"),
+    lesson("Lab", THURSDAY, "09:00", "11:00"),
+    due("Problem set", WEDNESDAY),
+    due("Survey", FRIDAY),
+  ]);
+  const [chemistry, lab] = first.coreFixedEvents;
+  const [problemSet, survey] = first.drafts;
+  const renamed = { ...chemistry, title: "Chemistry", category: "meeting" as const };
+  const homework = estimated(problemSet);
+  const current = { coreFixedEvents: [renamed, lab], drafts: [survey], tasks: [homework] };
+
+  const again = [
+    lesson("CHEM 101", WEDNESDAY, "13:00", "13:50"),
+    { ...lesson("Lab", THURSDAY, "09:00", "11:00"), startAt: at(FRIDAY, "09:00"), endAt: at(FRIDAY, "11:00") },
+    // An hour in the place of the chemistry class, which moves.
+    lesson("Tutoring", WEDNESDAY, "09:00", "09:45"),
+    due("Problem set", NEXT_WEDNESDAY),
+    due("Survey", "2027-01-20"),
+  ];
+  const { known, offers } = offersOf(again, current);
+  assert.equal(known, 0);
+  assert.deepEqual(offers.map(({ isTaken, kind, title }) => [kind, title, isTaken]), [
+    ["change", "Chemistry", true],
+    ["change", "Lab", true],
+    ["change", "Problem set", true],
+    ["change", "Survey", true],
+    ["events", "Tutoring", true],
+  ]);
+
+  const next = withOffers(current, offers.filter(({ title }) => title !== "Lab"), settings, NOW);
+  assert.deepEqual(next.coreFixedEvents.slice(0, 2), [
+    {
+      ...renamed,
+      startAt: at(WEDNESDAY, "13:00"),
+      endAt: at(WEDNESDAY, "13:50"),
+      source: { ...renamed.source, externalTime: `${at(WEDNESDAY, "13:00")}/${at(WEDNESDAY, "13:50")}` },
+    },
+    lab,
+  ]);
+  assert.deepEqual(next.tasks, [
+    { ...homework, deadlineAt: at(NEXT_WEDNESDAY, "23:59"), source: { ...homework.source, externalTime: at(NEXT_WEDNESDAY, "23:59") } },
+  ]);
+  assert.deepEqual(next.drafts, [
+    { ...survey, deadlineAt: at("2027-01-20", "23:59"), source: { ...survey.source, externalTime: at("2027-01-20", "23:59") } },
+  ]);
+  assert.deepEqual(ticked(offersOf(again, next).offers), ["Lab"]);
+});
+
+test("a deadline that moves before the time a task may start opens the whole week to it", () => {
+  const [draft] = importing([due("Problem set", SUNDAY)]).drafts;
+  const late = estimated(draft, { earliestStartAt: at(FRIDAY, "12:00") });
+  const current = { ...EMPTY, tasks: [late] };
+  const move = (date: string, time: string) => importing([due("Problem set", date, time)], current).tasks[0];
+  assert.equal(move(FRIDAY, "12:15").earliestStartAt, at(FRIDAY, "12:00"));
+  assert.equal(move(FRIDAY, "12:00").earliestStartAt, settings.horizonStartAt);
+  // One that has passed by now changes nothing.
+  assert.equal(move(TUESDAY, "09:00"), late);
+});
+
+test("a class that came along into a new week is known there, and still follows its calendar", () => {
+  const imported = importing([
+    { ...lesson("CHEM 101", MONDAY, "09:00", "09:50"), id: `CHEM 101@school/${MONDAY}/2` },
+    lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"),
+  ], EMPTY, Date.parse(at(MONDAY, "08:00")));
+  const [monday, wednesday] = imported.coreFixedEvents;
+  // The student goes to another section on Wednesdays.
+  const attended = { ...wednesday, startAt: at(WEDNESDAY, "11:00"), endAt: at(WEDNESDAY, "11:50") };
+  const saved = startingWeek({ ...EMPTY, coreFixedEvents: [monday, attended], routineExceptions: {}, settings }, NOW);
+  const later = Date.parse(at("2026-12-28", "07:00"));
+  const { week: next } = newWeekAfter(saved, later);
+  const again = (start: string, end: string) => offersFrom([
+    { ...lesson("CHEM 101", "2026-12-28", start, end), id: "CHEM 101@school/2026-12-28/2" },
+    lesson("CHEM 101", NEXT_WEDNESDAY, "09:00", "09:50"),
+  ], next, next.settings, later);
+  assert.deepEqual(again("09:00", "09:50"), { known: 2, offers: [] });
+  assert.deepEqual(again("10:00", "10:50").offers.map(({ kind }) => kind), ["change"]);
+});
+
+test("the kind of an event is guessed from its title", () => {
+  const guesses = Object.groupBy([
+    "CHEM 101", "CS 61A Discussion", "Intro to Law [LAW-2210]", "Lecture: Cells", "Bio lab", "Seminar",
+    "Midterm exam", "CHEM 101 Final", "Quiz 3", "Math test",
+    "Work", "Work: front desk", "Closing shift",
+    "Group meeting", "Office hours with Dr. Lee", "Advising appointment",
+    "Flight to Denver", "Train home",
+    "Workout", "Homework night", "Group work", "Dentist", "Lunch with Sam", "Laboratory tour",
+  ], categoryOf);
+  assert.deepEqual({ ...guesses }, {
+    class: ["CHEM 101", "CS 61A Discussion", "Intro to Law [LAW-2210]", "Lecture: Cells", "Bio lab", "Seminar"],
+    exam: ["Midterm exam", "CHEM 101 Final", "Quiz 3", "Math test"],
+    work: ["Work", "Work: front desk", "Closing shift"],
+    meeting: ["Group meeting", "Office hours with Dr. Lee", "Advising appointment"],
+    travel: ["Flight to Denver", "Train home"],
+    personal: ["Workout", "Homework night", "Group work", "Dentist", "Lunch with Sam", "Laboratory tour"],
+  });
+});
+
+test("the student is told when nothing is ticked, and when a week would hold too much", () => {
+  const clock = (index: number) => `${String(7 + Math.floor(index / 4)).padStart(2, "0")}:${String((index % 4) * 15).padStart(2, "0")}`;
+  const reminders = (count: number) => Array.from({ length: count }, (_, index) =>
+    lesson("Reminder", [WEDNESDAY, THURSDAY][Math.floor(index / 60)], clock(index % 60), clock((index % 60) + 1), { id: `reminder-${index}` }));
+  const problem = (items: ImportedItem[], current = EMPTY, change = (offer: Offer): Offer => offer) =>
+    problemWith(current, offersOf(items, current).offers.map(change), settings, NOW);
+
+  assert.equal(problem([lesson("Choir", THURSDAY, "18:00", "19:00")]), null);
+  assert.match(problem([lesson("Choir", THURSDAY, "18:00", "19:00")], EMPTY, (offer) => ({ ...offer, isTaken: false }))!, /^Tick /);
+  assert.equal(problem(reminders(100)), null);
+  assert.match(problem(reminders(101))!, /101 events and deadlines.* at most 100/);
+
+  // A change adds nothing, so it is possible in a week that the student has overfilled by hand.
+  const imported = importing(reminders(100));
+  const full = { ...imported, tasks: [task("Reading", 60)] };
+  const [first, ...rest] = reminders(100);
+  const moved = { ...first, endAt: at(WEDNESDAY, "07:10") };
+  assert.equal(problem([moved, ...rest], full), null);
+  assert.match(problem([moved, ...rest, due("Survey", FRIDAY)], full)!, /102/);
+});
+
+test("the calendar is read from the week's Monday, and far enough ahead to find a deadline that moved", () => {
+  assert.deepEqual(daysToRead(settings), { from: MONDAY, to: "2027-01-31", timeZone: "America/Chicago" });
+});

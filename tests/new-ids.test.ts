@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newManualEventIds, newManualTaskId } from "../lib/loadlens/manual-ids.ts";
+import { newManualEventIds, newManualTaskId } from "../lib/loadlens/new-ids.ts";
 
 test("a task the student adds is named by the time it was added", () => {
   assert.equal(newManualTaskId([], 1_765_000_000_000), "manual-1765000000000");

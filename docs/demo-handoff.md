@@ -90,7 +90,8 @@ is running long.
 
 ## Known MVP limitations
 
-- University and Canvas data are mock adapters, not live integrations.
+- The demo week's university and Canvas data are samples, not live integrations.
+  A student's own week can take a calendar file.
 - The Coach handles one item per proposal and is not a general student chatbot.
 - A Weekly Flexible Task has constraints rather than an authoritative displayed
   start. Changing it triggers replanning; the Coach cannot directly drag a

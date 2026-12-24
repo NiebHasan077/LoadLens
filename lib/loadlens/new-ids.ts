@@ -1,4 +1,4 @@
-// The ids of what a student adds by hand in the Weekly Planner.
+// The ids of what a student adds in the Weekly Planner.
 
 /**
  * As many new ids as `count` says: the prefix and the time of adding, moved on
@@ -22,4 +22,9 @@ export function newManualTaskId(takenIds: readonly string[], now = Date.now()) {
 
 export function newManualEventIds(count: number, takenIds: readonly string[], now = Date.now()) {
   return newIds("event", count, takenIds, now);
+}
+
+/** For events and drafts alike. A draft gives its id to the task it becomes. */
+export function newImportedIds(count: number, takenIds: readonly string[], now: number) {
+  return newIds("imported", count, takenIds, now);
 }

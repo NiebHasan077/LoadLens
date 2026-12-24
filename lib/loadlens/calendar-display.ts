@@ -40,6 +40,22 @@ export function formatWeekday(value: string, timeZone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date(value));
 }
 
+/** An instant's date in the zone, such as "Wed, Dec 23". */
+export function formatDay(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" })
+    .format(new Date(value));
+}
+
+/** When events take place, by day, with the days that share a time together: "Mon, Wed 9:00 AM–9:50 AM". */
+export function timesLabel(events: ReadonlyArray<{ startAt: string; endAt: string }>, timeZone: string) {
+  const byTime = Map.groupBy(events, ({ startAt, endAt }) =>
+    `${formatTime(startAt, timeZone)}–${formatTime(endAt, timeZone)}`);
+  return [...byTime].map(([time, group]) => {
+    const days = new Set(group.map(({ startAt }) => formatWeekday(startAt, timeZone)));
+    return `${[...days].join(", ")} ${time}`;
+  }).join("; ");
+}
+
 /** Where an item ends on its own day: at its end time, or at midnight when it runs into the next day. */
 export function rangeEndMinute(startAt: string, endAt: string, timeZone: string) {
   return localDate(startAt, timeZone) === localDate(endAt, timeZone)

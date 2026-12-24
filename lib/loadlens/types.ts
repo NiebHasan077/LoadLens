@@ -4,8 +4,11 @@ export type LocationKind = "campus" | "home" | "off-campus" | "online";
 export type WorkRhythm = "early-bird" | "flexible" | "night-owl";
 
 export type SourceReference = {
-  kind: "mock-university" | "mock-canvas" | "manual";
+  kind: "mock-university" | "mock-canvas" | "calendar" | "manual";
+  /** The item's id in the calendar it came from. */
   externalId?: string;
+  /** When it took place or was due in that calendar at the import, as an ISO 8601 interval or time. */
+  externalTime?: string;
   label: string;
   importedAt?: string;
 };

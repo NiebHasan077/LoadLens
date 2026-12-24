@@ -83,7 +83,11 @@ export function WeeklyPlanner({
       {planner.isOver ? (
         <EndedWeekCard onStartNewWeek={planner.startNewWeek} />
       ) : planner.isEmpty && (
-        <EmptyWeekCard onAddTask={() => setDialog({ kind: "task" })} onLoadDemoWeek={planner.loadDemoWeek} />
+        <EmptyWeekCard
+          onAddTask={() => setDialog({ kind: "task" })}
+          onImport={() => setDialog({ kind: "import" })}
+          onLoadDemoWeek={planner.loadDemoWeek}
+        />
       )}
 
       <PlanMetrics
@@ -108,6 +112,7 @@ export function WeeklyPlanner({
             setDialog({ kind: "task", seed: taskAtSlot(newTaskContext, date, startMinute) })}
           onEditEvent={(event) => edit({ kind: "event", event })}
           onEditTask={(task) => edit({ kind: "task", task })}
+          onImport={() => setDialog({ kind: "import" })}
           onPlanWithAi={aiPlan.request}
           onWorkRhythmChange={planner.changeWorkRhythm}
           plan={plan}
@@ -139,7 +144,12 @@ export function WeeklyPlanner({
             plan={plan}
           />
           <WorkRhythmCard plan={planNow} workRhythm={settings.workRhythm} />
-          <TaskEstimatesCard drafts={planner.drafts} onConfirm={planner.confirmDraft} settings={settings} />
+          <TaskEstimatesCard
+            drafts={planner.drafts}
+            onConfirm={planner.confirmDraft}
+            onRemove={planner.removeDraft}
+            settings={settings}
+          />
           <TradeoffsCard
             events={fixedEvents}
             mealsMissed={planner.mealsMissed}

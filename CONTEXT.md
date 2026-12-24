@@ -28,6 +28,10 @@ _Avoid_: Event, to-do
 A fixed event or flexible-task draft received from an external source, such as Canvas or a university schedule feed.
 _Avoid_: Synced task
 
+**Offer**:
+What a calendar import shows the student to take or leave out: the events of one title, a deadline, an all-day entry, or a new time for something imported before.
+_Avoid_: Suggestion, match
+
 **Task Estimate**:
 The student-confirmed duration and splitting rules required before a flexible task can be scheduled.
 _Avoid_: AI prediction

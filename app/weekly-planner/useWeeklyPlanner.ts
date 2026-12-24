@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { changePlan, withOffers, type Offer } from "@/lib/loadlens/calendar-import";
 import { isDemoWeek } from "@/lib/loadlens/fixtures";
 import { newWeekAfter, weekIsOver, type Handover } from "@/lib/loadlens/new-week";
 import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
@@ -185,7 +186,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
 
   function confirmDraft(task: FlexibleTask) {
     replan({ tasks: [...tasks, task] });
-    setDrafts((current) => current.filter((draft) => draft.id !== task.id));
+    removeDraft(task.id);
   }
 
   function addTask(task: FlexibleTask) {
@@ -220,13 +221,21 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     replan({ tasks: tasks.map((task) => task.id === updated.id ? updated : task) });
   }
 
-  /** Deletes a task the student entered. Any other task stays, and the result is false. */
   function deleteTask(id: string) {
-    const task = tasks.find((candidate) => candidate.id === id);
-    if (!task || task.source.kind !== "manual") return false;
+    replan({ tasks: tasks.filter((task) => task.id !== id) });
+  }
 
-    replan({ tasks: tasks.filter((candidate) => candidate.id !== id) });
-    return true;
+  /** Adds what the student took from a calendar. Deadlines wait for an estimate, outside the plan. */
+  function addFromCalendar(offers: Offer[]) {
+    const { drafts: nextDrafts, ...planned } = withOffers(
+      { coreFixedEvents, drafts, tasks }, offers, settings, Date.now(),
+    );
+    if (changePlan(offers)) replan(planned);
+    setDrafts(nextDrafts);
+  }
+
+  function removeDraft(id: string) {
+    setDrafts((current) => current.filter((draft) => draft.id !== id));
   }
 
   function acceptPlan() {
@@ -241,6 +250,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     acceptedPlan,
     acceptPlan,
     addEvents,
+    addFromCalendar,
     addTask,
     aiPlan: {
       ...aiPlan.review,
@@ -252,6 +262,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     changeWorkRhythm,
     commitWeeklyCoachAction,
     confirmDraft,
+    coreFixedEvents,
     currentWeeklyCoachState,
     deleteEvent,
     deleteTask,
@@ -271,6 +282,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     mealsMissed: missedMeals(coreFixedEvents, routineExceptions, week, Date.parse(planStartAt)),
     planStartAt,
     ready: persistenceReady,
+    removeDraft,
     resetWeeklyPlanner,
     saveEvent,
     saveTask,

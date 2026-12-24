@@ -195,8 +195,11 @@ Workers-compatible runtime, a `DB` binding, and the environment variables above.
 
 ## MVP boundaries
 
-- Course and Canvas records are sample data.
-- Canvas iCalendar import is the first planned integration; institution-approved
+- Course records are sample data, and so are the demo week's Canvas records. A
+  student's own week can take the events and deadlines of a calendar file
+  (`.ics`), such as an export from Google Calendar or the file behind a Canvas
+  calendar feed.
+- A Canvas calendar feed is the next planned integration; institution-approved
   Canvas OAuth is a later adapter.
 - AI output may vary and can take tens of seconds for a full week, so every
   result is validated and the local scheduler remains available.
