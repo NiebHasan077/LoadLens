@@ -610,12 +610,12 @@
   background: #fafaf7;
 }
 
-.unscheduled-list {
+.attention-list {
   display: grid;
   gap: 9px;
 }
 
-.unscheduled-list article {
+.attention-list article {
   align-items: flex-start;
   background: #fff6f3;
   border: 1px solid #f0d9d2;
@@ -625,31 +625,48 @@
   padding: 12px;
 }
 
-.unscheduled-list .priority-dot {
+.attention-list .priority-dot {
   flex: 0 0 auto;
   margin-top: 5px;
 }
 
-.unscheduled-list article > div {
+.attention-list article > div {
   flex: 1;
   overflow-wrap: anywhere;
 }
 
-.unscheduled-list strong {
+.attention-list strong {
   font-size: 12px;
 }
 
-.unscheduled-list p {
+.attention-list p {
   color: #85645d;
   font-size: 11px;
   margin: 3px 0 0;
 }
 
-.unscheduled-list .ghost-button {
+.attention-list .ghost-button {
   flex: 0 0 auto;
   font-size: 11px;
   min-height: 32px;
   padding: 0 12px;
+}
+
+.attention-list .missed-meal {
+  color: var(--muted);
+}
+
+.clash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+/* A button named after an event can be as wide as the card, and then wraps. */
+.attention-list .clash-actions .ghost-button {
+  flex: 0 1 auto;
+  padding-block: 6px;
 }
 
 .accept-card {

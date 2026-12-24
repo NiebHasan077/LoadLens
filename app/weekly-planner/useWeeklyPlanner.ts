@@ -7,6 +7,7 @@ import { planAsOf, planRest, restOfWeek, withStarted } from "@/lib/loadlens/repl
 import {
   changeRoutine,
   isRoutineEvent,
+  missedMeals,
   withRoutines,
   type RoutineExceptions,
 } from "@/lib/loadlens/routines";
@@ -20,7 +21,7 @@ import { aiPlanFailureMessage } from "@/lib/loadlens/ai-plan-request";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import type { AiPlanState } from "./ClaudeScheduleCard";
 import {
-  INFEASIBLE_PLAN_MESSAGE,
+  infeasiblePlanMessage,
   LOCAL_PLAN_MESSAGE,
   NOTHING_TO_PLAN_MESSAGE,
   REST_PLAN_MESSAGE,
@@ -73,6 +74,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   );
   const nextSlot = useNextSlot();
   const rest = useMemo(() => restOfWeek(input, plan, nextSlot), [input, nextSlot, plan]);
+  const planStartAt = rest.input.settings.horizonStartAt;
   const planNow = useMemo(() => planAsOf(input, plan, nextSlot), [input, nextSlot, plan]);
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
   const [claudeState, setClaudeState] = useState<AiPlanState>("idle");
@@ -356,7 +358,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     changeWorkRhythm,
     claudeExplanation,
     claudeGenerationAttempts,
-    claudeMessage: planNow.feasibility === "infeasible" ? INFEASIBLE_PLAN_MESSAGE : claudeMessage,
+    claudeMessage: planNow.feasibility === "infeasible" ? infeasiblePlanMessage(planNow) : claudeMessage,
     claudeQualityScore,
     claudeState,
     commitWeeklyCoachAction,
@@ -378,7 +380,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     plan,
     planNow,
     planSource,
-    planStartAt: rest.input.settings.horizonStartAt,
+    mealsMissed: missedMeals(coreFixedEvents, routineExceptions, week, Date.parse(planStartAt)),
+    planStartAt,
     ready: persistenceReady,
     requestAiPlan,
     resetWeeklyPlanner,

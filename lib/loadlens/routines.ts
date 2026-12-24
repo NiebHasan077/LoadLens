@@ -1,5 +1,5 @@
 import type { PlannerWeek } from "./planner-week.ts";
-import type { FixedEvent } from "./types.ts";
+import type { FixedEvent, LocationKind } from "./types.ts";
 import { localDate, zonedIso } from "./zoned-time.ts";
 
 // The built-in Routine Templates: a commute around each stretch of campus
@@ -7,12 +7,34 @@ import { localDate, zonedIso } from "./zoned-time.ts";
 
 const COMMUTE_MINUTES = 30;
 const CAMPUS_SESSION_GAP_MINUTES = 120;
-const LUNCH_DURATION_MINUTES = 30;
-const LUNCH_WINDOW_START = "11:30";
-const LUNCH_WINDOW_END = "14:00";
-const LUNCH_PREFERRED_START = "12:15";
-const DINNER_START = "18:30";
-const DINNER_END = "19:00";
+const MEAL_MINUTES = 30;
+const MEAL_STEP_MINUTES = 15;
+
+/** A meal's usual time and place, and the hours it can move in to make room for events. */
+type Meal = {
+  kind: "lunch" | "dinner";
+  title: string;
+  usualStart: string;
+  windowStart: string;
+  windowEnd: string;
+  location: LocationKind;
+};
+const LUNCH: Meal = {
+  kind: "lunch",
+  title: "Lunch",
+  usualStart: "12:15",
+  windowStart: "11:30",
+  windowEnd: "14:00",
+  location: "campus",
+};
+const DINNER: Meal = {
+  kind: "dinner",
+  title: "Dinner",
+  usualStart: "18:30",
+  windowStart: "17:00",
+  windowEnd: "21:00",
+  location: "home",
+};
 
 const ROUTINE_SOURCE = {
   kind: "manual" as const,
@@ -109,50 +131,63 @@ function commutes(events: FixedEvent[], date: string, timeZone: string) {
   ]);
 }
 
-function lunch(events: FixedEvent[], date: string, timeZone: string) {
-  const windowStart = Date.parse(zonedIso(date, LUNCH_WINDOW_START, timeZone));
-  const windowEnd = Date.parse(zonedIso(date, LUNCH_WINDOW_END, timeZone));
-  const preferredStart = Date.parse(zonedIso(date, LUNCH_PREFERRED_START, timeZone));
-  const duration = LUNCH_DURATION_MINUTES * 60_000;
-  const occupied = events.filter((candidate) => localDate(candidate.startAt, timeZone) === date);
-  const candidates: number[] = [];
+/** One routine of the week as its template has it. A meal without room for it has no instance. */
+type Routine = {
+  id: string;
+  date: string;
+  title: string;
+  latestEnd: number;
+  instance: FixedEvent | null;
+};
 
-  for (let start = windowStart; start + duration <= windowEnd; start += 15 * 60_000) {
-    const end = start + duration;
-    if (
-      occupied.every(
-        (candidate) =>
-          !overlaps(start, end, Date.parse(candidate.startAt), Date.parse(candidate.endAt)),
-      )
-    ) {
-      candidates.push(start);
-    }
+/** The meal at the free half hour nearest to its usual time, or without an instance if its hours are full. */
+function mealOn(date: string, meal: Meal, events: FixedEvent[], timeZone: string): Routine {
+  const [usualStart, windowStart, windowEnd] = [meal.usualStart, meal.windowStart, meal.windowEnd]
+    .map((time) => Date.parse(zonedIso(date, time, timeZone)));
+  const duration = MEAL_MINUTES * 60_000;
+  const busy = events
+    .map((event) => ({ start: Date.parse(event.startAt), end: Date.parse(event.endAt) }))
+    .filter(({ start, end }) => overlaps(start, end, windowStart, windowEnd));
+  const free: number[] = [];
+  for (let start = windowStart; start + duration <= windowEnd; start += MEAL_STEP_MINUTES * 60_000) {
+    if (!busy.some((event) => overlaps(start, start + duration, event.start, event.end))) free.push(start);
   }
-  candidates.sort(
-    (left, right) =>
-      Math.abs(left - preferredStart) - Math.abs(right - preferredStart) || left - right,
+  const [start] = free.sort(
+    (left, right) => Math.abs(left - usualStart) - Math.abs(right - usualStart) || left - right,
   );
-  const start = candidates[0] ?? preferredStart;
-  return routineEvent({
-    id: `routine-lunch-${date}`,
-    title: "Lunch",
-    start,
-    end: start + duration,
-    category: "personal",
-    location: "campus",
-  });
+  const id = `routine-${meal.kind}-${date}`;
+  const { location, title } = meal;
+  return {
+    id,
+    date,
+    title,
+    latestEnd: windowEnd,
+    instance: start === undefined
+      ? null
+      : routineEvent({ id, title, start, end: start + duration, category: "personal", location }),
+  };
 }
 
-function dinner(date: string, timeZone: string): FixedEvent {
-  return {
-    id: `routine-dinner-${date}`,
-    title: "Dinner",
-    startAt: zonedIso(date, DINNER_START, timeZone),
-    endAt: zonedIso(date, DINNER_END, timeZone),
-    location: "home",
-    category: "personal",
-    source: ROUTINE_SOURCE,
-  };
+function routinesOf(events: FixedEvent[], { dates, timeZone }: PlannerWeek): Routine[] {
+  const days = dates.map((date, day) => {
+    const isWeekday = day < 5;
+    const travel = isWeekday ? commutes(events, date, timeZone) : [];
+    const commitments = [...events, ...travel];
+    return {
+      weekday: [
+        ...travel.map((instance) => ({
+          id: instance.id,
+          date,
+          title: instance.title,
+          latestEnd: Date.parse(instance.endAt),
+          instance,
+        })),
+        ...(isWeekday ? [mealOn(date, LUNCH, commitments, timeZone)] : []),
+      ],
+      dinner: mealOn(date, DINNER, commitments, timeZone),
+    };
+  });
+  return [...days.flatMap(({ weekday }) => weekday), ...days.map(({ dinner }) => dinner)];
 }
 
 /**
@@ -162,19 +197,29 @@ function dinner(date: string, timeZone: string): FixedEvent {
 export function withRoutines(
   events: FixedEvent[],
   exceptions: RoutineExceptions,
-  { dates, timeZone }: PlannerWeek,
+  week: PlannerWeek,
 ) {
-  const weekdayRoutines = dates.slice(0, 5).flatMap((date) => {
-    const travel = commutes(events, date, timeZone);
-    return [...travel, lunch([...events, ...travel], date, timeZone)];
-  });
-  const dinners = dates.map((date) => dinner(date, timeZone));
-  const routines = [...weekdayRoutines, ...dinners].flatMap((routine) => {
-    if (!Object.hasOwn(exceptions, routine.id)) return [routine];
-    const exception = exceptions[routine.id];
-    return exception ? [exception] : [];
+  const routines = routinesOf(events, week).flatMap(({ id, instance }) => {
+    const routine = Object.hasOwn(exceptions, id) ? exceptions[id] : instance;
+    return routine ? [routine] : [];
   });
   return [...events, ...routines];
+}
+
+/** A meal that the events of its day leave no time for. */
+export type MissedMeal = { date: string; title: string };
+
+/** The missed meals from an instant on, apart from those the student changed or deleted. */
+export function missedMeals(
+  events: FixedEvent[],
+  exceptions: RoutineExceptions,
+  week: PlannerWeek,
+  from: number,
+): MissedMeal[] {
+  return routinesOf(events, week)
+    .filter(({ id, instance, latestEnd }) =>
+      !instance && latestEnd > from && !Object.hasOwn(exceptions, id))
+    .map(({ date, title }) => ({ date, title }));
 }
 
 function isAsInTemplate(routine: FixedEvent, template: FixedEvent) {

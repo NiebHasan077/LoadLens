@@ -182,6 +182,39 @@ test("a student's own event can be deleted, and only that one goes", async () =>
   }
 });
 
+test("events that overlap are named where the week needs attention, and each can be opened there", async () => {
+  const app = await openApp({ start: "new", ...MONDAY_MORNING });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const advising = { ...event("advising", at(TUESDAY, "10:00"), at(TUESDAY, "11:00")), title: "Advising" };
+    const dentist = { ...event("dentist", at(TUESDAY, "10:30"), at(TUESDAY, "12:00")), title: "Dentist" };
+    const shift = { ...event("shift", at(THURSDAY, "16:00"), at(THURSDAY, "22:00")), title: "Evening shift" };
+    await openSavedWeek(app, weekWith([], [advising, dentist, shift]));
+    const status = page.locator(".status-panel");
+    const attention = page.locator(".tradeoffs-review-card");
+
+    assert.equal(await status.locator("strong").textContent(), "Needs a change");
+    assert.equal(await status.locator("p").textContent(), "Some of your events overlap, so you cannot make them all.");
+    await attention.getByText("Advising and Dentist overlap").waitFor();
+    await attention.getByText("Tuesday, 10:30 AM to 11:00 AM").waitFor();
+    await attention.getByText("Thursday leaves no half hour for dinner.").waitFor();
+    assert.equal(await page.getByText("of must-do work cannot fit").count(), 0);
+    await page.getByText("Change or delete one of the events that overlap, and LoadLens plans the week again.").waitFor();
+
+    await attention.getByRole("button", { name: "Edit Dentist" }).click();
+    await view.editor.getByLabel("Starts").fill("2026-12-22T11:00");
+    await view.editor.getByRole("button", { name: "Save event and replan" }).click();
+    await attention.getByText("Advising and Dentist overlap").waitFor({ state: "detached" });
+    assert.equal(await status.locator("strong").textContent(), "Feasible");
+    // The missing dinner is no reason to change the week, but stays in view.
+    assert.equal(await attention.getByText("Thursday leaves no half hour for dinner.").count(), 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("a sample event of the demo week can be changed but not deleted", async () => {
   const app = await openApp();
   try {

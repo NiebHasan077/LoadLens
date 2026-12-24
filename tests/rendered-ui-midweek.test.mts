@@ -293,7 +293,7 @@ test("what is over no longer counts against the plan: a clash, and work outside 
     await speedUpIntervals(app);
     await openSavedWeek(app, savedWeek(WEEK, { extraEvents: [dentist] }), BEFORE);
     await planner.locator(".status-panel").getByText("Needs a change").waitFor();
-    await review.getByText("Required work does not fully fit").waitFor();
+    await review.getByText("Change or delete one of the events that overlap").waitFor();
 
     await app.setTime(WEDNESDAY);
     await planner.locator(".status-panel").getByText("At risk").waitFor();

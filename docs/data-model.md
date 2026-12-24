@@ -70,9 +70,12 @@ also expand on weekends.
 
 Commute Routine Instances are derived around actual campus sessions rather than
 fixed morning and afternoon times. Campus commitments separated by at least two
-hours form separate visits, each with an inbound and outbound commute. Lunch is
-a required thirty-minute Routine Instance placed deterministically within its
-midday window. A student edit creates a Routine Exception for that occurrence;
+hours form separate visits, each with an inbound and outbound commute. A meal
+is a thirty-minute Routine Instance at the free half hour nearest to its usual
+time: lunch at 12:15 PM, between 11:30 AM and 2 PM, and dinner at 6:30 PM,
+between 5 and 9 PM. On a day whose events fill those hours the meal is left
+out, and the planner says so (`missedMeals` in `lib/loadlens/routines.ts`).
+A student edit creates a Routine Exception for that occurrence;
 the other instances continue to follow the template. An edit or an Undo that
 gives the occurrence its template's title, times, category and location again
 removes the exception (`changeRoutine` in `lib/loadlens/routines.ts`).

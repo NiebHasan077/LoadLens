@@ -1,12 +1,18 @@
 // Cards of the Weekly Planner's review rail: accepting the plan, confirming
 // task estimates, and the tradeoffs the plan discloses.
+import { formatTime } from "@/lib/loadlens/calendar-display";
+import { clashesOf } from "@/lib/loadlens/clashes";
+import type { MissedMeal } from "@/lib/loadlens/routines";
 import type {
+  FixedEvent,
   FlexibleTask,
   ImportedTaskDraft,
   Plan,
   PlanningSettings,
 } from "@/lib/loadlens/types";
-import { formatDuration } from "./calendar";
+import { localDate } from "@/lib/loadlens/zoned-time";
+import { dayName, formatDuration } from "./calendar";
+import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { EstimateCard } from "./EstimateCard";
 import { replacementSummary } from "./plan-text";
 
@@ -92,18 +98,26 @@ export function TaskEstimatesCard({
 }
 
 /**
- * Unscheduled Work in the plan, named by task. A task that got no time has no
- * block in the calendar to open it from, so each one can be edited here.
+ * What is wrong with the plan, by name: events that overlap, and Unscheduled
+ * Work. A task that got no time has no block in the calendar to open it from,
+ * and one event can hide another there, so each one can be edited here.
  */
 export function TradeoffsCard({
-  onEditTask,
+  events,
+  mealsMissed,
+  onEdit,
   plan,
   tasks,
+  timeZone,
 }: {
-  onEditTask: (task: FlexibleTask) => void;
+  events: FixedEvent[];
+  mealsMissed: MissedMeal[];
+  onEdit: (target: CalendarEditTarget) => void;
   plan: Plan;
   tasks: FlexibleTask[];
+  timeZone: string;
 }) {
+  const clashes = clashesOf(plan, events);
   const unscheduledTasks = plan.unscheduled.flatMap(({ remainingMinutes, taskId }) => {
     const task = tasks.find((candidate) => candidate.id === taskId);
     return task ? [{ remainingMinutes, task }] : [];
@@ -116,8 +130,26 @@ export function TradeoffsCard({
           <h2>What needs attention</h2>
         </div>
       </div>
-      {unscheduledTasks.length ? (
-        <div className="unscheduled-list">
+      {clashes.length + unscheduledTasks.length + mealsMissed.length > 0 ? (
+        <div className="attention-list">
+          {clashes.map(({ endAt, events: pair, startAt }) => (
+            <article key={pair.map((event) => event.id).join()}>
+              <span className="priority-dot must" />
+              <div>
+                <strong>{pair[0].title} and {pair[1].title} overlap</strong>
+                <p>
+                  {dayName(localDate(startAt, timeZone))}, {formatTime(startAt, timeZone)} to {formatTime(endAt, timeZone)}
+                </p>
+                <div className="clash-actions">
+                  {pair.map((event) => (
+                    <button className="ghost-button" key={event.id} onClick={() => onEdit({ kind: "event", event })} type="button">
+                      Edit {event.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </article>
+          ))}
           {unscheduledTasks.map(({ remainingMinutes, task }) => (
             <article key={task.id}>
               <span className={`priority-dot ${task.priority}`} />
@@ -128,12 +160,17 @@ export function TradeoffsCard({
               <button
                 aria-label={`Edit ${task.title}`}
                 className="ghost-button"
-                onClick={() => onEditTask(task)}
+                onClick={() => onEdit({ kind: "task", task })}
                 type="button"
               >
                 Edit
               </button>
             </article>
+          ))}
+          {mealsMissed.map(({ date, title }) => (
+            <p className="missed-meal" key={`${date} ${title}`}>
+              {dayName(date)} leaves no half hour for {title.toLowerCase()}.
+            </p>
           ))}
         </div>
       ) : (

@@ -158,7 +158,10 @@ changing the entire template. Changing it back to what the template says ends
 the exception. No form accepts a task whose deadline is not after its start.
 
 A task that got no time has no block. "What needs attention" names it, with an
-**Edit** button that opens the same task editor.
+**Edit** button that opens the same task editor. Two events that overlap are
+named there too, with the time they share and an **Edit** button for each,
+since one can hide the other in the calendar. So is a meal that the day's
+events leave no time for, which does not count against the plan.
 
 ### Start-of-semester course planner
 

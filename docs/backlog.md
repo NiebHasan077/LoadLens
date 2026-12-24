@@ -1715,6 +1715,28 @@ expect more gates.
   than a phone) showed that it measured the field area instead of the card
   that cuts it off; it is caught since.
 
+### P19. Meals make room, and a clash is named
+
+- **Status:** done. Found while building P13, with a finding from P1e.
+- **Why:** dinner was fixed at 6:30 PM, and lunch stayed at 12:15 PM when its
+  hours were full, so an evening class or a day-long shift made the whole week
+  "Needs a change" and closed it to AI plans. The student then read "0m of
+  must-do work cannot fit before its deadline", which named neither the clash
+  nor a way out. With P13 a student meets this on the first evening class they
+  enter.
+- **Done when:** a built-in meal never clashes with an event the student
+  entered, and two events that do overlap are named where they can be changed.
+- **Result:** dinner now moves between 5 and 9 PM, as lunch did between 11:30 AM
+  and 2 PM, to the free half hour nearest to its usual time, also around a
+  commute. A meal whose hours are full is left out, and "What needs attention"
+  says which one. That card also names each clash, with the time both events
+  share and an **Edit** button for each, and the status and the plan review say
+  that events overlap. Leaving a meal out instead of moving it to another part
+  of the day was Claude's choice. One older browser test expected the wrong
+  sentence for a clash and now expects the new one. Lint 0, typecheck 0, 392
+  unit tests, build, 135 rendered tests, Coach evaluation 30 of 30, and ten
+  deliberate breaks, all caught.
+
 ### P20. Dialogs keep the keyboard focus
 
 - **Status:** done. Found in T11, and done before P13, which adds a dialog.
@@ -1766,9 +1788,6 @@ expect more gates.
 - **A saved week keeps its time zone.** A student who moves, or first opened
   LoadLens while travelling, stays in the old zone from week to week, and only
   Reset changes it. Found in P1c.
-- **A clash of events reads as missing work.** A plan that is infeasible only
-  because two fixed events overlap says "0m of must-do work cannot fit before
-  its deadline." It should name the clash. Found in P1e.
 - **An AI plan's numbers have their own measuring code.** The validator in
   `lib/loadlens/claude-schedule.ts` works them out itself, about 60 lines, and
   a test keeps them equal to `measurePlan`, which could replace them. Found in
