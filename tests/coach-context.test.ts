@@ -128,16 +128,9 @@ test("builds a Course context with read-only sections and editable commitments",
   assert.ok(context.facts.some((fact) => fact.id === "courses.conflict-count"));
 });
 
-test("rejects an oversized active-planner context", () => {
-  const commitments = Array.from({ length: 251 }, (_, index) => ({
-    id: `commitment-${index}`,
-    title: `Commitment ${index}`,
-    meetings: [{ day: 0 as const, startMinute: 480, endMinute: 495 }],
-    effort: "light" as const,
-    source: "student" as const,
-  }));
-  assert.throws(() => buildCourseCoachContext({
-    selectedCourses: [],
-    commitments,
-  }), /250-item limit/i);
+test("the page can describe a week of any size, although the Coach reads only so much", () => {
+  const input = week([], Array.from({ length: 300 }, (_, index) =>
+    event(`event-${index}`, at(MONDAY, "09:00"), at(MONDAY, "09:15"))));
+  const context = buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, NOW);
+  assert.equal(context.items.length, 300);
 });

@@ -8,6 +8,7 @@ import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import { applyWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
+import { at, event, MONDAY, week } from "./helpers/december-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
 import {
@@ -108,6 +109,31 @@ async function run(
   });
   return { response, result: await response.json(), calls };
 }
+
+test("a planner with more items than the Coach reads is refused before any AI call", async () => {
+  const input = week([], Array.from({ length: 251 }, (_, index) =>
+    event(`event-${index}`, at(MONDAY, "09:00"), at(MONDAY, "09:15"))));
+  const commitments = Array.from({ length: 251 }, (_, index) => ({
+    id: `commitment-${index}`,
+    title: `Commitment ${index}`,
+    meetings: [{ day: 0, startMinute: 480, endMinute: 495 }],
+    effort: "light",
+    source: "student",
+  }));
+  const plan = { ...buildPlan(input), issues: [] };
+  for (const tooMuch of [
+    body({ state: { ...input, plan } }),
+    courseBody({ state: { selectedCourses: [], commitments } }),
+  ]) {
+    const { calls, response, result } = await run(tooMuch, new Error("must not be asked"));
+    assert.equal(response.status, 400);
+    assert.equal(result.code, "invalid_input");
+    assert.equal(calls, 0);
+  }
+  const { state } = body({ state: { ...input, fixedEvents: input.fixedEvents.slice(1), plan } });
+  const most = await run(body({ state }), { type: "clarification", message: "Which one do you mean?" });
+  assert.equal(most.response.status, 200);
+});
 
 test("returns grounded Answer, Clarification, Limitation, and validated Proposal branches", async () => {
   const answer = await run(body(), {

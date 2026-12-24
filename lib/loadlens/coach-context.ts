@@ -12,11 +12,7 @@ import type {
   Plan,
   PlanningSettings,
 } from "./types.ts";
-import {
-  COACH_MAX_CONTEXT_ITEMS,
-  type CoachItemKind,
-  type CoachPlanner,
-} from "./coach-contracts.ts";
+import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
@@ -144,12 +140,6 @@ export function assertCoachStateFingerprint(expected: string, current: string) {
   }
 }
 
-function assertContextItemLimit(count: number) {
-  if (count > COACH_MAX_CONTEXT_ITEMS) {
-    throw new Error(`Coach context exceeds the ${COACH_MAX_CONTEXT_ITEMS}-item limit`);
-  }
-}
-
 function localDay(value: string, timezone: string) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
@@ -186,9 +176,6 @@ export function weeklyFlexibleTaskEditable(task: FlexibleTask) {
 
 /** The week's events, tasks and planned blocks as the Coach names them. */
 export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
-  assertContextItemLimit(
-    state.fixedEvents.length + state.tasks.length + state.plan.blocks.length,
-  );
   const taskById = new Map(state.tasks.map((task) => [task.id, task]));
   return [
     ...sortById(state.fixedEvents).map((event): WeeklyCoachItem => ({
@@ -311,7 +298,6 @@ function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
 }
 
 export function buildCourseCoachContext(state: CourseCoachState): CourseCoachContext {
-  assertContextItemLimit(state.selectedCourses.length + state.commitments.length);
   const selectedCourses = sortById(state.selectedCourses).map((course) => ({
     ...structuredClone(course),
     meetings: sortedMeetings(course.meetings),

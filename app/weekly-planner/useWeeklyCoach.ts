@@ -6,7 +6,7 @@ import {
   type CoachSessionAction,
   type CoachUndoOpportunity,
 } from "@/lib/loadlens/coach-session";
-import type { CoachError } from "@/lib/loadlens/coach-contracts";
+import { COACH_MAX_CONTEXT_ITEMS, type CoachError } from "@/lib/loadlens/coach-contracts";
 import type {
   CoachChangeProposal,
   CoachSuccessfulResponse,
@@ -120,6 +120,13 @@ export function useWeeklyCoach({
     }
     try {
       const contextItems = weeklyCoachItems(state);
+      if (contextItems.length > COACH_MAX_CONTEXT_ITEMS) {
+        return {
+          type: "error",
+          message: `This week holds more than the ${COACH_MAX_CONTEXT_ITEMS} events, tasks and planned blocks that the Coach can read. Delete some, then ask again.`,
+          retryable: false,
+        };
+      }
       const selectedTarget = resolveCoachConversationTarget(
         session.selectedTarget,
         message,

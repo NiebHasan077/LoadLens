@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator, Page } from "playwright";
 import { openApp } from "./helpers/browser-app.ts";
+import { at, DECEMBER_WEEK, event, MONDAY } from "./helpers/december-week.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
-import { lastSavedWeek } from "./helpers/saved-week.ts";
+import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests click through the LoadLens Coach of the built app in Chromium,
 // so run `pnpm build` first. The model is a stub: a request that asks to
@@ -244,6 +245,31 @@ test("a Coach change adds an event or deletes a routine, and Undo leaves the wee
     await app.close();
     fetchStub.restore();
     restoreEnvironment();
+  }
+});
+
+test("a week with more items than the Coach reads still opens, and the Coach says why it cannot help", async () => {
+  const app = await openApp({ now: at(MONDAY, "07:00"), start: "new" });
+  try {
+    const slot = (index: number) => {
+      const minute = 6 * 60 + Math.floor(index / 7) * 20;
+      const time = (value: number) =>
+        [Math.floor(value / 60), value % 60].map((part) => String(part).padStart(2, "0")).join(":");
+      const date = DECEMBER_WEEK.dates[index % 7];
+      return event(`Reminder ${index}`, at(date, time(minute)), at(date, time(minute + 15)));
+    };
+    await openSavedWeek(app, savedWeek(DECEMBER_WEEK, {
+      extraEvents: Array.from({ length: 260 }, (_, index) => slot(index)),
+      tasks: [],
+    }));
+    const view = coach(app.page);
+    await view.open();
+    await view.send("What is my busiest day?");
+    await view.drawer.getByText(/more than the 250 events, tasks and planned blocks/).waitFor();
+    assert.deepEqual(app.requests.filter((request) => request.path.startsWith("/api/claude/")), []);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
   }
 });
 

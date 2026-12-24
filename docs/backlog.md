@@ -1783,6 +1783,19 @@ expect more gates.
   Lint 0, typecheck 0, 414 unit tests, build, 135 rendered tests, Coach
   evaluation 30 of 30.
 
+### P22. A very full week still opens
+
+- **Status:** done. Found when specifying P4, which makes such weeks possible.
+- **Why:** the Coach reads at most 250 events, tasks and planned blocks, and the
+  page applied that limit whenever it described a week, also for the card that
+  suggests a question. A saved week with more than that left a blank page, on
+  every visit.
+- **Done when:** such a week opens, and the Coach says why it cannot help.
+- **Result:** only the Coach's request holds the limit now. The browser names it
+  before it sends anything, and the server refuses what is larger, as before.
+  A browser test opens a week with 260 more events. Lint 0, typecheck 0, 415
+  unit tests, build, 136 rendered tests, Coach evaluation 30 of 30.
+
 ## Findings not yet scheduled
 
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
