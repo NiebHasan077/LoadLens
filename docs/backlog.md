@@ -684,8 +684,10 @@ deployment before this phase is done.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
-  and the secrets set in their own Cloudflare account: the provider keys, and
-  `CANVAS_LINK_KEY`, which `openssl rand -base64 32` makes (P25). The app is
+  and the secrets set in their own Cloudflare account: the provider keys,
+  `CANVAS_LINK_KEY`, which `openssl rand -base64 32` makes (P25), and
+  `GOOGLE_CLIENT_ID` with `GOOGLE_CLIENT_SECRET`, from a client at Google that has
+  the deployment's `/api/account/callback` as a redirect URI (P12). The app is
   deployed there, and the AI routes are measured against the 10 ms CPU limit of
   Workers Free before the public link changes. Requests reach the worker with
   `CF-Connecting-IP` set from the real visitor, since the rate limit and the
@@ -1810,9 +1812,48 @@ expect more gates.
 
 ### P12. Optional sign-in
 
-- **Status:** todo, with Google sign-in, which the owner chose (2026-12-24). It
-  needs a client that only the owner can create at Google.
+- **Status:** done, with Google sign-in, which the owner chose (2026-12-24). It
+  shows once the owner has created a client at Google (H14, and QUICKSTART.md for
+  a local one). ADR 0008. An Account and a Sign-in in the glossary.
+- **Why:** a plan belongs to one browser's cookie. A student who plans at home
+  cannot see it on their phone, and a cleared browser loses it.
 - **Done when:** a student can keep a plan across browsers.
+- **Checks:**
+  - After a sign-in, what this browser had saved in both planners and its Canvas
+    link are in the account, and another browser with the same sign-in opens them.
+  - A plan of the browser never takes the place of one in the account, or the
+    other way round, unless the student says so.
+  - Signing out leaves nothing of the account in the browser. The student can end
+    the access of every browser, and delete the account with all that is in it.
+  - No cookie that names an owner opens an account, and neither does a sign-in
+    that another browser began, or an ID token that is meant for something else.
+  - The database holds the id of the Google account, no name and no email
+    address, and a sign-in only as a hash.
+  - Without the settings for Google nothing speaks of accounts, and all else works
+    as before.
+- **Design, server:** `/api/account` takes the page's forms and
+  `/api/account/callback` the browser that comes back from Google
+  (`lib/server/account.ts`, `google.ts`, `sign-in.ts`). Two tables, `accounts` and
+  `sign_ins`. An account has an owner ID like a browser's, so nothing changed in how
+  plans, revisions and the Canvas link are stored: `ownerOf` says whose they are.
+  Cookies moved into `lib/server/cookies.ts`. The daily job deletes accounts and
+  sign-ins that nobody has used for a year.
+- **Design, page:** the server draws the page with the account's address, or
+  without one. A link in the top bar leads to a card at the end of both planners. A
+  plan that this browser kept beside the account's is a card above the planner. When
+  the browser's account changes, the page forgets what the browser remembered for
+  the student before, and other tabs load again.
+- **Choices for the owner to confirm:** a sign-in lasts a year from the last visit;
+  the account's plan is the one on screen when there are two; the address is only in
+  the browser; signing out turns AI off in that browser and a first sign-in leaves it
+  as it was; the AI limits still count browsers and addresses; the words on the card.
+- **Result:** the whole way also ran in Cloudflare's own runtime (workerd) over
+  https, with a stand-in for Google, where the cookies carry the `__Host-` prefix.
+  Nobody has tried it with the real Google yet, which takes the owner's client.
+  Lint 0, typecheck 0, 577 unit tests, build, 199 rendered tests, Coach evaluation
+  30 of 30. All 80 deliberate breaks are caught, eight of them only after the tests
+  were made stricter.
+- **Second reviewer:** yes, in the batch at the end of the phase.
 
 ### P13. Add, change and delete fixed events by hand
 
@@ -2099,6 +2140,21 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **Google asks for its own logo and font on the sign-in button.** The button keeps
+  to Google's colours, sizes and words, but has the older flat logo and the page's
+  font. The files to use are in the download on Google's
+  [branding page](https://developers.google.com/identity/branding-guidelines), which
+  the development container cannot reach. The owner can put the logo in the place of
+  `public/google-g.svg`. Found in P12.
+- **There is no privacy page.** Google shows LoadLens's name and logo on its page
+  only after it has verified the brand, which takes a home page and a privacy policy
+  on a domain of one's own. What LoadLens stores and sends is in the AI Notice, the
+  account's card and the README. The words of a policy are the owner's to approve.
+  Found in P12.
+- **A page that stays open shows an old week until it saves.** With an account a
+  student goes from the laptop to the phone and back. The page there still shows the
+  week from before, and only the first change in it learns that a newer one is
+  saved, and is lost. Found in P12.
 - **An AI plan request says the same thing several times.** For the demo week the
   planning context is 46 KB. A third of it is the starts that fit the work rhythm,
   which for a Flexible rhythm are all of them, and a quarter is what blocks of the

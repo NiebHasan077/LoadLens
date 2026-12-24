@@ -34,6 +34,8 @@ interface ExecutionContext {
 const CLEANUPS = [
   { name: "Planner cleanup", table: "planner_states", row: "saved plan", used: "opened" },
   { name: "Canvas cleanup", table: "canvas_links", row: "Canvas link", used: "used" },
+  { name: "Account cleanup", table: "accounts", row: "account", used: "used" },
+  { name: "Sign-in cleanup", table: "sign_ins", row: "sign-in", used: "used" },
 ] as const;
 
 const worker = {
@@ -58,9 +60,9 @@ const worker = {
   },
 
   /**
-   * The daily Cron Trigger in wrangler.jsonc: deletes the saved plans and the
-   * Canvas links that nobody has used for a year (db/unused-rows.ts). The log
-   * gets the counts only. A failure is logged like a request's. It keeps the
+   * The daily Cron Trigger in wrangler.jsonc: deletes the saved plans, Canvas
+   * links and accounts that nobody has used for a year (db/unused-rows.ts). The
+   * log gets the counts only. A failure is logged like a request's. It keeps the
    * job from no other table, and fails the run, which Cloudflare then shows as
    * failed.
    */

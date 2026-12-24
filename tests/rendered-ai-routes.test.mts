@@ -22,6 +22,7 @@ import {
 import { aiReceivers } from "../lib/server/ai-provider.ts";
 import { EXAMPLE_ANSWER, EXAMPLE_CONTEXT } from "../lib/server/claude-schedule-example.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
+import { hashOf } from "../lib/server/sign-in.ts";
 import { at, event, FRIDAY, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
@@ -1195,6 +1196,16 @@ function captureWarnings() {
   return { lines, restore: () => { console.warn = original; } };
 }
 
+/** Signs a browser in to an account (P12), and returns the cookie it then holds. */
+async function signIn(database: FakeD1) {
+  const token = "c".repeat(64);
+  database.sqlite.exec(`
+    INSERT INTO accounts (google_id, owner_id) VALUES ('1', 'account:1');
+    INSERT INTO sign_ins (token_hash, google_id) VALUES ('${await hashOf(token)}', '1');
+  `);
+  return `loadlens_sign_in=${token}.student%40school.example`;
+}
+
 /** One valid request to each AI route, with a stub answer that route accepts. */
 function aiRouteCalls(): Array<[string, unknown, () => Response]> {
   const input = demoInput();
@@ -1222,6 +1233,10 @@ test("daily allowance: each AI route refuses past the owner's daily limit withou
         assert.equal(second.body.code, "daily_ai_limit", path);
         assert.equal(second.body.type, "error", path);
         assert.match(String(second.body.message), /local planner still works/, path);
+
+        const cookie = `${OWNER_COOKIE}; ${await signIn(database)}`;
+        const signedIn = await post(path, body, { cookie, database });
+        assert.equal(signedIn.status, 429, `${path}: signing in brings no new allowance`);
         assert.equal(fetchStub.calls.length, 1, path);
         assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 1, path);
       } finally {

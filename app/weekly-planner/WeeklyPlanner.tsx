@@ -4,6 +4,7 @@ import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { draftsByDeadline } from "@/lib/loadlens/later-work";
+import { AccountCard, AccountNews } from "../Account";
 import { AiConsentCard, useAiConsent } from "../AiConsent";
 import { ContextualCoachCard } from "../ContextualCoachCard";
 import { PlannerCopy } from "../PlannerCopy";
@@ -131,6 +132,7 @@ export function WeeklyPlanner({
         </div>
       </div>
 
+      <AccountNews planner="weekly" />
       {planner.handover && !planner.isNextWeek && (
         <NewWeekCard handover={planner.handover} onClose={fromTheTitle(planner.hideHandover)} />
       )}
@@ -230,6 +232,7 @@ export function WeeklyPlanner({
         </section>
       </div>
 
+      <AccountCard />
       <PlannerCopy
         contents={planner.hasNextWeek ? "week and the next one" : "week"}
         hasOwnWork={planner.hasOwnWork}

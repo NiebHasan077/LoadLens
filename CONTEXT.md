@@ -174,6 +174,14 @@ _Avoid_: Privacy policy, terms, disclaimer
 A student's agreement to the current AI Notice, kept by their browser and named by every AI request. Without it LoadLens sends nothing to a model.
 _Avoid_: Opt-in, AI setting, permission
 
+**Account**:
+What keeps a student's plans and their Canvas Calendar Link for every browser that signs in to it. Google says whose it is, and LoadLens knows it by the ID of the Google account alone.
+_Avoid_: User, profile, login
+
+**Sign-in**:
+One browser's access to an Account, from the student's return from Google until they sign out, there or everywhere, or for a year after its last visit.
+_Avoid_: Session, login
+
 ## Conversational planning
 
 **LoadLens Coach**:

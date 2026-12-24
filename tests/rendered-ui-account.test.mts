@@ -1,0 +1,322 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
+import { createFakeD1 } from "./helpers/fake-d1.ts";
+import { createGoogle, GOOGLE_SETTINGS, SAM, showGoogleTo, ZOE, type Student } from "./helpers/google.ts";
+import { setFetchResponder } from "./helpers/network-guard.ts";
+import { withEnvironment } from "./helpers/provider-harness.ts";
+
+// These tests sign in to an account in the built app in Chromium, so run
+// `pnpm build` first. A stand-in answers for Google.
+
+const LEE = { sub: "300000000000000000003", email: "lee.with.a.rather.long.name@students.university.example" };
+
+type Settings = Parameters<typeof withEnvironment>[0];
+
+/** Opens LoadLens in browsers of their own, which share one server and one Google. */
+async function withBrowsers(
+  run: (open: (options?: Parameters<typeof openApp>[0]) => ReturnType<typeof openBrowser>) => Promise<void>,
+  { google = createGoogle(), settings = GOOGLE_SETTINGS }: { google?: ReturnType<typeof createGoogle>; settings?: Settings } = {},
+) {
+  const restoreEnvironment = withEnvironment(settings);
+  setFetchResponder(google.answer);
+  const database = createFakeD1();
+  const opened: Array<Awaited<ReturnType<typeof openBrowser>>> = [];
+  try {
+    await run(async (options) => {
+      const browser = await openBrowser({ database, ...options }, google);
+      opened.push(browser);
+      return browser;
+    });
+    assert.deepEqual(opened.flatMap(({ app }) => app.errors), []);
+  } finally {
+    for (const { app } of opened) await app.close();
+    setFetchResponder(null);
+    restoreEnvironment();
+  }
+}
+
+async function openBrowser(options: Parameters<typeof openApp>[0], google: ReturnType<typeof createGoogle>) {
+  const app = await openApp(options);
+  const { page } = app;
+  await showGoogleTo(page, google, [ZOE, SAM, LEE]);
+  /** The questions that the page has asked, and what the student answers. */
+  const asked: string[] = [];
+  const student = { agrees: true };
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.message());
+    void (student.agrees ? dialog.accept() : dialog.dismiss());
+  });
+  const link = page.locator("header a.account-link");
+  const card = page.getByRole("region", { name: /^(Keep your planners in an account|Signed in as )/ });
+  const loaded = async () => {
+    await waitUntilLoaded(page);
+    await app.idle();
+  };
+  /** Presses a button that leads away from the page, and waits until it is back. */
+  const andBack = async (press: () => Promise<void>) => {
+    await app.idle();
+    await Promise.all([page.waitForEvent("load"), press()]);
+    await loaded();
+  };
+  return {
+    andBack,
+    app,
+    asked,
+    card,
+    link,
+    loaded,
+    page,
+    async reload() {
+      await page.reload();
+      await loaded();
+    },
+    rhythm: page.getByLabel("Preferred work rhythm"),
+    async signIn({ email }: Student = ZOE, from = card) {
+      // The way to the button takes a student longer than a change takes to be saved.
+      await app.idle();
+      await from.getByRole("button", { name: "Sign in with Google" }).click();
+      await page.getByRole("link", { name: `Continue as ${email}` }).click();
+      await page.waitForURL((url) => url.pathname === "/");
+      await loaded();
+    },
+    student,
+    twoPlans: (plan: string) => page.getByRole("region", { name: `This browser has a ${plan} that is not in your account` }),
+  };
+}
+
+test("a student who signs in finds the week in another browser, and signing out leaves nothing there", async () => {
+  await withBrowsers(async (open) => {
+    const laptop = await open();
+    await laptop.rhythm.selectOption("early-bird");
+    assert.equal(await laptop.link.textContent(), "Sign in");
+    await laptop.link.click();
+    await laptop.signIn();
+    assert.equal(await laptop.link.textContent(), ZOE.email);
+    assert.equal(await laptop.rhythm.inputValue(), "early-bird");
+    await laptop.card.getByRole("heading", { name: `Signed in as ${ZOE.email}` }).waitFor();
+    await laptop.page.getByText("LoadLens saves your week in your account.").waitFor();
+
+    // The other browser begins with an empty week, whose guide knows the way.
+    const phone = await open({ start: "new" });
+    const guide = phone.page.getByRole("region", { name: "Set up your week in four steps" });
+    const flexible = guide.getByRole("radio", { name: /^Flexible/ });
+    await flexible.check();
+    await guide.getByRole("link", { name: "Sign in" }).click();
+    await phone.page.waitForFunction(() => {
+      const { top } = document.querySelector("#account-title")!.getBoundingClientRect();
+      return top > 112 && top < innerHeight;
+    });
+    await phone.signIn();
+    assert.equal(await phone.rhythm.inputValue(), "early-bird");
+    assert.equal(await guide.count(), 0, "the week of the account is set up");
+    assert.equal(await phone.twoPlans("week").count(), 0);
+
+    await phone.rhythm.selectOption("night-owl");
+    await phone.app.idle();
+    await laptop.reload();
+    assert.equal(await laptop.rhythm.inputValue(), "night-owl");
+    // The planner has looked into this student's Canvas calendar today.
+    await phone.page.evaluate(() => localStorage.setItem("loadlens-canvas-looked", "today"));
+
+    await phone.andBack(() => phone.card.getByRole("button", { name: "Sign out", exact: true }).click());
+    assert.equal(await phone.link.textContent(), "Sign in");
+    assert.equal(await flexible.isChecked(), false, "whoever comes next has chosen nothing");
+    const left = JSON.stringify([
+      await phone.page.evaluate(() => ({ ...localStorage, ...sessionStorage })),
+      (await phone.page.context().cookies()).map(({ name }) => name),
+      await phone.page.content(),
+    ]);
+    assert.doesNotMatch(left, /school\.example|loadlens_sign_in|loadlens_to_google|loadlens-canvas-looked/);
+    await laptop.reload();
+    assert.equal(await laptop.link.textContent(), ZOE.email, "only this browser was signed out");
+    assert.deepEqual(phone.asked, []);
+  });
+});
+
+test("a browser with a plan of its own keeps it until the student has decided", async () => {
+  await withBrowsers(async (open) => {
+    const openCourses = async ({ app, page }: Awaited<ReturnType<typeof openBrowser>>, course: string) => {
+      await page.getByRole("button", { name: "Course planner", exact: true }).click();
+      await page.getByText("Draft saved").waitFor();
+      await page.locator("label.course-option").filter({ hasText: course }).click();
+      await app.idle();
+    };
+    const laptop = await open();
+    await openCourses(laptop, "CS 2500");
+    await laptop.signIn();
+
+    const phone = await open();
+    await phone.rhythm.selectOption("night-owl");
+    await openCourses(phone, "CS 2500");
+    await openCourses(phone, "CS 2500");
+    await phone.signIn();
+    const dataStructures = phone.page.getByTestId("course-toggle-cs-2500-a");
+    assert.equal(await dataStructures.isChecked(), false, "the draft of the account");
+    const draft = phone.twoPlans("course draft");
+    await draft.getByText(/^Below is the course draft of your account\. .* last on \w+ \d+, \d{4} at \d+:\d\d [AP]M\. /).waitFor();
+    await phone.andBack(() => draft.getByRole("button", { name: "Delete it" }).click());
+    assert.equal(await draft.count(), 0);
+    assert.equal(await dataStructures.isChecked(), false);
+
+    await phone.page.getByRole("button", { name: "Weekly planner", exact: true }).click();
+    const week = phone.twoPlans("week");
+    assert.equal(await phone.rhythm.inputValue(), "flexible", "the week of the account");
+    phone.student.agrees = false;
+    const useIt = week.getByRole("button", { name: "Use the week of this browser" });
+    await useIt.click();
+    await phone.app.idle();
+    assert.equal(await phone.rhythm.inputValue(), "flexible");
+    phone.student.agrees = true;
+    await phone.andBack(() => useIt.click());
+    assert.equal(await phone.rhythm.inputValue(), "night-owl");
+    assert.equal(await week.count(), 0);
+    assert.deepEqual(phone.asked, [
+      "Delete the course draft that this browser kept? This cannot be undone.",
+      ...Array(2).fill("Replace the week in your account with the one that this browser kept? To go back later, cancel and save a copy of the week below first."),
+    ]);
+  });
+});
+
+test("the other tabs follow a sign-in and a sign-out, and AI is off for whoever comes next", async () => {
+  await withBrowsers(async (open) => {
+    const browser = await open({ agreedToAi: false });
+    const { page } = browser;
+    const ai = (state: string) => page.getByRole("heading", { name: `AI is ${state}` });
+    await page.getByRole("button", { name: "See what is sent" }).click();
+    await page.getByRole("button", { name: "Turn on AI" }).click();
+    await ai("on").waitFor();
+
+    const otherTab = await browser.app.openTab();
+    const otherLink = otherTab.locator("header a.account-link");
+    const otherRhythm = otherTab.getByLabel("Preferred work rhythm");
+    assert.equal(await otherLink.textContent(), "Sign in");
+    await browser.signIn();
+    await otherLink.getByText(ZOE.email).waitFor();
+    await waitUntilLoaded(otherTab);
+    await ai("on").waitFor();
+    // What a tab changes now goes to the account.
+    await otherRhythm.selectOption("early-bird");
+    await browser.app.idle();
+
+    await browser.andBack(() => browser.card.getByRole("button", { name: "Sign out", exact: true }).click());
+    await otherLink.getByText("Sign in").waitFor();
+    await otherTab.getByRole("region", { name: "Set up your week in four steps" }).waitFor();
+    await ai("off").waitFor();
+    await browser.signIn(SAM);
+    await otherLink.getByText(SAM.email).waitFor();
+    await otherTab.getByRole("region", { name: "Set up your week in four steps" }).waitFor();
+  }, { settings: { ...GOOGLE_SETTINGS, ANTHROPIC_API_KEY: "test-key" } });
+});
+
+test("a student can cancel at Google, and hears once when a sign-in fails", async () => {
+  const answers: Parameters<typeof createGoogle>[0] = {};
+  await withBrowsers(async (open) => {
+    const { app, card, link, loaded, page, reload, rhythm, signIn } = await open();
+    const failure = page.getByRole("alert").filter({ hasText: "LoadLens could not sign you in" });
+    await rhythm.selectOption("early-bird");
+    await app.idle();
+    await card.getByRole("button", { name: "Sign in with Google" }).click();
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await loaded();
+    assert.equal(await failure.count(), 0);
+
+    answers.response = () => new Response(null, { status: 503 });
+    const warn = console.warn;
+    console.warn = () => {};
+    await signIn().finally(() => {
+      console.warn = warn;
+    });
+    await failure.waitFor();
+    assert.equal(await link.textContent(), "Sign in");
+    assert.equal(await rhythm.inputValue(), "early-bird");
+    assert.equal(new URL(page.url()).search, "");
+    await reload();
+    assert.equal(await failure.count(), 0, "it is no news any more");
+
+    await page.goto(new URL("/?failed=sign-in", page.url()).href);
+    await loaded();
+    delete answers.response;
+    await signIn(ZOE, failure);
+    assert.equal(await link.textContent(), ZOE.email);
+    assert.equal(await failure.count(), 0);
+  }, { google: createGoogle(answers) });
+});
+
+test("a student can sign out everywhere, and delete the account", async () => {
+  await withBrowsers(async (open) => {
+    const laptop = await open();
+    await laptop.signIn();
+    const phone = await open({ start: "new" });
+    await phone.signIn();
+    await phone.andBack(() => phone.card.getByRole("button", { name: "Sign out everywhere" }).click());
+    assert.equal(await phone.link.textContent(), "Sign in");
+    // The page that is still open there cannot save the account's week as its own.
+    await laptop.rhythm.selectOption("early-bird");
+    await laptop.page.getByRole("alert").filter({ hasText: "Changes here are not saved." }).waitFor();
+    await laptop.reload();
+    assert.equal(await laptop.link.textContent(), "Sign in");
+    assert.equal(await laptop.rhythm.inputValue(), "flexible");
+
+    await laptop.signIn();
+    const sample = laptop.page.getByText("Sample data", { exact: true });
+    await sample.waitFor();
+    const deleteAccount = laptop.card.getByRole("button", { name: "Delete account" });
+    laptop.student.agrees = false;
+    await deleteAccount.click();
+    await laptop.app.idle();
+    assert.equal(await laptop.link.textContent(), ZOE.email);
+    laptop.student.agrees = true;
+    await laptop.andBack(() => deleteAccount.click());
+    assert.equal(await laptop.link.textContent(), "Sign in");
+    assert.equal(await sample.count(), 0);
+    assert.match(laptop.asked[1], /^Delete your account\? Your week, your course draft and your Canvas link are deleted in every browser\. This cannot be undone\./);
+    await phone.signIn();
+    // The new account is empty, and its guide does not ask this student to sign in.
+    const guide = phone.page.getByRole("region", { name: "Set up your week in four steps" });
+    await guide.waitFor();
+    assert.equal(await guide.getByRole("link", { name: "Sign in" }).count(), 0);
+  });
+});
+
+test("without Google's settings nothing on the page speaks of accounts", async () => {
+  await withBrowsers(async (open) => {
+    const { link, page } = await open({ start: "new" });
+    const texts = [await page.locator("main").innerText()];
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
+    await page.getByText("Draft saved").waitFor();
+    texts.push(await page.locator("main").innerText());
+    assert.match(texts[0], /LoadLens saves your week for this browser only\./);
+    for (const text of texts) assert.doesNotMatch(text, /account|sign in|google/i);
+    assert.equal(await link.count(), 0);
+  }, { settings: {} });
+});
+
+test("the way to the account has its place in the top bar at any window width", async () => {
+  await withBrowsers(async (open) => {
+    const { page, signIn } = await open();
+    const check = async (state: string) => {
+      for (const view of ["Course planner", "Weekly planner"]) {
+        await page.getByRole("button", { name: view, exact: true }).click();
+        for (const width of [320, 390, 641, 768, 821, 1000, 1021, 1280, 1600]) {
+          await page.setViewportSize({ width, height: 900 });
+          const problems = await page.locator("header.topbar").evaluate((bar) => {
+            const parts = [".brand", ".workspace-switcher", ".account-link", ".storage-status", ".reset-data-button", ".demo-badge"]
+              .flatMap((part) => [...bar.querySelectorAll(part)].map((element) => ({ part, box: element.getBoundingClientRect() })))
+              .filter(({ box }) => box.width > 0);
+            const outside = parts.filter(({ box }) => box.left < 0 || box.right > innerWidth).map(({ part }) => `${part} outside`);
+            const covered = parts.flatMap(({ part, box }, index) => parts.slice(index + 1)
+              .filter(({ box: other }) => other.left < box.right && box.left < other.right && other.top < box.bottom && box.top < other.bottom)
+              .map((other) => `${part} on ${other.part}`));
+            const { height = 0, width = 0 } = parts.find(({ part }) => part === ".account-link")?.box ?? {};
+            return [...outside, ...covered, ...(height < 24 || width < 24 ? ["link too small to touch"] : [])];
+          });
+          assert.deepEqual(problems, [], `${state}, ${view} at ${width} pixels`);
+        }
+      }
+    };
+    await check("signed out");
+    await signIn(LEE);
+    await check("signed in");
+  });
+});

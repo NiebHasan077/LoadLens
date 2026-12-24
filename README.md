@@ -27,6 +27,8 @@ practical question:
 - Preserves planner changes across refreshes with a small Cloudflare D1 store.
 - Saves a copy of a week or a course draft to a file, and loads it again in any
   browser.
+- Keeps a student's plans for all of their browsers once they sign in with Google,
+  which is optional.
 - Takes the deadlines of a term from a course syllabus, with the words behind each
   one, once the student has checked and added them.
 - Uses **LoadLens Coach** for bounded schedule questions and one-item personal
@@ -94,6 +96,8 @@ as a fallback.
 | `OPENROUTER_COACH_EFFORT` | No | Coach reasoning effort. Default: `medium`. |
 | `OPENROUTER_SITE_URL` | No | Your localhost or deployed URL for OpenRouter attribution. |
 | `OPENROUTER_APP_NAME` | No | OpenRouter attribution name. Default: `LoadLens`. |
+| `CANVAS_LINK_KEY` | Only to connect Canvas calendars | Encrypts the private link to each calendar. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Only for accounts | LoadLens's client at Google, with which students sign in. |
 
 A key that is present never selects a provider by itself. A setup that holds
 only an OpenRouter key must set `AI_PROVIDER=openrouter`, or the AI features
@@ -166,7 +170,8 @@ commands from `.github/workflows/ci.yml`.
 - Claude API through the official SDK, with `claude-opus-5-5` as the default,
   and OpenRouter as an optional provider or fallback
 - Mozilla's pdf.js, which the browser loads to read the PDF of a syllabus
-- Cloudflare Worker runtime and D1-backed anonymous planner snapshots
+- Cloudflare Worker runtime and D1-backed planner snapshots
+- Optional sign-in with Google (OpenID Connect), without a library
 - In-memory, per-planner Coach conversations that disappear on refresh
 
 Some internal types and `/api/claude/*` route names retain their original
@@ -196,9 +201,17 @@ opens the import, and once a day when they open their planner, and stores and
 logs nothing of the calendar. **Disconnect** deletes the link, and so does a
 year without use. Without `CANVAS_LINK_KEY`, LoadLens takes calendar files only.
 
-An anonymous HTTP-only cookie separates browser snapshots. The MVP does not
-provide accounts, cross-device sync, transcript persistence, or production
-institutional integrations.
+An HTTP-only cookie with a random ID tells one browser's plans from another's. A
+student who signs in with Google has their plans in an account instead, which
+every browser they sign in with opens. LoadLens stores the ID of the Google
+account, and no name or email address. The student can sign out of every browser
+at once, and delete the account with all that is saved in it. An account that
+nobody has used for a year is deleted. Without `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` there are no accounts.
+[ADR 0008](docs/adr/0008-let-google-say-who-a-student-is.md) has the reasons.
+
+LoadLens keeps no Coach transcripts and has no production institutional
+integrations.
 
 ## Deployment
 

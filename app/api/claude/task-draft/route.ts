@@ -10,7 +10,7 @@ import { admitAiRequest } from "@/lib/server/ai-admission";
 import { aiFailureResponse } from "@/lib/server/ai-failure";
 import { callClaudeStructured } from "@/lib/server/ai-gateway";
 import { jsonResponse } from "@/lib/server/json-response";
-import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
+import { browserOf, withOwnerCookies } from "@/lib/server/owner";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 
@@ -24,8 +24,8 @@ Do not schedule the task, recommend a priority, choose a duration, explain a pla
 export async function POST(request: Request) {
   const refused = crossSiteRefusal(request);
   if (refused) return refused;
-  const owner = ownerFromRequest(request);
-  return withOwnerCookie(await draftTask(request, owner.ownerId), owner);
+  const browser = browserOf(request);
+  return withOwnerCookies(await draftTask(request, browser.ownerId), browser);
 }
 
 async function draftTask(request: Request, ownerId: string): Promise<Response> {

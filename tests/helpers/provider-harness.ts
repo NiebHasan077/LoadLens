@@ -24,6 +24,8 @@ const SERVER_SETTINGS = [
   "ANTHROPIC_COACH_MODEL",
   "ANTHROPIC_COACH_EFFORT",
   "CANVAS_LINK_KEY",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
 ] as const;
 
 type ServerSetting = (typeof SERVER_SETTINGS)[number];

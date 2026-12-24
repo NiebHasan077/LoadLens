@@ -10,7 +10,7 @@ import { canvasFeedUrl, NOT_CANVAS_LINK_MESSAGE } from "../loadlens/canvas-link.
 import type { LimitOptions } from "./ai-limits.ts";
 import { limitRequestRate } from "./ai-rate-limit.ts";
 import { canvasLinkKey, openLink, sealLink } from "./canvas-link-key.ts";
-import { ownerFromRequest, withOwnerCookie } from "./owner.ts";
+import { ownerOf, withOwnerCookies, type Owner } from "./owner.ts";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
 import { incomingRequestSignal } from "./request-signal.ts";
 
@@ -170,12 +170,28 @@ async function fetchCalendar(
   }
 }
 
-/** Answers whether a calendar can be connected here, and which school's calendar this browser has connected. */
+/**
+ * Gives the link of one owner to another, unless that one has a link of their
+ * own. It opens only for the owner it was sealed for, so it is sealed again.
+ */
+export async function moveCanvasLink(
+  from: string,
+  to: string,
+  env: NonNullable<Options["env"]>,
+): Promise<void> {
+  const key = await canvasLinkKey(env);
+  const link = key && await keptLink(from, key);
+  if (!link || await keptLink(to, key)) return;
+  await keepCanvasLink(to, await sealLink(link, to, key));
+  await deleteCanvasLink(from);
+}
+
+/** Answers whether a calendar can be connected here, and which school's calendar the student has connected. */
 export async function handleCanvasState(request: Request, { env = process.env }: Options = {}): Promise<Response> {
   const key = await canvasLinkKey(env);
   try {
     // This never sets the owner cookie: the planner's own first request does so at the same time.
-    const link = key && await keptLink(ownerFromRequest(request).ownerId, key);
+    const link = key && await keptLink((await ownerOf(request)).ownerId, key);
     return Response.json(
       { canConnect: key !== null, school: link && new URL(link).host },
       { headers: { "cache-control": "no-store" } },
@@ -199,9 +215,10 @@ export async function handleCanvasFeedRequest(request: Request, options: Options
   if (!key) return refuse("cannot_connect");
 
   const newLink = linkIn(body);
-  const owner = ownerFromRequest(request);
+  let owner: Owner;
   let url: string | null;
   try {
+    owner = await ownerOf(request);
     url = newLink === null ? await keptLink(owner.ownerId, key) : canvasFeedUrl(newLink);
   } catch (error) {
     logStorageFailure("Canvas link check failed", error);
@@ -239,7 +256,7 @@ export async function handleCanvasFeedRequest(request: Request, options: Options
       return refuse("not_kept");
     }
   }
-  return withOwnerCookie(new Response(calendar, {
+  return withOwnerCookies(new Response(calendar, {
     headers: {
       "cache-control": "no-store",
       "content-type": "text/calendar; charset=utf-8",
@@ -248,12 +265,12 @@ export async function handleCanvasFeedRequest(request: Request, options: Options
   }), owner);
 }
 
-/** Disconnects the calendar of this browser, which deletes its link. */
+/** Disconnects the student's calendar, which deletes its link. */
 export async function handleCanvasDisconnect(request: Request): Promise<Response> {
   const crossSite = crossSiteRefusal(request);
   if (crossSite) return crossSite;
   try {
-    await deleteCanvasLink(ownerFromRequest(request).ownerId);
+    await deleteCanvasLink((await ownerOf(request)).ownerId);
   } catch (error) {
     logStorageFailure("Deleting a Canvas link failed", error);
     return refuse("not_disconnected");

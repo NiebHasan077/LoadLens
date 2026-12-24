@@ -136,7 +136,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 ## Explicitly out of scope
 
 - Production Canvas, SIS, Google Calendar, or Outlook integration
-- Account creation and multi-user administration
+- Multi-user administration
 - Generating every possible course-section combination
 - Front-loaded and Compact alternative plans
 - Detailed building-to-building routing
@@ -145,7 +145,6 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 - Complex recurring flexible routines
 - Push notifications
 - Silent automatic replanning
-- Account-backed cross-device synchronization
 - Grade or academic-success prediction
 - General-purpose student chatbot behavior
 - Multi-item conversational calendar mutations

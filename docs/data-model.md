@@ -326,7 +326,7 @@ week under way the planner and the Coach use the same plan measured as of now
 
 ```ts
 type PlannerStateRecord = {
-  ownerId: string; // the anonymous owner ID; with scope, the primary key
+  ownerId: string; // the owner ID of a browser or an Account; with scope, the primary key
   scope: "weekly" | "courses";
   schemaVersion: 1;
   payload: string; // serialized WeeklyPlannerSnapshot or CoursePlannerSnapshot
@@ -340,8 +340,9 @@ type PlannerStateRecord = {
 The weekly snapshot includes student-editable planning inputs, the student's
 words on the plan they would like (`wishes`, for each week its own), the current
 validated proposal, and the Accepted Plan. The course snapshot includes selected
-section IDs and student-added weekly commitments. The anonymous owner ID is held
-in an HTTP-only cookie, and reset deletes only that owner's selected scope. A
+section IDs and student-added weekly commitments. The owner is the Account that
+the browser is signed in to, or else the browser itself, whose random ID is held
+in an HTTP-only cookie. Reset deletes only that owner's selected scope. A
 daily job deletes a snapshot nobody has opened for a year (`db/unused-rows.ts`).
 A save names the revision it replaces and is refused when another one is stored
 by then ([architecture](architecture.md#mvp-persistence)).
@@ -356,6 +357,27 @@ type CanvasLinkRecord = {
 
 The daily job deletes a link that nobody has used for a year, and **Disconnect**
 deletes it at once.
+
+```ts
+type AccountRecord = {
+  googleId: string; // the primary key: `sub` in the ID tokens that Google gives
+  ownerId: string; // "account:" and a random ID, never sent to a browser
+  usedAt: string; // when a browser last used it, refreshed at most once a day
+};
+
+type SignInRecord = {
+  tokenHash: string; // the primary key: the SHA-256 of the token in the browser's cookie
+  googleId: string; // the Account that the browser is signed in to
+  usedAt: string; // refreshed at most once a day
+};
+```
+
+A first sign-in moves the browser's snapshots and link to the Account by giving
+them its owner ID. A snapshot that the Account has already keeps its place, and the
+browser's stays where it was until the student decides. **Delete account** deletes
+the Account with its snapshots, its link and every Sign-in at once, and the daily
+job deletes Accounts and Sign-ins that nobody has used for a year. No record holds
+a name or an email address.
 
 ## Planner copy
 
@@ -374,8 +396,8 @@ has at most 399,000 bytes, so what it holds still fits into a save. The reader
 keeps only the fields it knows, and refuses a week that is not Monday to Sunday
 in a known time zone, a next week that does not follow it, IDs that appear twice,
 a plan of other tasks or another week, and anything else that the planner could
-not show or plan. The link to a Canvas calendar is no part of a snapshot, so no
-file holds it.
+not show or plan. The link to a Canvas calendar and the Account are no part of a
+snapshot, so no file holds them.
 
 ## LoadLens Coach data boundary
 

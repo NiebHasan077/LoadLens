@@ -6,6 +6,7 @@ import {
   readPlannerFile,
   type PlannerStates,
 } from "@/lib/loadlens/planner-file";
+import { useAccount } from "./Account";
 import { ActionCard } from "./ActionCard";
 
 /** How long the browser has to take the file before its address stops working. */
@@ -33,6 +34,7 @@ export function PlannerCopy<S extends PlannerStateScope>({
   state: PlannerStates[S];
   status: PersistenceStatus;
 }) {
+  const isSignedIn = useAccount().email !== null;
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -102,7 +104,9 @@ export function PlannerCopy<S extends PlannerStateScope>({
       titleId="planner-copy-title"
     >
       <p>
-        LoadLens saves your {contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.
+        {isSignedIn
+          ? `LoadLens saves your ${contents} in your account. With a copy in a file you can come back to it later.`
+          : `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`}
       </p>
       <p role="status">{notice}</p>
       {problem && <p className="form-error" role="alert">{problem}</p>}

@@ -1,4 +1,5 @@
 import type { PersistenceStatus } from "@/lib/loadlens/persistence";
+import { AccountLink } from "./Account";
 import type { WorkspaceView } from "./useWorkspaceView";
 
 const persistenceLabels: Record<PersistenceStatus, string> = {
@@ -11,8 +12,9 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
 };
 
 /**
- * The top bar: the LoadLens mark, the switch between the two planners, and,
- * for the week, whether its changes are saved and a way to start over.
+ * The top bar: the LoadLens mark, the switch between the two planners, the way
+ * to the student's account, and, for the week, whether its changes are saved
+ * and a way to start over.
  */
 export function AppHeader({
   onResetWeek,
@@ -55,20 +57,23 @@ export function AppHeader({
           Course planner
         </button>
       </nav>
-      <div className="topbar-actions">
-        {workspaceView === "week" && (
-          <>
-            <span className={`storage-status ${persistenceStatus}`} role="status">
-              <i /> {persistenceLabels[persistenceStatus]}
-            </span>
-            {persistenceStatus !== "outdated" && (
-              <button className="reset-data-button" onClick={onResetWeek} type="button">
-                Reset weekly data
-              </button>
-            )}
-          </>
-        )}
-        {showsSampleData && <span className="demo-badge"><i /> Sample data</span>}
+      <div className="topbar-side">
+        <AccountLink />
+        <div className="topbar-actions">
+          {workspaceView === "week" && (
+            <>
+              <span className={`storage-status ${persistenceStatus}`} role="status">
+                <i /> {persistenceLabels[persistenceStatus]}
+              </span>
+              {persistenceStatus !== "outdated" && (
+                <button className="reset-data-button" onClick={onResetWeek} type="button">
+                  Reset weekly data
+                </button>
+              )}
+            </>
+          )}
+          {showsSampleData && <span className="demo-badge"><i /> Sample data</span>}
+        </div>
       </div>
     </header>
   );

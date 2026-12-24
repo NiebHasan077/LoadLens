@@ -1,14 +1,15 @@
 import { sql } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-// One saved plan per browser and planner: owner_id is the owner cookie's id
-// (lib/server/owner.ts) and scope is "weekly" or "courses". opened_at is when
-// its browser last opened or saved it; the daily job deletes a plan nobody
-// opens for a year (db/unused-rows.ts). opened_at has no index on purpose:
-// the job reads the whole table once a day, while an index would add a D1
-// row write to every save. saved_by and save_number say which page of the app
-// sent the plan and which of that page's saves it was, so that a page left
-// open cannot save over newer work. Plans from before P16 have the defaults.
+// One saved plan per owner and planner: owner_id is the id in a browser's owner
+// cookie or that of an account (lib/server/owner.ts), and scope is "weekly" or
+// "courses". opened_at is when a browser last opened or saved it; the daily job
+// deletes a plan nobody opens for a year (db/unused-rows.ts). opened_at has no
+// index on purpose: the job reads the whole table once a day, while an index
+// would add a D1 row write to every save. saved_by and save_number say which
+// page of the app sent the plan and which of that page's saves it was, so that
+// a page left open cannot save over newer work. Plans from before P16 have the
+// defaults.
 export const plannerStates = sqliteTable(
   "planner_states",
   {
@@ -32,6 +33,26 @@ export const plannerStates = sqliteTable(
 export const canvasLinks = sqliteTable("canvas_links", {
   ownerId: text("owner_id").primaryKey().notNull(),
   link: text("link").notNull(),
+  usedAt: text("used_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// The students who have signed in with Google, by the id of their Google
+// account. owner_id is what their plans and Canvas link are saved under. It is
+// made at random and never leaves the server. used_at is when a browser last
+// used the account; the daily job deletes one nobody uses for a year, as it
+// does with what is saved in it (db/unused-rows.ts).
+export const accounts = sqliteTable("accounts", {
+  googleId: text("google_id").primaryKey().notNull(),
+  ownerId: text("owner_id").notNull(),
+  usedAt: text("used_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+// The browsers that are signed in. Each holds a random token in a cookie
+// (lib/server/sign-in.ts), of which only the hash is kept here, so a copy of
+// the database signs nobody in.
+export const signIns = sqliteTable("sign_ins", {
+  tokenHash: text("token_hash").primaryKey().notNull(),
+  googleId: text("google_id").notNull(),
   usedAt: text("used_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

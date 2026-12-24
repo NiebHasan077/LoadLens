@@ -108,6 +108,31 @@ export async function writePlannerState(
   return insert.meta.changes > 0;
 }
 
+/** The planners that an owner has a saved plan for, and when each last changed. */
+export async function savedPlans(ownerId: string): Promise<Partial<Record<PlannerStateScope, string>>> {
+  const { results } = await loadLensDatabase()
+    .prepare("SELECT scope, updated_at FROM planner_states WHERE owner_id = ?")
+    .bind(ownerId)
+    .all<{ scope: PlannerStateScope; updated_at: string }>();
+  return Object.fromEntries(results.map((row) => [row.scope, row.updated_at]));
+}
+
+/** Gives the saved plans of one owner to another, but none in place of a plan that this one has. */
+export async function movePlans(from: string, to: string): Promise<void> {
+  await loadLensDatabase()
+    .prepare("UPDATE OR IGNORE planner_states SET owner_id = ? WHERE owner_id = ?")
+    .bind(to, from)
+    .run();
+}
+
+/** Gives a saved plan of one owner to another, in place of the plan that this one has. */
+export async function replacePlan(from: string, to: string, scope: PlannerStateScope): Promise<void> {
+  await loadLensDatabase()
+    .prepare("UPDATE OR REPLACE planner_states SET owner_id = ? WHERE owner_id = ? AND scope = ?")
+    .bind(to, from, scope)
+    .run();
+}
+
 /**
  * Deletes a saved plan. Returns false, and keeps it, when `basis` is given and
  * the stored plan is not one that the page behind it knows of. A page whose

@@ -22,7 +22,7 @@ function settingsReadByServerCode() {
     if (!file.endsWith(".ts")) continue;
     const source = readFileSync(new URL(file, directory), "utf8");
     // Read as `env.NAME`, or named in a string such as "ANTHROPIC_API_KEY".
-    for (const match of source.matchAll(/(?:\benv\.|")((?:AI|ANTHROPIC|CANVAS|OPENROUTER)_[A-Z0-9_]+)\b/g)) {
+    for (const match of source.matchAll(/(?:\benv\.|")((?:AI|ANTHROPIC|CANVAS|GOOGLE|OPENROUTER)_[A-Z0-9_]+)\b/g)) {
       names.add(match[1]);
     }
   }
@@ -31,7 +31,7 @@ function settingsReadByServerCode() {
 
 test(".env.example names every setting the server reads", () => {
   const read = settingsReadByServerCode();
-  assert.ok(["AI_PROVIDER", "ANTHROPIC_COACH_MODEL", "CANVAS_LINK_KEY"].every((name) => read.includes(name)));
+  assert.ok(["AI_PROVIDER", "ANTHROPIC_COACH_MODEL", "CANVAS_LINK_KEY", "GOOGLE_CLIENT_ID"].every((name) => read.includes(name)));
   for (const name of read) {
     assert.ok(exampleSettings.has(name), `${name} is read by the server but missing from .env.example`);
   }

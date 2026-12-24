@@ -8,8 +8,8 @@ import {
 } from "./ai-limits.ts";
 import { clientAddressKey } from "./ai-rate-limit.ts";
 
-// Each owner (one browser, see owner.ts) may make a set number of AI requests
-// per UTC day, shared by the Coach, task drafts and AI plans (H7). A request
+// Each browser, by the id in its owner cookie (owner.ts), may make a set number
+// of AI requests per UTC day, shared by all AI features (H7). A request
 // is counted just before its first model call, so a request rejected for bad
 // input costs nothing, and once the day's allowance is used the routes refuse
 // before any model call. The local planner never needs the allowance.

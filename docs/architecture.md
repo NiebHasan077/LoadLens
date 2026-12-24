@@ -232,7 +232,7 @@ Each source returns normalized imported items and source metadata:
 
 ## MVP persistence
 
-Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
+Use Cloudflare D1 for two versioned JSON snapshots per student:
 
 - `weekly` stores edited fixed events, Routine Exceptions, confirmed tasks,
   outstanding drafts, Work Rhythm, the student's words on the plan they would
@@ -240,15 +240,16 @@ Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
   decided about items of their Canvas calendar.
 - `courses` stores selected section IDs and weekly commitments.
 
-An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
-(`lib/server/owner.ts`; the AI routes use the same ID for the daily allowance;
-on https it is named `__Host-loadlens_owner`, which no other site can set,
-and the planner-state route renews it for a year on each visit);
-the browser does not hold the schedule as its source of truth. The API debounces
+What is saved belongs to an owner ID (`lib/server/owner.ts`): that of the Account
+which the browser is signed in to ([Accounts](#accounts)), or that of the browser
+itself. A browser's ID is random and stands in an opaque HTTP-only cookie, which
+the AI routes use for the daily allowance too. On https every cookie has a name
+like `__Host-loadlens_owner`, which no other site can set, and the planner-state
+route renews the one that counts for a year on each visit. The browser does not
+hold the schedule as its source of truth. The API debounces
 client writes, rejects oversized records, and exposes an explicit per-planner
 reset. This is intentionally a snapshot store rather than a full relational
-calendar model for the single-user MVP. Account-backed ownership and cross-device
-sync remain post-MVP work.
+calendar model.
 
 Each snapshot is one row of `planner_states`, keyed by the owner ID and the
 planner (`owner_id`, `scope`). Opening or saving it sets `opened_at`, at most
@@ -277,7 +278,8 @@ follows the same rule, except after a failed load, when the page knows of no
 revision and deletes what is there. On a 409 the page is outdated: it saves
 nothing more and offers to load the newer snapshot. The page's side is
 `lib/loadlens/planner-store.ts`. It saves only what differs from the stored
-snapshot, so a tab that only looks never outdates another.
+snapshot, so a tab that only looks never outdates another. Two browsers that are
+signed in to one Account follow the same rule.
 
 The weekly snapshot holds up to two weeks (P14): the current one and, in
 `nextWeek`, the one after it, once the student has changed something in it. One
@@ -304,11 +306,13 @@ only the ones that LoadLens saved for it.
 
 Which planner is on screen is not part of a snapshot. Each tab keeps it in
 `sessionStorage`, and a new tab opens on the last one shown, from
-`localStorage` (`app/useWorkspaceView.ts`). Three more things belong to the
+`localStorage` (`app/useWorkspaceView.ts`). Four more things belong to the
 browser and not to the student's work, and go through `app/browser-value.ts`: the
-AI Notice that the student agreed to, the last Daily Look, and the week whose
-Setup Guide is open. In a browser that keeps nothing for the site they last until
-the page is left.
+AI Notice that the student agreed to, the last Daily Look, the week whose Setup
+Guide is open, and whom the browser is signed in as. When the last one changes, the
+page forgets the others, since the next student may be someone else; only the AI
+Consent of a student who signs in for the first time stays. In a browser that keeps
+nothing for the site they last until the page is left.
 
 Every table, the planner snapshots and the AI limit counts alike, comes from
 the migrations in `drizzle/`, which `pnpm db:generate` writes from
@@ -321,6 +325,38 @@ of `db/` and in `lib/server/ai-limits.ts`. Drizzle is only the tool
 that writes the migrations from `db/schema.ts`; no runtime code uses its
 client (T3). The limit counts depend on single conditional upserts with
 `RETURNING`, which read most plainly as SQL, and the Worker stays smaller.
+
+### Accounts
+
+A student can sign in with Google to have their plans in every browser they use
+(P12, [ADR 0008](./adr/0008-let-google-say-who-a-student-is.md)). Without
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` nothing on the page speaks of it.
+
+The page's forms go to `/api/account` (`lib/server/account.ts`), which does what
+one asks for and sends the browser on: to Google, or back to the page, where
+`?failed=` names what LoadLens could not do. Google sends the browser to
+`/api/account/callback` with a code, and `lib/server/google.ts` exchanges the code
+for an ID token, which names the Google account. That costs a request to Google,
+so an address can do it 30 times a minute, in rows of `ai_rate` whose key begins
+with `sign-in`.
+
+`accounts` has a row for each Google account, with a random owner ID. Its colon
+keeps it apart from the IDs in owner cookies, so no cookie can name an Account.
+`sign_ins` has a row for each signed-in browser. Every request for saved data
+reads the two together, one row more than for a browser without a Sign-in, and
+sets `used_at` in both, at most once a day. The daily job deletes rows that nobody
+has used for a year.
+
+At a sign-in the server moves what the browser had saved: each plan and the Canvas
+link, unless the Account has one of its own. Whatever stays, also because moving it
+failed, waits in the browser, and the page offers to use a plan of it or to delete
+it. Signing out changes nothing in the Account, and the browser is as if it were
+new, with a plan that it kept if there is one.
+
+The server draws the page with the account's address and what the browser has kept
+(`accountState`), so the page is drawn anew after every form, and no answer to a
+script holds the address. A tab that finds that the browser's account has changed
+loads itself again.
 
 ## Security boundaries
 
@@ -340,6 +376,15 @@ client (T3). The limit counts depend on single conditional upserts with
   (P25). A new key is the way to end all links at once: the kept ones no longer
   open, and students connect again. D1 can restore a deleted row for seven days
   on Workers Free (Time Travel), still encrypted.
+- Sign a browser in only when it comes back from Google with the state that this
+  browser took along, in a cookie of 10 minutes. Otherwise a link could sign a
+  student in to somebody else's account, who would then see what they plan. Take an
+  ID token only from Google's own answer to the server, and only when it is meant
+  for this client and this sign-in and has not expired.
+- Keep the ID of a Google account without a name or an address, and a Sign-in only
+  as a hash. Whoever has a copy of the database can read the plans in it, and
+  cannot sign in as anyone. The log gets a reason code when a sign-in fails.
+- Refuse the account's forms from another site, like the AI requests.
 - Send a model nothing before the student has agreed to the current AI Notice.
 - Treat a syllabus as untrusted text. The model that reads it has no tools and
   can only return a list of deadlines, and each one waits for the student's tick.
@@ -362,6 +407,9 @@ client (T3). The limit counts depend on single conditional upserts with
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
 - Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
 - No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.
+- Google refuses, does not answer, or names no account: say that signing in failed, leave everything as it was, and offer the button again. Cancel at Google says nothing.
+- The Account of a signed-in browser cannot be read: load no plan and save none, as when storage fails, and do not show the browser's own plan in its place.
+- A Sign-in that has ended elsewhere: go on as a browser without one. A save of the Account's week from a page that is still open is refused as outdated.
 - A syllabus file that is too large, no text, or a scan without any: say which, and leave pasting the text as the way in.
 - A deadline whose quoted words are not in the syllabus, or do not state the day: offer it without a tick, and say so.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.

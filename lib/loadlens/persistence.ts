@@ -18,6 +18,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 
 export type PlannerStateScope = "weekly" | "courses";
 
+export function isPlannerStateScope(value: unknown): value is PlannerStateScope {
+  return value === "weekly" || value === "courses";
+}
+
 /**
  * "load-failed": the saved state did not load, so the planner shows the state
  * it starts with and saves nothing until a later load succeeds.

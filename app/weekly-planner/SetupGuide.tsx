@@ -1,3 +1,4 @@
+import { useAccount } from "../Account";
 import { ActionCard } from "../ActionCard";
 import type { SetupGuideState } from "./useSetupGuide";
 import { WorkRhythmChoice } from "./WorkRhythm";
@@ -28,6 +29,7 @@ export function SetupGuide({
   /** Null once the demo week would take the place of the student's own work. */
   onLoadDemoWeek: (() => void) | null;
 }) {
+  const { canSignIn, email } = useAccount();
   const steps = [
     {
       isDone: done.calendar,
@@ -106,6 +108,9 @@ export function SetupGuide({
           : "Take them in any order, and leave out what you do not need."}
         {onLoadDemoWeek && " Or look around first: the demo week shows a sample student’s classes, deadlines and plan."}
       </p>
+      {canSignIn && email === null && (
+        <p>Is your week in an account already? <a href="#account-title">Sign in</a>, and it opens here.</p>
+      )}
     </ActionCard>
   );
 }

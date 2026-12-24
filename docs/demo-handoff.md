@@ -101,7 +101,8 @@ is running long.
 - Coach conversations and Undo are intentionally not persisted or synced.
 - There is no voice input, file upload, screenshot analysis, web search, or
   conversational course enrollment.
-- Anonymous-browser D1 snapshots are not account-backed or cross-device.
+- A plan belongs to one browser unless the student signs in, which needs a Google
+  client of LoadLens's own.
 - LoadLens asks before it first sends a student's data to a model, so the first
   use of an AI feature in a new browser shows the AI Notice. Choose **Turn on AI**
   before the demo starts.

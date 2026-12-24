@@ -17,7 +17,7 @@ export type CanvasNews =
   | { kind: "refused" };
 
 /** The day and the week of the last look whose result the student knows. */
-const lastLook = browserValue("loadlens-canvas-looked");
+export const lastLook = browserValue("loadlens-canvas-looked");
 
 /**
  * The student's Canvas calendar. The server keeps the link to it, encrypted, and

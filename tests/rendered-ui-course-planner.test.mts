@@ -265,7 +265,7 @@ test("a tab left open cannot save over a newer course draft: it says so, and loa
     assert.ok(await dataStructures.isChecked());
     await second.getByRole("button", { name: /^Club meeting/ }).click();
     await second.getByRole("dialog").getByRole("button", { name: "Add task" }).click();
-    const notice = second.getByRole("alert").filter({ hasText: "This draft was changed in another tab. Changes here are not saved." });
+    const notice = second.getByRole("alert").filter({ hasText: "This draft was changed in another tab or browser. Changes here are not saved." });
     await notice.waitFor();
     await second.getByText("Changes not saved").waitFor();
     assert.equal(await second.getByText("are kept after refresh").count(), 0);

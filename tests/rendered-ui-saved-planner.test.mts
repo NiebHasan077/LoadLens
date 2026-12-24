@@ -217,7 +217,7 @@ test("after its saved week fails to load, a Reset that fails too still says that
 
 const rhythmIn = (page: Page) => page.getByLabel("Preferred work rhythm");
 const outdatedIn = (page: Page) =>
-  page.getByRole("alert").filter({ hasText: "This week was changed in another tab. Changes here are not saved." });
+  page.getByRole("alert").filter({ hasText: "This week was changed in another tab or browser. Changes here are not saved." });
 const loadNewerIn = (page: Page) => outdatedIn(page).getByRole("button", { name: "Load the newer week" });
 
 test("a tab left open cannot save over a newer week: it says so, and loads the newer one when asked", async () => {

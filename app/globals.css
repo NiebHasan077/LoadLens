@@ -233,6 +233,28 @@ a:focus-visible {
   background: white;
 }
 
+/* What Google asks of a button that leads to its sign-in, with its own mark:
+   https://developers.google.com/identity/branding-guidelines */
+.google-button {
+  background: white url("/google-g.svg") 12px center / 20px no-repeat;
+  border: 1px solid #747775;
+  border-radius: 10px;
+  color: #1f1f1f;
+  font-size: 14px;
+  font-weight: 500;
+  min-height: 40px;
+  padding: 0 12px 0 42px;
+}
+
+.google-button:hover {
+  background-color: #f6f8f6;
+}
+
+/* The way there leads past the top bar, which stays in view. */
+#account-title {
+  scroll-margin-top: 220px;
+}
+
 .coach-open-button {
   align-items: center;
   background: linear-gradient(135deg, #f0ebff, #e4f6e9);
@@ -366,6 +388,13 @@ h1 {
 
 .action-card .form-error {
   color: var(--danger);
+}
+
+.action-card p a {
+  color: var(--green);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .action-card ul > li + li {

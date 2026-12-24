@@ -1,0 +1,209 @@
+"use client";
+
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import type { AccountAction, AccountState } from "@/lib/loadlens/account";
+import type { PlannerStateScope } from "@/lib/loadlens/persistence";
+import { ActionCard } from "./ActionCard";
+import { agreedNotice } from "./agreed-notice";
+import { browserValue } from "./browser-value";
+import { lastLook } from "./weekly-planner/useCanvasCalendar";
+import { openGuide } from "./weekly-planner/useSetupGuide";
+
+const AccountContext = createContext<AccountState | null>(null);
+
+export function useAccount() {
+  const account = useContext(AccountContext);
+  if (!account) throw new Error("useAccount needs an AccountProvider around it");
+  return account;
+}
+
+/** Whom this browser was last signed in as, or null when it was signed out. */
+const lastAccount = browserValue("loadlens-account");
+
+/**
+ * Tells the page about the student's account. A page that opens under another
+ * account than the last one forgets what the browser remembered for that
+ * student. Every other tab still shows their plans, so it loads again.
+ */
+export function AccountProvider({ account, children }: { account: AccountState; children: ReactNode }) {
+  const { email } = account;
+  const current = email === null ? null : `Signed in ${email}`;
+
+  useEffect(() => {
+    const last = lastAccount.read();
+    if (last !== current) {
+      lastLook.keep(null);
+      openGuide.keep(null);
+      // A student who signs in has agreed to it in this browser themselves.
+      if (last !== null) agreedNotice.keep(null);
+      lastAccount.keep(current);
+    }
+    return lastAccount.subscribe(() => {
+      if (lastAccount.read() !== current) window.location.reload();
+    });
+  }, [current]);
+
+  useEffect(() => {
+    // A failure is news once, not after a reload.
+    if (account.failed) window.history.replaceState(null, "", window.location.pathname);
+  }, [account.failed]);
+
+  return <AccountContext value={account}>{children}</AccountContext>;
+}
+
+/** A button that sends one of the forms of lib/server/account.ts, after a question where it cannot be undone. */
+function AccountButton({
+  action,
+  children,
+  className = "ghost-button",
+  planner,
+  question,
+}: {
+  action: AccountAction;
+  children: ReactNode;
+  className?: string;
+  planner?: PlannerStateScope;
+  question?: string;
+}) {
+  return (
+    <form
+      action="/api/account"
+      method="post"
+      onSubmit={(event) => {
+        if (question && !window.confirm(question)) event.preventDefault();
+      }}
+    >
+      {planner && <input name="planner" type="hidden" value={planner} />}
+      <button className={className} name="action" type="submit" value={action}>{children}</button>
+    </form>
+  );
+}
+
+/** Looks as Google asks of every button that leads to its sign-in. */
+function GoogleButton() {
+  return <AccountButton action="sign-in" className="google-button">Sign in with Google</AccountButton>;
+}
+
+/** Leads from the top bar to the account's card, and says whose account is open. */
+export function AccountLink() {
+  const { canSignIn, email } = useAccount();
+  if (email === null && !canSignIn) return null;
+  return (
+    <a className="account-link" href="#account-title">{email === null ? "Sign in" : email || "Your account"}</a>
+  );
+}
+
+/** Where a student signs in and out, below both planners. */
+export function AccountCard() {
+  const { canSignIn, email } = useAccount();
+  if (email === null) {
+    return canSignIn && (
+      <ActionCard
+        actions={<GoogleButton />}
+        kicker="Your account"
+        title="Keep your planners in an account"
+        titleId="account-title"
+      >
+        <p>
+          LoadLens saves your week and your course draft for this browser only. Sign in, and they move to your account. Then sign in on your phone or another computer, and they are there too.
+        </p>
+        <p>
+          LoadLens stores the ID of your Google account. Your email address stays in this browser, to show you which account is open.
+        </p>
+      </ActionCard>
+    );
+  }
+  return (
+    <ActionCard
+      actions={
+        <>
+          <AccountButton action="sign-out">Sign out</AccountButton>
+          <AccountButton action="sign-out-everywhere">Sign out everywhere</AccountButton>
+          <AccountButton
+            action="delete-account"
+            className="ghost-button danger-button"
+            question="Delete your account? Your week, your course draft and your Canvas link are deleted in every browser. This cannot be undone. To keep your plans, cancel and save a copy of both planners first."
+          >
+            Delete account
+          </AccountButton>
+        </>
+      }
+      kicker="Your account"
+      title={email ? `Signed in as ${email}` : "Signed in with Google"}
+      titleId="account-title"
+    >
+      <p>
+        Your week and your course draft are saved in your account. Sign in to it in another browser, and they are there too. When others use this browser, sign out: nothing of your account stays here.
+      </p>
+    </ActionCard>
+  );
+}
+
+const PLANS: Record<PlannerStateScope, string> = { courses: "course draft", weekly: "week" };
+
+const FAILURES: Record<AccountAction, string> = {
+  "delete-account": "LoadLens could not delete your account",
+  "delete-browser-plan": "LoadLens could not delete what this browser kept",
+  "sign-in": "LoadLens could not sign you in",
+  "sign-out": "LoadLens could not sign you out",
+  "sign-out-everywhere": "LoadLens could not sign you out everywhere",
+  "use-browser-plan": "LoadLens could not move what this browser kept into your account",
+};
+
+/** What a student should know or decide about their account before they go on planning. */
+export function AccountNews({ planner }: { planner: PlannerStateScope }) {
+  const { browserPlans, failed } = useAccount();
+  const keptAt = browserPlans[planner];
+  const plan = PLANS[planner];
+  return (
+    <>
+      {failed && (
+        <div role="alert">
+          <ActionCard
+            actions={failed === "sign-in" && <GoogleButton />}
+            kicker="Your account"
+            title={FAILURES[failed]}
+            titleId="account-failure-title"
+          >
+            <p>Nothing was changed. Try again in a minute.</p>
+          </ActionCard>
+        </div>
+      )}
+      {keptAt && (
+        <ActionCard
+          actions={
+            <>
+              <AccountButton
+                action="use-browser-plan"
+                planner={planner}
+                question={`Replace the ${plan} in your account with the one that this browser kept? To go back later, cancel and save a copy of the ${plan} below first.`}
+              >
+                Use the {plan} of this browser
+              </AccountButton>
+              <AccountButton
+                action="delete-browser-plan"
+                planner={planner}
+                question={`Delete the ${plan} that this browser kept? This cannot be undone.`}
+              >
+                Delete it
+              </AccountButton>
+            </>
+          }
+          kicker="Your account"
+          title={`This browser has a ${plan} that is not in your account`}
+          titleId="browser-plan-title"
+        >
+          <p>
+            Below is the {plan} of your account. The other one was saved here before you signed in, last on {savedOn(keptAt)}. Sign out to look at it.
+          </p>
+        </ActionCard>
+      )}
+    </>
+  );
+}
+
+/** `time` is in UTC, as SQLite writes it. */
+function savedOn(time: string) {
+  return new Date(`${time.replace(" ", "T")}Z`)
+    .toLocaleString("en-US", { dateStyle: "long", timeStyle: "short" });
+}

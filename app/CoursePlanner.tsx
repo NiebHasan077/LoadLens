@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AccountCard, AccountNews } from "./Account";
 import { AiConsentCard } from "./AiConsent";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
@@ -180,6 +181,7 @@ export function CoursePlanner({
       </div>
 
       {persistenceStatus === "outdated" && <OutdatedNotice shown="draft" />}
+      {ready && <AccountNews planner="courses" />}
       <div className="planner-storage-bar">
         <span className={`storage-status ${persistenceStatus}`} role="status">
           <i /> {persistenceLabels[persistenceStatus]}
@@ -233,14 +235,17 @@ export function CoursePlanner({
       </div>
 
       {ready && (
-        <PlannerCopy
-          contents="course draft"
-          hasOwnWork={hasOwnWork}
-          onLoad={loadCopy}
-          planner="courses"
-          state={savedDraft}
-          status={persistenceStatus}
-        />
+        <>
+          <AccountCard />
+          <PlannerCopy
+            contents="course draft"
+            hasOwnWork={hasOwnWork}
+            onLoad={loadCopy}
+            planner="courses"
+            state={savedDraft}
+            status={persistenceStatus}
+          />
+        </>
       )}
       <AiConsentCard />
     </section>

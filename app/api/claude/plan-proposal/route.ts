@@ -14,7 +14,7 @@ import {
   CLAUDE_SCHEDULE_SYSTEM_PROMPT,
 } from "@/lib/server/claude-schedule-prompt";
 import { jsonResponse } from "@/lib/server/json-response";
-import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
+import { browserOf, withOwnerCookies } from "@/lib/server/owner";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
@@ -95,8 +95,8 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
 export async function POST(request: Request) {
   const refused = crossSiteRefusal(request);
   if (refused) return refused;
-  const owner = ownerFromRequest(request);
-  return withOwnerCookie(await proposePlan(request, owner.ownerId), owner);
+  const browser = browserOf(request);
+  return withOwnerCookies(await proposePlan(request, browser.ownerId), browser);
 }
 
 async function proposePlan(request: Request, ownerId: string): Promise<Response> {

@@ -1,8 +1,9 @@
 // Wrangler configuration for LoadLens on the owner's Cloudflare account
 // (Workers Free with D1). `pnpm build` turns it into dist/server/wrangler.json,
 // which `wrangler deploy` uses. Keep account ids, tokens and keys out of this
-// file: Wrangler reads the account from the login, and the provider keys and
-// CANVAS_LINK_KEY are Worker secrets (`wrangler secret put`).
+// file: Wrangler reads the account from the login, and the provider keys,
+// CANVAS_LINK_KEY and the settings of the Google client are Worker secrets
+// (`wrangler secret put`).
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "loadlens",
@@ -19,8 +20,8 @@
   // fetch, and one of those is a student's private Canvas calendar link.
   "observability": { "enabled": true, "traces": { "enabled": false } },
   // Once a day (UTC) the scheduled handler in worker/index.ts deletes the saved
-  // plans and Canvas links that nobody has used for a year. Workers Free allows
-  // five Cron Triggers per account; this is one.
+  // plans, Canvas links, accounts and sign-ins that nobody has used for a year.
+  // Workers Free allows five Cron Triggers per account; this is one.
   "triggers": { "crons": ["30 9 * * *"] },
   "d1_databases": [
     {

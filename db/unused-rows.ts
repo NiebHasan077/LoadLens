@@ -1,7 +1,8 @@
 import { loadLensDatabase } from "./runtime-env.ts";
 
 // The daily job (worker/index.ts) deletes what no browser has used for a year:
-// saved plans, and the links to connected Canvas calendars.
+// saved plans, the links to connected Canvas calendars, accounts, and the
+// sign-ins to them.
 
 /**
  * How long something may stay unused before the daily job deletes it. The
@@ -19,7 +20,12 @@ export const UNUSED_RETENTION_DAYS = 365;
 export const CLEANUP_BATCH_SIZE = 2000;
 
 /** The tables that the job cleans, and the column that says when a row was last used. */
-const LAST_USE = { canvas_links: "used_at", planner_states: "opened_at" } as const;
+const LAST_USE = {
+  accounts: "used_at",
+  canvas_links: "used_at",
+  planner_states: "opened_at",
+  sign_ins: "used_at",
+} as const;
 
 /**
  * Deletes up to CLEANUP_BATCH_SIZE rows that nobody has used for

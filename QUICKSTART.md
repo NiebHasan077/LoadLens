@@ -98,6 +98,38 @@ CANVAS_LINK_KEY=the_line_that_openssl_printed
 Keep this key as secret as the others. With another key the kept links no longer
 open, and students connect their calendar again.
 
+### Let students sign in with Google
+
+Without this, a plan belongs to the one browser that made it. To let students keep
+their plans in an account, create a client for LoadLens at Google, which is free:
+
+1. Open the [Clients page of the Google Auth Platform](https://console.developers.google.com/auth/clients)
+   and choose a project or create one. For a new project Google first asks for the
+   app's name, an email address for support, the audience, which is **External**, and
+   an address where Google can reach you.
+2. Choose **Create client**, and the type **Web application**.
+3. Under **Authorized redirect URIs** add `http://localhost:3000/api/account/callback`,
+   with the port that the development server prints. A deployed LoadLens needs one
+   more, `https://<its address>/api/account/callback`.
+4. Copy the client ID and the client secret into `.env.local`. Google shows the
+   whole secret only now.
+
+```dotenv
+GOOGLE_CLIENT_ID=your_client_id
+GOOGLE_CLIENT_SECRET=your_client_secret
+```
+
+Restart `pnpm dev`, and both planners end with **Sign in with Google**.
+
+The project can stay in the status **Testing**. LoadLens asks for nothing but the
+student's address, and for that alone Google applies neither its list of test users
+nor its warning about unverified apps nor its limit of seven days
+([Google's rules](https://support.google.com/cloud/answer/15549945)). Google's page
+names LoadLens by its web address. For its name and logo there, Google first
+[verifies the brand](https://support.google.com/cloud/answer/15549049), which takes a
+home page and a privacy policy on a domain of your own. Google deletes a client that
+nobody has used for six months, after an email to you.
+
 ## 4. Start LoadLens
 
 ```bash
@@ -177,6 +209,9 @@ A complete deployment needs:
   before its first request: `wrangler d1 migrations apply DB --remote`
 - `ANTHROPIC_API_KEY` stored in the host's encrypted server-side secrets, and
   `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback
+- `CANVAS_LINK_KEY`, if students may connect Canvas calendars, and
+  `GOOGLE_CLIENT_ID` with `GOOGLE_CLIENT_SECRET`, if they may sign in, stored the
+  same way. The Google client needs the deployment's own redirect URI
 - The non-secret model and attribution variables from `.env.example`
 - `pnpm run build` completed successfully
 
@@ -184,7 +219,8 @@ A complete deployment needs:
 whose tables come from the migrations in `drizzle/`, and the compatibility
 flags. Replace its placeholder `database_id` with the id of your D1 database.
 It needs no account id or key: Wrangler takes the account from
-`wrangler login`, and the provider keys are Worker secrets.
+`wrangler login`, and the keys are Worker secrets, set with
+`wrangler secret put <name>`.
 
 Do not place the key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
@@ -212,6 +248,19 @@ pnpm dev -- --port 3001
 - Confirm the configured model supports structured JSON output.
 - Keep planning with the local scheduler while the provider is unavailable.
   Every edit replans locally, and **Plan with AI** tries the provider again.
+
+### Signing in with Google fails
+
+- **Google says `redirect_uri_mismatch`:** the client does not list the address that
+  LoadLens is open at, with `/api/account/callback` behind it. `localhost` and
+  `127.0.0.1` count as two addresses, and so does every port. A change there can take
+  Google from five minutes to a few hours.
+- **LoadLens says it could not sign you in:** the server log has the reason.
+  `google_refused 401 invalid_client` means a wrong secret, and
+  `not_begun_in_this_browser` that the student took more than ten minutes at Google,
+  or that the browser keeps no cookies.
+- **There is no button:** one of the two settings is missing, or still has its
+  placeholder.
 
 ### An AI schedule is rejected
 
@@ -253,9 +302,9 @@ instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 ### Saved sample changes are inconvenient
 
 Use **Reset weekly data** or **Reset course draft** in the interface. Each reset
-affects only the selected planner for the current anonymous browser. The Weekly
-Planner then opens on the current week; choose **Load demo week** for a fresh
-sample.
+affects only the selected planner, in this browser or in the account that is
+open. The Weekly Planner then opens on the current week; choose **Load demo week**
+for a fresh sample.
 
 ## Security check before pushing a fork
 

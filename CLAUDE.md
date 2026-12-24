@@ -104,13 +104,20 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   What the routes send to a model must be what `lib/loadlens/ai-notice.ts` says.
   A test lists the fields; when one is new, change the text if it does not cover
   the field, and raise its version. The wording is the owner's to approve.
+- Saved data belongs to `ownerOf(request)` (`lib/server/owner.ts`): the Account
+  that the browser is signed in to, or the browser itself. The AI limits count by
+  `browserOf(request)`. A new table with an owner's data also needs its place in
+  `deleteAccount` (`db/accounts.ts`), in the daily job (`db/unused-rows.ts`) and in
+  what a sign-in brings along (`lib/server/account.ts`).
+- Of a student's Google account the database holds only the ID, and no log line
+  holds anything. The address is in the browser's cookie, for the page alone.
 - Tables come only from the migrations in `drizzle/`; the app never creates
   them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
   server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.
 - Planner state is saved only through `lib/loadlens/planner-store.ts`. A save
   names the stored revision it replaces, and the server refuses it when another
   page has saved since. Keep out of a snapshot what is not the student's work,
-  such as the view on screen: changing it would outdate every other open tab.
+  such as the view on screen: changing it would outdate every other open page.
   A new field of a snapshot also needs its check in
   `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.
 - What a browser keeps outside the saved work, such as the AI Notice that the
@@ -122,8 +129,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
-  It holds no account id, token or key; the provider keys and `CANVAS_LINK_KEY`
-  are Worker secrets.
+  It holds no account id, token or key; the provider keys, `CANVAS_LINK_KEY` and
+  the settings of the Google client are Worker secrets.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

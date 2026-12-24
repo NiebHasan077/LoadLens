@@ -20,6 +20,7 @@
  *   the most room, because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
+ * - Account: a form with the names of an action and a planner.
  */
 export const REQUEST_BODY_LIMITS = {
   coach: 100_000,
@@ -29,6 +30,7 @@ export const REQUEST_BODY_LIMITS = {
   plannerState: 400_000,
   plannerReset: 1_000,
   canvasFeed: 1_000,
+  account: 1_000,
 } as const;
 
 /**

@@ -1,22 +1,19 @@
 import { deletePlannerState, readPlannerState, writePlannerState } from "@/db/planner-state";
-import type { PlannerStateScope, Revision, SaveBasis } from "@/lib/loadlens/persistence";
-import { ownerFromRequest } from "@/lib/server/owner";
+import {
+  isPlannerStateScope,
+  type PlannerStateScope,
+  type Revision,
+  type SaveBasis,
+} from "@/lib/loadlens/persistence";
+import { ownerOf, withOwnerCookies } from "@/lib/server/owner";
 import { readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { storageFailure } from "@/db/storage-error";
 
-const scopes = new Set<PlannerStateScope>(["weekly", "courses"]);
+const NO_STORE = { "Cache-Control": "no-store" };
 
-function responseHeaders(setCookie: string | null) {
-  const headers = new Headers({ "Cache-Control": "no-store" });
-  if (setCookie) headers.set("Set-Cookie", setCookie);
-  return headers;
-}
-
-function scopeFromRequest(request: Request) {
+function scopeFromRequest(request: Request): PlannerStateScope | null {
   const scope = new URL(request.url).searchParams.get("scope");
-  return scope && scopes.has(scope as PlannerStateScope)
-    ? scope as PlannerStateScope
-    : null;
+  return isPlannerStateScope(scope) ? scope : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,10 +36,10 @@ function saveBasis(value: unknown): SaveBasis | null {
 }
 
 /** For a page that does not know what is stored now: another one saved it, or deleted what this one knew. */
-function outdatedResponse(setCookie: string | null) {
+function outdatedResponse() {
   return Response.json(
     { message: "A newer version of this planner is saved." },
-    { status: 409, headers: responseHeaders(setCookie) },
+    { status: 409, headers: NO_STORE },
   );
 }
 
@@ -52,7 +49,7 @@ function errorResponse(error: unknown, operation: "read" | "write" | "delete") {
   console.warn(failure.message, { operation, ...failure.details });
   return Response.json(
     { message: "LoadLens could not access saved planner data." },
-    { status: 500, headers: { "Cache-Control": "no-store" } },
+    { status: 500, headers: NO_STORE },
   );
 }
 
@@ -63,17 +60,17 @@ export async function GET(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request, { renew: true });
+    const owner = await ownerOf(request, { renew: true });
     const row = await readPlannerState(owner.ownerId, scope);
-    return Response.json(
+    return withOwnerCookies(Response.json(
       {
         state: row ? JSON.parse(row.payload) : null,
         schemaVersion: row?.schemaVersion ?? null,
         updatedAt: row?.updatedAt ?? null,
         revision: row?.revision ?? null,
       },
-      { headers: responseHeaders(owner.setCookie) },
-    );
+      { headers: NO_STORE },
+    ), owner);
   } catch (error) {
     return errorResponse(error, "read");
   }
@@ -86,7 +83,7 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request, { renew: true });
+    const owner = await ownerOf(request, { renew: true });
     let body: string | null;
     try {
       body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerState);
@@ -111,8 +108,8 @@ export async function PUT(request: Request) {
       JSON.stringify(save.state),
       basis,
     );
-    if (!saved) return outdatedResponse(owner.setCookie);
-    return Response.json({ saved: true }, { headers: responseHeaders(owner.setCookie) });
+    const answer = saved ? Response.json({ saved: true }, { headers: NO_STORE }) : outdatedResponse();
+    return withOwnerCookies(answer, owner);
   } catch (error) {
     if (error instanceof SyntaxError) {
       return Response.json({ message: "Planner state must be valid JSON." }, { status: 400 });
@@ -128,20 +125,16 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request, { renew: true });
+    const owner = await ownerOf(request, { renew: true });
     const body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerReset);
     // A page whose plan did not load sends no body, and deletes what is there.
     const basis = body ? saveBasis(JSON.parse(body)) : null;
     if (body !== "" && !basis) {
       return Response.json({ message: "The reset is invalid." }, { status: 400 });
     }
-    if (!await deletePlannerState(owner.ownerId, scope, basis)) {
-      return outdatedResponse(owner.setCookie);
-    }
-    return new Response(null, {
-      status: 204,
-      headers: responseHeaders(owner.setCookie),
-    });
+    const deleted = await deletePlannerState(owner.ownerId, scope, basis);
+    const answer = deleted ? new Response(null, { status: 204, headers: NO_STORE }) : outdatedResponse();
+    return withOwnerCookies(answer, owner);
   } catch (error) {
     if (error instanceof SyntaxError) {
       return Response.json({ message: "The reset must be valid JSON." }, { status: 400 });

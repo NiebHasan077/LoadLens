@@ -191,9 +191,15 @@ semester and **Course planner** for start-of-semester section selection.
   the current week and asks first when it would delete the student's own weeks;
   when the saved plan does not load, the indicator says so, the planner shows
   the week it starts with, and nothing is saved until a later load succeeds
-- When another tab has saved a newer week, a notice that stays in view says that
-  changes here are not saved and offers **Load the newer week**; the Course
-  Planner does the same for its draft
+- When another tab, or another browser with the same account, has saved a newer
+  week, a notice that stays in view says that changes here are not saved and offers
+  **Load the newer week**; the Course Planner does the same for its draft
+- At the end of both planners, a card offers to **Sign in with Google**, so that the
+  student's plans open in every browser they sign in with. **Sign in** in the top bar
+  leads to it, and so does the Setup Guide for a student whose week is in an account
+  already. Once signed in, the top bar shows the account's address and the card has
+  **Sign out**, **Sign out everywhere** and **Delete account**, which asks first.
+  Where no client for Google is set up, none of this shows
 - At the end of both planners, **Save a copy** puts the week, with the next one
   once that is planned, or the course draft in a file, and **Load a copy** opens
   such a file in any browser. It asks first
@@ -336,6 +342,15 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   leaves everything as it was, also a form that is open below the notice. A card
   at the end of both planners says whether AI is on, shows the notice again and
   turns AI off. Without an AI provider there is neither notice nor card.
+- **Signing in:** Google shows the student's accounts, and comes back to the planner
+  that was on screen. What this browser had saved is then in the account. When the
+  account has a week or a draft of its own, that one opens, and a card says that this
+  browser has another, when it last changed, and offers to use it or delete it, each
+  after a question. **Cancel** at Google changes nothing, and a sign-in that fails is
+  said once, with the button to try again.
+- **Signed out:** Nothing of the account stays in the browser. The planner opens as
+  in a new one, or on the plan that this browser had kept, AI is off until somebody
+  turns it on, and other open tabs load again.
 - **Week under way:** A replan, an AI plan, a Coach change and its Undo move
   only work that has not started. Started work stays where it was and counts
   as done, which the plan review says for both kinds of plan.
