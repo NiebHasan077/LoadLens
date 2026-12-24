@@ -101,6 +101,33 @@ type FlexibleTask = {
 
 The engine rejects tasks whose estimate has not been confirmed.
 
+## Imported item
+
+```ts
+type ImportedItem = { id: string; title: string } & (
+  | { kind: "event"; seriesId: string; startAt: string; endAt: string; isFree: boolean }
+  | { kind: "deadline" | "all-day"; deadlineAt: string }
+);
+```
+
+`readCalendar` in `lib/loadlens/calendar-file.ts` reads these from an iCalendar
+file or feed, for a stretch of days in the student's time zone:
+
+- An event at set times is an `event`. A series gives one for each of its dates,
+  as moved or without the cancelled ones.
+- An event without a length, a to-do with a due date, and a Canvas assignment
+  are a `deadline`. Canvas writes an assignment due at 11:59 PM as an all-day
+  event on that date.
+- Any other entry for whole days, or of 24 hours or more, is `all-day`. It can
+  be a holiday as well as something due, so only the student can make it a
+  deadline, at the end of its last day.
+- The `id` stays the same each time the calendar is read: the entry's UID, with
+  the date for one of a series.
+- A time is read in the zone the file names, by the browser's rules for that zone
+  or by the file's own, and otherwise on the student's clock.
+- Entries that make no sense are counted and passed over. Descriptions,
+  locations and participants are not read.
+
 ## Imported task draft
 
 ```ts

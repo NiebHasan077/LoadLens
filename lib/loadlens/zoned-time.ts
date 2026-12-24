@@ -44,15 +44,19 @@ function wallClockMs(instant: string | number, timeZone: string) {
   );
 }
 
+/** Whether Intl knows a time zone by this name. */
+export function isTimeZone(name: string) {
+  try {
+    clockFormatter(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The time zone if Intl knows it, or else UTC, so that no later call can throw. */
 export function knownTimeZone(timeZone: string | undefined) {
-  if (!timeZone) return "UTC";
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-    return timeZone;
-  } catch {
-    return "UTC";
-  }
+  return timeZone && isTimeZone(timeZone) ? timeZone : "UTC";
 }
 
 /** The zone's offset from UTC at an instant, in minutes, east positive. */

@@ -1534,9 +1534,22 @@ expect more gates.
 
 ### P2. Calendar parser
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** an iCal parser turns events and deadlines into Imported Items,
   with tests for recurring events, time zones and malformed files.
+- **Result:** `readCalendar` (`lib/loadlens/calendar-file.ts`) reads the format in
+  `ical.ts` and repeating events in `repeat-rule.ts`, in the browser and without
+  a new dependency. ical.js 2.2.1, the usual library, was tried first: it never
+  returned from a rule that no date can meet, refused a whole file for one bad
+  line, and weighs 78 KB. The reader follows the source code of Canvas, whose
+  feed writes an assignment due at 11:59 PM as an all-day event. It was compared
+  with two independent Python libraries: no difference in 12,000 random repeat
+  rules (dateutil), nor in 1,500 random calendars with 7,984 events in five time
+  zones (recurring-ical-events), after the first run found one bug, an all-day
+  event that ended a day late when the clocks changed. 40,000 damaged files
+  raised no error, and 12 MB with 20,000 events took 1.3 s. Lint 0, typecheck 0,
+  414 unit tests, build, 135 rendered tests, Coach evaluation 30 of 30. Of 31
+  deliberate breaks 30 were caught; the other changes nothing that shows.
 
 ### P3. Canvas calendar feed
 
