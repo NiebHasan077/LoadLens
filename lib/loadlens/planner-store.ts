@@ -15,12 +15,42 @@ const SAVE_DELAY_MS = 350;
 let pageName = "";
 let savesSent = 0;
 
+/** A state, whose it is, and the save that is stored: what a load finds, or what a save could not bring to the server. */
+type Known = Awaited<ReturnType<typeof loadPlannerState<unknown>>>;
+
 /**
- * The saves of this page that the server has not answered yet. Only after them
- * is it known what is stored, also for a planner that is closed and opened
- * again meanwhile, which gets a store of its own.
+ * What becomes of the saves of this page: the state that has not reached the
+ * server, or null. Only then is it known what is stored, also for a planner that
+ * is closed and opened again meanwhile. That one gets a store of its own, which
+ * goes on from what was left behind.
  */
-const onTheWay: Partial<Record<PlannerStateScope, Promise<unknown>>> = {};
+const onTheWay: Partial<Record<PlannerStateScope, Promise<Known | null>>> = {};
+
+/** Saves at once what a planner still holds back, for the last store of each planner of this page. */
+const saveNows: Partial<Record<PlannerStateScope, () => void>> = {};
+
+/**
+ * The latest load of this page. A browser that is new here gets its owner cookie
+ * with the answer to its first one, so a second that did not wait for that would
+ * make it two owners.
+ */
+let lastLoad: Promise<unknown> = Promise.resolve();
+
+function loadInTurn<T>(scope: PlannerStateScope) {
+  const loading = lastLoad.then(() => loadPlannerState<T>(scope));
+  lastLoad = loading.catch(() => undefined);
+  return loading;
+}
+
+/**
+ * Saves at once what the planners of this page still hold back, and returns when
+ * the server has answered. For a student who signs out, after which nothing more
+ * reaches the account.
+ */
+export async function saveAll() {
+  Object.values(saveNows).forEach((saveNow) => saveNow());
+  await Promise.all(Object.values(onTheWay));
+}
 
 function latestRevision(): Revision {
   pageName ||= Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36)).join("-");
@@ -56,7 +86,8 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
   let savesChanges = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  async function send(state: T, content: string, isLeaving: boolean) {
+  /** Returns the state when it did not reach the server. */
+  async function send(state: T, content: string, isLeaving: boolean): Promise<Known | null> {
     settled = null;
     savesSent += 1;
     const revision = latestRevision();
@@ -65,13 +96,15 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
     const result = await savePlannerState(scope, state, { owner, replaces, revision }, { isLeaving })
       .catch(() => "error" as const);
     if (result === "done") replaces = revision;
+    const unsaved = result === "error" ? { owner, revision: replaces, state } : null;
     // Once a later save is on its way, only the answer to that one counts.
-    if (lastSent !== revision) return;
+    if (lastSent !== revision) return unsaved;
     if (result === "done") settled = content;
     // A reset or a look has taken over, and has its own say on how things stand.
-    if (!savesChanges) return;
+    if (!savesChanges) return unsaved;
     if (result === "outdated") savesChanges = false;
     onStatus(result === "done" ? "saved" : result);
+    return unsaved;
   }
 
   /** Saves the current state at once, unless it is stored already. */
@@ -80,7 +113,8 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
     if (!savesChanges) return;
     const content = JSON.stringify(current);
     if (content === settled) return;
-    onTheWay[scope] = Promise.all([onTheWay[scope], send(current, content, isLeaving)]);
+    onTheWay[scope] = Promise.all([send(current, content, isLeaving), onTheWay[scope]])
+      .then(([unsaved]) => unsaved);
   }
 
   /** Takes the state that the planner shows now, and saves it in a moment, unless it changes again before. */
@@ -126,20 +160,26 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
    * Loads the stored state and passes it to `show`, or null when there is none.
    * When it does not load, or `show` throws, nothing is saved from then on,
    * since a save would put what the planner shows instead over it.
+   *
+   * When the planner was closed with changes that did not reach the server, it
+   * shows those instead, and sends them again.
    */
   async function load(show: (state: T | null) => void) {
+    saveNows[scope] = saveNow;
     try {
-      await onTheWay[scope];
-      const stored = await loadPlannerState<T>(scope);
-      show(stored.state);
-      owner = stored.owner;
-      replaces = stored.revision;
-      if (stored.state !== null) {
-        current = stored.state;
-        settled = JSON.stringify(stored.state);
+      const unsaved = await onTheWay[scope];
+      const known = unsaved ?? await loadInTurn<T>(scope);
+      const state = known.state as T | null;
+      show(state);
+      owner = known.owner;
+      replaces = known.revision;
+      if (state !== null) {
+        current = state;
+        settled = unsaved ? null : JSON.stringify(state);
       }
       savesChanges = true;
-      onStatus("saved");
+      if (unsaved) saveNow();
+      else onStatus("saved");
     } catch {
       onStatus("load-failed");
     }

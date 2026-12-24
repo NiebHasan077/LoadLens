@@ -14,7 +14,7 @@ Signing in is optional, and Google says who the student is. The owner chose this
 - **An Account is one more owner of saved data.** It has a random owner ID like a browser, so plans, revisions, the Canvas link and the yearly cleanup work for both without knowing which it is.
 - **LoadLens stores the ID of the Google account, and no name or email address.** The address is in the cookie of the browser that signed in, to show the student which account is open.
 - **A Sign-in is a random token in one browser's cookie, and the database has its hash.** A student can end every one of them from anywhere, and a copy of the database signs nobody in.
-- **What the browser had saved moves into the account,** unless the account has a plan of its own. That one is then on screen, and the student decides what becomes of the other. LoadLens never merges two plans, because it cannot tell which of two changes was meant.
+- **What the browser had saved moves into the account,** unless the account has a plan of its own. That one is then on screen, and the student decides what becomes of the other. LoadLens never merges two plans, because it cannot tell which of two changes was meant. Of two Canvas links the account's stays and the browser's is deleted, because no page would show the student a second one to disconnect.
 - **The AI limits still count browsers and addresses.** An AI request then needs no look at the account, and signing in buys nobody more of the owner's budget.
 - **The server speaks OpenID Connect by itself.** It is one page to send the browser to and one request for the answer. A library would bring more code into the Worker than that takes.
 

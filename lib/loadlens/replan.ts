@@ -27,17 +27,23 @@ function hasStarted(block: ScheduledTaskBlock, now: number) {
   return Date.parse(block.startAt) < roundUpToSlot(now);
 }
 
+/**
+ * The task with this much work instead of its own. The student's shortest block
+ * may not divide that: 150 minutes are not two blocks of 90 to 120. Then the
+ * blocks get shorter.
+ */
+export function withEstimate(task: FlexibleTask, estimatedMinutes: number): FlexibleTask {
+  if (!task.splitting.allowed) return { ...task, estimatedMinutes };
+  const minimumBlockMinutes =
+    Math.min(task.splitting.minimumBlockMinutes, longestMinimumBlock(estimatedMinutes));
+  return { ...task, estimatedMinutes, splitting: { allowed: true, minimumBlockMinutes } };
+}
+
 /** The task without these minutes of its work, or nothing when they are all of it. */
 export function withoutMinutes(task: FlexibleTask, minutes: number): FlexibleTask[] {
   if (minutes === 0) return [task];
-  const estimatedMinutes = task.estimatedMinutes - minutes;
-  if (estimatedMinutes <= 0) return [];
-  if (!task.splitting.allowed) return [{ ...task, estimatedMinutes }];
-  // The student's shortest block may no longer divide what is left: 150
-  // minutes are not two blocks of 90 to 120. Then the blocks get shorter.
-  const minimumBlockMinutes =
-    Math.min(task.splitting.minimumBlockMinutes, longestMinimumBlock(estimatedMinutes));
-  return [{ ...task, estimatedMinutes, splitting: { allowed: true, minimumBlockMinutes } }];
+  const left = task.estimatedMinutes - minutes;
+  return left > 0 ? [withEstimate(task, left)] : [];
 }
 
 /** Divides a week at `now` into the blocks of `plan` that have started and what is still to plan. */

@@ -190,7 +190,8 @@ semester and **Course planner** for start-of-semester section selection.
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
   when the saved plan does not load, the indicator says so, the planner shows
-  the week it starts with, and nothing is saved until a later load succeeds
+  the week it starts with, and nothing is saved until a later load succeeds.
+  Until a saved week or draft has loaded, its planner offers nothing to change
 - When another tab, or another browser with the same account, has saved a newer
   week, a notice that stays in view says that changes here are not saved and offers
   **Load the newer week**. It shows as soon as the student comes back to the page, or
@@ -347,7 +348,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   that was on screen. What this browser had saved is then in the account. When the
   account has a week or a draft of its own, that one opens, and a card says that this
   browser has another, when it last changed, and offers to use it or delete it, each
-  after a question. **Cancel** at Google changes nothing, and a sign-in that fails is
+  after a question. An account that is connected to Canvas stays connected to the
+  same calendar. **Cancel** at Google changes nothing, and a sign-in that fails is
   said once, with the button to try again.
 - **Signed out:** Nothing of the account stays in the browser. The planner opens as
   in a new one, or on the plan that this browser had kept, AI is off until somebody

@@ -252,6 +252,16 @@ test("a student who was away for the planned week too goes on from it", () => {
   assert.deepEqual([handover.done, handover.tooLate], [["thesis"], ["poster", "fees", "quiz"]]);
 });
 
+test("work that joins a task in the planned week gets blocks that its new length can be divided into", () => {
+  // 90 minutes are planned next week. An hour more makes 150, which no two blocks of 90 to 120 add up to.
+  const inBlocksOf90 = { ...LATER, splitting: { allowed: true, minimumBlockMinutes: 90 } as const };
+  const ahead = planningAhead(busy, (next) => ({ ...next, tasks: [task("report", 90, inBlocksOf90)] }));
+  const { week: opened } = newWeekAfter({ ...ahead, tasks: [task("report", 60, inBlocksOf90)] }, NEXT_WEDNESDAY);
+  assert.deepEqual(minutesById(opened.tasks), { report: 150 });
+  assert.deepEqual(opened.tasks[0].splitting, { allowed: true, minimumBlockMinutes: 75 });
+  assert.equal(plannedMinutes(opened.plan, "report"), 150);
+});
+
 test("a task that got longer in both weeks still holds no more than a task can", () => {
   const ahead = planningAhead(busy, (next) => ({ ...next, tasks: [task("thesis", 1_200, LATER)] }));
   const tasks = ahead.tasks.map((item) => item.id === "thesis" ? { ...item, estimatedMinutes: 1_440 } : item);

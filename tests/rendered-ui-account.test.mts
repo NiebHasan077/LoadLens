@@ -91,6 +91,7 @@ test("a student who signs in finds the week in another browser, and signing out 
     assert.equal(await laptop.link.textContent(), "Sign in");
     await laptop.link.click();
     await laptop.signIn();
+    assert.equal(new URL(laptop.page.url()).search, "", "a reload is not another sign-in");
     assert.equal(await laptop.link.textContent(), ZOE.email);
     assert.equal(await laptop.rhythm.inputValue(), "early-bird");
     await laptop.card.getByRole("heading", { name: `Signed in as ${ZOE.email}` }).waitFor();
@@ -177,7 +178,7 @@ test("a browser with a plan of its own keeps it until the student has decided", 
   });
 });
 
-test("what a student changes on the way out of the account does not stay in the browser", async () => {
+test("what a student changes just before signing out is in the account, and not in the browser", async () => {
   await withBrowsers(async (open) => {
     const { app, card, link, loaded, page, signIn } = await open({ start: "new" });
     // Nothing is stored in a new account, so no save of it replaces anything.
@@ -191,6 +192,8 @@ test("what a student changes on the way out of the account does not stay in the 
     await loaded();
     assert.equal(await link.textContent(), "Sign in");
     assert.equal((await storedWeek(app)).state, null);
+    await signIn();
+    assert.ok((await storedWeek(app)).state);
   });
 });
 

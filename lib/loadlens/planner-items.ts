@@ -6,6 +6,7 @@ import type {
   WeekdayIndex,
 } from "./course-planner.ts";
 import { isWithinAWeek } from "./planner-week.ts";
+import { SLOT_MS } from "./scheduling-helpers.ts";
 import type {
   AvailabilityWindow,
   FixedEvent,
@@ -239,6 +240,10 @@ function parsePlanBlock(value: unknown): ScheduledTaskBlock {
   const startAt = timestamp(value.startAt, "Scheduled block start");
   const endAt = timestamp(value.endAt, "Scheduled block end");
   assertTimeRange(startAt, endAt, "Scheduled block");
+  // What is left of its task once it has begun must still be planned in quarter hours.
+  if (![startAt, endAt].every((time) => Date.parse(time) % SLOT_MS === 0)) {
+    throw new Error("Scheduled block is off the quarter hour");
+  }
   return {
     id: text(value.id, "Scheduled block id", 120),
     taskId: text(value.taskId, "Scheduled block task id", 120),

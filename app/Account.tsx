@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import type { AccountAction, AccountState } from "@/lib/loadlens/account";
 import type { PlannerStateScope } from "@/lib/loadlens/persistence";
+import { saveAll } from "@/lib/loadlens/planner-store";
 import { ActionCard } from "./ActionCard";
 import { agreedNotice } from "./agreed-notice";
 import { browserValue } from "./browser-value";
@@ -44,9 +45,9 @@ export function AccountProvider({ account, children }: { account: AccountState; 
   }, [current]);
 
   useEffect(() => {
-    // A failure is news once, not after a reload.
-    if (account.failed) window.history.replaceState(null, "", window.location.pathname);
-  }, [account.failed]);
+    // The address says what the student has just done (lib/server/account.ts). A reload is not that again.
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   return <AccountContext value={account}>{children}</AccountContext>;
 }
@@ -69,12 +70,18 @@ function AccountButton({
     <form
       action="/api/account"
       method="post"
-      onSubmit={(event) => {
-        if (question && !window.confirm(question)) event.preventDefault();
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (question && !window.confirm(question)) return;
+        // A change of the last moment still belongs to whom the page is open for.
+        await saveAll();
+        form.submit();
       }}
     >
+      <input name="action" type="hidden" value={action} />
       {planner && <input name="planner" type="hidden" value={planner} />}
-      <button className={className} name="action" type="submit" value={action}>{children}</button>
+      <button className={className} type="submit">{children}</button>
     </form>
   );
 }

@@ -163,21 +163,23 @@ export function CoursePlanner({
             daily load, lunch pressure, and workload intensity before registration.
           </p>
         </div>
-        <div className="course-intro-side">
-          <div className={`course-verdict ${analysis.conflicts.length ? "has-conflicts" : "clear"}`}>
-            <span className="status-kicker">Draft schedule</span>
-            <strong>{analysis.conflicts.length ? "Conflict detected" : "No overlaps"}</strong>
-            <p>
-              {analysis.conflicts.length
-                ? `${analysis.conflicts.length} meeting overlap${analysis.conflicts.length === 1 ? " needs" : "s need"} a different section.`
-                : "Selected courses fit around the fixed commitments in this sample."}
-            </p>
+        {ready && (
+          <div className="course-intro-side">
+            <div className={`course-verdict ${analysis.conflicts.length ? "has-conflicts" : "clear"}`}>
+              <span className="status-kicker">Draft schedule</span>
+              <strong>{analysis.conflicts.length ? "Conflict detected" : "No overlaps"}</strong>
+              <p>
+                {analysis.conflicts.length
+                  ? `${analysis.conflicts.length} meeting overlap${analysis.conflicts.length === 1 ? " needs" : "s need"} a different section.`
+                  : "Selected courses fit around the fixed commitments in this sample."}
+              </p>
+            </div>
+            <ContextualCoachCard
+              card={courseContextualCard}
+              onAsk={openCoachFromContextualPrompt}
+            />
           </div>
-          <ContextualCoachCard
-            card={courseContextualCard}
-            onAsk={openCoachFromContextualPrompt}
-          />
-        </div>
+        )}
       </div>
 
       {persistenceStatus === "outdated" && <OutdatedNotice shown="draft" />}
@@ -186,56 +188,57 @@ export function CoursePlanner({
         <span className={`storage-status ${persistenceStatus}`} role="status">
           <i /> {persistenceLabels[persistenceStatus]}
         </span>
-        {persistenceStatus !== "load-failed" && persistenceStatus !== "outdated" && (
+        {ready && persistenceStatus !== "load-failed" && persistenceStatus !== "outdated" && (
           <span>Course selections and weekly tasks are kept after refresh.</span>
         )}
-        {persistenceStatus !== "outdated" && (
+        {ready && persistenceStatus !== "outdated" && (
           <button className="reset-data-button" onClick={resetDraft} type="button">
             Reset course draft
           </button>
         )}
       </div>
 
-      <section className="course-metrics" aria-label="Course plan metrics">
-        <article><span>Selected courses</span><strong>{analysis.selectedCourseCount}</strong></article>
-        <article><span>Credits</span><strong>{analysis.selectedCredits}</strong></article>
-        <article><span>Schedule conflicts</span><strong>{analysis.conflicts.length}</strong></article>
-        <article>
-          <span>Busiest day</span>
-          <strong>{WEEKDAY_NAMES[analysis.busiestDay.day]}</strong>
-          <small>{Math.round(analysis.busiestDay.occupiedMinutes / 60 * 10) / 10} occupied hours</small>
-        </article>
-      </section>
-
-      <div className="course-planner-grid">
-        <CoursePicker
-          onStartFromTemplate={startFromTemplate}
-          onToggleCourse={toggleCourse}
-          selectedIds={selectedIds}
-        />
-
-        <div className="course-plan-main">
-          <CourseScheduleCard
-            calendarView={calendarView}
-            coachButtonRef={courseCoachButtonRef}
-            commitments={commitments}
-            conflicts={analysis.conflicts}
-            onAddTask={() => startFromTemplate(emptyTaskDraft)}
-            onAskCoach={openCoach}
-            onCalendarViewChange={setCalendarView}
-            onCreateAt={startAtCalendarSlot}
-            onOpenCommitment={(commitment) => setCalendarTarget({ kind: "commitment", commitment })}
-            onOpenCourse={(course, meeting) => setCalendarTarget({ kind: "course", course, meeting })}
-            onRemoveTask={deleteTask}
-            selectedCourses={selectedCourses}
-          />
-
-          <CourseInsightsCard analysis={analysis} commitments={commitments} />
-        </div>
-      </div>
-
+      {/* What a student changed here before the draft has loaded would be lost to it. */}
       {ready && (
         <>
+          <section className="course-metrics" aria-label="Course plan metrics">
+            <article><span>Selected courses</span><strong>{analysis.selectedCourseCount}</strong></article>
+            <article><span>Credits</span><strong>{analysis.selectedCredits}</strong></article>
+            <article><span>Schedule conflicts</span><strong>{analysis.conflicts.length}</strong></article>
+            <article>
+              <span>Busiest day</span>
+              <strong>{WEEKDAY_NAMES[analysis.busiestDay.day]}</strong>
+              <small>{Math.round(analysis.busiestDay.occupiedMinutes / 60 * 10) / 10} occupied hours</small>
+            </article>
+          </section>
+
+          <div className="course-planner-grid">
+            <CoursePicker
+              onStartFromTemplate={startFromTemplate}
+              onToggleCourse={toggleCourse}
+              selectedIds={selectedIds}
+            />
+
+            <div className="course-plan-main">
+              <CourseScheduleCard
+                calendarView={calendarView}
+                coachButtonRef={courseCoachButtonRef}
+                commitments={commitments}
+                conflicts={analysis.conflicts}
+                onAddTask={() => startFromTemplate(emptyTaskDraft)}
+                onAskCoach={openCoach}
+                onCalendarViewChange={setCalendarView}
+                onCreateAt={startAtCalendarSlot}
+                onOpenCommitment={(commitment) => setCalendarTarget({ kind: "commitment", commitment })}
+                onOpenCourse={(course, meeting) => setCalendarTarget({ kind: "course", course, meeting })}
+                onRemoveTask={deleteTask}
+                selectedCourses={selectedCourses}
+              />
+
+              <CourseInsightsCard analysis={analysis} commitments={commitments} />
+            </div>
+          </div>
+
           <AccountCard />
           <PlannerCopy
             contents="course draft"

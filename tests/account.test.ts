@@ -30,6 +30,7 @@ const PHONE = "bbbbbbbbbbbbbbbb-phone";
 const OWNER_COOKIE = "__Host-loadlens_owner";
 const SIGN_IN_COOKIE = "__Host-loadlens_sign_in";
 const TRIP_COOKIE = "__Host-loadlens_to_google";
+const SIGNED_IN = "/?signed-in";
 
 let database: ReturnType<typeof createFakeD1>;
 let logged: unknown[][];
@@ -81,6 +82,8 @@ function openBrowser(owner = LAPTOP, env: Settings = SETTINGS) {
     assert.equal(answer.headers.get("cache-control"), "no-store");
     return answer.headers.get("location") ?? "";
   };
+  /** What the page shows about the account. */
+  const state = (path = "/") => accountState(request(path), env);
   /** Comes back from Google, and returns where the answer leads. */
   const comeBack = async (url: string) => {
     const answer = learn(await handleReturnFromGoogle(request(url), env));
@@ -95,11 +98,14 @@ function openBrowser(owner = LAPTOP, env: Settings = SETTINGS) {
     cookies,
     ownerId: async () => (await ownerOf(request("/"))).ownerId,
     request,
+    /** Signs in and opens the page that this leads to, whose address it returns. */
     async signIn(student: { email?: string; sub: string } = ZOE, google = createGoogle()) {
       setFetchResponder(google.answer);
-      return comeBack(google.choose(await act("sign-in"), student));
+      const page = await comeBack(google.choose(await act("sign-in"), student));
+      await state(page);
+      return page;
     },
-    state: (path = "/") => accountState(request(path), env),
+    state,
   };
 }
 
@@ -133,7 +139,7 @@ test("signing in brings what the browser has saved into the account, and another
 
   const laptop = openBrowser(LAPTOP);
   assert.equal(await laptop.ownerId(), LAPTOP);
-  assert.equal(await laptop.signIn(), "/");
+  assert.equal(await laptop.signIn(), SIGNED_IN);
   const account = await laptop.ownerId();
   assert.match(account, /^account:[0-9a-f-]{36}$/);
   assert.equal(await saved(account, "weekly"), "laptop week");
@@ -146,7 +152,7 @@ test("signing in brings what the browser has saved into the account, and another
   });
 
   const phone = openBrowser(PHONE);
-  assert.equal(await phone.signIn(), "/");
+  assert.equal(await phone.signIn(), SIGNED_IN);
   assert.equal(await phone.ownerId(), account);
   assert.equal((await phone.state()).email, ZOE.email);
 
@@ -172,7 +178,7 @@ test("a plan of the account stays, and the browser's plan waits for the student'
   assert.equal(await saved(account, "weekly"), "laptop week");
   assert.equal(await saved(account, "courses"), "phone courses", "the account had none");
   assert.equal(await connectedCanvas(account), "https://school.instructure.com/feeds/calendars/user_1.ics");
-  assert.equal(await connectedCanvas(PHONE), "https://school.instructure.com/feeds/calendars/user_2.ics");
+  assert.equal(await readCanvasLink(PHONE), null, "nobody would see on the page that this browser still has a link");
 
   const { browserPlans } = await phone.state();
   assert.deepEqual(Object.keys(browserPlans), ["weekly"]);
@@ -189,6 +195,44 @@ test("a plan of the account stays, and the browser's plan waits for the student'
   assert.equal(await phone.act("delete-browser-plan", { planner: "weekly" }), "/");
   assert.equal(await saved(PHONE, "weekly"), null);
   assert.equal(await saved(account, "weekly"), "phone week");
+});
+
+test("a sign-in whose answer never arrives leaves the browser as it was, and the next one brings all along", async () => {
+  await save(PHONE, "weekly", "phone week");
+  await connectCanvas(PHONE, "https://school.instructure.com/feeds/calendars/user_2.ics");
+  const phone = openBrowser(PHONE);
+  const google = createGoogle();
+  setFetchResponder(google.answer);
+  const back = google.choose(await phone.act("sign-in"), ZOE);
+  assert.equal((await handleReturnFromGoogle(phone.request(back), SETTINGS)).status, 303);
+
+  // The student reloads, and Google takes the code only once.
+  assert.equal(await phone.comeBack(back), "/?failed=sign-in");
+  assert.equal((await phone.state()).email, null);
+  assert.equal(await saved(await phone.ownerId(), "weekly"), "phone week", "nothing was changed, as the page says");
+  assert.ok(await connectedCanvas(PHONE));
+
+  await phone.signIn();
+  const account = await phone.ownerId();
+  assert.notEqual(account, PHONE);
+  assert.equal(await saved(account, "weekly"), "phone week");
+  assert.ok(await connectedCanvas(account));
+});
+
+test("only a sign-in brings along what a browser has saved, and not every page after it", async () => {
+  await save(LAPTOP, "weekly", "laptop week");
+  const laptop = openBrowser(LAPTOP);
+  await laptop.signIn();
+  await save(PHONE, "weekly", "phone week");
+  const phone = openBrowser(PHONE);
+  await phone.signIn();
+  // The student begins afresh in the account. The other week still waits for their word.
+  database.sqlite.prepare("DELETE FROM planner_states WHERE owner_id = ?").run(await phone.ownerId());
+  assert.deepEqual(Object.keys((await phone.state()).browserPlans), ["weekly"]);
+  assert.equal(await saved(await phone.ownerId(), "weekly"), null);
+  // Without a sign-in, the address alone does nothing.
+  await openBrowser(PHONE).state(SIGNED_IN);
+  assert.equal(await saved(PHONE, "weekly"), "phone week");
 });
 
 test("only a browser that comes back from its own way to Google is signed in", async () => {
@@ -211,7 +255,7 @@ test("only a browser that comes back from its own way to Google is signed in", a
 
   const used = google.choose(await browser.act("sign-in"), ZOE);
   const trip = browser.cookies.get(TRIP_COOKIE) ?? "";
-  assert.equal(await browser.comeBack(used), "/");
+  assert.equal(await browser.comeBack(used), SIGNED_IN);
   const again = openBrowser(PHONE);
   again.cookies.set(TRIP_COOKIE, trip);
   assert.equal(await again.comeBack(used), "/?failed=sign-in", "a code works once");
@@ -260,7 +304,7 @@ test("an ID token that is not for this sign-in, or no answer at all, signs nobod
 
   // Google writes its name both ways, and need not give an address.
   const browser = openBrowser();
-  assert.equal(await browser.signIn({ sub: ZOE.sub }, createGoogle({ claims: { iss: "accounts.google.com" } })), "/");
+  assert.equal(await browser.signIn({ sub: ZOE.sub }, createGoogle({ claims: { iss: "accounts.google.com" } })), SIGNED_IN);
   assert.equal((await browser.state()).email, "");
 });
 
@@ -327,6 +371,12 @@ test("deleting an account deletes all that is saved in it, and nobody else's", a
   assert.equal(await saved(PHONE, "weekly"), "phone week", "it was never in the account");
   assert.equal(await saved(await other.ownerId(), "weekly"), "other week");
   assert.equal(rowsIn("accounts").length, 1);
+
+  // A link that could not move with the student's plans is deleted with the account all the same.
+  await laptop.signIn();
+  await connectCanvas(LAPTOP, "https://school.instructure.com/feeds/calendars/user_1.ics");
+  await laptop.act("delete-account");
+  assert.equal(await readCanvasLink(LAPTOP), null);
 
   await laptop.signIn();
   assert.notEqual(await laptop.ownerId(), account, "a new account begins empty");
@@ -448,6 +498,9 @@ test("a form of another site does nothing, and neither does one that LoadLens do
   ]) {
     assert.equal((await send(body)).status, 400, body.slice(0, 60));
   }
+  const brokenOff = new ReadableStream({ pull: (stream) => stream.error(new Error("The browser went away")) });
+  const upload = { body: brokenOff, duplex: "half", headers: { origin: ORIGIN }, method: "POST" } as RequestInit;
+  assert.equal((await handleAccountAction(browser.request("/api/account", upload), SETTINGS)).status, 400);
   assert.equal(await saved(await browser.ownerId(), "weekly"), "laptop week");
 
   const signedOut = openBrowser(PHONE);
@@ -473,7 +526,7 @@ test("one network can only ask Google so often in a minute", async ({ mock }) =>
     answers.push(await browser.comeBack(google.choose(await browser.act("sign-in"), ZOE)));
   }
   assert.equal(answers.pop(), "/?failed=sign-in");
-  assert.deepEqual(answers, Array(SIGN_INS_PER_MINUTE).fill("/"));
+  assert.deepEqual(answers, Array(SIGN_INS_PER_MINUTE).fill(SIGNED_IN));
   assert.equal(google.exchanges.length, SIGN_INS_PER_MINUTE);
 });
 
@@ -492,7 +545,7 @@ test("when storage fails the student hears of it, and nothing is half done", asy
   recover();
 
   fail("UPDATE", "planner_states");
-  assert.equal(await laptop.signIn(), "/", "the student is signed in all the same");
+  assert.equal(await laptop.signIn(), SIGNED_IN, "the student is signed in all the same");
   const account = await laptop.ownerId();
   assert.deepEqual(Object.keys((await laptop.state()).browserPlans), ["weekly"], "and the page offers the plan");
   assert.ok(await connectedCanvas(account), "one failure does not keep the rest behind");

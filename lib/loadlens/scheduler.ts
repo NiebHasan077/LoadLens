@@ -214,6 +214,12 @@ export function datesWithFreeTime(input: SchedulingInput) {
   return [...buildSlots(input).days.keys()];
 }
 
+/**
+ * A plan names no more overlaps than this. A hundred events at the same time make
+ * 4,950 of them, which is more than a page can show or a save can hold.
+ */
+const MOST_CONFLICTS = 100;
+
 function detectFixedConflicts(events: FixedEvent[]) {
   const conflicts: [FixedEvent, FixedEvent][] = [];
   const sorted = [...events].sort(
@@ -231,6 +237,7 @@ function detectFixedConflicts(events: FixedEvent[]) {
         )
       ) {
         conflicts.push([sorted[left], sorted[right]]);
+        if (conflicts.length === MOST_CONFLICTS) return conflicts;
       }
     }
   }

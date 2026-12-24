@@ -1,4 +1,5 @@
 import { accountFor, deleteAccount, endAllSignIns, keepSignIn } from "../../db/accounts.ts";
+import { deleteCanvasLink } from "../../db/canvas-links.ts";
 import { deletePlannerState, movePlans, replacePlan, savedPlans } from "../../db/planner-state.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 import { isAccountAction, type AccountAction, type AccountState } from "../loadlens/account.ts";
@@ -34,6 +35,9 @@ const CALLBACK = "/api/account/callback";
  */
 const TRIP_COOKIE = "loadlens_to_google";
 const TRIP_SECONDS = 600;
+
+/** In the address of the page that a browser is sent to once it is signed in. */
+const SIGNED_IN = "signed-in";
 
 /** Many students can share the address of their campus. Each sign-in costs a request to Google. */
 export const SIGN_INS_PER_MINUTE = 30;
@@ -81,7 +85,9 @@ function unknownForm() {
 export async function handleAccountAction(request: Request, env: Environment = process.env): Promise<Response> {
   const crossSite = crossSiteRefusal(request);
   if (crossSite) return crossSite;
-  const form = new URLSearchParams(await readBodyText(request, REQUEST_BODY_LIMITS.account) ?? "");
+  // A form that is too large, or that breaks off, asks for nothing.
+  const body = await readBodyText(request, REQUEST_BODY_LIMITS.account).catch(() => null);
+  const form = new URLSearchParams(body ?? "");
   const action = form.get("action");
   if (!isAccountAction(action)) return unknownForm();
   if (action === "sign-in") return toGoogle(request, env);
@@ -98,7 +104,11 @@ export async function handleAccountAction(request: Request, env: Environment = p
     }
     if (action === "sign-out") await signOut(request);
     if (account && action === "sign-out-everywhere") await endAllSignIns(account);
-    if (account && action === "delete-account") await deleteAccount(account);
+    if (account && action === "delete-account") {
+      // One that failed to move into the account would be this browser's again.
+      await deleteCanvasLink(browserOf(request).ownerId);
+      await deleteAccount(account);
+    }
     return toPage([endedSignInCookie(request)]);
   } catch (error) {
     logFailure(`Account action ${action} failed`, error);
@@ -108,9 +118,9 @@ export async function handleAccountAction(request: Request, env: Environment = p
 }
 
 /**
- * Moves what the browser has saved into an account. What the account has a plan
- * or link of its own for stays with the browser, and the page then offers the
- * plan (AccountState.browserPlans). So does what fails to move.
+ * Moves what the browser has saved into an account. A plan that the account has
+ * one of its own for stays with the browser, and the page then offers it
+ * (AccountState.browserPlans). So does what fails to move.
  */
 async function bringAlong(request: Request, to: string, env: Environment) {
   const { ownerId: browser } = browserOf(request);
@@ -148,17 +158,23 @@ export async function handleReturnFromGoogle(request: Request, env: Environment 
     const token = randomToken();
     await signOut(request);
     await keepSignIn(await hashOf(token), account);
-    await bringAlong(request, account.ownerId, env);
-    return toPage([tripEnds, signInCookie(request, { email, token })]);
+    return sendTo(`/?${SIGNED_IN}`, [tripEnds, signInCookie(request, { email, token })]);
   } catch (error) {
     logFailure("Signing in with Google failed", error);
     return toPage([tripEnds], "sign-in");
   }
 }
 
-/** What the page shows about the account of the browser that asks for it. */
+/**
+ * What the page shows about the account of the browser that asks for it.
+ *
+ * On the first page after a sign-in, it also brings along what the browser has
+ * saved. That request shows that the sign-in has reached the browser. Before, the
+ * answer could still get lost, and the student would find their plans gone.
+ */
 export async function accountState(request: Request, env: Environment = process.env): Promise<AccountState> {
-  const failed = new URL(request.url).searchParams.get("failed");
+  const { searchParams } = new URL(request.url);
+  const failed = searchParams.get("failed");
   const state: AccountState = {
     browserPlans: {},
     canSignIn: googleClient(env) !== null,
@@ -168,7 +184,9 @@ export async function accountState(request: Request, env: Environment = process.
   const signIn = signInOf(request);
   if (!signIn) return state;
   try {
-    if (!await accountOf(request)) return state;
+    const account = await accountOf(request);
+    if (!account) return state;
+    if (searchParams.has(SIGNED_IN)) await bringAlong(request, account.ownerId, env);
     return { ...state, browserPlans: await savedPlans(browserOf(request).ownerId), email: signIn.email };
   } catch (error) {
     // The planners do not load then either, and say so.

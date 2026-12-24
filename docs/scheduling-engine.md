@@ -28,6 +28,7 @@ This is constraint-aware scheduling, not academic-outcome prediction.
    - Convert all intervals into the student's timezone and 15-minute planning slots.
 3. **Detect fixed conflicts**
    - Flag overlapping fixed events as errors; do not pretend flexible scheduling can resolve them.
+   - Name at most 100 overlaps. A few hundred events at the same time make tens of thousands.
 4. **Build usable capacity**
    - Intersect availability windows with the horizon.
    - Subtract fixed events, protected boundaries, and travel buffers.
@@ -193,6 +194,9 @@ plan and causes no issue, but the planner still shows it.
   rest is planned from the next quarter hour on, or from the end of a block in
   progress: what is left of each task, around the events and study hours still
   ahead. A finished task is neither planned again nor reported as missed.
+- What is left of a task, or its part in a planned next week, may no longer divide
+  into the student's shortest block. Then the blocks get shorter: 150 minutes are
+  not two blocks of 90 to 120, so they become two of 75.
 - The scheduler counts today's started work in today's load, so replanning
   several times a day does not pile the week onto that day.
 - Claude gets only that rest, and its plan is shown together with the started

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { weekRangeLabel } from "../lib/loadlens/calendar-display.ts";
+import { clashesOf } from "../lib/loadlens/clashes.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
 import { selectWeeklyContextualPrompt } from "../lib/loadlens/contextual-prompts.ts";
 import { defaultSelectedCourseIds, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
@@ -229,6 +230,12 @@ test("a week that LoadLens could not show or plan is refused", () => {
       plan.blocks[0].startAt = "2027-01-04T10:00:00-06:00";
       plan.blocks[0].endAt = "2027-01-04T11:00:00-06:00";
     }],
+    ["a block that starts off the quarter hour", ({ plan: { blocks: [first] } }) => {
+      first.startAt = new Date(Date.parse(first.startAt) + 7 * 60_000).toISOString();
+    }],
+    ["a block that ends off the quarter hour", ({ plan: { blocks: [first] } }) => {
+      first.endAt = new Date(Date.parse(first.endAt) - 60_000).toISOString();
+    }],
     ["work left over from no task", ({ plan }) => { plan.unscheduled[0].taskId = "nobody"; }],
     ["a plan without its numbers", ({ plan }) => { delete (plan as Partial<typeof plan>).metrics; }],
     ["an accepted plan without blocks", (week) => { delete (week.acceptedPlan as Partial<typeof week.plan>).blocks; }],
@@ -352,7 +359,7 @@ test("a file with any one value changed is refused, or its week still works", ()
       : []),
   ];
   const wrong = [
-    "lab@school/2026-99-99", "", "x", "x".repeat(200), "routine-", "__proto__", "2026-12-21", "UTC",
+    at(TUESDAY, "09:07"), "lab@school/2026-99-99", "", "x", "x".repeat(200), "routine-", "__proto__", "2026-12-21", "UTC",
     "2099-12-31T23:59:59Z", "2000-01-01T00:00:00Z", at(TUESDAY, "10:00"),
     -1, 0, 1, 7.5, 45, 1e15, null, true, [], {}, [null],
   ];
@@ -377,6 +384,16 @@ test("a file with any one value changed is refused, or its week still works", ()
     }
   }
   assert.ok(tried > 40, `only ${tried} places took another value`);
+});
+
+test("a week with hundreds of events at the same time can be loaded, changed and saved", () => {
+  const events = Array.from({ length: 400 }, (_, index) =>
+    event(`event-${index}`, at(SATURDAY, "10:00"), at(SATURDAY, "11:00")));
+  const read = readPlannerFile("weekly", plannerFile("weekly", { ...FULL_WEEK, coreFixedEvents: events }, NOW).text);
+  assert.ok("state" in read);
+  const week = { ...read.state, plan: planAt(schedulingInputOf(read.state), read.state.plan, NOW) };
+  assert.equal(clashesOf(week.plan, events).length, 100, "a student cannot settle more of them at a time");
+  assert.ok(plannerFile("weekly", week, NOW).text.length < LARGEST_PLANNER_FILE);
 });
 
 test("the largest file that LoadLens loads can be saved on the server", () => {

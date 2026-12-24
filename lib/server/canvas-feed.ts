@@ -173,6 +173,8 @@ async function fetchCalendar(
 /**
  * Gives the link of one owner to another, unless that one has a link of their
  * own. It opens only for the owner it was sealed for, so it is sealed again.
+ * Either way the first one has none after it, since nothing on the page would
+ * tell the student of a second link.
  */
 export async function moveCanvasLink(
   from: string,
@@ -181,8 +183,8 @@ export async function moveCanvasLink(
 ): Promise<void> {
   const key = await canvasLinkKey(env);
   const link = key && await keptLink(from, key);
-  if (!link || await keptLink(to, key)) return;
-  await keepCanvasLink(to, await sealLink(link, to, key));
+  if (!link) return;
+  if (!await keptLink(to, key)) await keepCanvasLink(to, await sealLink(link, to, key));
   await deleteCanvasLink(from);
 }
 

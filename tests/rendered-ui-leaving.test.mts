@@ -109,3 +109,31 @@ test("a change that did not reach the server is sent again once the network is b
     await app.close();
   }
 });
+
+test("a course draft that did not reach the server waits for the student in the closed planner", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    const goTo = (planner: string) => page.getByRole("button", { name: planner, exact: true }).click();
+    const course = page.getByTestId("course-toggle-cs-2500-a");
+    await goTo("Course planner");
+    await waitUntilLoaded(page);
+    await page.context().setOffline(true);
+    await page.locator("label.course-option").filter({ hasText: "CS 2500" }).click();
+    for (const network of ["away", "back"]) {
+      await goTo("Weekly planner");
+      if (network === "back") await page.context().setOffline(false);
+      await goTo("Course planner");
+      await page.getByText(network === "back" ? "Draft saved" : "Storage unavailable").waitFor();
+      assert.equal(await course.isChecked(), false, `with the network ${network}`);
+    }
+    await page.reload();
+    await goTo("Course planner");
+    await waitUntilLoaded(page);
+    assert.equal(await course.isChecked(), false);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

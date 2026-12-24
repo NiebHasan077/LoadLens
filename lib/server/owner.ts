@@ -28,16 +28,25 @@ type Options = {
   renew?: boolean;
 };
 
+/** The id in the browser's cookie. Null when it has none, or a malformed one. */
+function browserIdIn(request: Request): string | null {
+  const id = cookieIn(request, OWNER_COOKIE);
+  return id !== null && OWNER_PATTERN.test(id) ? id : null;
+}
+
+/** Whether a browser says nothing about who it is. After its first load only one that keeps no cookies does that. */
+export function isUnknown(request: Request): boolean {
+  return browserIdIn(request) === null && signInOf(request) === null;
+}
+
 /** The browser itself, whether or not it is signed in. */
 export function browserOf(request: Request, { renew = false }: Options = {}): Owner {
-  const existing = cookieIn(request, OWNER_COOKIE);
-  const isValid = existing !== null && OWNER_PATTERN.test(existing);
-  // A missing cookie and a malformed one both get a new id, and the browser
-  // must be told that id, or what is kept under it is lost.
-  const ownerId = isValid ? existing : crypto.randomUUID();
+  const existing = browserIdIn(request);
+  // The browser must be told a new id, or what is kept under it is lost.
+  const ownerId = existing ?? crypto.randomUUID();
   return {
     ownerId,
-    cookies: isValid && !renew ? [] : [setCookie(request, OWNER_COOKIE, ownerId, YEAR_SECONDS)],
+    cookies: existing && !renew ? [] : [setCookie(request, OWNER_COOKIE, ownerId, YEAR_SECONDS)],
   };
 }
 

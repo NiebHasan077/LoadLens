@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import type { PersistenceStatus, Revision } from "../lib/loadlens/persistence.ts";
-import { plannerStore } from "../lib/loadlens/planner-store.ts";
+import type { PersistenceStatus, PlannerStateScope, Revision } from "../lib/loadlens/persistence.ts";
 import { stubFetch, type CapturedCall } from "./helpers/provider-harness.ts";
 
 // The saving of one planner on one open page, against a stubbed server. How
@@ -34,10 +33,12 @@ async function settle() {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
 }
 
-/** A store whose requests get `answers` one after the other. `pass` moves the clock. */
-async function openStore(t: TestContext, load: () => Answer, answers: Array<() => Answer> = []) {
+let pages = 0;
+
+/** A page that has just opened. The module keeps what its planners share, so each page gets the module anew. */
+async function openPage(t: TestContext, answers: Array<() => Answer>) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const queue = [load, ...answers];
+  const queue = [...answers];
   const stub = stubFetch(async () => {
     const next = queue.shift();
     assert.ok(next, "the store sent a request the test does not expect");
@@ -46,24 +47,29 @@ async function openStore(t: TestContext, load: () => Answer, answers: Array<() =
     return answer;
   });
   t.after(() => stub.restore());
-
-  const statuses: PersistenceStatus[] = [];
-  const shown: Array<Note | null> = [];
-  const store = plannerStore<Note>({
-    initial: { note: "opening" },
-    onStatus: (status) => statuses.push(status),
-    scope: "weekly",
-  });
-  await store.load((state) => shown.push(state));
+  pages += 1;
+  const { plannerStore, saveAll } = await import(`../lib/loadlens/planner-store.ts?page=${pages}`) as
+    typeof import("../lib/loadlens/planner-store.ts");
   const changes = () => stub.calls.filter(({ method }) => method !== "GET");
   return {
-    shown,
-    statuses,
-    store,
+    saveAll,
+    /** Opens a planner. `loaded` settles when its load does. */
+    open(scope: PlannerStateScope = "weekly") {
+      const statuses: PersistenceStatus[] = [];
+      const shown: Array<Note | null> = [];
+      const store = plannerStore<Note>({
+        initial: { note: "opening" },
+        onStatus: (status) => statuses.push(status),
+        scope,
+      });
+      return { loaded: store.load((state) => shown.push(state)), shown, statuses, store };
+    },
     async pass(ms = 350) {
       t.mock.timers.tick(ms);
       await settle();
     },
+    /** The planner that each request was about, as method and scope. */
+    asked: () => stub.calls.map(({ method, url }) => `${method} ${url.split("=")[1]}`),
     /** How often the store has read what is stored since its load. */
     looks: () => stub.calls.length - changes().length - 1,
     /** Whether each save or reset goes on when its page closes. */
@@ -74,6 +80,14 @@ async function openStore(t: TestContext, load: () => Answer, answers: Array<() =
       state?: Note; revision?: Revision; replaces?: Revision | null;
     }),
   };
+}
+
+/** The store of a planner that has loaded, whose requests get `answers` one after the other. `pass` moves the clock. */
+async function openStore(t: TestContext, load: () => Answer, answers: Array<() => Answer> = []) {
+  const page = await openPage(t, [load, ...answers]);
+  const { loaded, ...planner } = page.open();
+  await loaded;
+  return { ...page, ...planner };
 }
 
 test("what was just loaded is not saved again, and a change is, in place of what was loaded", async (t) => {
@@ -242,21 +256,12 @@ test("no request waits forever: a reset waits for the save before it, and the pl
 });
 
 test("a state that the planner cannot show counts as one that did not load", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const stub = stubFetch(async () => loadedNote("stored")());
-  t.after(() => stub.restore());
-  const statuses: PersistenceStatus[] = [];
-  const store = plannerStore<Note>({
-    initial: { note: "opening" },
-    onStatus: (status) => statuses.push(status),
-    scope: "weekly",
-  });
+  const { pass, sent, statuses, store } = await openStore(t, unavailable, [loadedNote("stored")]);
   await store.load(() => { throw new Error("cannot be shown"); });
   store.save({ note: "changed" });
-  t.mock.timers.tick(350);
-  await settle();
-  assert.deepEqual(statuses, ["load-failed"]);
-  assert.equal(stub.calls.length, 1);
+  await pass();
+  assert.deepEqual(statuses, ["load-failed", "load-failed"]);
+  assert.deepEqual(sent(), []);
 });
 
 test("a change is saved at once when the student leaves, in a request that outlives the page", async (t) => {
@@ -458,7 +463,7 @@ test("a look and a save at the same time do not mislead each other", async (t) =
 
 test("a planner that opens again waits for the save it was left with", async (t) => {
   const save = awaited();
-  const { sent, store } = await openStore(t, loadedNote("stored"), [
+  const { open, sent, store } = await openStore(t, loadedNote("stored"), [
     save.answer,
     () => loadedNote("changed", { revision: sent()[0].revision })(),
   ]);
@@ -466,12 +471,103 @@ test("a planner that opens again waits for the save it was left with", async (t)
   store.leave();
   await settle();
 
-  const shown: Array<Note | null> = [];
-  const next = plannerStore<Note>({ initial: { note: "opening" }, onStatus: () => {}, scope: "weekly" });
-  const opened = next.load((state) => shown.push(state));
+  const { loaded, shown } = open();
   await settle();
   assert.deepEqual(shown, []);
   save.give(ok());
-  await opened;
+  await loaded;
   assert.deepEqual(shown, [{ note: "changed" }]);
+});
+
+test("a planner that is closed with a change that did not arrive goes on from it when it opens again", async (t) => {
+  const offline = () => new TypeError("Failed to fetch");
+  const { asked, open, pass, sent, statuses, store } = await openStore(t, loadedNote("stored"), [offline, offline, ok, outdated]);
+  store.save({ note: "changed" });
+  await pass();
+  assert.equal(statuses.at(-1), "error");
+  // It closes, which sends the change again, and the network is still away.
+  store.leave();
+  await settle();
+
+  const again = open();
+  await again.loaded;
+  assert.deepEqual(again.shown, [{ note: "changed" }]);
+  await settle();
+  assert.deepEqual(again.statuses, ["saving", "saved"]);
+  assert.deepEqual(asked(), ["GET weekly", ...Array(3).fill("PUT weekly")], "what the server has is older");
+  const last = sent()[2];
+  assert.deepEqual([last.owner, last.replaces, last.state], [OWNER, LOADED, { note: "changed" }]);
+
+  again.store.save({ note: "changed again" });
+  await pass();
+  assert.deepEqual(sent()[3].replaces, last.revision);
+  assert.equal(again.statuses.at(-1), "outdated");
+});
+
+test("a planner that is closed with a change that was refused for a newer state opens with that one", async (t) => {
+  const { open, store } = await openStore(t, loadedNote("stored"), [outdated, loadedNote("newer")]);
+  store.save({ note: "changed" });
+  store.leave();
+  await settle();
+  const { loaded, shown, statuses } = open();
+  await loaded;
+  assert.deepEqual([shown, statuses], [[{ note: "newer" }], ["saved"]]);
+});
+
+test("a change that did not arrive is kept for as long as the planner is closed and opened without a network", async (t) => {
+  const offline = () => new TypeError("Failed to fetch");
+  const { open, sent, store } = await openStore(t, loadedNote("stored"), Array(5).fill(offline));
+  store.save({ note: "changed" });
+  store.leave();
+  await settle();
+  for (const note of ["changed again", "and again"]) {
+    const { loaded, shown, statuses, store: next } = open();
+    await loaded;
+    await settle();
+    assert.deepEqual([shown.length, statuses.at(-1)], [1, "error"]);
+    next.save({ note });
+    next.leave();
+    await settle();
+  }
+  assert.deepEqual(sent().map(({ state }) => state?.note), [
+    "changed", "changed", "changed again", "changed again", "and again",
+  ]);
+});
+
+test("the planners of a page load one after the other, so that a new browser gets one owner", async (t) => {
+  const first = awaited();
+  const { asked, open } = await openPage(t, [first.answer, loadedNote("draft")]);
+  const week = open("weekly");
+  const draft = open("courses");
+  await settle();
+  assert.deepEqual(asked(), ["GET weekly"]);
+  // The owner's cookie comes with any answer, also with one that is no use to the planner.
+  first.give(unavailable());
+  await Promise.all([week.loaded, draft.loaded]);
+  assert.deepEqual(asked(), ["GET weekly", "GET courses"]);
+  assert.deepEqual([week.statuses, draft.statuses, draft.shown], [["load-failed"], ["saved"], [{ note: "draft" }]]);
+});
+
+test("before a student signs out, the changes of every planner of the page are saved and answered", async (t) => {
+  const last = awaited();
+  const { asked, open, saveAll, sent, store } = await openStore(t, loadedNote("stored"), [
+    loadedNote("draft"), () => new TypeError("Failed to fetch"), ok, last.answer,
+  ]);
+  const draft = open("courses");
+  await draft.loaded;
+  await saveAll();
+  assert.deepEqual(sent(), [], "nothing has changed");
+
+  // The Course Planner was closed with a change that did not arrive, and the week has one that waits.
+  draft.store.save({ note: "new draft" });
+  draft.store.leave();
+  await settle();
+  store.save({ note: "new week" });
+  let isAnswered = false;
+  const saved = saveAll().then(() => { isAnswered = true; });
+  await settle();
+  assert.deepEqual(asked().slice(2).sort(), ["PUT courses", "PUT courses", "PUT weekly"]);
+  assert.equal(isAnswered, false);
+  last.give(ok());
+  await saved;
 });

@@ -5,7 +5,7 @@ import {
   type Revision,
   type SaveBasis,
 } from "@/lib/loadlens/persistence";
-import { ownerMark, ownerOf, withOwnerCookies } from "@/lib/server/owner";
+import { isUnknown, ownerMark, ownerOf, withOwnerCookies } from "@/lib/server/owner";
 import { readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { storageFailure } from "@/db/storage-error";
 
@@ -44,6 +44,17 @@ function outdatedResponse() {
   return Response.json(
     { message: "A newer version of this planner is saved." },
     { status: 409, headers: NO_STORE },
+  );
+}
+
+/**
+ * For a page that has loaded, in a browser that did not keep the cookie it got
+ * with that. Whatever is saved for such a browser, nobody finds again.
+ */
+function noCookiesResponse() {
+  return Response.json(
+    { message: "This browser keeps no cookies, so LoadLens cannot save anything for it." },
+    { status: 400, headers: NO_STORE },
   );
 }
 
@@ -105,6 +116,7 @@ export async function PUT(request: Request) {
     if (!isRecord(save) || !basis || save.schemaVersion !== 1 || !isRecord(save.state)) {
       return Response.json({ message: "Planner state is invalid." }, { status: 400 });
     }
+    if (isUnknown(request)) return noCookiesResponse();
 
     const saved = basis.owner === await ownerMark(owner) && await writePlannerState(
       owner.ownerId,
@@ -137,6 +149,7 @@ export async function DELETE(request: Request) {
     if (body !== "" && !basis) {
       return Response.json({ message: "The reset is invalid." }, { status: 400 });
     }
+    if (basis && isUnknown(request)) return noCookiesResponse();
     const deleted = (!basis || basis.owner === await ownerMark(owner))
       && await deletePlannerState(owner.ownerId, scope, basis);
     const answer = deleted ? new Response(null, { status: 204, headers: NO_STORE }) : outdatedResponse();

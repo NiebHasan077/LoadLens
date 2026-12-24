@@ -375,7 +375,8 @@ type SignInRecord = {
 
 A first sign-in moves the browser's snapshots and link to the Account by giving
 them its owner ID. A snapshot that the Account has already keeps its place, and the
-browser's stays where it was until the student decides. **Delete account** deletes
+browser's stays where it was until the student decides. A link that the Account has
+already stays too, and the browser's is deleted. **Delete account** deletes
 the Account with its snapshots, its link and every Sign-in at once, and the daily
 job deletes Accounts and Sign-ins that nobody has used for a year. No record holds
 a name or an email address.
@@ -396,8 +397,8 @@ The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). I
 has at most 399,000 bytes, so what it holds still fits into a save. The reader
 keeps only the fields it knows, and refuses a week that is not Monday to Sunday
 in a known time zone, a next week that does not follow it, IDs that appear twice,
-a plan of other tasks or another week, and anything else that the planner could
-not show or plan. The link to a Canvas calendar and the Account are no part of a
+a plan of other tasks or another week, study blocks off the quarter hours, and
+anything else that the planner could not show or plan. The link to a Canvas calendar and the Account are no part of a
 snapshot, so no file holds them.
 
 ## LoadLens Coach data boundary

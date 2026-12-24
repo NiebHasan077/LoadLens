@@ -3,7 +3,7 @@ import { isDemoWeek } from "./fixtures.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { LONGEST_TASK_MINUTES } from "./planner-items.ts";
 import { weekOf, type PlannerWeek } from "./planner-week.ts";
-import { restOfWeek, withoutMinutes } from "./replan.ts";
+import { restOfWeek, withEstimate, withoutMinutes } from "./replan.ts";
 import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { measurePlan } from "./scheduler.ts";
 import { roundUpToSlot } from "./scheduling-helpers.ts";
@@ -131,10 +131,10 @@ function workLeft(saved: WeeklyPlannerSnapshot, settings: PlanningSettings, now:
 function withMoreWork(tasks: FlexibleTask[], more: FlexibleTask[]): FlexibleTask[] {
   const minutes = new Map(more.map(({ estimatedMinutes, id }) => [id, estimatedMinutes]));
   return [
-    ...tasks.map((task) => ({
-      ...task,
-      estimatedMinutes: Math.min(LONGEST_TASK_MINUTES, task.estimatedMinutes + (minutes.get(task.id) ?? 0)),
-    })),
+    ...tasks.map((task) => {
+      const added = minutes.get(task.id);
+      return added ? withEstimate(task, Math.min(LONGEST_TASK_MINUTES, task.estimatedMinutes + added)) : task;
+    }),
     ...more.filter(({ id }) => !tasks.some((task) => task.id === id)),
   ];
 }

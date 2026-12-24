@@ -122,14 +122,10 @@ test("owner cookie: a malformed cookie is replaced, and the data saved with it c
   }
 });
 
-test("owner cookie: every method replaces a malformed cookie, and https adds Secure", async () => {
+test("owner cookie: a load and a reset replace a malformed cookie, and https adds Secure", async () => {
   const database = createFakeD1();
-  for (const method of ["GET", "PUT", "DELETE"] as const) {
-    const result = await call(database, method, {
-      cookie: "loadlens_owner=bad",
-      body: method === "PUT" ? saved : undefined,
-    });
-    ownerIn(result.setCookie);
+  for (const method of ["GET", "DELETE"] as const) {
+    ownerIn((await call(database, method, { cookie: "loadlens_owner=bad" })).setCookie);
   }
   const secure = await call(database, "GET", { origin: "https://loadlens.example" });
   assert.match(secure.setCookie ?? "", /; SameSite=Lax; Secure$/);
@@ -408,6 +404,27 @@ test("revisions: a page that was opened for someone else neither saves nor reset
   await saveNote(database, "own", [PAGE, 1], null);
   assert.equal((await call(database, "DELETE", { cookie: BROWSER, body: elsewhere })).status, 409);
   assert.deepEqual(await storedNote(database), ["own", { page: PAGE, save: 1 }]);
+});
+
+test("owner cookie: a browser that keeps no cookies hears that it cannot save, not that something newer is saved", async () => {
+  const database = createFakeD1();
+  const { body: loaded } = await call(database, "GET");
+  for (const cookie of [undefined, "theme=dark", "loadlens_owner=bad"]) {
+    for (const method of ["PUT", "DELETE"] as const) {
+      const refused = await call(database, method, { cookie, body: { ...saved, owner: loaded?.owner } });
+      assert.equal(refused.status, 400, `${method} with ${cookie}`);
+      assert.match(String(refused.body?.message), /keeps no cookies/);
+      // With a new one, the page's next save would come from someone else.
+      assert.equal(refused.setCookie, null);
+    }
+  }
+  assert.equal(database.sqlite.prepare("SELECT count(*) AS n FROM planner_states").get()?.n, 0);
+  // A browser whose sign-in has ended has said who it is. For that student something else is stored now.
+  const signedOut = await call(database, "PUT", {
+    cookie: `loadlens_sign_in=${"0123456789abcdef".repeat(4)}.zoe%40school.example`,
+    body: { ...saved, owner: loaded?.owner },
+  });
+  assert.equal(signedOut.status, 409);
 });
 
 test("revisions: a plan stored before they existed opens, and a page that loaded it can save over it", async () => {

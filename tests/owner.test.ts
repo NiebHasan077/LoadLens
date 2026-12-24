@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browserOf } from "../lib/server/owner.ts";
+import { browserOf, isUnknown } from "../lib/server/owner.ts";
+import { randomToken, signInCookie } from "../lib/server/sign-in.ts";
 
 // The owner cookie (H5, H18). On https it carries the __Host- prefix, so no
 // other site, not even one under the same parent domain, can plant an owner
@@ -69,4 +70,17 @@ test("asked to renew, a valid owner cookie is sent again for another year", () =
   assert.equal(SECURE_COOKIE.exec(secure.cookies.join())?.[1], "0123456789abcdef-valid");
   const plain = browserOf(from("http://localhost", "loadlens_owner=0123456789abcdef-valid"), { renew: true });
   assert.equal(PLAIN_COOKIE.exec(plain.cookies.join())?.[1], "0123456789abcdef-valid");
+});
+
+test("a browser without a valid owner cookie is unknown, unless it is signed in", () => {
+  const origin = "https://loadlens.example";
+  const [signIn] = signInCookie(from(origin), { email: "sam@school.example", token: randomToken() }).split(";");
+  for (const [cookie, expected] of [
+    [undefined, true],
+    ["__Host-loadlens_owner=too-short", true],
+    ["__Host-loadlens_owner=0123456789abcdef-valid", false],
+    [signIn, false],
+  ] as const) {
+    assert.equal(isUnknown(from(origin, cookie)), expected, cookie);
+  }
 });

@@ -267,6 +267,15 @@ export async function waitUntilLoaded(page: Page) {
   await page.getByText("Changes saved").or(page.getByText("Draft saved")).waitFor();
 }
 
+/** Makes each answer take this long to reach the page, as on a slow network. */
+export async function slowDown(page: Page, latency: number) {
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  await network.send("Network.emulateNetworkConditions", {
+    offline: false, latency, downloadThroughput: -1, uploadThroughput: -1,
+  });
+}
+
 /**
  * Waits until `find` finds something and returns it, or fails with the message
  * after ten seconds. `Date` stands still once a test sets the time, so the

@@ -119,6 +119,7 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   the server refuses it when another page has saved since or the browser has signed
   in or out. Keep out of a snapshot what is not the student's work,
   such as the view on screen: changing it would outdate every other open page.
+  A form that changes whom the browser is signed in as waits for `saveAll` first.
   A new field of a snapshot also needs its check in
   `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.
 - What a browser keeps outside the saved work, such as the AI Notice that the

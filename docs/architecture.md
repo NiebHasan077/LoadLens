@@ -284,13 +284,20 @@ planner the page has loaded, by a mark that the server gives with each load, par
 of a hash of the owner ID. A request that is sent while the browser signs in or out
 cannot reach the other owner then, also when that one has nothing stored.
 
+A new browser gets its owner cookie with the answer to its first load, so the loads
+of a page run one after the other: two at once would make it two owners (P27). A
+save from a browser that still has no cookie is refused with 400 instead of 409. It
+keeps none, so nobody would find again what it saves, and nothing newer is saved.
+
 A page saves 350 ms after the last change, and at once when the student leaves the
 planner or the page goes out of view, which is also the last thing that a closing
 page hears of (P26). That request outlives the page. Browsers allow 64 KiB for it,
 so a larger snapshot goes in an ordinary one, which arrives as long as the page
 stays open. When the page is in view again, or the network is back, it sends again
 what has failed. If nothing is left to save it reads the stored revision, and says
-at once when it is outdated.
+at once when it is outdated. A planner that is closed keeps what did not reach the
+server until it opens again, and then shows it and sends it once more. The forms of
+the account end what the page can save, so they wait for `saveAll` first (P27).
 
 The weekly snapshot holds up to two weeks (P14): the current one and, in
 `nextWeek`, the one after it, once the student has changed something in it. One
@@ -358,10 +365,14 @@ reads the two together, one row more than for a browser without a Sign-in, and
 sets `used_at` in both, at most once a day. The daily job deletes rows that nobody
 has used for a year.
 
-At a sign-in the server moves what the browser had saved: each plan and the Canvas
-link, unless the Account has one of its own. Whatever stays, also because moving it
-failed, waits in the browser, and the page offers to use a plan of it or to delete
-it. Signing out changes nothing in the Account, and the browser is as if it were
+A sign-in leads to the page with `?signed-in`, and the server moves what the browser
+had saved when it draws that page. The request for it carries the new cookie, so the
+sign-in has reached the browser. Moved any earlier, the plans of a browser that never
+got the answer would be gone from it (P27). Each plan moves unless the Account has
+one of its own. Whatever stays, also because moving it failed, waits in the browser,
+and the page offers to use it or to delete it. The Canvas link moves in the same way,
+but the browser's is deleted when the Account has one, because no page would show a
+second. Signing out changes nothing in the Account, and the browser is as if it were
 new, with a plan that it kept if there is one.
 
 The server draws the page with the account's address and what the browser has kept
@@ -421,6 +432,7 @@ loads itself again.
 - Google refuses, does not answer, or names no account: say that signing in failed, leave everything as it was, and offer the button again. Cancel at Google says nothing.
 - The Account of a signed-in browser cannot be read: load no plan and save none, as when storage fails, and do not show the browser's own plan in its place.
 - A Sign-in that has ended elsewhere: go on as a browser without one. A save of the Account's week from a page that is still open is refused as outdated.
+- A browser that keeps no cookies: show the planners, save nothing, and say so at the first change.
 - A syllabus file that is too large, no text, or a scan without any: say which, and leave pasting the text as the way in.
 - A deadline whose quoted words are not in the syllabus, or do not state the day: offer it without a tick, and say so.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AiPlanRequestBody } from "../lib/loadlens/ai-plan-request.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
-import { type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { type OpenApp, openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
 import { at, MONDAY, task, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
@@ -162,6 +162,24 @@ test("asked again with the same wishes the AI makes another plan, and with other
   } finally {
     await app?.close();
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("wishes are kept however quickly the student reloads the page after typing them", async () => {
+  const restoreEnvironment = withEnvironment(CLAUDE);
+  const app = await openApp();
+  try {
+    const { field, fold } = screen(app);
+    await app.idle();
+    await fold.click();
+    await field.fill("Keep Friday light");
+    await app.page.reload();
+    await waitUntilLoaded(app.page);
+    assert.equal(await field.inputValue(), "Keep Friday light");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
     restoreEnvironment();
   }
 });

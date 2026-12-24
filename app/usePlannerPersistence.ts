@@ -17,6 +17,9 @@ import { plannerStore } from "@/lib/loadlens/planner-store";
  * Course Planner again, which mounts it afresh. `ready` still turns true,
  * because the planner waits on it for the load to finish, not to succeed.
  *
+ * Until `ready`, show nothing that the student could change. The saved state
+ * takes the place of whatever the planner holds then.
+ *
  * When the status is "outdated", another page has saved since. The student
  * learns it when they come back to this one, or at their next change. Offer a
  * reload, which shows the newer state, in place of `reset`.

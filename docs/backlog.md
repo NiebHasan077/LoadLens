@@ -2178,6 +2178,47 @@ expect more gates.
   would be lost.
 - **Second reviewer:** yes, in the batch at the end of the phase.
 
+### P27. What the second review found in saving and accounts
+
+- **Status:** done. From the review at the end of the phase.
+- **Why:** the reviewer reproduced ten problems in what P7, P14, P25, P12 and P26
+  built. Three of them can lose a student's change or keep what a student was told
+  is gone.
+- **Done when:** none of them can be reproduced any more, and each has a test.
+- **Checks:**
+  - A browser that signs in to an account with a Canvas link of its own keeps no
+    link, so none is there after **Sign out** or **Delete account**.
+  - A new visitor who presses **Course planner** before the week has loaded has one
+    owner, and the first change is saved. A browser that keeps no cookies hears that
+    nothing can be saved, and not that a newer week is.
+  - A course draft whose save failed is there, and is saved, when the student opens
+    the Course Planner again.
+  - A copy with a study block that does not start and end on a quarter hour is
+    refused.
+  - Work that moves into a planned next week gets a shortest block that its new
+    length can be divided into.
+  - A change made just before **Sign out** is in the account.
+  - Wishes typed just before a reload are there after it.
+  - The Course Planner shows no draft before it has loaded, so no change is dropped.
+  - A sign-in whose answer never arrives leaves the plans in the browser, as the page
+    says.
+  - A copy with hundreds of events at the same time opens, and can be changed and
+    saved.
+- **Design:** the loads of a page run one after the other, since the answer to the
+  first gives a new browser its owner cookie. `plannerStore` keeps the state that did
+  not reach the server until the planner opens again, and `saveAll` waits for every
+  save before a form of the account goes. Google's answer leads to `/?signed-in`, and
+  the server moves the plans when it draws that page, whose request shows that the
+  sign-in has arrived.
+- **Result:** the reviewer's scripts reproduce none of the ten any more. Lint 0,
+  typecheck 0, 609 unit tests, build, 210 rendered tests, Coach evaluation 30 of 30.
+  All 33 deliberate breaks are caught, four of them only after tests were made
+  stricter.
+- **Choice to confirm:** when the account and the browser both have a Canvas calendar,
+  the account's stays and the browser's is deleted without a word, because no page
+  would show a second one to disconnect. The student can connect it again.
+- **Second reviewer:** no. These are the findings of one.
+
 ## Findings not yet scheduled
 
 - **Google asks for its own logo and font on the sign-in button.** The button keeps

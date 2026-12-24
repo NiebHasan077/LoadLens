@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
-import { eventually, openApp, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
+import { eventually, openApp, slowDown, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek, storedWeek } from "./helpers/saved-week.ts";
@@ -294,6 +294,63 @@ test("tabs that only look store nothing, so they never stop another tab from sav
     await other.getByText("Draft saved").waitFor();
     const third = await app.openTab();
     assert.equal(await third.getByText("Draft saved").count(), 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a new visitor who goes to the Course Planner while the week loads is one owner, whose changes are saved", async () => {
+  const app = await openApp({ start: "new" });
+  try {
+    const { page } = app;
+    await app.idle();
+    await page.context().clearCookies();
+    await slowDown(page, 300);
+    const weekLoads = page.waitForRequest((request) => request.url().endsWith(STATE));
+    await page.reload({ waitUntil: "commit" });
+    await weekLoads;
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
+    await waitUntilLoaded(page);
+    await page.getByRole("button", { name: "Weekly planner", exact: true }).click();
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await app.idle(1_000);
+    assert.equal(await outdatedIn(page).count(), 0);
+    assert.equal((await storedWeek(app)).state?.settings.workRhythm, "night-owl");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("in a browser that keeps no cookies, the page says that nothing is saved, and not that something newer is", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    await page.context().clearCookies();
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await page.getByText("Storage unavailable").waitFor();
+    assert.equal(await outdatedIn(page).count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the Course Planner shows nothing to change before the saved draft has loaded", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    await slowDown(page, 500);
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
+    await page.getByText("Loading saved draft…").waitFor();
+    const planner = page.getByTestId("course-planner");
+    await planner.getByRole("heading", { name: "Build a semester that fits your life." }).waitFor();
+    assert.deepEqual(await planner.locator("button, input, select, textarea").count(), 0);
+    await waitUntilLoaded(page);
+    assert.equal(await page.getByTestId("course-toggle-cs-2500-a").isChecked(), true);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
