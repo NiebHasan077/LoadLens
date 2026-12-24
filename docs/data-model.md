@@ -47,7 +47,7 @@ scheduling engine to database queries.
 
 ```ts
 type SourceReference = {
-  kind: "mock-university" | "mock-canvas" | "calendar" | "manual";
+  kind: "mock-university" | "mock-canvas" | "calendar" | "syllabus" | "manual";
   externalId?: string;
   externalTime?: string;
   label: string;
@@ -158,8 +158,29 @@ and the Offers that the student takes into Fixed Events and drafts:
   tick, also when it was added and then deleted, until the calendar moves it. A
   decision is kept until a week after the time of its item, at most 500 of them,
   and a reset of the week ends it.
-- An import brings a week to at most 100 events, tasks and drafts, which stays
-  under the limits of the Coach, the AI plan and the saved week.
+- An import brings a week to at most 100 events and tasks, and the planner to at
+  most 100 drafts, which stays under the limits of the Coach, the AI plan and the
+  saved week.
+- A deadline of the calendar that is due the same day as work from elsewhere, and
+  shares a word with it, may be the same work. The Offer then names that work.
+
+## Syllabus
+
+`lib/loadlens/syllabus.ts` turns the answer of a model about a syllabus into
+Offers:
+
+- An entry is dropped and counted when it has no title, no real day, or one more
+  than a year ahead. One that is over is counted too.
+- A deadline is at the end of its day unless the syllabus gives a time. An exam
+  becomes "Study for ...", due when the exam starts, or at the end of the day
+  before when the syllabus gives no time.
+- The course stands in brackets after the title, as Canvas writes it, unless the
+  title names it.
+- The words that the model quotes are looked up in the text. The deadline has a
+  tick at first when they are there and state its day, as in "Oct 14" or "10/14",
+  with no other weekday beside it.
+- Work that the planner holds under the same title and time is left out and
+  counted. What may be the same under another title gets no tick.
 
 ## Imported task draft
 
@@ -176,8 +197,8 @@ type ImportedTaskDraft = {
 };
 ```
 
-Mock Canvas deadlines, and those from a student's calendar, become drafts until
-the student confirms the missing scheduling fields.
+Mock Canvas deadlines, and those from a student's calendar or a syllabus, become
+drafts until the student confirms the missing scheduling fields.
 
 ## Availability and preferences
 
@@ -332,7 +353,7 @@ type PlannerCopy = {
 ```
 
 The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). It
-has at most 299,000 bytes, so what it holds still fits into a save. The reader
+has at most 399,000 bytes, so what it holds still fits into a save. The reader
 keeps only the fields it knows, and refuses a week that is not Monday to Sunday
 in a known time zone, a next week that does not follow it, IDs that appear twice,
 a plan of other tasks or another week, and anything else that the planner could

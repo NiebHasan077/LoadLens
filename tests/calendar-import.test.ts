@@ -468,6 +468,33 @@ test("a class that came along into a new week is known there, and still follows 
   assert.deepEqual(again("10:00", "10:50").offers.map(({ kind }) => kind), ["change"]);
 });
 
+test("a deadline names work from a syllabus or by hand that may be the same, and keeps its tick", () => {
+  const fromSyllabus: ImportedTaskDraft = {
+    id: "imported-1",
+    title: "Problem set 9 [CHEM 101]",
+    deadlineAt: at(FRIDAY, "17:00"),
+    source: { kind: "syllabus", label: "Syllabus" },
+    confirmationState: "estimate-needed",
+  };
+  const byHand = task("Survey about dining", 60, { deadlineAt: at(FRIDAY, "12:00") });
+  const imported = importing([due("Lab report 9 [CHEM 101]", FRIDAY)]).drafts;
+  const { offers } = offersOf([
+    due("HW 9 [CHEM-101-002]", FRIDAY),
+    due("HW 9 [CHEM-101-002]", THURSDAY),
+    due("HW 9 [PHYS 201]", FRIDAY),
+    due("Survey", FRIDAY),
+    // Only another entry of the calendar shares a word with this one.
+    due("Outline of a report [CHEM 101]", FRIDAY),
+  ], { ...EMPTY, drafts: [fromSyllabus, ...imported], tasks: [byHand] });
+  assert.deepEqual(offers.map((offer) => "double" in offer && [offer.title, offer.double, offer.isTaken]), [
+    ["HW 9 [CHEM-101-002]", "Problem set 9 [CHEM 101]", true],
+    ["HW 9 [CHEM-101-002]", null, true],
+    ["HW 9 [PHYS 201]", null, true],
+    ["Survey", "Survey about dining", true],
+    ["Outline of a report [CHEM 101]", null, true],
+  ]);
+});
+
 test("the kind of an event is guessed from its title", () => {
   const guesses = Object.groupBy([
     "CHEM 101", "CS 61A Discussion", "Intro to Law [LAW-2210]", "Lecture: Cells", "Bio lab", "Seminar",
@@ -497,7 +524,11 @@ test("the student is told when nothing is ticked, and when a week would hold too
   assert.equal(problem([lesson("Choir", THURSDAY, "18:00", "19:00")]), null);
   assert.match(problem([lesson("Choir", THURSDAY, "18:00", "19:00")], EMPTY, (offer) => ({ ...offer, isTaken: false }))!, /^Tick /);
   assert.equal(problem(reminders(100)), null);
-  assert.match(problem(reminders(101))!, /101 events and deadlines.* at most 100/);
+  assert.match(problem(reminders(101))!, /101 events and tasks.* at most 100/);
+  // Deadlines wait outside the week, and have a limit of their own.
+  const surveys = (count: number) => Array.from({ length: count }, (_, index) => due(`Survey ${index}`, FRIDAY));
+  assert.equal(problem([...reminders(100), ...surveys(100)]), null);
+  assert.match(problem(surveys(101))!, /101 deadlines without an estimate.* at most 100/);
 
   // A change adds nothing, so it is possible in a week that the student has overfilled by hand.
   const imported = importing(reminders(100));
@@ -505,7 +536,8 @@ test("the student is told when nothing is ticked, and when a week would hold too
   const [first, ...rest] = reminders(100);
   const moved = { ...first, endAt: at(WEDNESDAY, "07:10") };
   assert.equal(problem([moved, ...rest], full), null);
-  assert.match(problem([moved, ...rest, due("Survey", FRIDAY)], full)!, /102/);
+  assert.equal(problem([moved, ...rest, due("Survey", FRIDAY)], full), null);
+  assert.match(problem([moved, ...rest, lesson("Choir", THURSDAY, "18:00", "19:00")], full)!, /102 events and tasks/);
 });
 
 test("the calendar is read from the week's Monday, and far enough ahead to find a deadline that moved", () => {

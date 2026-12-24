@@ -22,6 +22,7 @@ export function EstimateCard({
   settings: PlanningSettings;
 }) {
   const { deadlineAt, source } = draft;
+  const supplier = isSample(source) ? "Canvas" : source.kind === "syllabus" ? "Your syllabus" : "Your calendar";
   // Only the student knows how long their own work takes.
   const [durationHours, setDurationHours] = useState(isSample(source) ? "5" : "");
   const [priority, setPriority] = useState<Priority>("must");
@@ -67,7 +68,7 @@ export function EstimateCard({
         )}
       </div>
       <h3>{draft.title}</h3>
-      <p>{isSample(source) ? "Canvas" : "Your calendar"} supplied the deadline. Confirm how much time you expect to need.</p>
+      <p>{supplier} supplied the deadline. Confirm how much time you expect to need.</p>
       <div className="compact-fields">
         <label>
           Estimated hours

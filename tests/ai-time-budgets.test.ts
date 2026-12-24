@@ -24,7 +24,7 @@ import {
 // route, that every attempt is given only what is left of it, and that the
 // browser waits longer than the server can take.
 
-const routes = ["coach", "taskDraft", "schedule"] as const;
+const routes = ["coach", "taskDraft", "syllabus", "schedule"] as const;
 
 const callOptions = {
   system: "Return the requested fixture.",

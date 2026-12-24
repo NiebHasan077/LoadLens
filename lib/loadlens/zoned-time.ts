@@ -116,6 +116,12 @@ function dateMs(date: string) {
   return Date.parse(`${date}T00:00:00Z`);
 }
 
+/** Whether a text is a local date that the calendar has. */
+export function isDate(text: string) {
+  const ms = dateMs(text);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
+}
+
 /** The local date a number of days after a local date. */
 export function addDays(date: string, days: number) {
   return new Date(dateMs(date) + days * DAY_MS).toISOString().slice(0, 10);

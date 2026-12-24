@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
-import { workThatCanWait } from "../lib/loadlens/later-work.ts";
+import { draftsByDeadline, workThatCanWait } from "../lib/loadlens/later-work.ts";
 import { planAsOf } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
-import type { FlexibleTask, SchedulingInput } from "../lib/loadlens/types.ts";
+import type { FlexibleTask, ImportedTaskDraft, SchedulingInput } from "../lib/loadlens/types.ts";
 import { at, DECEMBER_WEEK, event, MONDAY, SUNDAY, task, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
@@ -152,4 +152,19 @@ test("whatever the week, each minute without a place is either missing or waits"
     }
   }
   assert.ok(waits > 20 && missing > 20, `${waits} wait, ${missing} are missing`);
+});
+
+test("deadlines without an estimate stand in order, and those after the next week apart", () => {
+  const draft = (id: string, deadlineAt?: string): ImportedTaskDraft =>
+    ({ id, title: id, deadlineAt, source: { kind: "syllabus", label: "Syllabus" }, confirmationState: "estimate-needed" });
+  const drafts = [
+    draft("essay", at("2027-03-01", "17:00")),
+    draft("quiz", at("2027-01-03", "23:59")),
+    draft("lab", at("2027-01-04", "00:00")),
+    draft("undated"),
+    draft("reading", at(WEDNESDAY, "09:00")),
+  ];
+  const ids = (some: ImportedTaskDraft[]) => some.map(({ id }) => id);
+  const { lastDay, later, soon } = draftsByDeadline(drafts, week([]).settings);
+  assert.deepEqual([lastDay, ids(soon), ids(later)], ["2027-01-03", ["undated", "reading", "quiz"], ["lab", "essay"]]);
 });

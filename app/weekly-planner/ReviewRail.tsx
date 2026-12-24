@@ -1,8 +1,8 @@
 // Cards of the Weekly Planner's review rail: accepting the plan, confirming
 // task estimates, and the tradeoffs the plan discloses.
-import { formatTime } from "@/lib/loadlens/calendar-display";
+import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
 import { clashesOf } from "@/lib/loadlens/clashes";
-import { workThatCanWait } from "@/lib/loadlens/later-work";
+import { draftsByDeadline, workThatCanWait } from "@/lib/loadlens/later-work";
 import type { MissedMeal } from "@/lib/loadlens/routines";
 import type {
   FixedEvent,
@@ -11,7 +11,7 @@ import type {
   Plan,
   PlanningSettings,
 } from "@/lib/loadlens/types";
-import { localDate } from "@/lib/loadlens/zoned-time";
+import { localDate, zonedIso } from "@/lib/loadlens/zoned-time";
 import { dayName, formatDuration } from "./calendar";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { EstimateCard } from "./EstimateCard";
@@ -64,7 +64,7 @@ export function AcceptPlanCard({
   );
 }
 
-/** Imported deadlines that need a Task Estimate before they can be scheduled. */
+/** Imported deadlines that need a Task Estimate before they can be scheduled, those far ahead folded away. */
 export function TaskEstimatesCard({
   drafts,
   onConfirm,
@@ -76,6 +76,10 @@ export function TaskEstimatesCard({
   onRemove: (id: string) => void;
   settings: PlanningSettings;
 }) {
+  const { lastDay, later, soon } = draftsByDeadline(drafts, settings);
+  const cardOf = (draft: ImportedTaskDraft) => (
+    <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} onRemove={onRemove} settings={settings} />
+  );
   return (
     <section className="rail-card estimate-review-card">
       <div className="section-heading compact">
@@ -83,18 +87,26 @@ export function TaskEstimatesCard({
           <span className="section-kicker">Estimate needed</span>
           <h2>Before planning</h2>
         </div>
-        <span className="count-badge">{drafts.length}</span>
+        <span className="count-badge">{soon.length}</span>
       </div>
-      {drafts.length ? (
-        drafts.map((draft) => (
-          <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} onRemove={onRemove} settings={settings} />
-        ))
-      ) : (
+      {soon.length > 0 ? soon.map(cardOf) : (
         <div className="empty-state">
           <span aria-hidden="true">✓</span>
-          <strong>All estimates confirmed</strong>
-          <p>Every imported deadline now has enough information to schedule.</p>
+          <strong>{later.length > 0 ? "No estimate needed yet" : "All estimates confirmed"}</strong>
+          <p>
+            {later.length > 0
+              ? "The deadlines below are further ahead. Estimate one when you want to start on it."
+              : "Every imported deadline now has enough information to schedule."}
+          </p>
         </div>
+      )}
+      {later.length > 0 && (
+        <details className="later-drafts">
+          <summary>
+            {later.length} more due after {formatDay(zonedIso(lastDay, "12:00", settings.timezone), settings.timezone)}
+          </summary>
+          {later.map(cardOf)}
+        </details>
       )}
     </section>
   );

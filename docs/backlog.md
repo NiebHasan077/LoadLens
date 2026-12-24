@@ -1624,10 +1624,47 @@ expect more gates.
 
 ### P6. Syllabus intake
 
-- **Status:** todo
+- **Status:** done. Offer and Syllabus Reading in the glossary. Not yet tried
+  with a live model, which costs money.
+- **Why:** most courses name their deadlines in a syllabus, often before Canvas
+  holds any of them.
 - **Done when:** a pasted or uploaded syllabus yields task drafts, and each
   draft needs the student's confirmation. Syllabus text is treated as untrusted
   input.
+- **Design, input:** only text goes to the model. The browser takes it out of a
+  PDF itself, with Mozilla's pdf.js, which loads only when a student chooses a
+  PDF. The text lands in the field where a student can also paste it, so they
+  see what will be sent and can take parts out. A PDF sent whole would cost
+  several times as much, since the model gets a picture of each page, and its
+  megabytes do not fit into the 10 ms of CPU of a request on Workers Free. At
+  most 50,000 characters at once, which is about 17 full pages.
+- **Design, answer:** the model names the course and, for each deadline, the
+  work, the day, the time if there is one, and the words of the syllabus that say
+  so. The code decides: it drops an entry without a real day in the coming year,
+  counts what is over, and looks the quoted words up in the text. An entry starts
+  with a tick only when those words are there and name that day, by its number
+  and with no other weekday. A likely double of what the planner holds gets no
+  tick either.
+- **Design, planner:** what the student ticks becomes a draft, for the whole
+  term, and waits for an estimate like an imported deadline. An exam becomes time
+  to study, due when the exam starts, or the evening before when the syllabus
+  gives no time. Drafts that are due after next week are folded away, and they
+  no longer count toward the 100 events and tasks that a calendar may bring a
+  week to.
+- **Result:** **Read a syllabus** stands beside **Import calendar**, and only
+  where an AI model is set up. The dialog has two steps: the text, then the
+  deadlines with the words that they come from. The AI Notice names the new
+  feature, so every student is asked again. A full planner grew, so a save may now
+  hold 400,000 bytes. A browser test goes from a real PDF to the drafts. Lint 0,
+  typecheck 0, 522 unit tests, build, 179 rendered tests, Coach evaluation 30 of
+  30. 72 of 73 deliberate breaks are caught; the last one was in a check that
+  could not matter, and the check is gone.
+- **Left out:** Word files (their text can be pasted), exams as fixed events, and
+  a new version of a syllabus replacing the days of the old one: a deadline that
+  moved is offered as a new one, with a note that it may be a double. A PDF in
+  Chinese, Japanese or Korean may give no text when its fonts rely on character
+  maps that pdf.js would have to load.
+- **Second reviewer:** yes, in the batch at the end of the phase.
 
 ### P7. Export and import
 

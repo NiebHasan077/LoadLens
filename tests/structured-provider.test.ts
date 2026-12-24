@@ -167,6 +167,7 @@ test("each route sends Claude its own effort and output limit", async () => {
   const expected = [
     ["coach", "low", 4_000],
     ["taskDraft", "low", 2_000],
+    ["syllabus", "medium", 16_000],
     ["schedule", "medium", 16_000],
   ] as const;
   try {
@@ -249,7 +250,7 @@ test("ANTHROPIC_EFFORT steers the schedule route and no other", async () => {
     ANTHROPIC_EFFORT: "high",
   });
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
-  const effortOnTheWire = async (route: "coach" | "taskDraft" | "schedule") => {
+  const effortOnTheWire = async (route: "coach" | "taskDraft" | "syllabus" | "schedule") => {
     await callClaudeStructured({ ...callOptions, route });
     const config = fetchStub.calls.at(-1)?.body.output_config as { effort: string };
     return config.effort;
@@ -257,6 +258,7 @@ test("ANTHROPIC_EFFORT steers the schedule route and no other", async () => {
   try {
     assert.equal(await effortOnTheWire("schedule"), "high");
     assert.equal(await effortOnTheWire("taskDraft"), "low");
+    assert.equal(await effortOnTheWire("syllabus"), "medium");
     assert.equal(await effortOnTheWire("coach"), "low");
   } finally {
     fetchStub.restore();

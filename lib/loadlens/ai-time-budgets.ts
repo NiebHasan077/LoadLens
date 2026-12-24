@@ -1,7 +1,7 @@
 // How long one AI request may take. The server and the browser both read
 // these values, so the browser never gives up before the server has.
 
-export type AiRouteName = "coach" | "taskDraft" | "schedule";
+export type AiRouteName = "coach" | "taskDraft" | "syllabus" | "schedule";
 
 /**
  * The one time budget of a request to each AI route, in milliseconds. Every
@@ -11,6 +11,8 @@ export type AiRouteName = "coach" | "taskDraft" | "schedule";
 export const AI_REQUEST_BUDGET_MS: Record<AiRouteName, number> = {
   coach: 30_000,
   taskDraft: 30_000,
+  // Up to 17 pages to read, and an answer that names each deadline.
+  syllabus: 120_000,
   // A full week of placements, with up to two repair attempts.
   schedule: 120_000,
 };

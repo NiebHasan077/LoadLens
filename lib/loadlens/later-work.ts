@@ -1,7 +1,7 @@
 import { studyHours, weekOf } from "./planner-week.ts";
 import { PRIORITY_RANK } from "./scheduling-helpers.ts";
-import type { Plan, PlanningSettings, SchedulingInput, UnscheduledWork } from "./types.ts";
-import { addDays, weekDates } from "./zoned-time.ts";
+import type { ImportedTaskDraft, Plan, PlanningSettings, SchedulingInput, UnscheduledWork } from "./types.ts";
+import { addDays, localDate, weekDates } from "./zoned-time.ts";
 
 // Work that finds no time in a week is missing when it is due in that week, or
 // so soon after it that the days in between cannot hold it. All other work can
@@ -69,4 +69,18 @@ export function workThatCanWait(
 export function waitingMinutes({ metrics, unscheduled }: Pick<Plan, "metrics" | "unscheduled">) {
   return minutesLeft(unscheduled)
     - metrics.unscheduledMustMinutes - metrics.unscheduledShouldMinutes - metrics.unscheduledCouldMinutes;
+}
+
+/**
+ * The deadlines without an estimate, the first one first. Those after the last
+ * day of the week that follows this one are apart, because a syllabus brings
+ * the deadlines of a whole term.
+ */
+export function draftsByDeadline(drafts: readonly ImportedTaskDraft[], settings: PlanningSettings) {
+  const { dates, timeZone } = weekOf(settings);
+  const lastDay = addDays(dates[6], 7);
+  const dueAt = ({ deadlineAt }: ImportedTaskDraft) => deadlineAt ? Date.parse(deadlineAt) : 0;
+  const isSoon = ({ deadlineAt }: ImportedTaskDraft) => !deadlineAt || localDate(deadlineAt, timeZone) <= lastDay;
+  const inOrder = [...drafts].sort((left, right) => dueAt(left) - dueAt(right));
+  return { lastDay, later: inOrder.filter((draft) => !isSoon(draft)), soon: inOrder.filter(isSoon) };
 }

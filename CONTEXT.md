@@ -25,12 +25,16 @@ Work with a required duration and deadline but no predetermined start time, such
 _Avoid_: Event, to-do
 
 **Imported Item**:
-A fixed event or flexible-task draft received from an external source, such as Canvas or a university schedule feed.
+A fixed event or flexible-task draft received from an external source, such as Canvas, a syllabus or a university schedule feed.
 _Avoid_: Synced task
 
 **Offer**:
-What a calendar import shows the student to take or leave out: the events of one title, a deadline, an all-day entry, or a new time for something imported before.
+What a calendar or a syllabus gives the student to take or leave out: the events of one title, a deadline, an all-day entry, or a new time for something imported before.
 _Avoid_: Suggestion, match
+
+**Syllabus Reading**:
+The deadlines that an AI model finds in the text of a syllabus, each one checked by LoadLens against that text before the student sees it as an Offer.
+_Avoid_: Syllabus import, parsing
 
 **Canvas Calendar Link**:
 The private address under which Canvas gives a student's calendar to whoever has it. The database keeps it encrypted, and no page shows it again.

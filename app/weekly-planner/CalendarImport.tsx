@@ -22,6 +22,7 @@ import { Dialog } from "../Dialog";
 import type { CanvasAnswer } from "./canvas-requests";
 import { CanvasLink } from "./CanvasLink";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
+import { ImportChoice } from "./ImportChoice";
 import type { CanvasCalendar } from "./useCanvasCalendar";
 
 const SECTIONS: Array<{ hint: string; kind: Offer["kind"]; title: string }> = [
@@ -70,6 +71,7 @@ function whenOf(offer: Offer, timeZone: string) {
 function noteOn(offer: Offer) {
   if (offer.kind === "events" && offer.overlaps.length > 0) return `Overlaps ${listOf(offer.overlaps)}`;
   if (offer.isDecided) return "You left this out or deleted it before";
+  if ("double" in offer && offer.double) return `May be the same as ${offer.double}, which is due that day too`;
   return offer.kind === "events" && offer.isFree ? "Your calendar shows this time as free" : null;
 }
 
@@ -96,21 +98,16 @@ function OfferRow({
   onChange: (offer: Offer) => void;
   timeZone: string;
 }) {
-  const note = noteOn(offer);
   return (
     <li>
-      <label className="import-choice">
-        <input
-          checked={offer.isTaken}
-          onChange={(event) => onChange({ ...offer, isTaken: event.target.checked })}
-          type="checkbox"
-        />
-        <span>
-          <strong>{offer.title}</strong>
-          <span>{whenOf(offer, timeZone)}</span>
-          {note && <span className="import-note">{note}</span>}
-        </span>
-      </label>
+      <ImportChoice
+        isTaken={offer.isTaken}
+        note={noteOn(offer)}
+        onChange={(isTaken) => onChange({ ...offer, isTaken })}
+        title={offer.title}
+      >
+        {whenOf(offer, timeZone)}
+      </ImportChoice>
       {offer.kind === "events" && offer.isTaken && (
         <div aria-label={`Kind and place of ${offer.title}`} className="import-fields" role="group">
           <EventTypeAndPlace
@@ -134,26 +131,20 @@ function OfferRow({
 export function CalendarImportDialog({
   canvas,
   canvasText,
-  isDemo,
-  isWeekOver,
+  obstacle,
   onAdd,
   onClose,
   target,
 }: {
   canvas: CanvasCalendar;
   canvasText?: string;
-  isDemo: boolean;
-  isWeekOver: boolean;
+  /** Why nothing can enter the week on screen, if so. */
+  obstacle: string | null;
   /** Takes the offers with their ticks, of which there can be none for Canvas. */
   onAdd: (offers: Offer[], isCanvas: boolean) => void;
   onClose: () => void;
   target: ImportTarget;
 }) {
-  const obstacle = isDemo
-    ? "This is the demo week, and its dates are set. Reset weekly data starts your own week, which can take your calendar."
-    : isWeekOver
-      ? "This week is over. Start the new week first, and then import your calendar into it."
-      : null;
   const [found, setFound] = useState<Found | null>(() => canvasText !== undefined && !obstacle
     ? offersIn(canvasText, true, target, Date.now())
     : null);

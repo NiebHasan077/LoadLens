@@ -127,6 +127,9 @@ new migration arrives.
    the AI model, choose **Turn on AI**, then **Try another AI plan**.
 6. Open **Ask LoadLens**, ask `What is my busiest day?`, and try one task move.
 7. Confirm the move remains a preview until **Apply**, then test Undo.
+8. Choose **Reset weekly data**, then **Read a syllabus**, and give it a PDF.
+   Confirm that nothing enters the planner before **Add to my planner**, and that
+   what does waits under **Estimate needed**.
 
 ### Course Planner
 

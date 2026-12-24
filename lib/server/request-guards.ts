@@ -11,11 +11,13 @@
  * - Schedule: 14 KB for the demo week, 49 KB for the quadruple week.
  * - Task draft: at most 1,000 characters of text (4 KB in the widest UTF-8)
  *   and a small planning context.
+ * - Syllabus: at most 50,000 characters of text (150 KB in Chinese or Hindi,
+ *   whose characters take three bytes, and more for each line break).
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
- *   134 KB for two weeks that hold as much as a calendar import may bring them
- *   to (100 items each, with long titles). The student's decisions about their
- *   Canvas calendar add up to 83 KB (500 of them, with the longest ids). Saving
- *   gets the most room, because a refused save loses the student's work.
+ *   331 KB when all is full: two weeks of 100 events and tasks, 100 deadlines
+ *   without an estimate and 500 decisions about a Canvas calendar, with the
+ *   longest ids and titles, in Chinese (291 KB in English). Saving gets the
+ *   most room, because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  */
@@ -23,7 +25,8 @@ export const REQUEST_BODY_LIMITS = {
   coach: 100_000,
   schedule: 100_000,
   taskDraft: 8_000,
-  plannerState: 300_000,
+  syllabus: 200_000,
+  plannerState: 400_000,
   plannerReset: 1_000,
   canvasFeed: 1_000,
 } as const;

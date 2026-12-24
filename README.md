@@ -23,6 +23,8 @@ practical question:
 - Preserves planner changes across refreshes with a small Cloudflare D1 store.
 - Saves a copy of a week or a course draft to a file, and loads it again in any
   browser.
+- Takes the deadlines of a term from a course syllabus, with the words behind each
+  one, once the student has checked and added them.
 - Uses **LoadLens Coach** for bounded schedule questions and one-item personal
   calendar changes in natural language.
 - Requires Apply before any Coach change, recalculates impact deterministically,
@@ -77,12 +79,12 @@ as a fallback.
 | `AI_PROVIDER` | No | `claude` (default) or `openrouter`. Only this setting chooses the provider. |
 | `AI_FALLBACK_PROVIDER` | No | A second provider that answers only when the first is rate limited, overloaded or times out. Off by default. |
 | `ANTHROPIC_API_KEY` | Only for AI features | Server-side Claude API credential. |
-| `ANTHROPIC_MODEL` | No | Schedule and task-draft model. Default: `claude-opus-5-5`. |
+| `ANTHROPIC_MODEL` | No | Schedule, syllabus and task-draft model. Default: `claude-opus-5-5`. |
 | `ANTHROPIC_EFFORT` | No | Schedule generation effort. Default: `medium`. |
 | `ANTHROPIC_COACH_MODEL` | No | Coach model. Default: `claude-opus-5-5`. |
 | `ANTHROPIC_COACH_EFFORT` | No | Coach effort. Default: `low`. |
 | `OPENROUTER_API_KEY` | Only when OpenRouter is used | Server-side OpenRouter credential. |
-| `OPENROUTER_MODEL` | No | Full-plan model. Default: `google/gemini-3.7-flash`. |
+| `OPENROUTER_MODEL` | No | Schedule, syllabus and task-draft model. Default: `google/gemini-3.7-flash`. |
 | `OPENROUTER_EFFORT` | No | Full-plan reasoning effort. Default: `low`. |
 | `OPENROUTER_COACH_MODEL` | No | Independent Coach model. Default: `google/gemini-3.7-flash`. |
 | `OPENROUTER_COACH_EFFORT` | No | Coach reasoning effort. Default: `medium`. |
@@ -156,6 +158,7 @@ commands from `.github/workflows/ci.yml`.
 - TypeScript deterministic scheduling, validation, permissions, and metrics
 - Claude API through the official SDK, with `claude-opus-5-5` as the default,
   and OpenRouter as an optional provider or fallback
+- Mozilla's pdf.js, which the browser loads to read the PDF of a syllabus
 - Cloudflare Worker runtime and D1-backed anonymous planner snapshots
 - In-memory, per-planner Coach conversations that disappear on refresh
 
@@ -171,8 +174,9 @@ from the migrations in `drizzle/`. Hosted deployments must provide a D1 binding
 named `DB` with the same migrations applied.
 
 Nothing goes to an AI model before the student has agreed to it. The first use
-of **Plan with AI**, the Coach or the task parser shows a notice of what each of
-them sends, who receives it and how long they keep it. The browser keeps the
+of **Plan with AI**, the Coach, the task parser or **Read a syllabus** shows a
+notice of what each of them sends, who receives it and how long they keep it. The
+browser keeps the
 answer, the server refuses an AI request without it, and a card at the end of
 both planners shows the notice again and turns AI off. Without a provider key
 nothing is sent and nothing is asked. [ADR 0005](docs/adr/0005-ask-before-data-reaches-a-model.md)

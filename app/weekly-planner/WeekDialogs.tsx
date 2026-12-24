@@ -2,6 +2,7 @@ import { CalendarImportDialog } from "./CalendarImport";
 import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEditor";
 import { EventComposerDialog } from "./EventComposer";
 import type { NewTaskContext } from "./new-task";
+import { SyllabusDialog } from "./SyllabusDialog";
 import { TaskComposerDialog, type EditableTask } from "./TaskComposer";
 import type { CanvasCalendar } from "./useCanvasCalendar";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
@@ -12,7 +13,16 @@ export type WeekDialog =
   | { kind: "event" }
   /** `canvasText` is a Canvas calendar that has just been read. */
   | { kind: "import"; canvasText?: string }
+  | { kind: "syllabus" }
   | { kind: "task"; seed?: EditableTask };
+
+/** Why nothing from outside can enter the week on screen, or null when it can. */
+function importObstacle({ isDemo, isOver }: WeeklyPlannerState, source: string) {
+  if (isDemo) {
+    return `This is the demo week, and its dates are set. Reset weekly data starts your own week, which can take your ${source}.`;
+  }
+  return isOver ? `This week is over. Start the new week first, and then import your ${source} into it.` : null;
+}
 
 /** The dialogs that change the week. Each one closes once its change is made. */
 export function WeekDialogs({
@@ -69,9 +79,17 @@ export function WeekDialogs({
         <CalendarImportDialog
           canvas={canvas}
           canvasText={dialog.canvasText}
-          isDemo={planner.isDemo}
-          isWeekOver={planner.isOver}
+          obstacle={importObstacle(planner, "calendar")}
           onAdd={closingAfter(planner.addFromCalendar)}
+          onClose={onClose}
+          target={planner.importTarget}
+        />
+      );
+    case "syllabus":
+      return (
+        <SyllabusDialog
+          obstacle={importObstacle(planner, "syllabus")}
+          onAdd={closingAfter(planner.addFromSyllabus)}
           onClose={onClose}
           target={planner.importTarget}
         />

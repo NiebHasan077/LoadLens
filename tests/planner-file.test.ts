@@ -54,7 +54,11 @@ function fullWeek(): WeeklyPlannerSnapshot {
   const routineExceptions = { [changed.id]: { ...changed, title: "Bus to campus" }, [deleted.id]: null };
   // No day has room for this one, so the plan names it as not scheduled.
   const thesis = task("Thesis", 1_440, { splitting: { allowed: false } });
-  const grant = task("Grant", 90, { earliestStartAt: NEXT_MONDAY, deadlineAt: at("2027-01-08", "17:00") });
+  const grant = task("Grant", 90, {
+    earliestStartAt: NEXT_MONDAY,
+    deadlineAt: at("2027-01-08", "17:00"),
+    source: { kind: "syllabus", label: "Syllabus" },
+  });
   const week = startingWeek(
     { coreFixedEvents, drafts, routineExceptions, settings, tasks: [...tasks, thesis, grant] },
     Date.parse(settings.horizonStartAt),

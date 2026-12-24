@@ -116,8 +116,10 @@ semester and **Course planner** for start-of-semester section selection.
 
 ### 2. Estimate Needed inbox
 
-- Lists imported deadlines that lack confirmed duration. One from the student's
-  own calendar starts without a guess and can be removed
+- Lists imported deadlines that lack confirmed duration, the first one first.
+  Those due after the next week are folded below them, since a syllabus brings
+  the deadlines of a whole term. One from the student's own calendar or syllabus
+  starts without a guess and can be removed
 - Opens a compact confirmation form:
   - Duration
   - Must/Should/Could
@@ -145,6 +147,14 @@ semester and **Course planner** for start-of-semester section selection.
   entries, and what has moved since the last import. Only what the student ticks
   enters the week. The dialog says why something is not ticked at first, such as
   an overlap, and in the demo week or a week that is over it says what to do first
+- **Read a syllabus** shows only where an AI model is set up. The student chooses
+  a PDF or text file, or pastes the text. A file fills the same field, so the
+  student sees what the AI will get and can take parts out of it. The AI then
+  finds the deadlines, and the dialog lists them with the words of the syllabus
+  behind each one. A deadline starts without a tick when those words are not in
+  the text or do not state the day, or when the planner may hold the same work,
+  and a note says which. What the student adds waits for an estimate. **Change
+  the text** goes back with the text as it was
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
   the rest of the link is private. **Disconnect** deletes it. What the student left

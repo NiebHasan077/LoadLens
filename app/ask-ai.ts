@@ -6,6 +6,7 @@ import { agreedNotice } from "./agreed-notice";
 const PATHS: Record<AiRouteName, string> = {
   coach: "/api/claude/coach",
   schedule: "/api/claude/plan-proposal",
+  syllabus: "/api/claude/syllabus",
   taskDraft: "/api/claude/task-draft",
 };
 

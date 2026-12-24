@@ -3,6 +3,7 @@ import { placeOf } from "./event-form.ts";
 import { newImportedIds } from "./new-ids.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { weekOf } from "./planner-week.ts";
+import { doubleFinder } from "./same-work.ts";
 import { overlaps } from "./scheduling-helpers.ts";
 import type {
   FixedEvent,
@@ -18,11 +19,13 @@ import { addDays, localDate } from "./zoned-time.ts";
 // offers that the student takes. Reading a calendar changes no week by itself.
 
 /**
- * The most events, tasks and drafts that an import may bring a week to. The
- * Coach, the AI plan and the saved week each have a limit of their own, and a
- * week of this size stays under all of them.
+ * The most events and tasks that an import may bring a week to. The Coach, the
+ * AI plan and the saved week each have a limit of their own, and a week of this
+ * size stays under all of them.
  */
 const MOST_WEEK_ITEMS = 100;
+/** The most drafts that an import may bring the planner to. A syllabus holds those of a whole term. */
+const MOST_DRAFTS = 100;
 /** The most decisions about calendar items that a saved week holds, so that it always has room for its items. */
 export const MOST_DECISIONS = 500;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -66,7 +69,12 @@ export type Offer = {
     /** The titles of what takes place at the same time. */
     overlaps: string[];
   }
-  | { kind: "deadline" | "all-day"; item: Exclude<ImportedItem, ImportedEvent> }
+  | {
+    kind: "deadline" | "all-day";
+    item: Exclude<ImportedItem, ImportedEvent>;
+    /** The title of work from elsewhere that may be the same. */
+    double: string | null;
+  }
 );
 
 /** The days of a calendar to read: the week, and enough after it to find a deadline that moved. */
@@ -199,6 +207,11 @@ export function offersFrom(
     };
   });
 
+  // Two entries of one calendar are never the same work.
+  const doubleOf = doubleFinder(
+    [...current.drafts, ...current.tasks, ...otherWeek?.tasks ?? []].filter(({ source }) => source.kind !== "calendar"),
+    timeZone,
+  );
   const deadlineOffers = added.filter((item) => item.kind !== "event")
     .filter(({ deadlineAt }) => hasTime(deadlineAt) && localDate(deadlineAt, timeZone) <= addDays(sunday, 7))
     .map((item): Offer => ({
@@ -206,6 +219,7 @@ export function offersFrom(
       id: item.id,
       title: item.title,
       item,
+      double: doubleOf(item),
       ...startingTick(item, item.kind === "deadline" && localDate(item.deadlineAt, timeZone) <= sunday),
     }));
   return { offers: [...changes, ...eventOffers, ...deadlineOffers], known };
@@ -307,8 +321,16 @@ export function changePlan(offers: readonly Offer[]) {
     || (offer.kind === "change" && !("confirmationState" in offer.current))));
 }
 
-function sizeOf({ coreFixedEvents, drafts, tasks }: WeekItems) {
-  return coreFixedEvents.length + drafts.length + tasks.length;
+/** Why the planner cannot hold what an import makes of it, or null when it can. What is there already is no reason. */
+export function tooMuchIn(next: WeekItems, current: WeekItems) {
+  const sizeOf = ({ coreFixedEvents, tasks }: WeekItems) => coreFixedEvents.length + tasks.length;
+  if (sizeOf(next) > Math.max(MOST_WEEK_ITEMS, sizeOf(current))) {
+    return `That makes ${sizeOf(next)} events and tasks, and a week holds at most ${MOST_WEEK_ITEMS}. Untick some.`;
+  }
+  if (next.drafts.length > Math.max(MOST_DRAFTS, current.drafts.length)) {
+    return `That makes ${next.drafts.length} deadlines without an estimate, and your planner holds at most ${MOST_DRAFTS}. Untick some.`;
+  }
+  return null;
 }
 
 /** Why the offers cannot enter the week as they are ticked, or null when they can. */
@@ -319,7 +341,5 @@ export function problemWith(
   now: number,
 ) {
   if (!offers.some(({ isTaken }) => isTaken)) return "Tick what should enter your week.";
-  const size = sizeOf(withOffers(current, offers, settings, now));
-  if (size <= MOST_WEEK_ITEMS || size === sizeOf(current)) return null;
-  return `That makes ${size} events and deadlines, and a week holds at most ${MOST_WEEK_ITEMS}. Untick some.`;
+  return tooMuchIn(withOffers(current, offers, settings, now), current);
 }

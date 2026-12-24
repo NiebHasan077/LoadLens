@@ -19,6 +19,7 @@ import { weekOf } from "@/lib/loadlens/planner-week";
 import { planAsOf, planRest, restOfWeek } from "@/lib/loadlens/replan";
 import { changeRoutine, isRoutineEvent, missedMeals, type RoutineExceptions } from "@/lib/loadlens/routines";
 import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
+import { withSyllabus, type SyllabusOffer } from "@/lib/loadlens/syllabus";
 import { browserTimeZone } from "@/lib/loadlens/zoned-time";
 import {
   isWeeklyPlannerSnapshot,
@@ -272,6 +273,11 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     if (isCanvas) setCalendarDecisions(decidedAfter(calendarDecisions ?? [], offers, Date.now()));
   }
 
+  /** Adds the deadlines that the student took from a syllabus, for the whole term. */
+  function addFromSyllabus(offers: SyllabusOffer[]) {
+    setDrafts(withSyllabus({ coreFixedEvents, drafts, tasks }, offers, Date.now()));
+  }
+
   function removeDraft(id: string) {
     setDrafts((current) => current.filter((draft) => draft.id !== id));
   }
@@ -298,6 +304,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     acceptPlan,
     addEvents,
     addFromCalendar,
+    addFromSyllabus,
     addTask,
     aiPlan: {
       ...aiPlan.review,

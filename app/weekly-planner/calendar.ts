@@ -27,6 +27,7 @@ export const sourceLabels = {
   "mock-university": "University",
   "mock-canvas": "Canvas",
   calendar: "Calendar",
+  syllabus: "Syllabus",
   manual: "Personal",
 };
 

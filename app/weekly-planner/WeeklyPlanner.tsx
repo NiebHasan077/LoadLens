@@ -36,7 +36,7 @@ export function WeeklyPlanner({
   planner: WeeklyPlannerState;
 }) {
   const [dialog, setDialog] = useState<WeekDialog | null>(null);
-  const { withConsent } = useAiConsent();
+  const { isAvailable: hasAi, withConsent } = useAiConsent();
   const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
 
   // A new task can start from now on, not at the start of a week in progress.
@@ -146,6 +146,7 @@ export function WeeklyPlanner({
           onEditTask={(task) => edit({ kind: "task", task })}
           onImport={openImport}
           onPlanWithAi={() => withConsent(aiPlan.request)}
+          onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
           onWorkRhythmChange={planner.changeWorkRhythm}
           plan={plan}
           planSource={aiPlan.planSource}

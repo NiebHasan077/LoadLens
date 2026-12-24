@@ -80,7 +80,7 @@ export function AiConsentCard() {
     >
       <p>
         {isOn
-          ? "Plan with AI, the Coach, and a task in your own words send some of your data to an AI model when you use them."
+          ? "Plan with AI, the Coach, a task in your own words, and reading a syllabus send some of your data to an AI model when you use them."
           : "LoadLens asks you before it sends anything to an AI model."}
       </p>
     </ActionCard>

@@ -38,7 +38,7 @@ export type PlannerStates = { courses: CoursePlannerSnapshot; weekly: WeeklyPlan
 
 const APP = "LoadLens";
 /** In bytes. A state from a file of this size still fits into a save. */
-export const LARGEST_PLANNER_FILE = 299_000;
+export const LARGEST_PLANNER_FILE = 399_000;
 
 const NOT_A_COPY = "This file is not a copy that LoadLens saved.";
 const DAMAGED = "This copy is damaged, so nothing was loaded.";

@@ -448,7 +448,8 @@
   padding-top: 14px;
 }
 
-.schedule-list summary {
+.schedule-list summary,
+.later-drafts summary {
   color: var(--green);
   cursor: pointer;
   font-size: 12px;
@@ -504,6 +505,14 @@
   margin-top: 10px;
 }
 
+.later-drafts {
+  margin-top: 14px;
+}
+
+.later-drafts summary + .estimate-card {
+  margin-top: 10px;
+}
+
 .source-row {
   color: var(--muted);
   font-size: 10px;
@@ -527,6 +536,11 @@
 .source-pill.calendar {
   background: #dcebf3;
   color: #2c566c;
+}
+
+.source-pill.syllabus {
+  background: #f7e3e8;
+  color: #83384e;
 }
 
 .estimate-card h3 {
@@ -790,6 +804,12 @@
   margin: 0;
 }
 
+/* A long text, which the weight and size of the label above it would make hard to read. */
+.syllabus-text {
+  font-size: 12px;
+  font-weight: 450;
+}
+
 .calendar-editor-form .import-file {
   font-size: 12px;
   padding: 5px;
@@ -851,6 +871,11 @@
   padding: 9px 0;
 }
 
+/* A deadline has no kind or place to choose beside it. */
+.import-choice:only-child {
+  grid-column: 1 / -1;
+}
+
 .calendar-editor-form .import-choice {
   align-items: flex-start;
   color: var(--ink);
@@ -878,6 +903,11 @@
 
 .import-choice strong {
   font-size: 13px;
+}
+
+.import-choice q {
+  color: var(--muted);
+  display: block;
 }
 
 .import-note {
@@ -1103,6 +1133,8 @@
 .source-dot.mock-canvas { background: #8b78bc; }
 
 .source-dot.calendar { background: #4f86a3; }
+
+.source-dot.syllabus { background: #b5657a; }
 
 .source-dot.manual { background: #c29356; }
 

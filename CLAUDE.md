@@ -71,7 +71,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   reads the real date passes only on some days. `Date` then stands still, so
   wait with `eventually`, never with a deadline from `Date.now()`.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
-  must not import it.
+  must not import it. A large library that only the browser uses is imported
+  where it is needed, after a check of `import.meta.env.SSR`, so that the Worker
+  does not carry it (see `app/weekly-planner/syllabus-file.ts`).
 - Styles that more than one feature uses live in `app/globals.css`, and a
   feature's own styles in its stylesheet: `app/app-header.css`,
   `app/weekly-planner/weekly-planner.css`,

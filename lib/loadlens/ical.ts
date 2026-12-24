@@ -1,5 +1,5 @@
 import { parseRepeatRule, repeatDates, type RepeatRule } from "./repeat-rule.ts";
-import { addDays, isTimeZone, zonedIso } from "./zoned-time.ts";
+import { addDays, isDate, isTimeZone, zonedIso } from "./zoned-time.ts";
 
 // The iCalendar format (RFC 5545) of .ics files and calendar feeds: lines of
 // "NAME;PARAMETER=value:value" between BEGIN and END lines. Files in the wild
@@ -91,11 +91,6 @@ export function readText(value: string) {
     .replace(/\\([\\;,n])/gi, (_, character: string) => character.toLowerCase() === "n" ? " " : character)
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function isDate(date: string) {
-  const ms = Date.parse(`${date}T00:00:00Z`);
-  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date;
 }
 
 const TIME = /^(\d{4})(\d\d)(\d\d)(?:T([01]\d|2[0-3])([0-5]\d)(?:\d\d)?(Z)?)?$/i;

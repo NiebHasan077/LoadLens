@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LONGEST_SYLLABUS } from "../lib/loadlens/syllabus.ts";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 
 // H9: the AI routes take requests only from LoadLens's own pages, and every
@@ -87,7 +88,8 @@ test("the limits fit the measured requests with room to spare", () => {
   // Measured with the demo week, the longest chat the Coach accepts, and two
   // full weeks; see the comments in request-guards.ts.
   assert.ok(REQUEST_BODY_LIMITS.coach >= 79_007 && REQUEST_BODY_LIMITS.coach < 200_000);
-  assert.ok(REQUEST_BODY_LIMITS.plannerState >= 2 * 134_100 && REQUEST_BODY_LIMITS.plannerState < 500_000);
+  assert.ok(REQUEST_BODY_LIMITS.plannerState >= 331_000 && REQUEST_BODY_LIMITS.plannerState < 500_000);
   assert.ok(REQUEST_BODY_LIMITS.schedule >= 49_190);
   assert.ok(REQUEST_BODY_LIMITS.taskDraft >= 4_500);
+  assert.ok(REQUEST_BODY_LIMITS.syllabus >= 3 * LONGEST_SYLLABUS);
 });

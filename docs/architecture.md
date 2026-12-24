@@ -11,6 +11,8 @@ flowchart LR
     A["Mock university schedule adapter"] --> D["Normalization layer"]
     B["Mock Canvas adapter"] --> D
     S["Canvas calendar link or calendar file"] --> T["Offers that the student ticks"]
+    U["Text of a syllabus"] --> V["Server-only AI syllabus reader"]
+    V -->|"Deadlines checked against the text"| T
     T --> E
     C["Student input"] --> D
     D --> E["Planning state"]
@@ -71,8 +73,8 @@ flowchart LR
   validation failure, a refusal or a truncated answer never goes to the other
   provider.
 - Sets effort and output limit per route in `lib/server/ai-route-settings.ts`.
-  On Claude the Coach and the task draft run at low effort and schedule
-  generation at medium.
+  On Claude the Coach and the task draft run at low effort, and a syllabus and
+  schedule generation at medium.
 - Tells a refusal and a truncated answer apart from other output failures. A
   truncated Claude answer gets one larger retry inside the same time budget.
 - Writes one usage line per model request to the server log, with counts,
@@ -88,13 +90,13 @@ flowchart LR
   the provider, the TypeScript type and the shape check, whose errors name a
   path and never a value. Range, length and cross-field checks stay in each
   contract's own validation. The task draft contract, its request context, the
-  schedule contract and the Coach contract use it. The Coach route accepts
+  syllabus, the schedule and the Coach contract use it. The Coach route accepts
   only the envelope the model sends; tests and evaluation fixtures write the
   readable branch form and turn it into the envelope with
   `tests/helpers/coach-envelope.ts`.
 - Must not receive or emit an instruction that directly accepts a plan
 
-The implemented gateway uses three POST-only server routes. Their legacy
+The implemented gateway uses four POST-only server routes. Their legacy
 `/api/claude/*` names are retained for prototype compatibility; model selection
 is provider-neutral and configured through the server environment:
 
@@ -102,6 +104,11 @@ is provider-neutral and configured through the server environment:
   horizon. The model also gets the current time in the student's time zone,
   except for the demo week. Structured output is validated and unsupported
   fields are nulled before the browser receives an editable draft.
+- `/api/claude/syllabus` receives the text of a syllabus and the student's time
+  zone, and gives the model that text and today's date. The model quotes the
+  words behind each deadline. The code drops what has no real day in the coming
+  year, looks the quoted words up in the text, and tells the browser whether
+  they are there and state the day (`lib/loadlens/syllabus.ts`).
 - `/api/claude/plan-proposal` receives normalized scheduling input, builds exact
   required blocks and a schema-constrained legal-start choice for each block,
   then requests the complete schedule plus its plan review. The server derives
@@ -120,8 +127,8 @@ server-generated. This provider accommodation does not relax local exact-key,
 enum, range, permission, or one-target validation.
 
 All routes use schema-constrained output, one time budget per request
-(30 seconds for the Coach and the task draft, 120 seconds for a schedule, with
-every attempt and the fallback given only what is left),
+(30 seconds for the Coach and the task draft, 120 seconds for a syllabus or a
+schedule, with every attempt and the fallback given only what is left),
 `Cache-Control: no-store`, server-side environment variables, and a manual or
 deterministic fallback when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
@@ -200,6 +207,11 @@ Each source returns normalized imported items and source metadata:
   by itself while their own current week is on screen (the Daily Look, in
   `app/weekly-planner/useCanvasCalendar.ts`). What a look finds is shown on a
   card, and nothing enters the week without the student.
+- The text of a syllabus, which the student pastes or takes from a file. The
+  browser reads a PDF itself with Mozilla's pdf.js. That loads only when a
+  student chooses a PDF, and the build leaves it out of the Worker
+  (`app/weekly-planner/syllabus-file.ts`). Only the text goes to the server,
+  which keeps nothing of it.
 - The mock university and Canvas records of the demo week.
 - Planned: Canvas OAuth after institutional approval, and a university schedule
   when a supported source exists.
@@ -310,6 +322,8 @@ client (T3). The limit counts depend on single conditional upserts with
   open, and students connect again. D1 can restore a deleted row for seven days
   on Workers Free (Time Travel), still encrypted.
 - Send a model nothing before the student has agreed to the current AI Notice.
+- Treat a syllabus as untrusted text. The model that reads it has no tools and
+  can only return a list of deadlines, and each one waits for the student's tick.
 - Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
 - Do not send entire Canvas descriptions by default.
@@ -326,6 +340,8 @@ client (T3). The limit counts depend on single conditional upserts with
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
 - Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
 - No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.
+- A syllabus file that is too large, no text, or a scan without any: say which, and leave pasting the text as the way in.
+- A deadline whose quoted words are not in the syllabus, or do not state the day: offer it without a tick, and say so.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.
