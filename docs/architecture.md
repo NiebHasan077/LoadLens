@@ -234,6 +234,17 @@ nothing more and offers to load the newer snapshot. The page's side is
 `lib/loadlens/planner-store.ts`. It saves only what differs from the stored
 snapshot, so a tab that only looks never outdates another.
 
+A student can keep a Planner Copy (P7): both planners save what they show to a
+file and load it again, in the same browser or another one. The browser writes
+and reads the file by itself (`app/PlannerCopy.tsx`), and a loaded copy is saved
+like any other change, so it takes the place of the stored snapshot. What a file
+holds is shown again on every visit and may be damaged or made by hand, so
+`lib/loadlens/planner-file.ts` builds the snapshot anew from checked values and
+refuses the whole file for one that the planner could not show or plan. It uses
+the parsers of the Coach route (`lib/loadlens/planner-items.ts`) for events,
+tasks and plans. The stored snapshots get no such check: a browser can read
+only the ones that LoadLens saved for it.
+
 Which planner is on screen is not part of a snapshot. Each tab keeps it in
 `sessionStorage`, and a new tab opens on the last one shown, from
 `localStorage` (`app/useWorkspaceView.ts`).

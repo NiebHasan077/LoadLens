@@ -154,6 +154,12 @@ semester and **Course planner** for start-of-semester section selection.
 - When another tab has saved a newer week, a notice that stays in view says that
   changes here are not saved and offers **Load the newer week**; the Course
   Planner does the same for its draft
+- At the end of both planners, **Save a copy** puts the week or the course draft
+  in a file, and **Load a copy** opens such a file in any browser. It asks first
+  when that would replace the student's own work, goes on to the current week
+  when the one in the file is over, and says why a file cannot be loaded. A page
+  that saves nothing, because its saved week did not load or another tab has a
+  newer one, offers only **Save a copy**
 - In the current week, the free slots and the task form begin at the next
   quarter hour and move on while the page stays open
 

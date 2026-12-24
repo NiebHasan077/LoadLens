@@ -12,7 +12,7 @@ import {
   type RoutineExceptions,
 } from "@/lib/loadlens/routines";
 import { currentWeek, demoWeek } from "@/lib/loadlens/starting-week";
-import { knownTimeZone } from "@/lib/loadlens/zoned-time";
+import { browserTimeZone } from "@/lib/loadlens/zoned-time";
 import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "@/lib/loadlens/persistence";
 import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
@@ -33,8 +33,7 @@ type WeekContents = Pick<
 >;
 
 function currentWeekInBrowser() {
-  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-  return currentWeek(Date.now(), knownTimeZone(timeZone));
+  return currentWeek(Date.now(), browserTimeZone());
 }
 
 /**
@@ -121,12 +120,20 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const isDemo = isDemoWeek(settings);
   const isEmpty = [tasks, drafts, coreFixedEvents, Object.keys(routineExceptions)]
     .every((items) => items.length === 0);
+  const hasOwnWork = !isDemo && !isEmpty;
 
   /** Shows the demo week in place of an empty week. */
   function loadDemoWeek() {
     if (!isEmpty) return;
     onReplan();
     openWeek(demoWeek());
+  }
+
+  /** Shows the week from a student's file in place of the one on screen. */
+  function loadCopy(saved: WeeklyPlannerSnapshot) {
+    onReplan();
+    forgetDecisions();
+    openWeek(saved);
   }
 
   /** Goes on from a week that ended while the page stayed open. */
@@ -136,9 +143,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   }
 
   function resetWeeklyPlanner() {
-    const nothingToLose =
-      persistenceReady && persistenceStatus !== "load-failed" && (isDemo || isEmpty);
-    if (!nothingToLose && !window.confirm(RESET_QUESTION)) return;
+    const mayHoldMore = !persistenceReady || persistenceStatus === "load-failed";
+    if ((hasOwnWork || mayHoldMore) && !window.confirm(RESET_QUESTION)) return;
     forgetDecisions();
     resetSavedPlanner();
   }
@@ -272,11 +278,13 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     drafts,
     fixedEvents,
     handover,
+    hasOwnWork,
     hasWorkLeft: rest.input.tasks.length > 0,
     hideHandover: () => setHandover(null),
     isDemo,
     isEmpty,
     isOver: weekIsOver(settings, nextSlot),
+    loadCopy,
     loadDemoWeek,
     nextSlot,
     persistenceStatus,
@@ -287,6 +295,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     ready: persistenceReady,
     removeDraft,
     resetWeeklyPlanner,
+    savedSnapshot,
     saveEvent,
     saveTask,
     settings,

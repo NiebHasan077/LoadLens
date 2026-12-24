@@ -72,7 +72,7 @@ export type ClaudePlanningContext = {
   }>;
 };
 
-export type ClaudeScheduleNarrative = Omit<Infer<typeof CLAUDE_SCHEDULE_CONTRACT>, "placements">;
+export type ClaudeScheduleNarrative = Infer<typeof CLAUDE_NARRATIVE>;
 
 export type ClaudeScheduleOutput = ClaudeScheduleNarrative & {
   blocks: Array<{
@@ -103,6 +103,21 @@ export type ValidatedClaudeSchedule = {
   quality: ClaudeScheduleQuality;
 };
 
+/** What an AI plan says about itself. It is shown and saved with the plan. */
+export const CLAUDE_NARRATIVE = object({
+  headline: string(),
+  summary: string(),
+  whyThisPlan: arrayOf(
+    string(),
+    "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
+  ),
+  tradeoffs: arrayOf(
+    string(),
+    "Return no more than three material tradeoffs, or an empty array.",
+  ),
+  nextStep: string(),
+});
+
 /**
  * The schedule output format, the same for every request, so the provider
  * compiles it once and can cache it (S1). The block IDs and each block's legal
@@ -117,17 +132,7 @@ const CLAUDE_SCHEDULE_CONTRACT = object({
     }),
     "One entry for every required block ID in the planning context, each exactly once.",
   ),
-  headline: string(),
-  summary: string(),
-  whyThisPlan: arrayOf(
-    string(),
-    "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
-  ),
-  tradeoffs: arrayOf(
-    string(),
-    "Return no more than three material tradeoffs, or an empty array.",
-  ),
-  nextStep: string(),
+  ...CLAUDE_NARRATIVE.fields,
 });
 
 export const CLAUDE_SCHEDULE_SCHEMA = CLAUDE_SCHEDULE_CONTRACT.schema;

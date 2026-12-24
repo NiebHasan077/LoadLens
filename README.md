@@ -21,6 +21,8 @@ practical question:
 - Displays the same schedule as calendar blocks or a continuous workload
   heatmap.
 - Preserves planner changes across refreshes with a small Cloudflare D1 store.
+- Saves a copy of a week or a course draft to a file, and loads it again in any
+  browser.
 - Uses **LoadLens Coach** for bounded schedule questions and one-item personal
   calendar changes in natural language.
 - Requires Apply before any Coach change, recalculates impact deterministically,

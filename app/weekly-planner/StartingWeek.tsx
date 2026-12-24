@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
 import { weekDatesLabel } from "@/lib/loadlens/calendar-display";
 import type { Handover } from "@/lib/loadlens/new-week";
+import { ActionCard } from "../ActionCard";
 
 // What the Weekly Planner shows where one week ends and another begins: a
 // notice while the saved week loads, and cards for a week that is still empty,
@@ -15,31 +15,6 @@ export function OpeningWeek() {
   );
 }
 
-function WeekCard({
-  actions,
-  children,
-  kicker,
-  title,
-  titleId,
-}: {
-  actions: ReactNode;
-  children: ReactNode;
-  kicker: string;
-  title: string;
-  titleId: string;
-}) {
-  return (
-    <section aria-labelledby={titleId} className="week-card">
-      <div>
-        <span className="section-kicker">{kicker}</span>
-        <h2 id={titleId}>{title}</h2>
-        {children}
-      </div>
-      <div className="week-card-actions">{actions}</div>
-    </section>
-  );
-}
-
 export function EmptyWeekCard({
   onAddTask,
   onImport,
@@ -50,7 +25,7 @@ export function EmptyWeekCard({
   onLoadDemoWeek: () => void;
 }) {
   return (
-    <WeekCard
+    <ActionCard
       actions={
         <>
           <button className="ghost-button" onClick={onLoadDemoWeek} type="button">
@@ -71,14 +46,14 @@ export function EmptyWeekCard({
       <p>
         Your calendar holds your classes and deadlines already, and you choose what enters the week. You can also add a task with its duration and deadline, and LoadLens finds the time for it. The demo week shows a sample student&apos;s classes, deadlines and plan.
       </p>
-    </WeekCard>
+    </ActionCard>
   );
 }
 
 /** For a page that stayed open until its week had ended. */
 export function EndedWeekCard({ onStartNewWeek }: { onStartNewWeek: () => void }) {
   return (
-    <WeekCard
+    <ActionCard
       actions={
         <button className="primary-button" onClick={onStartNewWeek} type="button">
           Start the new week
@@ -91,7 +66,7 @@ export function EndedWeekCard({ onStartNewWeek }: { onStartNewWeek: () => void }
       <p>
         Classes and work shifts come along at their usual times, and so does what is left of each task that still has time before its deadline. Other events that are over stay behind.
       </p>
-    </WeekCard>
+    </ActionCard>
   );
 }
 
@@ -108,7 +83,7 @@ export function NewWeekCard({ handover, onClose }: { handover: Handover; onClose
   const lines = HANDOVER_LINES.filter(([part]) => handover[part].length > 0);
   if (lines.length === 0) return null;
   return (
-    <WeekCard
+    <ActionCard
       actions={
         <button className="ghost-button" onClick={onClose} type="button">
           Got it
@@ -126,6 +101,6 @@ export function NewWeekCard({ handover, onClose }: { handover: Handover; onClose
       <p>
         Not quite right? Add a task or event again, or open one in the calendar to change or delete it. Reset weekly data starts an empty week instead.
       </p>
-    </WeekCard>
+    </ActionCard>
   );
 }

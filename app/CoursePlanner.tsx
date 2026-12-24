@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
+import { PlannerCopy } from "./PlannerCopy";
 import { WEEKDAY_NAMES, type WeekdayIndex } from "@/lib/loadlens/course-planner";
 import type { PersistenceStatus } from "@/lib/loadlens/persistence";
 import type { CoachSession, CoachSessionAction } from "@/lib/loadlens/coach-session";
@@ -48,8 +49,12 @@ export function CoursePlanner({
     commitments,
     currentCourseCoachState,
     deleteTask,
+    hasOwnWork,
+    loadCopy,
     persistenceStatus,
+    ready,
     resetDraft,
+    savedDraft,
     saveTask,
     selectedCourses,
     selectedIds,
@@ -225,6 +230,16 @@ export function CoursePlanner({
           <CourseInsightsCard analysis={analysis} commitments={commitments} />
         </div>
       </div>
+
+      {ready && (
+        <PlannerCopy
+          hasOwnWork={hasOwnWork}
+          onLoad={loadCopy}
+          planner="courses"
+          state={savedDraft}
+          status={persistenceStatus}
+        />
+      )}
     </section>
   );
 }

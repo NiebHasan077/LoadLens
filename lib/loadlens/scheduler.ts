@@ -110,7 +110,8 @@ export function calculateLoadBalance(
   };
 }
 
-function validateInput(input: SchedulingInput) {
+/** Throws when a week holds something that the scheduler cannot plan with. */
+export function assertPlannable(input: SchedulingInput) {
   const horizonStart = toMs(input.settings.horizonStartAt);
   const horizonEnd = toMs(input.settings.horizonEndAt);
   if (horizonStart >= horizonEnd) throw new Error("Planning horizon is invalid");
@@ -527,7 +528,7 @@ export function schedulerRunCount(): number {
  */
 export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] = []): Plan {
   schedulerRuns += 1;
-  validateInput(input);
+  assertPlannable(input);
   const fixedConflicts = detectFixedConflicts(input.fixedEvents);
   const { slots, days } = buildSlots(
     input.availability,

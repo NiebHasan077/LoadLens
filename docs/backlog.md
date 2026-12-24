@@ -1606,8 +1606,25 @@ expect more gates.
 
 ### P7. Export and import
 
-- **Status:** todo
+- **Status:** done, one file per planner. A Planner Copy in the glossary.
+- **Why:** a plan belongs to one browser. A student who changes to another one,
+  or whose cookies are cleared, cannot open it again.
 - **Done when:** a student can save their plan to a file and load it again.
+- **Scope:** what a planner saves on the server, and nothing else: no Coach
+  conversation, and no link to a Canvas calendar, which is a secret.
+- **Design:** the browser writes and reads the file, the server sees neither. A
+  loaded copy replaces what is on screen and is then saved like any change. It
+  asks first when that is the student's own work. A file can be damaged or made
+  by hand, and what it holds is stored, so every value is checked with the
+  parsers of the Coach route. A copy is read back before it is saved, since one
+  that does not load again is worse than none.
+- **Result:** both planners end in a card with **Save a copy** and **Load a
+  copy**. A test changes each value of a file in turn to one that does not
+  belong there, and shows and replans every week that the reader still takes.
+  It found two values that broke the week after: a time of an import that is no
+  time, and a calendar's ID that ends in a date that does not exist. Lint 0,
+  typecheck 0, 466 unit tests, build, 153 rendered tests, Coach evaluation 30 of
+  30. All 43 deliberate breaks are caught.
 
 ### P8. Local plan first, then the AI plan
 
@@ -1842,6 +1859,12 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **Reading a time zone's clock takes about half of the planning time.**
+  `wallClockMs` in `lib/loadlens/zoned-time.ts` asks `Intl` for every quarter
+  hour. An offset changes at most a few times a year, so one per quarter hour
+  can be remembered: a trial brought `planAt` for a full week from 7.3 to 4.6 ms
+  and `withRoutines` from 2.0 to 0.5 ms. The 10 ms of CPU per request on Workers
+  Free (H14) are the reason to do it. Found in P7.
 - **What disappears from a calendar stays in the planner.** An import offers
   what is new or has moved, and says nothing about a class that was cancelled or
   a deadline that the teacher removed. Found in P3.

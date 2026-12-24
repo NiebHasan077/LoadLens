@@ -71,7 +71,9 @@ function uidOf(entry: Component) {
 
 /** The id of the one that many days later in the same series, or the same id for an entry of its own. */
 export function idLater(id: string, days: number) {
-  return id.replace(/\/(\d{4}-\d{2}-\d{2})(?=(\/\d+)?$)/, (_, date: string) => `/${addDays(date, days)}`);
+  return id.replace(/\/(\d{4}-\d{2}-\d{2})(?=(\/\d+)?$)/, (match, date: string) =>
+    // A calendar's own UID can end in what only looks like a date.
+    Number.isFinite(Date.parse(date)) ? `/${addDays(date, days)}` : match);
 }
 
 function occurrenceAt(start: CalendarTime, { timeZone, zones }: Reader): Occurrence {

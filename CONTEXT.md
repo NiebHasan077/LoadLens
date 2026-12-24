@@ -82,6 +82,10 @@ _Avoid_: Calendar range
 The step from a saved week that is over to the week that follows it, with what comes along and what stays behind.
 _Avoid_: Rollover, migration, week reset
 
+**Planner Copy**:
+A file that holds what one planner shows. The student saves it and can load it again, also in another browser.
+_Avoid_: Export, backup, calendar file
+
 ## Plan outputs
 
 **Claude Candidate Plan**:

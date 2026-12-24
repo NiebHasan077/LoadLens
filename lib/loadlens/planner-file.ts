@@ -1,0 +1,206 @@
+import { CLAUDE_NARRATIVE } from "./claude-schedule.ts";
+import {
+  PLANNER_STATE_SCHEMA_VERSION,
+  type CoursePlannerSnapshot,
+  type PlannerStateScope,
+  type WeeklyPlannerSnapshot,
+} from "./persistence.ts";
+import {
+  assertUniqueIds,
+  finiteNumber,
+  integer,
+  isRecord,
+  LONGEST_TITLE,
+  oneOf,
+  parseCommitment,
+  parseFixedEvent,
+  parseFlexibleTask,
+  parsePlan,
+  parseSettings,
+  parseSource,
+  text,
+  timestamp,
+} from "./planner-items.ts";
+import { weekOf } from "./planner-week.ts";
+import { isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
+import { assertPlannable } from "./scheduler.ts";
+import type { FlexibleTask, ImportedTaskDraft, Plan, PlanningSettings } from "./types.ts";
+import { browserTimeZone, localDate } from "./zoned-time.ts";
+
+// A Planner Copy: what one planner shows, in a file that belongs to the
+// student. What a file holds is saved and shown again on every visit, so one
+// that is damaged or made by hand must not get past the checks here.
+
+/** What each planner saves, in a file as on the server. */
+export type PlannerStates = { courses: CoursePlannerSnapshot; weekly: WeeklyPlannerSnapshot };
+
+const APP = "LoadLens";
+/** In bytes. A state from a file of this size still fits into a save. */
+export const LARGEST_PLANNER_FILE = 149_000;
+
+const NOT_A_COPY = "This file is not a copy that LoadLens saved.";
+const DAMAGED = "This copy is damaged, so nothing was loaded.";
+const NEWER =
+  "This copy comes from a newer LoadLens. Reload this page, then load the copy again.";
+
+function parseWholeWeek(value: unknown): PlanningSettings {
+  const settings = parseSettings(value);
+  const { horizonEndAt, horizonStartAt, timezone } = settings;
+  // This throws for a time zone that Intl does not know.
+  const { dates } = weekOf(settings);
+  if (localDate(horizonStartAt, timezone) !== dates[0] || localDate(horizonEndAt, timezone) !== dates[6]) {
+    throw new Error("Planning horizon is not a whole week");
+  }
+  return settings;
+}
+
+function parseRoutineExceptions(value: unknown): RoutineExceptions {
+  if (!isRecord(value)) throw new Error("Routine exceptions are invalid");
+  return Object.fromEntries(Object.entries(value).map(([id, changed]) => {
+    const event = changed === null ? null : parseFixedEvent(changed);
+    if (!isRoutineEvent({ id }) || (event && event.id !== id)) {
+      throw new Error("Routine exception is invalid");
+    }
+    return [id, event];
+  }));
+}
+
+function parseDraft(value: unknown): ImportedTaskDraft {
+  if (!isRecord(value)) throw new Error("Task draft is invalid");
+  return {
+    id: text(value.id, "Draft id", 120),
+    title: text(value.title, "Draft title", LONGEST_TITLE),
+    deadlineAt: timestamp(value.deadlineAt, "Draft deadline"),
+    source: parseSource(value.source),
+    confirmationState: oneOf(
+      value.confirmationState,
+      ["estimate-needed", "ready-for-confirmation"] as const,
+      "Draft state",
+    ),
+  };
+}
+
+/** The plan of these tasks in this week. */
+function parsePlanOf(value: unknown, tasks: FlexibleTask[], settings: PlanningSettings): Plan {
+  const plan = parsePlan(value);
+  const isKnown = ({ taskId }: { taskId: string }) => tasks.some(({ id }) => id === taskId);
+  const isInWeek = ({ endAt, startAt }: { endAt: string; startAt: string }) =>
+    Date.parse(startAt) >= Date.parse(settings.horizonStartAt)
+    && Date.parse(endAt) <= Date.parse(settings.horizonEndAt);
+  if (![...plan.blocks, ...plan.unscheduled].every(isKnown) || !plan.blocks.every(isInWeek)) {
+    throw new Error("Plan does not belong to its week");
+  }
+  return plan;
+}
+
+function orNull<T>(value: unknown, parse: (value: unknown) => T) {
+  return value === null ? null : parse(value);
+}
+
+function parseWeek(value: unknown): WeeklyPlannerSnapshot {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.coreFixedEvents) ||
+    !Array.isArray(value.tasks) ||
+    !Array.isArray(value.drafts)
+  ) {
+    throw new Error("Week is invalid");
+  }
+  const settings = parseWholeWeek(value.settings);
+  const coreFixedEvents = value.coreFixedEvents.map(parseFixedEvent);
+  const routineExceptions = parseRoutineExceptions(value.routineExceptions);
+  const tasks = value.tasks.map(parseFlexibleTask);
+  const drafts = value.drafts.map(parseDraft);
+  assertUniqueIds([...coreFixedEvents, ...tasks, ...drafts], "Week");
+  if (coreFixedEvents.some(isRoutineEvent)) throw new Error("Fixed event has a routine's id");
+
+  const fixedEvents = withRoutines(coreFixedEvents, routineExceptions, weekOf(settings));
+  assertPlannable({ fixedEvents, tasks, availability: [], settings });
+  return {
+    settings,
+    coreFixedEvents,
+    routineExceptions,
+    tasks,
+    drafts,
+    plan: parsePlanOf(value.plan, tasks, settings),
+    acceptedPlan: orNull(value.acceptedPlan, parsePlan),
+    planSource: oneOf(value.planSource, ["deterministic", "claude"] as const, "Plan source"),
+    claudeExplanation: orNull(value.claudeExplanation, CLAUDE_NARRATIVE.check),
+    claudeQualityScore: orNull(value.claudeQualityScore, (score) =>
+      finiteNumber(score, "Plan score", 0, 100)),
+    claudeGenerationAttempts: orNull(value.claudeGenerationAttempts, (attempts) =>
+      integer(attempts, "Plan attempts", 1, 100)),
+  };
+}
+
+function parseCourseDraft(value: unknown): CoursePlannerSnapshot {
+  if (!isRecord(value) || !Array.isArray(value.selectedIds) || !Array.isArray(value.commitments)) {
+    throw new Error("Course draft is invalid");
+  }
+  const selectedIds = value.selectedIds.map((id) => text(id, "Course id", 120));
+  const commitments = value.commitments.map(parseCommitment);
+  assertUniqueIds([...selectedIds.map((id) => ({ id })), ...commitments], "Course draft");
+  return { selectedIds, commitments };
+}
+
+const PLANNERS: {
+  [S in PlannerStateScope]: {
+    contents: string;
+    fileName: (state: PlannerStates[S], now: number) => string;
+    parse: (value: unknown) => PlannerStates[S];
+    title: string;
+  };
+} = {
+  weekly: {
+    contents: "a week",
+    fileName: ({ settings }) => `loadlens-week-${weekOf(settings).dates[0]}.json`,
+    parse: parseWeek,
+    title: "Weekly planner",
+  },
+  courses: {
+    contents: "a course draft",
+    fileName: (_, now) => `loadlens-courses-${localDate(now, browserTimeZone())}.json`,
+    parse: parseCourseDraft,
+    title: "Course planner",
+  },
+};
+
+/** The file that holds what a planner shows. */
+export function plannerFile<S extends PlannerStateScope>(planner: S, state: PlannerStates[S], now: number) {
+  return {
+    name: PLANNERS[planner].fileName(state, now),
+    text: JSON.stringify({
+      app: APP,
+      planner,
+      schemaVersion: PLANNER_STATE_SCHEMA_VERSION,
+      savedAt: new Date(now).toISOString(),
+      state,
+    }),
+  };
+}
+
+/** What a file holds for this planner, or why it cannot be loaded, in words for the student. */
+export function readPlannerFile<S extends PlannerStateScope>(
+  planner: S,
+  contents: string,
+): { state: PlannerStates[S] } | { problem: string } {
+  let file: unknown;
+  try {
+    file = JSON.parse(contents);
+  } catch {
+    return { problem: NOT_A_COPY };
+  }
+  if (!isRecord(file) || file.app !== APP) return { problem: NOT_A_COPY };
+  try {
+    const version = integer(file.schemaVersion, "Version", PLANNER_STATE_SCHEMA_VERSION);
+    if (version > PLANNER_STATE_SCHEMA_VERSION) return { problem: NEWER };
+    const holds = oneOf(file.planner, ["courses", "weekly"] as const, "Planner");
+    if (holds !== planner) {
+      const other = PLANNERS[holds];
+      return { problem: `This copy holds ${other.contents}. Load it in the ${other.title}.` };
+    }
+    return { state: PLANNERS[planner].parse(file.state) };
+  } catch {
+    return { problem: DAMAGED };
+  }
+}

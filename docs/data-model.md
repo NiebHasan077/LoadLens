@@ -296,6 +296,25 @@ daily job deletes a snapshot nobody has opened for a year (`db/planner-state.ts`
 A save names the revision it replaces and is refused when another one is stored
 by then ([architecture](architecture.md#mvp-persistence)).
 
+## Planner copy
+
+```ts
+type PlannerCopy = {
+  app: "LoadLens";
+  planner: "weekly" | "courses";
+  schemaVersion: 1; // the version of the snapshot
+  savedAt: string;
+  state: WeeklyPlannerSnapshot | CoursePlannerSnapshot;
+};
+```
+
+The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). It
+has at most 149,000 bytes, so what it holds still fits into a save. The reader
+keeps only the fields it knows, and refuses a week that is not Monday to Sunday
+in a known time zone, IDs that appear twice, a plan of other tasks or another
+week, and anything else that the planner could not show or plan. The link to a
+Canvas calendar is no part of a snapshot, so no file holds it.
+
 ## LoadLens Coach data boundary
 
 The Coach does not introduce a new durable record. Every request rebuilds a

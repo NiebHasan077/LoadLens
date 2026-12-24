@@ -3,6 +3,7 @@ import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
 import { ContextualCoachCard } from "../ContextualCoachCard";
+import { PlannerCopy } from "../PlannerCopy";
 import { sourceLabels } from "./calendar";
 import { CalendarCard, type CalendarView } from "./CalendarCard";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
@@ -160,6 +161,14 @@ export function WeeklyPlanner({
           />
         </section>
       </div>
+
+      <PlannerCopy
+        hasOwnWork={planner.hasOwnWork}
+        onLoad={planner.loadCopy}
+        planner="weekly"
+        state={planner.savedSnapshot}
+        status={planner.persistenceStatus}
+      />
 
       <section className="source-strip">
         <div>

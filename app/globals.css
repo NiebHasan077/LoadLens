@@ -337,6 +337,46 @@ h1 {
   margin: 6px 0 0;
 }
 
+.action-card {
+  align-items: center;
+  background: var(--surface);
+  border: 1px dashed #b9c7b1;
+  border-radius: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px 28px;
+  justify-content: space-between;
+  margin: 16px 0;
+  padding: 20px 24px;
+}
+
+.action-card h2 {
+  font-size: 18px;
+}
+
+.action-card p,
+.action-card ul {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 6px 0 0;
+  max-width: 640px;
+}
+
+.action-card .form-error {
+  color: var(--danger);
+}
+
+.action-card li + li {
+  margin-top: 4px;
+}
+
+.action-card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .legend {
   color: var(--muted);
   flex-wrap: wrap;

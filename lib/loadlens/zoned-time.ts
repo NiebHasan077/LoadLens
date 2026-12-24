@@ -59,6 +59,11 @@ export function knownTimeZone(timeZone: string | undefined) {
   return timeZone && isTimeZone(timeZone) ? timeZone : "UTC";
 }
 
+/** The time zone that the browser is set to. */
+export function browserTimeZone() {
+  return knownTimeZone(new Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+
 /** The zone's offset from UTC at an instant, in minutes, east positive. */
 export function offsetMinutes(instant: string | number, timeZone: string) {
   const ms = toMs(instant);
