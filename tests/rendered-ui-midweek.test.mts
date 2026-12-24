@@ -142,7 +142,7 @@ test("no AI request is spent when nothing is left to plan, or nothing left fits"
     const week = savedWeek(WEEK, { tasks: [reading] });
     await openSavedWeek(app, { ...week, tasks: [{ ...reading, estimatedMinutes: 180 }] }, WEDNESDAY);
     await planWithAi.click();
-    await app.page.getByText("No work is left that still fits this week, so there is nothing for AI to plan.").waitFor();
+    await app.page.getByText("No work is left that still fits the week, so there is nothing for AI to plan.").waitFor();
     await app.idle();
     assert.deepEqual([planRequests(app).length, fetchStub.calls.length], [0, 0]);
     assert.deepEqual(app.errors, []);
@@ -260,7 +260,7 @@ test("the week's numbers cover what is still ahead and move on with the clock, w
 
     // By Friday noon the heavy days are over, and the rest of the week is even.
     await app.setTime("2026-12-25T12:00:00-06:00");
-    await card.getByText("This week keeps some room to breathe.").waitFor();
+    await card.getByText("Your week keeps some room to breathe.").waitFor();
     assert.equal((await metric(app, "Weekly breathing room"))[0], "6h");
     assert.deepEqual(
       await metric(app, "Workload balance gap"),

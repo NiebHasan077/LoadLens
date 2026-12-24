@@ -71,7 +71,7 @@ export function selectWeeklyContextualPrompt(
       sticker: "conflict",
       eyebrow: "Before you commit",
       title: "A must-do item still needs room.",
-      body: "The validated plan could not place all required work. Find the blocker before accepting this week.",
+      body: "The validated plan could not place all required work. Find the blocker before accepting the plan.",
       prompt: "Which Must-do work is unscheduled, and what is blocking it?",
     };
   }
@@ -128,7 +128,7 @@ export function selectWeeklyContextualPrompt(
     tone: "lime",
     sticker: "buffer",
     eyebrow: "A useful cushion",
-    title: "This week keeps some room to breathe.",
+    title: "Your week keeps some room to breathe.",
     body: "Your validated reserve can absorb ordinary delays without hiding required work.",
     prompt: "Where is my breathing room, and which busy period should I watch?",
   };

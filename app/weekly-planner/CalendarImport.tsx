@@ -17,6 +17,7 @@ import {
 } from "@/lib/loadlens/calendar-import";
 import { canvasFeedUrl, NOT_CANVAS_LINK_MESSAGE } from "@/lib/loadlens/canvas-link";
 import { placeOf } from "@/lib/loadlens/event-form";
+import type { PlannedWeek } from "@/lib/loadlens/persistence";
 import { weekOf, type PlannerWeek } from "@/lib/loadlens/planner-week";
 import type { PlanningSettings } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
@@ -40,7 +41,7 @@ const SECTIONS: Array<{ hint: string; kind: Offer["kind"]; title: string }> = [
   },
   {
     kind: "events",
-    title: "Events this week",
+    title: "Events",
     hint: "An event on campus brings its commutes with it. Classes and work shifts come along into each new week.",
   },
   {
@@ -144,6 +145,7 @@ export function CalendarImportDialog({
   isWeekOver,
   onAdd,
   onClose,
+  otherWeek,
   settings,
 }: {
   current: WeekItems;
@@ -151,6 +153,8 @@ export function CalendarImportDialog({
   isWeekOver: boolean;
   onAdd: (offers: Offer[]) => void;
   onClose: () => void;
+  /** The week that is planned beside the one on screen, whose deadlines are known too. */
+  otherWeek?: PlannedWeek;
   settings: PlanningSettings;
 }) {
   const obstacle = isDemo
@@ -170,7 +174,10 @@ export function CalendarImportDialog({
   function show(text: string, isCanvas: boolean, decided: readonly string[]) {
     const calendar = readCalendar(text, daysToRead(settings));
     if (!calendar) return false;
-    const { known, offers } = offersFrom(calendar.items, current, settings, Date.now(), new Set(decided));
+    const { known, offers } = offersFrom(calendar.items, current, settings, Date.now(), {
+      decided: new Set(decided),
+      otherWeek,
+    });
     setFound({ isCanvas, known, offers, unreadable: calendar.unreadable });
     return true;
   }

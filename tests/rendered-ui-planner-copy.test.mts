@@ -15,7 +15,7 @@ import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts
 
 const NOW = at(MONDAY, "06:30");
 const REPLACES_WEEK =
-  "Replace the week on screen with the one in your file? To keep it, cancel and save a copy of it first.";
+  "Replace your week with the copy in your file? To go back later, cancel and save a copy of what you have first.";
 
 /** A student's own week, which no other browser has. */
 const MY_WEEK = savedWeek(DECEMBER_WEEK, {
@@ -28,7 +28,7 @@ function saves(app: OpenApp) {
 }
 
 function copyCard(page: Page) {
-  const card = page.getByRole("region", { name: /^Keep this (week|course draft) in a file$/ });
+  const card = page.getByRole("region", { name: /^Keep your (week|week and the next one|course draft) in a file$/ });
   return {
     load: card.getByRole("button", { name: "Load a copy" }),
     problem: card.getByRole("alert"),
@@ -88,7 +88,7 @@ test("a copy of the week opens in another browser, which then keeps it", async (
     const questions = answerQuestions(page, "accept");
     await loadCopy(page, copy.text, copy.name);
     await dentist(page).first().waitFor();
-    assert.equal(await copyCard(page).status.innerText(), "Loaded. The week above now comes from your file.");
+    assert.equal(await copyCard(page).status.innerText(), "Loaded. What you see above now comes from your file.");
     // The button is at the end of the page, and the week at its start.
     await page.waitForFunction(() => window.scrollY === 0);
     assert.deepEqual(questions, [], "it asked before replacing an empty week");
@@ -274,7 +274,7 @@ test("a week that LoadLens could not load again is not put in a file", async () 
     const [first, ...rest] = MY_WEEK.coreFixedEvents;
     await openSavedWeek(app, { ...MY_WEEK, coreFixedEvents: [{ ...first, location: "moon" as never }, ...rest] });
     await copyCard(page).save.click();
-    await copyCard(page).problem.filter({ hasText: "LoadLens cannot put this week in a file." }).waitFor();
+    await copyCard(page).problem.filter({ hasText: "LoadLens cannot put your week in a file." }).waitFor();
     assert.equal(await copyCard(page).status.innerText(), "");
     assert.deepEqual(app.errors, []);
   } finally {
@@ -309,7 +309,7 @@ test("a course draft comes back from its file after a reset", async () => {
     await page.getByText("Draft saved").waitFor();
     assert.ok(await dataStructures.isChecked());
     await loadCopy(page, copy.text, copy.name);
-    await copyCard(page).status.filter({ hasText: "Loaded. The course draft above now comes from your file." }).waitFor();
+    await copyCard(page).status.filter({ hasText: "Loaded. What you see above now comes from your file." }).waitFor();
     assert.equal(await dataStructures.isChecked(), false);
     assert.deepEqual(await storedDraft(), draft);
     assert.deepEqual(questions, [], "it asked before replacing the sample draft");
@@ -317,7 +317,7 @@ test("a course draft comes back from its file after a reset", async () => {
     // Now the draft on screen is the student's own.
     await loadCopy(page, copy.text, copy.name);
     await eventually(() => questions.length > 0, "the planner did not ask");
-    assert.deepEqual(questions, [REPLACES_WEEK.replace("the week", "the course draft")]);
+    assert.deepEqual(questions, [REPLACES_WEEK.replace("your week", "your course draft")]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

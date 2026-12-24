@@ -34,7 +34,7 @@ test("what the student ticks in a calendar file enters the week, and nothing els
       chemistry("09"), LAB, SEMINAR, GYM, problemSet("20261223"), SURVEY, LAB_REPORT, HOLIDAY, UNDATED,
     ));
     await view.summary.getByText("Tick what should enter your week of December 21–27. 1 entry could not be read.").waitFor();
-    assert.deepEqual(await view.offers("Events this week"), [
+    assert.deepEqual(await view.offers("Events"), [
       [true, "CHEM 101 | Mon, Wed, Fri 9:00 AM–9:50 AM"],
       [false, "Gym with Jordan | Tue 6:00 PM–7:00 PM | Your calendar shows this time as free"],
       [true, "Organic Lab | Thu 1:00 PM–3:50 PM"],

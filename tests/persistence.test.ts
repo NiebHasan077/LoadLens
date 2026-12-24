@@ -4,38 +4,19 @@ import {
   isCoursePlannerSnapshot,
   isWeeklyPlannerSnapshot,
 } from "../lib/loadlens/persistence.ts";
-import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { demoWeek } from "../lib/loadlens/starting-week.ts";
 
-test("recognizes the weekly planner snapshot written by LoadLens", () => {
-  const scenario = createDemoScenario();
-  const plan = buildPlan({
-    fixedEvents: scenario.fixedEvents,
-    tasks: scenario.tasks,
-    availability: scenario.availability,
-    settings: scenario.settings,
-  });
-
-  assert.equal(
-    isWeeklyPlannerSnapshot({
-      settings: scenario.settings,
-      coreFixedEvents: scenario.coreFixedEvents,
-      routineExceptions: {},
-      tasks: scenario.tasks,
-      drafts: scenario.drafts,
-      plan,
-      acceptedPlan: null,
-      planSource: "deterministic",
-      claudeExplanation: null,
-      claudeQualityScore: null,
-      claudeGenerationAttempts: null,
-    }),
-    true,
-  );
+test("recognizes the weekly planner snapshot written by LoadLens, with and without a next week", () => {
+  const { drafts, ...week } = demoWeek();
+  assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts }), true);
+  assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, nextWeek: week }), true);
 });
 
 test("rejects incomplete saved planner records", () => {
   assert.equal(isWeeklyPlannerSnapshot({ planSource: "claude" }), false);
+  const { drafts, ...week } = demoWeek();
+  assert.equal(isWeeklyPlannerSnapshot(week), false);
+  assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, nextWeek: { ...week, tasks: null } }), false);
   assert.equal(
     isCoursePlannerSnapshot({ selectedIds: ["cs-2500-a"], commitments: "bad" }),
     false,

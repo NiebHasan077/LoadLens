@@ -103,6 +103,12 @@ semester and **Course planner** for start-of-semester section selection.
   with the classes, the work shifts and what is left of each task that is still
   due; a card names what came along and what stayed behind, until the student
   closes it or leaves the page
+- **This week** and **Next week** above the dates switch between the current week
+  and the one after it, which has everything that the planner does for a week. It
+  begins with the classes, the work shifts and the work that the current week has
+  no time for. Looking at it saves nothing; the first change does, and the
+  current week keeps its plan. Once that week is over, the planned one opens as
+  the student left it. The demo week and a week that is over have no switch
 - A student who left from the Course planner comes back to it, and the week that
   is over waits in the Weekly planner until they choose **Start the new week**
 - No week shows until the saved one has loaded, turned out not to exist, or
@@ -148,14 +154,15 @@ semester and **Course planner** for start-of-semester section selection.
   “Try another AI plan” while an AI plan is on screen
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
-  the current week and asks first when it would delete the student's own week;
+  the current week and asks first when it would delete the student's own weeks;
   when the saved plan does not load, the indicator says so, the planner shows
   the week it starts with, and nothing is saved until a later load succeeds
 - When another tab has saved a newer week, a notice that stays in view says that
   changes here are not saved and offers **Load the newer week**; the Course
   Planner does the same for its draft
-- At the end of both planners, **Save a copy** puts the week or the course draft
-  in a file, and **Load a copy** opens such a file in any browser. It asks first
+- At the end of both planners, **Save a copy** puts the week, with the next one
+  once that is planned, or the course draft in a file, and **Load a copy** opens
+  such a file in any browser. It asks first
   when that would replace the student's own work, goes on to the current week
   when the one in the file is over, and says why a file cannot be loaded. A page
   that saves nothing, because its saved week did not load or another tab has a

@@ -28,6 +28,10 @@
   margin-bottom: 28px;
 }
 
+.week-choice {
+  margin-bottom: 18px;
+}
+
 .status-panel {
   align-items: flex-start;
   border: 1px solid rgba(23, 32, 25, 0.12);

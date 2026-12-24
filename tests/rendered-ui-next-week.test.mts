@@ -1,0 +1,372 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { newWeekAfter, weekAhead } from "../lib/loadlens/new-week.ts";
+import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import { startingWeek } from "../lib/loadlens/starting-week.ts";
+import type { FixedEvent, ImportedTaskDraft } from "../lib/loadlens/types.ts";
+import { type OpenApp, openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
+import { icsFile, importScreen, problemSet } from "./helpers/calendar-import.ts";
+import { at, event, MONDAY, SUNDAY, task, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
+import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
+
+// These tests plan the next week in the built app while the current one,
+// December 21 to 27, 2026, in Chicago, is still under way. Run `pnpm build`
+// first. The AI model is a stub.
+
+const NOW = at(WEDNESDAY, "10:07");
+const NEXT_MONDAY = "2026-12-28";
+const NEXT_WEDNESDAY = at("2026-12-30", "10:07");
+const THIS_DATES = "December 21–27 · America/Chicago";
+const NEXT_DATES = "December 28 – January 3 · America/Chicago";
+const DUE_LATER = at("2027-01-08", "17:00");
+
+const statistics: FixedEvent = {
+  ...event("statistics", at(TUESDAY, "13:00"), at(TUESDAY, "14:15")), title: "Statistics", category: "class",
+};
+const dentist = { ...event("dentist", at(MONDAY, "10:00"), at(MONDAY, "11:00")), title: "Dentist" };
+
+function draft(id: string, title: string, deadlineAt: string): ImportedTaskDraft {
+  return { id, title, deadlineAt, source: { kind: "calendar", label: "Calendar" }, confirmationState: "estimate-needed" };
+}
+
+/** A saved week with work for this week, and a paper that can start only in the next. */
+function savedAt(now: string, changes: Partial<Parameters<typeof startingWeek>[0]> = {}) {
+  return startingWeek({
+    settings: week([]).settings,
+    coreFixedEvents: [statistics, dentist],
+    routineExceptions: {},
+    tasks: [
+      task("essay", 300, { title: "Essay", deadlineAt: at(SUNDAY, "17:00") }),
+      task("paper", 240, { title: "Term paper", earliestStartAt: at(NEXT_MONDAY, "08:00"), deadlineAt: DUE_LATER }),
+    ],
+    drafts: [],
+    ...changes,
+  }, Date.parse(now));
+}
+
+const CURRENT = savedAt(at(MONDAY, "08:00"));
+
+function screen({ page }: OpenApp) {
+  const planner = page.getByTestId("weekly-planner");
+  const choice = planner.getByRole("group", { name: "Week to plan" });
+  return {
+    planner,
+    choice,
+    thisWeek: choice.getByRole("button", { name: "This week" }),
+    nextWeek: choice.getByRole("button", { name: "Next week" }),
+    dates: planner.locator(".intro-row .eyebrow"),
+    heading: planner.getByRole("heading", { level: 1 }),
+    ended: planner.getByRole("region", { name: "Go on to the new week when you are ready" }),
+    /** What each day of the grid holds, with its times. */
+    grid: () => planner.locator(".day-track").evaluateAll((tracks) => tracks.map((track) =>
+      [...track.querySelectorAll(".calendar-block")].map((block) => block.getAttribute("aria-label") ?? ""))),
+    async addTask(title: string, minutes: string, deadline: string) {
+      await planner.getByRole("button", { name: "+ Add task" }).click();
+      const form = page.getByRole("dialog", { name: "Add task and replan" });
+      await form.getByLabel("Task name").fill(title);
+      await form.getByLabel("Duration (minutes)").fill(minutes);
+      await form.getByLabel("Deadline").fill(deadline);
+      await form.getByRole("button", { name: "Confirm task and replan" }).click();
+      await form.waitFor({ state: "detached" });
+    },
+  };
+}
+
+const holds = (grid: string[][], title: string) => grid.flat().some((label) => label.startsWith(`${title},`));
+
+function saves(app: OpenApp) {
+  return app.requests.filter(({ method }) => method === "PUT").length;
+}
+
+/** Waits for a save that the page would make on its own, and returns how many it has made. */
+async function savesAfterAWhile(app: OpenApp) {
+  await app.idle();
+  return saves(app);
+}
+
+test("a student plans next week, and finds this week as it was", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    await openSavedWeek(app, CURRENT);
+    const thisGrid = await view.grid();
+    assert.ok(holds(thisGrid, "Essay") && holds(thisGrid, "Dentist") && !holds(thisGrid, "Term paper"));
+    const savesBefore = saves(app);
+
+    await view.nextWeek.click();
+    assert.equal(await view.dates.textContent(), NEXT_DATES);
+    assert.equal(await view.heading.textContent(), "Is next week actually doable?");
+    assert.equal(await view.nextWeek.getAttribute("aria-pressed"), "true");
+    // It has the classes of this week and the work that waits for it, but no one-off event.
+    const nextGrid = await view.grid();
+    assert.ok(nextGrid[1].some((label) => /^Statistics, .*1:00 PM.*2:15 PM/.test(label)), nextGrid[1].join("; "));
+    assert.ok(holds(nextGrid, "Term paper") && !holds(nextGrid, "Dentist") && !holds(nextGrid, "Essay"));
+
+    await view.thisWeek.click();
+    assert.equal(await view.dates.textContent(), THIS_DATES);
+    assert.equal(await view.heading.textContent(), "Is this week actually doable?");
+    assert.deepEqual(await view.grid(), thisGrid);
+    assert.equal(await savesAfterAWhile(app), savesBefore, "looking at next week saved something");
+
+    await view.nextWeek.click();
+    await view.addTask("Club budget", "120", "2026-12-30T17:00");
+    const plannedGrid = await view.grid();
+    assert.ok(holds(plannedGrid, "Club budget") && holds(plannedGrid, "Term paper"));
+    const stored = await lastSavedWeek(app);
+    assert.equal(saves(app), savesBefore + 1);
+    assert.deepEqual(stored.tasks.map(({ id }) => id), ["essay"]);
+    assert.deepEqual(stored.plan.blocks, CURRENT.plan.blocks);
+    assert.deepEqual(stored.coreFixedEvents, CURRENT.coreFixedEvents);
+    assert.deepEqual(stored.nextWeek?.tasks.map(({ title }) => title), ["Term paper", "Club budget"]);
+
+    await view.thisWeek.click();
+    assert.deepEqual(await view.grid(), thisGrid);
+    // A change in this week leaves the next one alone.
+    await view.addTask("Laundry", "60", "2026-12-26T17:00");
+    assert.ok(holds(await view.grid(), "Laundry"));
+    const both = await lastSavedWeek(app);
+    assert.deepEqual(both.nextWeek, stored.nextWeek);
+    assert.deepEqual(both.tasks.map(({ title }) => title), ["Essay", "Laundry"]);
+    // Work with one id in both weeks would be one task that goes on.
+    const ids = [...both.tasks, ...both.nextWeek?.tasks ?? []].map(({ id }) => id);
+    assert.equal(new Set(ids).size, ids.length, ids.join());
+
+    await page.reload();
+    await waitUntilLoaded(page);
+    assert.equal(await view.dates.textContent(), THIS_DATES);
+    assert.ok(holds(await view.grid(), "Laundry"));
+    await view.nextWeek.click();
+    assert.deepEqual(await view.grid(), plannedGrid);
+    assert.equal(await savesAfterAWhile(app), savesBefore + 2);
+
+    // A copy holds both weeks, whichever is on screen.
+    const download = page.waitForEvent("download");
+    await view.planner.getByRole("button", { name: "Save a copy" }).click();
+    const copy = JSON.parse(await readFile(await (await download).path(), "utf8")) as { state: WeeklyPlannerSnapshot };
+    assert.deepEqual(copy.state, both);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the week that the student planned opens once this week is over", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const view = screen(app);
+    const { current, next } = weekAhead(CURRENT);
+    const { drafts, ...nextWeek } = next;
+    const saved = { ...current, drafts, nextWeek };
+    await speedUpIntervals(app);
+    await openSavedWeek(app, saved, at(SUNDAY, "20:40"));
+    const savesBefore = saves(app);
+    await view.nextWeek.click();
+    const plannedGrid = await view.grid();
+
+    // The student still has next week on screen when this one ends.
+    await app.setTime(at(SUNDAY, "21:05"));
+    await view.ended.getByText("It opens as you planned it").waitFor();
+    assert.equal(await view.choice.count(), 0);
+    assert.equal(await savesAfterAWhile(app), savesBefore);
+    await view.ended.getByRole("button", { name: "Start the new week" }).click();
+    await view.planner.getByRole("heading", { name: "Is this week actually doable?" }).waitFor();
+    assert.equal(await view.dates.textContent(), NEXT_DATES);
+    assert.equal(await view.ended.count(), 0);
+    assert.deepEqual(await view.grid(), plannedGrid);
+    const opened = await lastSavedWeek(app);
+    assert.equal("nextWeek" in opened, false);
+    assert.deepEqual(opened.plan, nextWeek.plan);
+
+    // Another student comes back later, and has left work over in the meantime.
+    const late = task("reading", 60, { title: "Reading", earliestStartAt: at(NEXT_MONDAY, "08:00"), deadlineAt: DUE_LATER });
+    const withMore: WeeklyPlannerSnapshot = { ...saved, tasks: [...saved.tasks, late] };
+    await openSavedWeek(app, withMore, NEXT_WEDNESDAY);
+    const notice = view.planner.getByRole("region", { name: "Your week of December 21–27 is over, so here is the one you planned" });
+    assert.deepEqual(await notice.getByRole("listitem").allTextContents(), [
+      "Still to do: Reading",
+      "Left behind, as events that happen once: Dentist",
+    ]);
+    assert.deepEqual(
+      await lastSavedWeek(app),
+      JSON.parse(JSON.stringify(newWeekAfter(withMore, Date.parse(NEXT_WEDNESDAY)).week)),
+    );
+    assert.ok(holds(await view.grid(), "Term paper") && holds(await view.grid(), "Reading"));
+    // That is about the week that began, not about the one after it.
+    await view.nextWeek.click();
+    assert.equal(await notice.count(), 0);
+    await view.thisWeek.click();
+    assert.equal(await notice.count(), 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("switching weeks drops the AI plan request and the Coach's Undo of the week before", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // First the Coach's answer, and then an AI plan that comes too late.
+  const fetchStub = stubFetch(async (_call, index) => {
+    if (index > 0) await held;
+    return claudeReply(index > 0 ? {} : {
+      type: "change_proposal",
+      message: "Delete the groceries.",
+      citedFactIds: [],
+      operation: "delete",
+      itemKind: "flexible-task",
+      targetId: "groceries",
+      changes: [],
+    });
+  });
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const undo = page.getByRole("button", { name: "↶ Undo last change" });
+    const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
+    const openCoach = () =>
+      view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    const groceries = task("groceries", 60, { title: "Groceries" });
+    const essay = task("essay", 300, { title: "Essay" });
+    await openSavedWeek(app, savedAt(NOW, { tasks: [groceries, essay] }));
+    await openCoach();
+    await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete the groceries.");
+    await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    await page.getByRole("group", { name: "Proposal actions" }).getByRole("button", { name: "Apply", exact: true }).click();
+    await undo.waitFor();
+    await drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    const before = await lastSavedWeek(app);
+
+    await view.planner.getByRole("button", { name: "Plan with AI", exact: true }).click();
+    const preparing = page.getByText("Preparing AI proposal", { exact: true });
+    await preparing.waitFor();
+    await view.nextWeek.click();
+    await preparing.waitFor({ state: "detached" });
+    await openCoach();
+    await drawer.waitFor();
+    assert.equal(await undo.count(), 0);
+    await drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+
+    release();
+    assert.deepEqual(await lastSavedWeek(app), before);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release();
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a deadline that is planned this week is not offered again to the next one", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const calendar = importScreen(app);
+    const view = screen(app);
+    const homework = task("imported-1", 120, {
+      title: "Problem set 9 [CHEM 101]",
+      deadlineAt: at("2026-12-29", "23:59"),
+      source: { kind: "calendar", label: "Calendar", externalId: "event-assignment-9", externalTime: at("2026-12-29", "23:59") },
+    });
+    await openSavedWeek(app, savedAt(NOW, { tasks: [homework], drafts: [draft("quiz", "Quiz", at(SUNDAY, "17:00"))] }));
+    await view.nextWeek.click();
+    await calendar.open();
+    const recital = ["UID:recital@home", "DTSTART:20261230T000000Z", "DTEND:20261230T010000Z", "SUMMARY:Recital"];
+    await calendar.file.setInputFiles(icsFile(
+      // The calendar has moved the deadline by a day, and its work is all done by then.
+      problemSet("20261230"),
+      ["UID:event-assignment-12", "DTSTART;VALUE=DATE:20270101", "SUMMARY:Lab report"],
+      recital,
+    ));
+    await calendar.summary.getByText(
+      "Tick what should enter your week of December 28 – January 3. 1 entry of it is in your planner already.",
+    ).waitFor();
+    assert.deepEqual(await calendar.offers("Events"), [[true, "Recital | Tue 6:00 PM–7:00 PM"]]);
+    assert.deepEqual((await calendar.offers("Deadlines")).map(([, text]) => text), ["Lab report | Due Fri, Jan 1, 11:59 PM"]);
+    await calendar.add.click();
+    await calendar.dialog.waitFor({ state: "detached" });
+    const stored = await lastSavedWeek(app);
+    assert.deepEqual(stored.coreFixedEvents.map(({ title }) => title), ["Statistics", "Dentist"]);
+    assert.deepEqual(stored.nextWeek?.coreFixedEvents.map(({ title }) => title), ["Statistics", "Recital"]);
+    // A deadline without an estimate belongs to both weeks, unless next week is too late for it.
+    assert.deepEqual(stored.drafts.map(({ title }) => title), ["Quiz", "Lab report"]);
+    assert.equal(await calendar.drafts.count(), 1);
+    await view.thisWeek.click();
+    assert.equal(await calendar.drafts.count(), 2);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a draft due this week waits only there, and one with an estimate joins the week on screen", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const view = screen(app);
+    const calendar = importScreen(app);
+    await openSavedWeek(app, savedAt(NOW, {
+      tasks: [],
+      drafts: [draft("quiz", "Quiz", at(SUNDAY, "17:00")), draft("report", "Lab report", at("2027-01-01", "17:00"))],
+    }));
+    assert.equal(await calendar.drafts.count(), 2);
+    await view.nextWeek.click();
+    assert.equal(await calendar.drafts.count(), 1);
+    await calendar.drafts.getByLabel("Estimated hours").fill("2");
+    await calendar.drafts.getByRole("button", { name: "Confirm estimate and replan" }).click();
+    await calendar.drafts.waitFor({ state: "detached" });
+    assert.ok(holds(await view.grid(), "Lab report"));
+    const stored = await lastSavedWeek(app);
+    assert.deepEqual(stored.drafts.map(({ id }) => id), ["quiz"]);
+    assert.deepEqual([stored.tasks, stored.nextWeek?.tasks.map(({ id }) => id)], [[], ["report"]]);
+    await view.thisWeek.click();
+    assert.equal(await calendar.drafts.count(), 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a planned next week counts as the student's work, also when this week is empty", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const demo = view.planner.getByRole("button", { name: "Load demo week" });
+    await demo.waitFor();
+    await view.nextWeek.click();
+    // The demo week would take the place of the current one.
+    const empty = view.planner.getByRole("region", { name: "Bring in your calendar, or add a task" });
+    await empty.getByText("Next week is empty").waitFor();
+    assert.equal(await demo.count(), 0);
+    await view.addTask("Packing", "60", "2026-12-29T17:00");
+    await empty.waitFor({ state: "detached" });
+    await view.thisWeek.click();
+    await empty.getByText("Your week is empty").waitFor();
+    assert.equal(await demo.count(), 0);
+    await view.planner.getByRole("region", { name: "Keep your week and the next one in a file" }).waitFor();
+
+    await app.idle();
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.message());
+      void dialog.accept();
+    });
+    await page.getByRole("button", { name: "Reset weekly data" }).click();
+    await demo.waitFor();
+    assert.deepEqual(questions, ["Delete your saved week and the next one and start again? This cannot be undone."]);
+
+    // The demo week has set dates, and no week after them.
+    await demo.click();
+    await demo.waitFor({ state: "detached" });
+    assert.equal(await view.choice.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

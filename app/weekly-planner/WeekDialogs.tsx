@@ -63,11 +63,12 @@ export function WeekDialogs({
     case "import":
       return (
         <CalendarImportDialog
-          current={planner}
+          current={planner.calendarItems}
           isDemo={planner.isDemo}
           isWeekOver={planner.isOver}
           onAdd={closingAfter(planner.addFromCalendar)}
           onClose={onClose}
+          otherWeek={planner.otherWeek}
           settings={planner.settings}
         />
       );
@@ -79,7 +80,8 @@ export function WeekDialogs({
           isWeekOver={planner.isOver}
           onAdd={closingAfter(planner.addTask)}
           onClose={onClose}
-          takenTaskIds={planner.tasks.map((task) => task.id)}
+          // A task that goes on in the other week has the same id there.
+          takenTaskIds={[...planner.tasks, ...planner.otherWeek?.tasks ?? []].map((task) => task.id)}
         />
       );
   }

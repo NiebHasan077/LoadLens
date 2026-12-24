@@ -6,9 +6,8 @@ import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "../lib/load
 import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAt } from "../lib/loadlens/replan.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
-import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { minutesOf, roundUpToSlot } from "../lib/loadlens/scheduling-helpers.ts";
-import type { FixedEvent, FlexibleTask, SchedulingInput } from "../lib/loadlens/types.ts";
+import type { FixedEvent, FlexibleTask } from "../lib/loadlens/types.ts";
 import {
   at,
   DECEMBER_WEEK,
@@ -16,6 +15,7 @@ import {
   FRIDAY,
   MONDAY,
   SATURDAY,
+  saved,
   SUNDAY,
   task,
   THURSDAY,
@@ -30,33 +30,6 @@ import { asLocalTimes } from "./helpers/moved-week.ts";
 // come back on the Wednesday after it, unless a test says otherwise.
 const NOW = Date.parse(at("2026-12-30", "10:07"));
 const DAY = 86_400_000;
-
-/** A week as the planner saves it when it is planned before it begins. */
-function saved(
-  { tasks, fixedEvents, settings }: Pick<SchedulingInput, "tasks" | "fixedEvents" | "settings">,
-  changes: Partial<WeeklyPlannerSnapshot> = {},
-): WeeklyPlannerSnapshot {
-  const plannerWeek = weekOf(settings);
-  return {
-    settings,
-    coreFixedEvents: fixedEvents,
-    routineExceptions: {},
-    tasks,
-    drafts: [],
-    plan: buildPlan({
-      fixedEvents: withRoutines(fixedEvents, changes.routineExceptions ?? {}, plannerWeek),
-      tasks,
-      availability: studyHours(plannerWeek),
-      settings,
-    }),
-    acceptedPlan: null,
-    planSource: "deterministic",
-    claudeExplanation: null,
-    claudeQualityScore: null,
-    claudeGenerationAttempts: null,
-    ...changes,
-  };
-}
 
 function kind(category: FixedEvent["category"], fixedEvent: FixedEvent): FixedEvent {
   return { ...fixedEvent, category };

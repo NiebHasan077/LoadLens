@@ -11,8 +11,10 @@
  * - Schedule: 14 KB for the demo week, 49 KB for the quadruple week.
  * - Task draft: at most 1,000 characters of text (4 KB in the widest UTF-8)
  *   and a small planning context.
- * - Planner state: 17 KB for the demo week, 121 KB for the quadruple week.
- *   Saving gets the most room, because a refused save loses the student's work.
+ * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
+ *   134 KB for two weeks that hold as much as a calendar import may bring them
+ *   to (100 items each, with long titles). Saving gets the most room, because
+ *   a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  */
@@ -20,7 +22,7 @@ export const REQUEST_BODY_LIMITS = {
   coach: 100_000,
   schedule: 100_000,
   taskDraft: 8_000,
-  plannerState: 150_000,
+  plannerState: 300_000,
   plannerReset: 1_000,
   canvasFeed: 1_000,
 } as const;

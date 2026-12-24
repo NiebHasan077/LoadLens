@@ -27,10 +27,10 @@ function hasStarted(block: ScheduledTaskBlock, now: number) {
   return Date.parse(block.startAt) < roundUpToSlot(now);
 }
 
-/** The task with only its remaining minutes to plan, or nothing when it is done. */
-function whatIsLeft(task: FlexibleTask, doneMinutes: number): FlexibleTask[] {
-  if (doneMinutes === 0) return [task];
-  const estimatedMinutes = task.estimatedMinutes - doneMinutes;
+/** The task without these minutes of its work, or nothing when they are all of it. */
+export function withoutMinutes(task: FlexibleTask, minutes: number): FlexibleTask[] {
+  if (minutes === 0) return [task];
+  const estimatedMinutes = task.estimatedMinutes - minutes;
   if (estimatedMinutes <= 0) return [];
   if (!task.splitting.allowed) return [{ ...task, estimatedMinutes }];
   // The student's shortest block may no longer divide what is left: 150
@@ -61,7 +61,7 @@ export function restOfWeek(input: SchedulingInput, plan: Plan | null, now: numbe
     input: {
       fixedEvents: input.fixedEvents.filter(isAhead),
       tasks: input.tasks.flatMap((task) =>
-        whatIsLeft(task, minutesOf(started.filter((block) => block.taskId === task.id)))),
+        withoutMinutes(task, minutesOf(started.filter((block) => block.taskId === task.id)))),
       availability: input.availability.filter(isAhead),
       settings: {
         ...input.settings,

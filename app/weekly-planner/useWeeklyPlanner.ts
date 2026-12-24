@@ -1,19 +1,24 @@
 import { useMemo, useState } from "react";
 import { changePlan, withOffers, type Offer } from "@/lib/loadlens/calendar-import";
 import { isDemoWeek } from "@/lib/loadlens/fixtures";
-import { newWeekAfter, weekIsOver, type Handover } from "@/lib/loadlens/new-week";
-import { studyHours, weekOf } from "@/lib/loadlens/planner-week";
-import { planAsOf, planRest, restOfWeek } from "@/lib/loadlens/replan";
 import {
-  changeRoutine,
-  isRoutineEvent,
-  missedMeals,
-  withRoutines,
-  type RoutineExceptions,
-} from "@/lib/loadlens/routines";
-import { currentWeek, demoWeek } from "@/lib/loadlens/starting-week";
+  newWeekAfter,
+  savedWithNext,
+  weekAhead,
+  weekIsOver,
+  type Handover,
+  type WeekAhead,
+} from "@/lib/loadlens/new-week";
+import { weekOf } from "@/lib/loadlens/planner-week";
+import { planAsOf, planRest, restOfWeek } from "@/lib/loadlens/replan";
+import { changeRoutine, isRoutineEvent, missedMeals, type RoutineExceptions } from "@/lib/loadlens/routines";
+import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
 import { browserTimeZone } from "@/lib/loadlens/zoned-time";
-import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "@/lib/loadlens/persistence";
+import {
+  isWeeklyPlannerSnapshot,
+  type PlannedWeek,
+  type WeeklyPlannerSnapshot,
+} from "@/lib/loadlens/persistence";
 import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
@@ -23,23 +28,28 @@ import { useAiPlan } from "./useAiPlan";
 import { forgetDecisions } from "./useCanvasCalendar";
 import { useNextSlot } from "./useNextSlot";
 
-const RESET_QUESTION =
-  "Delete your saved week and start again? This cannot be undone.";
-
-/** What a student or the Coach can change in a week, each change with a new plan. */
-type WeekContents = Pick<
-  WeeklyPlannerSnapshot,
-  "coreFixedEvents" | "routineExceptions" | "settings" | "tasks"
->;
+function resetQuestion(hasNextWeek: boolean) {
+  return `Delete your saved week${hasNextWeek ? " and the next one" : ""} and start again? This cannot be undone.`;
+}
 
 function currentWeekInBrowser() {
   return currentWeek(Date.now(), browserTimeZone());
 }
 
+function isEmptyWeek(
+  { coreFixedEvents, drafts, routineExceptions, tasks }: Omit<WeekContents, "settings"> & Pick<WeeklyPlannerSnapshot, "drafts">,
+) {
+  return [tasks, drafts, coreFixedEvents, Object.keys(routineExceptions)].every((items) => items.length === 0);
+}
+
 /**
  * The Weekly Planner's week: its commitments, tasks and plan, and saving. Every
- * change replans with the local scheduler, and `onReplan` runs first, so the
- * caller can drop what a new plan makes stale.
+ * change replans with the local scheduler. `onReplan` runs before that, and
+ * before another week is shown, so the caller can drop what then is stale.
+ *
+ * The week on screen is the current one, or the next while the student looks
+ * ahead, and one snapshot holds both. Drafts wait for an estimate outside any
+ * week, so the two share them.
  *
  * Until `ready` the week is not known: a saved one may still arrive, and the
  * server, which renders the page first, knows neither the student's date nor
@@ -51,19 +61,14 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const [settings, setSettings] = useState(opening.settings);
   const { horizonStartAt, timezone } = settings;
   const week = useMemo(() => weekOf({ horizonStartAt, timezone }), [horizonStartAt, timezone]);
-  const availability = useMemo(() => studyHours(week), [week]);
   const [coreFixedEvents, setCoreFixedEvents] = useState(opening.coreFixedEvents);
   const [routineExceptions, setRoutineExceptions] = useState<RoutineExceptions>({});
-  const fixedEvents = useMemo(
-    () => withRoutines(coreFixedEvents, routineExceptions, week),
-    [coreFixedEvents, routineExceptions, week],
-  );
   const [tasks, setTasks] = useState(opening.tasks);
   const [drafts, setDrafts] = useState(opening.drafts);
   const [plan, setPlan] = useState(opening.plan);
   const input = useMemo(
-    () => ({ fixedEvents, tasks, availability, settings }),
-    [availability, fixedEvents, settings, tasks],
+    () => schedulingInputOf({ coreFixedEvents, routineExceptions, settings, tasks }),
+    [coreFixedEvents, routineExceptions, settings, tasks],
   );
   const nextSlot = useNextSlot();
   const rest = useMemo(() => restOfWeek(input, plan, nextSlot), [input, nextSlot, plan]);
@@ -71,17 +76,28 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const planNow = useMemo(() => planAsOf(input, plan, nextSlot), [input, nextSlot, plan]);
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
   const [handover, setHandover] = useState<Handover | null>(null);
+  // Beside the current week: the next one, once the student has planned it.
+  const [nextWeek, setNextWeek] = useState<PlannedWeek>();
+  // While next week is on screen: the current one, and what the two began with.
+  const [ahead, setAhead] = useState<WeekAhead | null>(null);
   const aiPlan = useAiPlan({ input, onPlan: setPlan, plan });
 
-  function showWeek(saved: WeeklyPlannerSnapshot) {
-    setSettings(saved.settings);
-    setCoreFixedEvents(saved.coreFixedEvents);
-    setRoutineExceptions(saved.routineExceptions);
-    setTasks(saved.tasks);
+  function showWeek(shown: PlannedWeek) {
+    onReplan();
+    setSettings(shown.settings);
+    setCoreFixedEvents(shown.coreFixedEvents);
+    setRoutineExceptions(shown.routineExceptions);
+    setTasks(shown.tasks);
+    setPlan(shown.plan);
+    setAcceptedPlan(shown.acceptedPlan);
+    aiPlan.showSavedPlan(shown);
+  }
+
+  function showCurrentWeek(saved: WeeklyPlannerSnapshot) {
+    showWeek(saved);
     setDrafts(saved.drafts);
-    setPlan(saved.plan);
-    setAcceptedPlan(saved.acceptedPlan);
-    aiPlan.showSavedPlan(saved);
+    setNextWeek(saved.nextWeek);
+    setAhead(null);
   }
 
   /**
@@ -92,20 +108,23 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   function openWeek(saved: WeeklyPlannerSnapshot) {
     const now = Date.now();
     const next = isShown && weekIsOver(saved.settings, now) ? newWeekAfter(saved, now) : null;
-    showWeek(next?.week ?? saved);
+    showCurrentWeek(next?.week ?? saved);
     setHandover(next?.handover ?? null);
   }
 
-  const savedSnapshot = useMemo<WeeklyPlannerSnapshot>(() => ({
+  const shown = useMemo<PlannedWeek>(() => ({
     settings,
     coreFixedEvents,
     routineExceptions,
     tasks,
-    drafts,
     plan,
     acceptedPlan,
     ...aiPlan.review,
-  }), [acceptedPlan, aiPlan.review, coreFixedEvents, drafts, plan, routineExceptions, settings, tasks]);
+  }), [acceptedPlan, aiPlan.review, coreFixedEvents, plan, routineExceptions, settings, tasks]);
+  const savedSnapshot = useMemo(
+    () => ahead ? savedWithNext(ahead, shown, drafts) : { ...shown, drafts, nextWeek },
+    [ahead, drafts, nextWeek, shown],
+  );
   const {
     ready: persistenceReady,
     reset: resetSavedPlanner,
@@ -118,33 +137,45 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   });
 
   const isDemo = isDemoWeek(settings);
-  const isEmpty = [tasks, drafts, coreFixedEvents, Object.keys(routineExceptions)]
-    .every((items) => items.length === 0);
-  const hasOwnWork = !isDemo && !isEmpty;
+  const hasNextWeek = savedSnapshot.nextWeek !== undefined;
+  const hasOwnWork = !isDemo && (hasNextWeek || !isEmptyWeek(savedSnapshot));
+  const isCurrentWeekOver = weekIsOver(savedSnapshot.settings, nextSlot);
+  // A draft that is due before next week can only be done in the current one.
+  const shownDrafts = ahead
+    ? drafts.filter(({ deadlineAt }) => !deadlineAt || Date.parse(deadlineAt) > Date.parse(horizonStartAt))
+    : drafts;
+
+  /** Shows next week, which begins with what the current one leaves for it. */
+  function showNextWeek() {
+    if (ahead) return;
+    const found = weekAhead(savedSnapshot);
+    showWeek(found.next);
+    setAhead(found);
+  }
+
+  function showThisWeek() {
+    if (ahead) showCurrentWeek(savedSnapshot);
+  }
 
   /** Shows the demo week in place of an empty week. */
   function loadDemoWeek() {
-    if (!isEmpty) return;
-    onReplan();
-    openWeek(demoWeek());
+    if (!hasOwnWork) openWeek(demoWeek());
   }
 
-  /** Shows the week from a student's file in place of the one on screen. */
+  /** Shows what a student's file holds in place of all that is saved. */
   function loadCopy(saved: WeeklyPlannerSnapshot) {
-    onReplan();
     forgetDecisions();
     openWeek(saved);
   }
 
   /** Goes on from a week that ended while the page stayed open. */
   function startNewWeek() {
-    onReplan();
     openWeek(savedSnapshot);
   }
 
   function resetWeeklyPlanner() {
     const mayHoldMore = !persistenceReady || persistenceStatus === "load-failed";
-    if ((hasOwnWork || mayHoldMore) && !window.confirm(RESET_QUESTION)) return;
+    if ((hasOwnWork || mayHoldMore) && !window.confirm(resetQuestion(hasNextWeek))) return;
     forgetDecisions();
     resetSavedPlanner();
   }
@@ -156,16 +187,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
    */
   function replan(change: Partial<WeekContents>, followed = plan) {
     const next = { coreFixedEvents, routineExceptions, settings, tasks, ...change };
-    const nextRest = restOfWeek(
-      {
-        availability,
-        fixedEvents: withRoutines(next.coreFixedEvents, next.routineExceptions, week),
-        settings: next.settings,
-        tasks: next.tasks,
-      },
-      followed,
-      Date.now(),
-    );
+    const nextRest = restOfWeek(schedulingInputOf(next), followed, Date.now());
     const nextPlan = planRest(nextRest);
     onReplan();
     setCoreFixedEvents(next.coreFixedEvents);
@@ -267,26 +289,31 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
       request: aiPlan.request,
       state: aiPlan.state,
     },
-    availability,
+    availability: input.availability,
+    calendarItems: { coreFixedEvents, drafts, tasks },
     changeWorkRhythm,
     commitWeeklyCoachAction,
     confirmDraft,
-    coreFixedEvents,
     currentWeeklyCoachState,
     deleteEvent,
     deleteTask,
-    drafts,
-    fixedEvents,
+    drafts: shownDrafts,
+    fixedEvents: input.fixedEvents,
     handover,
+    hasNextWeek,
     hasOwnWork,
     hasWorkLeft: rest.input.tasks.length > 0,
     hideHandover: () => setHandover(null),
+    isCurrentWeekOver,
     isDemo,
-    isEmpty,
+    isEmpty: isEmptyWeek({ coreFixedEvents, drafts: shownDrafts, routineExceptions, tasks }),
+    isNextWeek: ahead !== null,
     isOver: weekIsOver(settings, nextSlot),
     loadCopy,
     loadDemoWeek,
     nextSlot,
+    /** The week that is saved beside the one on screen, if there is one. */
+    otherWeek: ahead?.current ?? nextWeek,
     persistenceStatus,
     plan,
     planNow,
@@ -299,6 +326,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     saveEvent,
     saveTask,
     settings,
+    showNextWeek,
+    showThisWeek,
     startNewWeek,
     tasks,
     week,

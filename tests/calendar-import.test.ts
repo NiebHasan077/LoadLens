@@ -16,7 +16,19 @@ import {
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FlexibleTask, ImportedTaskDraft } from "../lib/loadlens/types.ts";
-import { at, event, FRIDAY, MONDAY, SUNDAY, task, THURSDAY, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
+import {
+  at,
+  event,
+  FRIDAY,
+  MONDAY,
+  SATURDAY,
+  SUNDAY,
+  task,
+  THURSDAY,
+  TUESDAY,
+  WEDNESDAY,
+  week,
+} from "./helpers/december-week.ts";
 
 const { settings } = week([]);
 const NOW = Date.parse(at(TUESDAY, "10:07"));
@@ -316,7 +328,7 @@ test("what the student left out or deleted is offered without a tick, until the 
   // Only Friday's class is still there. They have deleted the rest since.
   const current = { ...EMPTY, coreFixedEvents: [friday] };
   const again = (changed: ImportedItem[]) => {
-    const { offers } = offersFrom(changed, current, settings, NOW, new Set(decided));
+    const { offers } = offersFrom(changed, current, settings, NOW, { decided: new Set(decided) });
     return offers.map((offer) => [offer.title, offer.isTaken, offer.isDecided]);
   };
   assert.deepEqual(again(items), [
@@ -351,9 +363,9 @@ test("a move that the student did not take is offered again without a tick", () 
   const moved = [lesson("Choir", THURSDAY, "19:00", "20:00")];
   const left = offersOf(moved, current).offers.map((offer) => ({ ...offer, isTaken: false }));
   const decided = new Set(decidedAfter([], left, NOW));
-  const [again] = offersFrom(moved, current, settings, NOW, decided).offers;
+  const [again] = offersFrom(moved, current, settings, NOW, { decided }).offers;
   assert.deepEqual([again.kind, again.isTaken, again.isDecided], ["change", false, true]);
-  const [later] = offersFrom([lesson("Choir", THURSDAY, "20:00", "21:00")], current, settings, NOW, decided).offers;
+  const [later] = offersFrom([lesson("Choir", THURSDAY, "20:00", "21:00")], current, settings, NOW, { decided }).offers;
   assert.deepEqual([later.kind, later.isTaken, later.isDecided], ["change", true, false]);
 });
 
@@ -377,6 +389,35 @@ test("a deadline that moves before the time a task may start opens the whole wee
   assert.equal(move(FRIDAY, "12:00").earliestStartAt, settings.horizonStartAt);
   // One that has passed by now changes nothing.
   assert.equal(move(TUESDAY, "09:00"), late);
+});
+
+test("a deadline whose task is in the other week is known, until it comes before that week", () => {
+  const nextSettings = {
+    ...settings, horizonStartAt: at("2026-12-28", "08:00"), horizonEndAt: at("2027-01-03", "21:00"),
+  };
+  const [draft] = importing([due("Problem set", SUNDAY)]).drafts;
+  const problemSet = estimated(draft, { deadlineAt: at(NEXT_WEDNESDAY, "23:59") });
+  const offered = (item: ImportedItem, shown: typeof settings, otherWeek: { settings: typeof settings; tasks: FlexibleTask[] }) => {
+    const { known, offers } = offersFrom([item], EMPTY, shown, NOW, { otherWeek });
+    return [known, offers.map(({ isTaken, kind }) => [kind, isTaken])];
+  };
+
+  // It is planned next week, and this week is on screen.
+  const nextWeek = { settings: nextSettings, tasks: [problemSet] };
+  assert.deepEqual(offered(due("Problem set", NEXT_WEDNESDAY), settings, nextWeek), [1, []]);
+  assert.deepEqual(offered(due("Problem set", "2027-01-02"), settings, nextWeek), [1, []]);
+  assert.deepEqual(offered(due("Problem set", SATURDAY), settings, nextWeek), [0, [["deadline", true]]]);
+  assert.deepEqual(offered(due("Lab report", SATURDAY), settings, nextWeek), [0, [["deadline", true]]]);
+
+  // It is planned this week, in time for any deadline that next week shows.
+  const thisWeek = { settings, tasks: [problemSet] };
+  assert.deepEqual(offered(due("Problem set", NEXT_WEDNESDAY), nextSettings, thisWeek), [1, []]);
+  assert.deepEqual(offered(due("Problem set", "2026-12-28"), nextSettings, thisWeek), [1, []]);
+  // An event of the same name takes place in the week on screen, and only there.
+  assert.deepEqual(
+    offered(lesson("Problem set", NEXT_WEDNESDAY, "10:00", "11:00"), nextSettings, thisWeek),
+    [0, [["events", true]]],
+  );
 });
 
 test("a class that came along into a new week is known there, and still follows its calendar", () => {

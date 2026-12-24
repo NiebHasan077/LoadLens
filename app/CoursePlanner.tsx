@@ -233,6 +233,7 @@ export function CoursePlanner({
 
       {ready && (
         <PlannerCopy
+          contents="course draft"
           hasOwnWork={hasOwnWork}
           onLoad={loadCopy}
           planner="courses"

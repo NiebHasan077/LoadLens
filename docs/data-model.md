@@ -25,6 +25,13 @@ scheduling engine to database queries.
   changed meal moves to the same weekday under a new ID, and a changed commute
   only while the new week has that trip at the same local time. A task keeps
   its ID and the minutes that are left, and starts no earlier than the new week.
+- `nextWeek` in the weekly snapshot is a second week with the same fields,
+  except for the drafts, which the two weeks share. It exists once the student
+  has changed something in it. Its tasks are the ones that the current week has
+  no time for, cut to those minutes, and whatever the student adds; its events
+  are its own. When the current week is over, it takes that one's place, and
+  what was left over since joins its tasks: a task that is there already gets
+  the minutes of both.
 - `settings` always describe the whole week. What time it is belongs to a
   replan, not to the week: `planAt` in `lib/loadlens/replan.ts` takes it as an
   argument, and nothing stores it. In a plan made midweek, each block that had
@@ -309,11 +316,12 @@ type PlannerCopy = {
 ```
 
 The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). It
-has at most 149,000 bytes, so what it holds still fits into a save. The reader
+has at most 299,000 bytes, so what it holds still fits into a save. The reader
 keeps only the fields it knows, and refuses a week that is not Monday to Sunday
-in a known time zone, IDs that appear twice, a plan of other tasks or another
-week, and anything else that the planner could not show or plan. The link to a
-Canvas calendar is no part of a snapshot, so no file holds it.
+in a known time zone, a next week that does not follow it, IDs that appear twice,
+a plan of other tasks or another week, and anything else that the planner could
+not show or plan. The link to a Canvas calendar is no part of a snapshot, so no
+file holds it.
 
 ## LoadLens Coach data boundary
 

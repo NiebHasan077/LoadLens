@@ -1681,11 +1681,35 @@ expect more gates.
 
 ### P14. Plan next week before it starts
 
-- **Status:** todo. Found when specifying P1b.
+- **Status:** done, with the current week and one after it. Next Week in the
+  glossary. Found when specifying P1b.
 - **Why:** the planner opens on the current week until Sunday's study hours
   end, and many students plan the coming week on the weekend.
 - **Done when:** a student can switch to next week, plan it, and still find
   the current week.
+- **Scope:** the current week and the one after it, with everything the planner
+  does for a week. No further weeks, and no plan across both.
+- **Design:** next week starts as a Week Handover would start it if the current
+  plan is followed to its end: with the classes, the work shifts, and the work
+  that the current week has no time for. Looking saves nothing. With the first
+  change next week becomes the student's own, in the same snapshot as the
+  current one (`nextWeek`), so one save and one revision cover both. Then the
+  work that moved is taken out of the current week, whose blocks all stay, so no
+  work is planned twice or lost. Deadlines without an estimate belong to both
+  weeks. Once the current week is over, the planned one takes its place, with
+  what was left over since.
+- **Considered:** one list of tasks for both weeks would let a change in next
+  week replan the current one, and two independent copies would plan the same
+  work twice.
+- **Result:** **This week** and **Next week** above the dates switch between the
+  two. For 60 random weeks with too much to do, tests check that no work is lost
+  or planned twice, that the current week keeps every block, and that next week
+  opens later exactly as it was planned. A planner file, Reset and the calendar
+  import cover both weeks. The limit of a save went from 150,000 to 300,000
+  bytes, since two weeks of 100 items take 134,000. Lint 0, typecheck 0, 480
+  unit tests, build, 159 rendered tests, Coach evaluation 30 of 30. All 52
+  deliberate breaks are caught, one of them only after a test case that broke
+  the wrong rule was put right.
 
 ### P15. Plan a week in a quarter of the time
 
@@ -1865,6 +1889,10 @@ expect more gates.
   can be remembered: a trial brought `planAt` for a full week from 7.3 to 4.6 ms
   and `withRoutines` from 2.0 to 0.5 ms. The 10 ms of CPU per request on Workers
   Free (H14) are the reason to do it. Found in P7.
+- **A class added to this week stays out of a next week that is planned
+  already.** Next week copies the classes and work shifts when the student first
+  changes something in it. What comes into the current week after that, by hand
+  or from a calendar, has to be added there too. Found in P14.
 - **What disappears from a calendar stays in the planner.** An import offers
   what is new or has moved, and says nothing about a class that was cancelled or
   a deadline that the teacher removed. Found in P3.

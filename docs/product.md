@@ -77,6 +77,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
   feasibility, load distribution, preferences, and unavoidable tradeoffs
 - Proposed plan requiring explicit student acceptance
 - Durable weekly edits and accepted-plan state across refreshes
+- Next week, which a student can plan before the current one is over
 - A copy of the week or the course draft in a file, which any browser can load
 - Student-facing summary labels: Weekly Breathing Room for reserved capacity and
   Workload Balance Gap for the difference between the heaviest and lightest

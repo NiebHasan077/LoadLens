@@ -37,18 +37,27 @@ export type Revision = { page: string; save: number };
  */
 export type SaveBasis = { replaces: Revision | null; revision: Revision };
 
-export type WeeklyPlannerSnapshot = {
+/** One week: its events and work, and the plan made from them. */
+export type PlannedWeek = {
   settings: PlanningSettings;
   coreFixedEvents: FixedEvent[];
   routineExceptions: RoutineExceptions;
   tasks: FlexibleTask[];
-  drafts: ImportedTaskDraft[];
   plan: Plan;
   acceptedPlan: Plan | null;
   planSource: "deterministic" | "claude";
   claudeExplanation: ClaudeScheduleNarrative | null;
   claudeQualityScore: number | null;
   claudeGenerationAttempts: number | null;
+};
+
+/**
+ * The current week and, once the student has changed something in it, the week
+ * after. A draft has no estimate yet, so it belongs to no week before it has.
+ */
+export type WeeklyPlannerSnapshot = PlannedWeek & {
+  drafts: ImportedTaskDraft[];
+  nextWeek?: PlannedWeek;
 };
 
 export type CoursePlannerSnapshot = {
@@ -68,17 +77,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerSnapshot {
-  if (!isRecord(value)) return false;
+function isPlannedWeek(value: unknown): value is PlannedWeek {
   return (
+    isRecord(value) &&
     isRecord(value.settings) &&
     Array.isArray(value.coreFixedEvents) &&
     isRecord(value.routineExceptions) &&
     Array.isArray(value.tasks) &&
-    Array.isArray(value.drafts) &&
     isRecord(value.plan) &&
     (value.acceptedPlan === null || isRecord(value.acceptedPlan)) &&
     (value.planSource === "deterministic" || value.planSource === "claude")
+  );
+}
+
+export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerSnapshot {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.drafts) &&
+    (value.nextWeek === undefined || isPlannedWeek(value.nextWeek)) &&
+    isPlannedWeek(value)
   );
 }
 

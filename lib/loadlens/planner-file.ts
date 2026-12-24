@@ -2,6 +2,7 @@ import { CLAUDE_NARRATIVE } from "./claude-schedule.ts";
 import {
   PLANNER_STATE_SCHEMA_VERSION,
   type CoursePlannerSnapshot,
+  type PlannedWeek,
   type PlannerStateScope,
   type WeeklyPlannerSnapshot,
 } from "./persistence.ts";
@@ -25,7 +26,7 @@ import { weekOf } from "./planner-week.ts";
 import { isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { assertPlannable } from "./scheduler.ts";
 import type { FlexibleTask, ImportedTaskDraft, Plan, PlanningSettings } from "./types.ts";
-import { browserTimeZone, localDate } from "./zoned-time.ts";
+import { addDays, browserTimeZone, localDate } from "./zoned-time.ts";
 
 // A Planner Copy: what one planner shows, in a file that belongs to the
 // student. What a file holds is saved and shown again on every visit, so one
@@ -36,7 +37,7 @@ export type PlannerStates = { courses: CoursePlannerSnapshot; weekly: WeeklyPlan
 
 const APP = "LoadLens";
 /** In bytes. A state from a file of this size still fits into a save. */
-export const LARGEST_PLANNER_FILE = 149_000;
+export const LARGEST_PLANNER_FILE = 299_000;
 
 const NOT_A_COPY = "This file is not a copy that LoadLens saved.";
 const DAMAGED = "This copy is damaged, so nothing was loaded.";
@@ -97,20 +98,15 @@ function orNull<T>(value: unknown, parse: (value: unknown) => T) {
   return value === null ? null : parse(value);
 }
 
-function parseWeek(value: unknown): WeeklyPlannerSnapshot {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.coreFixedEvents) ||
-    !Array.isArray(value.tasks) ||
-    !Array.isArray(value.drafts)
-  ) {
+/** One week. The drafts beside it become its tasks under the ids that they have. */
+function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
+  if (!isRecord(value) || !Array.isArray(value.coreFixedEvents) || !Array.isArray(value.tasks)) {
     throw new Error("Week is invalid");
   }
   const settings = parseWholeWeek(value.settings);
   const coreFixedEvents = value.coreFixedEvents.map(parseFixedEvent);
   const routineExceptions = parseRoutineExceptions(value.routineExceptions);
   const tasks = value.tasks.map(parseFlexibleTask);
-  const drafts = value.drafts.map(parseDraft);
   assertUniqueIds([...coreFixedEvents, ...tasks, ...drafts], "Week");
   if (coreFixedEvents.some(isRoutineEvent)) throw new Error("Fixed event has a routine's id");
 
@@ -121,7 +117,6 @@ function parseWeek(value: unknown): WeeklyPlannerSnapshot {
     coreFixedEvents,
     routineExceptions,
     tasks,
-    drafts,
     plan: parsePlanOf(value.plan, tasks, settings),
     acceptedPlan: orNull(value.acceptedPlan, parsePlan),
     planSource: oneOf(value.planSource, ["deterministic", "claude"] as const, "Plan source"),
@@ -131,6 +126,21 @@ function parseWeek(value: unknown): WeeklyPlannerSnapshot {
     claudeGenerationAttempts: orNull(value.claudeGenerationAttempts, (attempts) =>
       integer(attempts, "Plan attempts", 1, 100)),
   };
+}
+
+/** The current week and, where the student has planned it, the next one. */
+function parseWeeks(value: unknown): WeeklyPlannerSnapshot {
+  if (!isRecord(value) || !Array.isArray(value.drafts)) throw new Error("Planner is invalid");
+  const drafts = value.drafts.map(parseDraft);
+  const week = parseWeek(value, drafts);
+  if (value.nextWeek === undefined) return { ...week, drafts };
+  const nextWeek = parseWeek(value.nextWeek, drafts);
+  const { dates: [monday], timeZone } = weekOf(week.settings);
+  const next = weekOf(nextWeek.settings);
+  if (next.dates[0] !== addDays(monday, 7) || next.timeZone !== timeZone) {
+    throw new Error("Next week does not follow the current one");
+  }
+  return { ...week, drafts, nextWeek };
 }
 
 function parseCourseDraft(value: unknown): CoursePlannerSnapshot {
@@ -154,7 +164,7 @@ const PLANNERS: {
   weekly: {
     contents: "a week",
     fileName: ({ settings }) => `loadlens-week-${weekOf(settings).dates[0]}.json`,
-    parse: parseWeek,
+    parse: parseWeeks,
     title: "Weekly planner",
   },
   courses: {

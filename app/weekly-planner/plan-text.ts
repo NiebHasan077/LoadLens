@@ -12,7 +12,7 @@ const TOO_MUCH_WORK_MESSAGE =
 const CLASH_MESSAGE =
   "Change or delete one of the events that overlap, and LoadLens plans the week again.";
 export const NOTHING_TO_PLAN_MESSAGE =
-  "No work is left that still fits this week, so there is nothing for AI to plan.";
+  "No work is left that still fits the week, so there is nothing for AI to plan.";
 
 /** What to do about a plan that is infeasible: too much required work, or events that clash. */
 export function infeasiblePlanMessage(plan: Plan) {

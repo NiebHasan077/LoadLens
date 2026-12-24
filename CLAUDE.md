@@ -20,7 +20,7 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm install --frozen-lockfile` | Installs dependencies |
 | `pnpm lint` | ESLint |
 | `pnpm typecheck` | `tsc --noEmit`, which must report 0 errors |
-| `pnpm test` | Unit tests, about 3 seconds |
+| `pnpm test` | Unit tests, about 12 seconds |
 | `pnpm build` | Production build |
 | `pnpm test:rendered` | Tests against the built worker, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
 | `pnpm eval:coach` | Coach evaluation in fixture mode, which is free |

@@ -1,36 +1,45 @@
 import { createDemoScenario, demoSettings, isDemoWeek } from "./fixtures.ts";
-import type { WeeklyPlannerSnapshot } from "./persistence.ts";
+import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { studyHours, weekOf } from "./planner-week.ts";
 import { planAt } from "./replan.ts";
 import { withRoutines } from "./routines.ts";
 import { roundUpToSlot } from "./scheduling-helpers.ts";
-import type { PlanningSettings } from "./types.ts";
+import type { Plan, PlanningSettings, SchedulingInput } from "./types.ts";
 import { addDays, localDate, mondayOf, toZonedIso, weekDates } from "./zoned-time.ts";
 
 // The weeks that the Weekly Planner can start with when nothing is saved: the
 // current week, which holds no work yet, and the demo week.
 
-/** A week with these events and tasks, planned by the local scheduler from `now` on. */
-export function startingWeek(
-  { coreFixedEvents, drafts, routineExceptions, settings, tasks }: Pick<
-    WeeklyPlannerSnapshot,
-    "coreFixedEvents" | "drafts" | "routineExceptions" | "settings" | "tasks"
-  >,
-  now: number,
-): WeeklyPlannerSnapshot {
+/** What a student or the Coach can change in a week, and a plan is made from. */
+export type WeekContents = Pick<PlannedWeek, "coreFixedEvents" | "routineExceptions" | "settings" | "tasks">;
+
+/** A week as the scheduler takes it, with its meals, commutes and study hours. */
+export function schedulingInputOf(
+  { coreFixedEvents, routineExceptions, settings, tasks }: WeekContents,
+): SchedulingInput {
   const week = weekOf(settings);
   return {
-    settings,
-    coreFixedEvents,
-    routineExceptions,
+    fixedEvents: withRoutines(coreFixedEvents, routineExceptions, week),
     tasks,
+    availability: studyHours(week),
+    settings,
+  };
+}
+
+/**
+ * A week with these events and tasks, planned by the local scheduler from `now`
+ * on. What of the plan in `followed` has started by then stays.
+ */
+export function startingWeek(
+  { coreFixedEvents, drafts, routineExceptions, settings, tasks }: WeekContents & Pick<WeeklyPlannerSnapshot, "drafts">,
+  now: number,
+  followed: Plan | null = null,
+): WeeklyPlannerSnapshot {
+  const contents = { settings, coreFixedEvents, routineExceptions, tasks };
+  return {
+    ...contents,
     drafts,
-    plan: planAt({
-      fixedEvents: withRoutines(coreFixedEvents, routineExceptions, week),
-      tasks,
-      availability: studyHours(week),
-      settings,
-    }, null, now),
+    plan: planAt(schedulingInputOf(contents), followed, now),
     acceptedPlan: null,
     planSource: "deterministic",
     claudeExplanation: null,
@@ -56,6 +65,12 @@ export function currentHorizon(now: number, timeZone: string) {
   const monday = mondayOf(localDate(now, timeZone));
   const thisWeek = wholeHorizon(monday, timeZone);
   return hasEnded(thisWeek, now) ? wholeHorizon(addDays(monday, 7), timeZone) : thisWeek;
+}
+
+/** When the first study hour of the week after this one begins. */
+export function startOfNextWeek(settings: PlanningSettings) {
+  const { dates: [monday], timeZone } = weekOf(settings);
+  return Date.parse(wholeHorizon(addDays(monday, 7), timeZone).horizonStartAt);
 }
 
 /** The current week, without any work yet. */

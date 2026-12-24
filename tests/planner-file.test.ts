@@ -4,13 +4,13 @@ import { weekRangeLabel } from "../lib/loadlens/calendar-display.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
 import { selectWeeklyContextualPrompt } from "../lib/loadlens/contextual-prompts.ts";
 import { defaultSelectedCourseIds, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
-import { newWeekAfter, weekIsOver } from "../lib/loadlens/new-week.ts";
-import type { CoursePlannerSnapshot, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import { newWeekAfter, savedWithNext, weekAhead, weekIsOver } from "../lib/loadlens/new-week.ts";
+import type { CoursePlannerSnapshot, PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { LARGEST_PLANNER_FILE, plannerFile, readPlannerFile } from "../lib/loadlens/planner-file.ts";
-import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
+import { weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAsOf, planAt } from "../lib/loadlens/replan.ts";
 import { isRoutineEvent, missedMeals, withRoutines } from "../lib/loadlens/routines.ts";
-import { currentWeek, demoWeek, startingWeek } from "../lib/loadlens/starting-week.ts";
+import { currentWeek, demoWeek, schedulingInputOf, startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent } from "../lib/loadlens/types.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import {
@@ -28,6 +28,7 @@ import { generatedWeek } from "./helpers/generated-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 
 const NOW = Date.parse(at(WEDNESDAY, "10:05"));
+const NEXT_MONDAY = at("2026-12-28", "08:00");
 const NOT_A_COPY = "This file is not a copy that LoadLens saved.";
 const DAMAGED = "This copy is damaged, so nothing was loaded.";
 
@@ -52,13 +53,14 @@ function fullWeek(): WeeklyPlannerSnapshot {
   const routineExceptions = { [changed.id]: { ...changed, title: "Bus to campus" }, [deleted.id]: null };
   // No day has room for this one, so the plan names it as not scheduled.
   const thesis = task("Thesis", 1_440, { splitting: { allowed: false } });
+  const grant = task("Grant", 90, { earliestStartAt: NEXT_MONDAY, deadlineAt: at("2027-01-08", "17:00") });
   const week = startingWeek(
-    { coreFixedEvents, drafts, routineExceptions, settings, tasks: [...tasks, thesis] },
+    { coreFixedEvents, drafts, routineExceptions, settings, tasks: [...tasks, thesis, grant] },
     Date.parse(settings.horizonStartAt),
   );
   return {
     ...week,
-    plan: planAt(inputOf(week), week.plan, NOW),
+    plan: planAt(schedulingInputOf(week), week.plan, NOW),
     acceptedPlan: { ...week.plan, status: "accepted" },
     planSource: "claude",
     claudeExplanation: {
@@ -73,17 +75,16 @@ function fullWeek(): WeeklyPlannerSnapshot {
   };
 }
 
-function inputOf({ coreFixedEvents, routineExceptions, settings, tasks }: WeeklyPlannerSnapshot) {
-  const week = weekOf(settings);
-  return {
-    fixedEvents: withRoutines(coreFixedEvents, routineExceptions, week),
-    tasks,
-    availability: studyHours(week),
-    settings,
-  };
+/** The same week once the student has saved the schedule of the next one. */
+function withNextWeek(week: WeeklyPlannerSnapshot) {
+  const ahead = weekAhead(week);
+  const { drafts: later, ...next } = ahead.next;
+  assert.ok(later.every((draft) => week.drafts.includes(draft)));
+  return savedWithNext(ahead, { ...next, acceptedPlan: next.plan }, week.drafts);
 }
 
 const FULL_WEEK = fullWeek();
+const BOTH_WEEKS = withNextWeek(FULL_WEEK);
 
 const DRAFT: CoursePlannerSnapshot = {
   selectedIds: [...defaultSelectedCourseIds],
@@ -115,6 +116,7 @@ test("a week opens from its file exactly as it was saved", () => {
     demoWeek(),
     currentWeek(NOW, "Asia/Kolkata"),
     FULL_WEEK,
+    BOTH_WEEKS,
     newWeekAfter(FULL_WEEK, nextTuesday).week,
     ...Array.from({ length: 12 }, (_, seed) => {
       const { fixedEvents, tasks } = generatedWeek(seed + 1);
@@ -232,6 +234,34 @@ test("a week that is not Monday to Sunday is refused, also when nothing is plann
   assert.deepEqual(read(at(MONDAY, "08:00"), at(SATURDAY, "21:00")), { problem: DAMAGED });
 });
 
+test("a next week that LoadLens could not show, or that does not follow, is refused", () => {
+  type Weeks = Required<WeeklyPlannerSnapshot>;
+  const move = ({ settings }: { settings: Weeks["settings"] }, monday: string, sunday: string) => {
+    settings.horizonStartAt = at(monday, "08:00");
+    settings.horizonEndAt = at(sunday, "21:00");
+  };
+  // Nothing is planned in it, so only its dates can tell where it belongs.
+  const empty = withNextWeek(currentWeek(NOW, DECEMBER_WEEK.timeZone));
+  const dates: Array<[string, (weeks: Weeks) => unknown]> = [
+    ["the current week again", ({ nextWeek }) => { move(nextWeek, MONDAY, SUNDAY); }],
+    ["a week too late", ({ nextWeek }) => { move(nextWeek, "2027-01-04", "2027-01-10"); }],
+    ["not a whole week", ({ nextWeek }) => { move(nextWeek, "2026-12-28", "2027-01-02"); }],
+    ["the same dates in another time zone", ({ nextWeek }) => { nextWeek.settings.timezone = "America/Winnipeg"; }],
+  ];
+  const contents: Array<[string, (weeks: Weeks) => unknown]> = [
+    ["no week at all", (weeks) => { weeks.nextWeek = null as never; }],
+    ["a task of 20 minutes", ({ nextWeek }) => { nextWeek.tasks[0].estimatedMinutes = 20; }],
+    ["a draft with a task's id", ({ drafts, nextWeek }) => { drafts[0].id = nextWeek.tasks[0].id; }],
+    ["a block before the week", ({ nextWeek, plan }) => { nextWeek.plan.blocks[0] = { ...plan.blocks[0], taskId: nextWeek.tasks[0].id }; }],
+  ];
+  for (const [weeks, changes] of [[empty, dates], [BOTH_WEEKS, contents]] as const) {
+    assert.ok("state" in readChanged(weeks, () => undefined));
+    for (const [name, change] of changes) {
+      assert.deepEqual(readChanged(weeks, ({ state }: { state: Weeks }) => { change(state); }), { problem: DAMAGED }, name);
+    }
+  }
+});
+
 test("a course draft that LoadLens could not show is refused", () => {
   const changes: Array<[string, (draft: CoursePlannerSnapshot) => unknown]> = [
     ["a course that is no id", (draft) => { draft.selectedIds = [7] as never; }],
@@ -249,16 +279,21 @@ test("a course draft that LoadLens could not show is refused", () => {
   }
 });
 
-/** Works out what the page needs to show a week, to replan it and, once it is over, to follow it with the next. */
-function useWeek(week: WeeklyPlannerSnapshot, now: number) {
-  const input = inputOf(week);
+/** Works out what the page needs to show a week and to replan it. */
+function useWeek(week: PlannedWeek, now: number) {
+  const input = schedulingInputOf(week);
   const dates = weekOf(week.settings);
   weekRangeLabel(dates);
   missedMeals(week.coreFixedEvents, week.routineExceptions, dates, now);
   selectWeeklyContextualPrompt(buildWeeklyCoachContext({ ...input, plan: planAsOf(input, week.plan, now) }, now));
   planAt(input, week.plan, now);
+}
+
+/** The same for both weeks of a planner, and what it needs to go on once the current one is over. */
+function useWeeks(weeks: WeeklyPlannerSnapshot, now: number, isNextChanged: boolean) {
+  useWeek(isNextChanged ? weekAhead(weeks).next : weeks, now);
   const later = now + 7 * 24 * 60 * 60_000;
-  if (weekIsOver(week.settings, later)) planAt(inputOf(newWeekAfter(week, later).week), null, later);
+  if (weekIsOver(weeks.settings, later)) planAt(schedulingInputOf(newWeekAfter(weeks, later).week), null, later);
 }
 
 test("a file with any one value changed is refused, or its week still works", () => {
@@ -269,9 +304,13 @@ test("a file with any one value changed is refused, or its week still works", ()
     drafts: drafts.slice(0, 1),
     routineExceptions: { [lunch.id]: { ...lunch, title: "Lunch with Sam" } },
     settings,
-    tasks: [task("Essay", 60), task("Thesis", 1_440, { splitting: { allowed: false } })],
+    tasks: [
+      task("Essay", 60),
+      task("Thesis", 1_440, { deadlineAt: at("2027-01-08", "17:00"), splitting: { allowed: false } }),
+      task("Grant", 60, { earliestStartAt: NEXT_MONDAY, deadlineAt: at("2027-01-08", "17:00") }),
+    ],
   }, Date.parse(settings.horizonStartAt));
-  const { text } = plannerFile("weekly", small, NOW);
+  const { text } = plannerFile("weekly", withNextWeek(small), NOW);
 
   /** The place of every value in the file's week, objects and lists included, but not the numbers that a plan only shows. */
   const places = (value: unknown, place: string[]): string[][] => [
@@ -285,8 +324,11 @@ test("a file with any one value changed is refused, or its week still works", ()
     "2099-12-31T23:59:59Z", "2000-01-01T00:00:00Z", at(TUESDAY, "10:00"),
     -1, 0, 1, 7.5, 45, 1e15, null, true, [], {}, [null],
   ];
+  // Both weeks pass the same checks. What the next one adds is its dates, and work that joins its tasks.
+  const isWorthTrying = ([part, inner = "settings"]: string[]) =>
+    part !== "nextWeek" || ["settings", "tasks"].includes(inner);
   let tried = 0;
-  for (const place of places((JSON.parse(text) as { state: unknown }).state, []).slice(1)) {
+  for (const place of places((JSON.parse(text) as { state: unknown }).state, []).slice(1).filter(isWorthTrying)) {
     for (const value of wrong) {
       const file = JSON.parse(text) as { state: Record<string, unknown> };
       const last = place[place.length - 1];
@@ -295,7 +337,7 @@ test("a file with any one value changed is refused, or its week still works", ()
       const read = readPlannerFile("weekly", JSON.stringify(file));
       if ("problem" in read) continue;
       assert.doesNotThrow(
-        () => useWeek(read.state, NOW),
+        () => useWeeks(read.state, NOW, place[0] === "nextWeek"),
         `${place.join(".")} = ${JSON.stringify(value).slice(0, 30)}`,
       );
       tried += 1;

@@ -14,6 +14,7 @@ import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { EmptyWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
 import type { WeeklyCoach } from "./useWeeklyCoach";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
+import { WeekChoice } from "./WeekChoice";
 import { WeekDialogs, type WeekDialog } from "./WeekDialogs";
 import { WorkRhythmCard } from "./WorkRhythm";
 
@@ -65,10 +66,19 @@ export function WeeklyPlanner({
 
       <div className="intro-row">
         <div>
+          {!planner.isDemo && !planner.isCurrentWeekOver && (
+            <WeekChoice
+              isNextWeek={planner.isNextWeek}
+              onNextWeek={planner.showNextWeek}
+              onThisWeek={planner.showThisWeek}
+            />
+          )}
           <p className="eyebrow">{weekRangeLabel(week)}</p>
-          <h1>Is this week actually doable?</h1>
+          <h1>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
           <p className="intro-copy">
-            LoadLens turns classes, deadlines, and personal commitments into an honest capacity plan.
+            {planner.isNextWeek
+              ? "It begins with your classes, your work shifts, and the work that this week has no time for. Whatever you change here, this week’s plan stays as it is."
+              : "LoadLens turns classes, deadlines, and personal commitments into an honest capacity plan."}
           </p>
         </div>
         <div className="intro-side-stack">
@@ -80,14 +90,17 @@ export function WeeklyPlanner({
         </div>
       </div>
 
-      {planner.handover && <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />}
-      {planner.isOver ? (
-        <EndedWeekCard onStartNewWeek={planner.startNewWeek} />
+      {planner.handover && !planner.isNextWeek && (
+        <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
+      )}
+      {planner.isCurrentWeekOver ? (
+        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={planner.startNewWeek} />
       ) : planner.isEmpty && (
         <EmptyWeekCard
+          isNextWeek={planner.isNextWeek}
           onAddTask={() => setDialog({ kind: "task" })}
           onImport={() => setDialog({ kind: "import" })}
-          onLoadDemoWeek={planner.loadDemoWeek}
+          onLoadDemoWeek={planner.isNextWeek || planner.hasNextWeek ? null : planner.loadDemoWeek}
         />
       )}
 
@@ -163,6 +176,7 @@ export function WeeklyPlanner({
       </div>
 
       <PlannerCopy
+        contents={planner.hasNextWeek ? "week and the next one" : "week"}
         hasOwnWork={planner.hasOwnWork}
         onLoad={planner.loadCopy}
         planner="weekly"

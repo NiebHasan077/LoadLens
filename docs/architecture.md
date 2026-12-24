@@ -234,7 +234,19 @@ nothing more and offers to load the newer snapshot. The page's side is
 `lib/loadlens/planner-store.ts`. It saves only what differs from the stored
 snapshot, so a tab that only looks never outdates another.
 
-A student can keep a Planner Copy (P7): both planners save what they show to a
+The weekly snapshot holds up to two weeks (P14): the current one and, in
+`nextWeek`, the one after it, once the student has changed something in it. One
+snapshot means one save and one revision, so work that moves from one week to
+the other cannot be lost or doubled between two saves. `weekAhead` in
+`lib/loadlens/new-week.ts` works out what next week holds, with the same code
+that starts a new week after an old one, and `savedWithNext` what to save while
+it is on screen: the stored snapshot itself until something changes. The two
+weeks have their own tasks and plans, so a change in one never replans the
+other. A task that goes on into next week has one ID in both, each with its part
+of the minutes. Drafts have no estimate and are in no plan, so both weeks show
+one list of them.
+
+A student can keep a Planner Copy (P7): both planners put what they save in a
 file and load it again, in the same browser or another one. The browser writes
 and reads the file by itself (`app/PlannerCopy.tsx`), and a loaded copy is saved
 like any other change, so it takes the place of the stored snapshot. What a file

@@ -2,7 +2,10 @@
 // 27, 2026, in Chicago, with only the events and tasks that a test names.
 
 import { createDemoScenario } from "../../lib/loadlens/fixtures.ts";
-import { studyHours, type PlannerWeek } from "../../lib/loadlens/planner-week.ts";
+import type { WeeklyPlannerSnapshot } from "../../lib/loadlens/persistence.ts";
+import { studyHours, weekOf, type PlannerWeek } from "../../lib/loadlens/planner-week.ts";
+import { withRoutines } from "../../lib/loadlens/routines.ts";
+import { buildPlan } from "../../lib/loadlens/scheduler.ts";
 import type { FixedEvent, FlexibleTask, SchedulingInput } from "../../lib/loadlens/types.ts";
 import { weekDates, zonedIso } from "../../lib/loadlens/zoned-time.ts";
 
@@ -48,5 +51,32 @@ export function week(tasks: FlexibleTask[], fixedEvents: FixedEvent[] = []): Sch
       horizonStartAt: at(MONDAY, "08:00"),
       horizonEndAt: at(SUNDAY, "21:00"),
     },
+  };
+}
+
+/** A week as the planner saves it when it is planned before it begins. */
+export function saved(
+  { tasks, fixedEvents, settings }: Pick<SchedulingInput, "tasks" | "fixedEvents" | "settings">,
+  changes: Partial<WeeklyPlannerSnapshot> = {},
+): WeeklyPlannerSnapshot {
+  const plannerWeek = weekOf(settings);
+  return {
+    settings,
+    coreFixedEvents: fixedEvents,
+    routineExceptions: {},
+    tasks,
+    drafts: [],
+    plan: buildPlan({
+      fixedEvents: withRoutines(fixedEvents, changes.routineExceptions ?? {}, plannerWeek),
+      tasks,
+      availability: studyHours(plannerWeek),
+      settings,
+    }),
+    acceptedPlan: null,
+    planSource: "deterministic",
+    claudeExplanation: null,
+    claudeQualityScore: null,
+    claudeGenerationAttempts: null,
+    ...changes,
   };
 }

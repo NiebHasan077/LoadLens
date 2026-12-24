@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { aiPlanFailureMessage } from "@/lib/loadlens/ai-plan-request";
-import type { WeeklyPlannerSnapshot } from "@/lib/loadlens/persistence";
+import type { PlannedWeek } from "@/lib/loadlens/persistence";
 import { planRest, restOfWeek, withStarted } from "@/lib/loadlens/replan";
 import type { Plan, SchedulingInput } from "@/lib/loadlens/types";
 import type { AiPlanState } from "./ClaudeScheduleCard";
@@ -9,7 +9,7 @@ import { requestAiPlanForWeek } from "./request-ai-plan";
 
 /** Where the plan on screen came from and, for an AI plan, its review. It is saved with the plan. */
 type PlanReview = Pick<
-  WeeklyPlannerSnapshot,
+  PlannedWeek,
   "claudeExplanation" | "claudeGenerationAttempts" | "claudeQualityScore" | "planSource"
 >;
 
@@ -61,7 +61,7 @@ export function useAiPlan({
   }
 
   /** For the plan of a saved week, with the review that was saved with it. */
-  function showSavedPlan(saved: WeeklyPlannerSnapshot) {
+  function showSavedPlan(saved: PlannedWeek) {
     if (saved.plan.feasibility === "infeasible") {
       showLocalPlan(LOCAL_PLAN_MESSAGE);
       return;

@@ -1,7 +1,7 @@
 import type { DaysToRead, ImportedItem } from "./calendar-file.ts";
 import { placeOf } from "./event-form.ts";
 import { newImportedIds } from "./new-ids.ts";
-import type { WeeklyPlannerSnapshot } from "./persistence.ts";
+import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { weekOf } from "./planner-week.ts";
 import { overlaps } from "./scheduling-helpers.ts";
 import type {
@@ -118,14 +118,18 @@ export function categoryOf(title: string): FixedEvent["category"] {
  * What the calendar's items offer the week, with the ticks to start from, and
  * how many of them the planner holds already. An item is new when neither its
  * id nor its title and time are there, and a change when the calendar has moved
- * it since the import. What only the student has moved is known.
+ * it since the import. What only the student has moved is known, and so is a
+ * deadline whose task is in `otherWeek`, unless it now comes before that week.
  */
 export function offersFrom(
   items: readonly ImportedItem[],
   current: WeekItems,
   settings: PlanningSettings,
   now: number,
-  decided: ReadonlySet<string> = new Set(),
+  { decided = new Set(), otherWeek }: {
+    decided?: ReadonlySet<string>;
+    otherWeek?: Pick<PlannedWeek, "settings" | "tasks">;
+  } = {},
 ): { offers: Offer[]; known: number } {
   const { dates, timeZone } = weekOf(settings);
   const sunday = dates[6];
@@ -137,14 +141,17 @@ export function offersFrom(
     const isSuggested = isWanted && !isDecided;
     return { isDecided, isSuggested, isTaken: isSuggested };
   };
+  const isInOtherWeek = (item: ImportedItem) => otherWeek !== undefined && item.kind !== "event"
+    && Date.parse(item.deadlineAt) > Date.parse(otherWeek.settings.horizonStartAt)
+    && matchOf(item, { coreFixedEvents: [], drafts: [], tasks: otherWeek.tasks }) !== undefined;
   let known = 0;
   const changes: Offer[] = [];
   const added: ImportedItem[] = [];
   for (const item of items) {
     const match = matchOf(item, current);
-    if (!match) {
+    if (!match && !isInOtherWeek(item)) {
       added.push(item);
-    } else if ([timeOf(match), match.source.externalTime ?? ""].some((time) => isSameTime(time, timeOf(item)))) {
+    } else if (!match || [timeOf(match), match.source.externalTime ?? ""].some((time) => isSameTime(time, timeOf(item)))) {
       known += 1;
     } else if (item.kind === "event" || hasTime(item.deadlineAt)) {
       changes.push({ kind: "change", id: match.id, title: match.title, current: match, item, ...startingTick(item, true) });

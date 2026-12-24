@@ -1,0 +1,311 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { newWeekAfter, savedWithNext, weekAhead } from "../lib/loadlens/new-week.ts";
+import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
+import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
+import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
+import type { FixedEvent, FlexibleTask, Plan } from "../lib/loadlens/types.ts";
+import {
+  at,
+  DECEMBER_WEEK,
+  event,
+  MONDAY,
+  saved,
+  SATURDAY,
+  task,
+  THURSDAY,
+  TUESDAY,
+  week,
+} from "./helpers/december-week.ts";
+import { generatedWeek, seeded } from "./helpers/generated-week.ts";
+
+// The current week is December 21 to 27, 2026, in Chicago. The student looks
+// at the one after it, December 28 to January 3, and plans it.
+const NEXT_MONDAY = Date.parse(at("2026-12-28", "08:00"));
+const NEXT_WEDNESDAY = Date.parse(at("2026-12-30", "10:07"));
+const LATER = { deadlineAt: at("2027-01-08", "17:00") };
+const DAY = 86_400_000;
+
+const statistics: FixedEvent = {
+  ...event("Statistics", at(TUESDAY, "09:00"), at(TUESDAY, "10:15")),
+  category: "class",
+};
+const dentist = event("Dentist", at(MONDAY, "10:00"), at(MONDAY, "11:00"));
+
+function draft(id: string, deadlineAt?: string) {
+  const source = { kind: "calendar", label: "Calendar" } as const;
+  return { id, title: id, deadlineAt, source, confirmationState: "estimate-needed" as const };
+}
+
+function plannedMinutes({ blocks }: Plan, taskId: string) {
+  return minutesOf(blocks.filter((block) => block.taskId === taskId));
+}
+
+function minutesById(tasks: FlexibleTask[]) {
+  return Object.fromEntries(tasks.map(({ estimatedMinutes, id }) => [id, estimatedMinutes]));
+}
+
+/** The parts of a week that the planner has on screen, which keeps the drafts apart. */
+function onScreen({ drafts, ...shown }: WeeklyPlannerSnapshot): PlannedWeek {
+  assert.ok(drafts);
+  return shown;
+}
+
+/** What the planner saves once the student has changed something in next week. */
+function planningAhead(before: WeeklyPlannerSnapshot, change: (next: PlannedWeek) => PlannedWeek = (next) => next) {
+  const ahead = weekAhead(before);
+  const { nextWeek, ...current } = savedWithNext(ahead, change({ ...onScreen(ahead.next), acceptedPlan: ahead.next.plan }), before.drafts);
+  assert.ok(nextWeek);
+  return { ...current, nextWeek };
+}
+
+/** A week with one more task, planned again from its beginning. */
+function withTask(planned: PlannedWeek, added: FlexibleTask): PlannedWeek {
+  const next = { ...planned, tasks: [...planned.tasks, added] };
+  return { ...next, plan: planAt(schedulingInputOf(next), null, NEXT_MONDAY) };
+}
+
+// Only Monday and Tuesday have time for work, which is less than all of it needs.
+const retreat = DECEMBER_WEEK.dates.slice(2).map((date) =>
+  ({ ...event(`retreat-${date}`, at(date, "08:00"), at(date, "22:00")), title: "Retreat" }));
+const busy = saved(week([
+  task("essay", 300, LATER),
+  task("thesis", 1_440, { ...LATER, priority: "should" }),
+  task("lab", 60, { deadlineAt: at(TUESDAY, "17:00") }),
+  task("poster", 1_440, { deadlineAt: at(TUESDAY, "17:00"), splitting: { allowed: false } }),
+  task("reading", 60, { earliestStartAt: at("2027-01-01", "12:00"), deadlineAt: at("2027-01-02", "17:00") }),
+], [statistics, dentist, ...retreat]), {
+  drafts: [draft("quiz", at(SATURDAY, "17:00")), draft("project", LATER.deadlineAt), draft("someday")],
+});
+const THESIS_THIS_WEEK = plannedMinutes(busy.plan, "thesis");
+
+test("next week starts as if the current one had been followed to its end", () => {
+  assert.ok(THESIS_THIS_WEEK > 0 && THESIS_THIS_WEEK < 1_440, `${THESIS_THIS_WEEK}`);
+  const { next } = weekAhead(busy);
+  assert.deepEqual(next, newWeekAfter(busy, NEXT_MONDAY).week);
+  assert.deepEqual(next.coreFixedEvents.map(({ startAt, title }) => [title, startAt]), [
+    ["Statistics", at("2026-12-29", "09:00")],
+  ]);
+  assert.deepEqual(minutesById(next.tasks), {
+    thesis: 1_440 - THESIS_THIS_WEEK,
+    reading: 60,
+  });
+  assert.deepEqual(next.drafts.map(({ id }) => id), ["project", "someday"]);
+  assert.ok(next.plan.blocks.length > 0);
+  assert.ok(next.plan.blocks.every(({ startAt }) => Date.parse(startAt) >= NEXT_MONDAY));
+});
+
+test("the current week keeps every block, and only the work that next week does not take over", () => {
+  const { current } = weekAhead(busy);
+  assert.deepEqual(current.plan.blocks, busy.plan.blocks);
+  assert.deepEqual(minutesById(current.tasks), {
+    essay: 300,
+    thesis: THESIS_THIS_WEEK,
+    lab: 60,
+    // It is due this week, so next week cannot help it.
+    poster: 1_440,
+  });
+  assert.deepEqual(current.plan.unscheduled.map(({ taskId }) => taskId), ["poster"]);
+  const missing = ({ issues }: Plan) => issues.filter(({ code }) => code.endsWith("-unscheduled"))
+    .map(({ minutes, relatedIds }) => [relatedIds.join(), minutes]);
+  assert.deepEqual(missing(busy.plan), [["poster,reading", 1_500], ["thesis", 1_440 - THESIS_THIS_WEEK]]);
+  assert.deepEqual(missing(current.plan), [["poster", 1_440]]);
+  assert.deepEqual(
+    [current.coreFixedEvents, current.drafts, current.settings],
+    [busy.coreFixedEvents, busy.drafts, busy.settings],
+  );
+
+  // The numbers of a week in progress are worked out again, and agree.
+  const thursday = Date.parse(at(THURSDAY, "10:07"));
+  const asOfThursday = planAsOf(schedulingInputOf(current), current.plan, thursday);
+  assert.equal(asOfThursday.metrics.unscheduledShouldMinutes, 0);
+  assert.equal(asOfThursday.metrics.scheduledMinutes, busy.plan.metrics.scheduledMinutes);
+});
+
+test("a current week that holds all of its work is left as it is", () => {
+  const before = saved(week([task("essay", 300, LATER)], [statistics]));
+  assert.equal(weekAhead(before).current, before);
+  assert.deepEqual(weekAhead(before).next.tasks, []);
+});
+
+test("a planned next week is shown as the student left it", () => {
+  const extra = task("extra", 120, { ...LATER, earliestStartAt: at("2026-12-28", "08:00") });
+  const ahead = planningAhead(busy, (next) => ({ ...withTask(next, extra), planSource: "claude", claudeQualityScore: 88 }));
+  const { current, next } = weekAhead(ahead);
+  assert.deepEqual(next, { ...ahead.nextWeek, drafts: next.drafts });
+  assert.deepEqual(next.drafts.map(({ id }) => id), ["project", "someday"]);
+  assert.equal(current, ahead);
+});
+
+test("looking at next week saves nothing, and its first change saves both weeks", () => {
+  const { drafts } = busy;
+  const ahead = weekAhead(busy);
+  const shown = onScreen(ahead.next);
+  assert.equal(JSON.stringify(savedWithNext(ahead, shown, drafts)), JSON.stringify(busy));
+
+  // A draft that the student removes there belongs to neither week.
+  const fewer = drafts.slice(1);
+  assert.deepEqual(savedWithNext(ahead, shown, fewer), { ...busy, drafts: fewer });
+
+  const changes: Array<Partial<PlannedWeek>> = [
+    { tasks: [...shown.tasks] },
+    { coreFixedEvents: [] },
+    { routineExceptions: { "routine-lunch-2026-12-28": null } },
+    { settings: { ...shown.settings, workRhythm: "night-owl" } },
+    { plan: { ...shown.plan } },
+    { acceptedPlan: shown.plan },
+    { planSource: "claude" },
+    { claudeQualityScore: 88 },
+  ];
+  for (const change of changes) {
+    const nextWeek = { ...shown, ...change };
+    assert.deepEqual(savedWithNext(ahead, nextWeek, drafts), { ...ahead.current, nextWeek }, Object.keys(change).join());
+  }
+
+  // The same holds for a next week that is the student's own already.
+  const own = planningAhead(busy);
+  const again = weekAhead(own);
+  assert.equal(JSON.stringify(savedWithNext(again, onScreen(again.next), drafts)), JSON.stringify(own));
+});
+
+test("once the current week is over, the week that the student planned takes its place", () => {
+  const nextWeek = { ...weekAhead(busy).next, planSource: "claude" as const, claudeQualityScore: 88 };
+  const ahead = planningAhead(busy, () => ({ ...nextWeek, acceptedPlan: nextWeek.plan }));
+  const { handover, week: opened } = newWeekAfter(ahead, NEXT_WEDNESDAY);
+  assert.deepEqual(opened, { ...ahead.nextWeek, drafts: opened.drafts });
+  assert.equal("nextWeek" in opened, false);
+  assert.equal(handover.isPlanned, true);
+  // The classes came along when the student planned it.
+  assert.deepEqual(handover.repeated, []);
+  assert.deepEqual([handover.stillToDo, handover.oneOff], [[], ["Dentist", "Retreat"]]);
+  // The thesis goes on in the new week.
+  assert.deepEqual(handover.done, ["essay"]);
+  assert.deepEqual(handover.tooLate, ["poster", "quiz"]);
+
+  assert.equal(newWeekAfter(busy, NEXT_WEDNESDAY).handover.isPlanned, false);
+});
+
+test("work left over since then joins the planned week, whose started blocks stay", () => {
+  const ahead = planningAhead(busy);
+  const later = task("club budget", 120, LATER);
+  const longer = ahead.tasks.map((item) => item.id === "thesis" ? { ...item, estimatedMinutes: item.estimatedMinutes + 90 } : item);
+  const { handover, week: opened } = newWeekAfter({ ...ahead, tasks: [...longer, later] }, NEXT_WEDNESDAY);
+  assert.deepEqual(minutesById(opened.tasks), {
+    thesis: minutesById(ahead.nextWeek.tasks).thesis + 90,
+    reading: 60,
+    "club budget": 120,
+  });
+  assert.deepEqual(handover.stillToDo, ["thesis", "club budget"]);
+  assert.deepEqual(opened.plan, planAt(schedulingInputOf(opened), ahead.nextWeek.plan, NEXT_WEDNESDAY));
+  const started = ahead.nextWeek.plan.blocks.filter(({ startAt }) => Date.parse(startAt) < NEXT_WEDNESDAY);
+  assert.ok(started.length > 0);
+  assert.deepEqual(
+    opened.plan.blocks.slice(0, started.length).map(({ endAt, startAt, taskId }) => [taskId, startAt, endAt]),
+    started.map(({ endAt, startAt, taskId }) => [taskId, startAt, endAt]),
+  );
+});
+
+test("a planned week that gets more work has a local plan, and its saved schedule stays to compare with", () => {
+  const ahead = planningAhead(busy, (next) => ({
+    ...next, acceptedPlan: next.plan, planSource: "claude", claudeQualityScore: 88, claudeGenerationAttempts: 1,
+  }));
+  const { week: opened } = newWeekAfter({ ...ahead, tasks: [...ahead.tasks, task("club budget", 120, LATER)] }, NEXT_WEDNESDAY);
+  assert.deepEqual(
+    [opened.planSource, opened.claudeQualityScore, opened.claudeGenerationAttempts],
+    ["deterministic", null, null],
+  );
+  assert.equal(opened.acceptedPlan, ahead.nextWeek.acceptedPlan);
+});
+
+test("a student who was away for the planned week too goes on from it", () => {
+  const moved = { ...statistics, startAt: at("2026-12-29", "13:00"), endAt: at("2026-12-29", "14:15") };
+  const trip = event("Train", at("2026-12-31", "16:00"), at("2026-12-31", "18:00"));
+  const far = { deadlineAt: at("2027-01-29", "17:00") };
+  const ahead = planningAhead(busy, (next) => ({
+    ...withTask(next, task("grant", 1_440, { ...far, splitting: { allowed: false } })),
+    coreFixedEvents: [moved, trip],
+  }));
+  assert.equal(plannedMinutes(ahead.nextWeek.plan, "thesis"), 1_440 - THESIS_THIS_WEEK);
+  const forgotten = [
+    task("club budget", 120, far),
+    task("fees", 60, { deadlineAt: at("2027-01-01", "12:00") }),
+    task("grant", 60, far),
+  ];
+  const { handover, week: opened } = newWeekAfter(
+    { ...ahead, tasks: [...ahead.tasks, ...forgotten] },
+    Date.parse(at("2027-01-06", "10:07")),
+  );
+  assert.deepEqual(handover.endedWeek.dates[0], "2026-12-28");
+  assert.deepEqual([handover.isPlanned, handover.repeated, handover.oneOff], [false, ["Statistics"], ["Train"]]);
+  assert.deepEqual(opened.coreFixedEvents.map(({ startAt }) => startAt), [at("2027-01-05", "13:00")]);
+  // The thesis was planned to its end in the week that is over now, and the grant never got any time.
+  assert.deepEqual(minutesById(opened.tasks), { grant: 1_440, "club budget": 120 });
+  assert.deepEqual([handover.done, handover.tooLate], [["thesis"], ["poster", "fees", "quiz"]]);
+});
+
+test("a task that got longer in both weeks still holds no more than a task can", () => {
+  const ahead = planningAhead(busy, (next) => ({ ...next, tasks: [task("thesis", 1_200, LATER)] }));
+  const tasks = ahead.tasks.map((item) => item.id === "thesis" ? { ...item, estimatedMinutes: 1_440 } : item);
+  const { week: opened } = newWeekAfter({ ...ahead, tasks }, NEXT_WEDNESDAY);
+  assert.deepEqual(minutesById(opened.tasks), { thesis: 1_440 });
+});
+
+test("whatever the week, looking ahead loses no work and plans none twice", () => {
+  let moved = 0;
+  let stayed = 0;
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const random = seeded(seed);
+    const input = generatedWeek(seed);
+    const before = saved({
+      ...input,
+      // Weeks with too much to do, and deadlines up to two weeks after them.
+      tasks: input.tasks.map((generated): FlexibleTask => ({
+        ...generated,
+        estimatedMinutes: random() < 0.5 ? generated.estimatedMinutes : 1_440,
+        splitting: { allowed: true, minimumBlockMinutes: 15 },
+        deadlineAt: random() < 0.3
+          ? generated.deadlineAt
+          : new Date(Date.parse(input.settings.horizonEndAt) + random() * 14 * DAY).toISOString(),
+      })),
+    });
+    const { current, next } = weekAhead(before);
+    const nextMonday = Date.parse(next.settings.horizonStartAt);
+    const [inCurrent, inNext] = [minutesById(current.tasks), minutesById(next.tasks)];
+
+    assert.deepEqual(current.plan.blocks, before.plan.blocks, `seed ${seed}`);
+    for (const { deadlineAt, estimatedMinutes, id } of before.tasks) {
+      const label = `seed ${seed}: ${id}`;
+      const left = estimatedMinutes - plannedMinutes(before.plan, id);
+      const goesOn = Date.parse(deadlineAt) > nextMonday;
+      assert.equal((inCurrent[id] ?? 0) + (inNext[id] ?? 0), estimatedMinutes, label);
+      assert.equal(inNext[id] ?? 0, goesOn ? left : 0, label);
+      const unscheduled = current.plan.unscheduled.find(({ taskId }) => taskId === id)?.remainingMinutes ?? 0;
+      assert.equal(unscheduled, goesOn ? 0 : left, label);
+      if (left > 0 && goesOn) moved += 1;
+      if (left > 0 && !goesOn) stayed += 1;
+    }
+    // The shorter tasks can still be planned again, and followed to the end nothing of them is left over.
+    planAt(schedulingInputOf(current), current.plan, Date.parse(before.settings.horizonStartAt) + 3 * DAY);
+    const { week: opened } = newWeekAfter({ ...current, nextWeek: next }, nextMonday);
+    assert.deepEqual(opened.tasks, next.tasks, `seed ${seed}`);
+    assert.equal(opened.plan, next.plan, `seed ${seed}`);
+    assert.deepEqual(restOfWeek(schedulingInputOf(opened), opened.plan, nextMonday).started, []);
+  }
+  assert.ok(moved > 20 && stayed > 20, `${moved} moved, ${stayed} stayed`);
+});
+
+test("next week is the calendar's next, also when the clocks change in between", () => {
+  const [startAt, endAt] = ["2027-03-15T08:00:00-05:00", "2027-03-15T09:00:00-05:00"];
+  const firstHour = task("first hour", 60, { earliestStartAt: startAt, deadlineAt: endAt });
+  const march = saved({
+    ...week([firstHour]),
+    settings: { ...week([]).settings, horizonStartAt: "2027-03-08T08:00:00-06:00", horizonEndAt: "2027-03-14T21:00:00-05:00" },
+  });
+  const { plan, settings } = weekAhead(march).next;
+  assert.deepEqual([settings.horizonStartAt, settings.horizonEndAt], [startAt, "2027-03-21T21:00:00-05:00"]);
+  assert.deepEqual(
+    plan.blocks.map((block) => [Date.parse(block.startAt), Date.parse(block.endAt)]),
+    [[Date.parse(startAt), Date.parse(endAt)]],
+  );
+});
