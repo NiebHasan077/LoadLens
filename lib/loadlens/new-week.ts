@@ -56,6 +56,11 @@ function sourceLater(source: SourceReference, days: number, move: (instant: stri
   };
 }
 
+/** Whether an event is one that LoadLens takes along into the next week: a class or a work shift. */
+export function repeatsWeekly({ category }: Pick<FixedEvent, "category">) {
+  return category === "class" || category === "work";
+}
+
 /** The event on the same weekday of the week with these dates, at the same local time. */
 function onSameWeekday(event: FixedEvent, { dates, timeZone }: PlannerWeek): FixedEvent {
   const date = localDate(event.startAt, timeZone);
@@ -174,11 +179,10 @@ export function newWeekAfter(
   const endedWeek = weekOf(saved.settings);
 
   const isAhead = (event: FixedEvent) => Date.parse(event.endAt) > now;
-  const repeats = ({ category }: FixedEvent) => category === "class" || category === "work";
   // A shift late on Sunday may still be ahead, but the next Sunday has one too.
-  const comesAlong = (event: FixedEvent) => repeats(event)
+  const comesAlong = (event: FixedEvent) => repeatsWeekly(event)
     && (!isAhead(event) || localDate(event.startAt, settings.timezone) <= endedWeek.dates[6]);
-  const staysBehind = (event: FixedEvent) => !repeats(event) && !isAhead(event);
+  const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
   const { done, drafts, tasks, tooLate } = workLeft(saved, settings, now);
 
   function followingWeek() {

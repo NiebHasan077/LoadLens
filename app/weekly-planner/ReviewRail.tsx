@@ -1,5 +1,6 @@
 // Cards of the Weekly Planner's review rail: accepting the plan, confirming
 // task estimates, and the tradeoffs the plan discloses.
+import type { RefObject } from "react";
 import { dayName, formatDay, formatTime } from "@/lib/loadlens/calendar-display";
 import { clashesOf } from "@/lib/loadlens/clashes";
 import { draftsByDeadline, workThatCanWait } from "@/lib/loadlens/later-work";
@@ -66,11 +67,14 @@ export function AcceptPlanCard({
 
 /** Imported deadlines that need a Task Estimate before they can be scheduled, those far ahead folded away. */
 export function TaskEstimatesCard({
+  cardRef,
   drafts,
   onConfirm,
   onRemove,
   settings,
 }: {
+  /** For who sends the student here with the keyboard focus. */
+  cardRef: RefObject<HTMLElement | null>;
   drafts: ImportedTaskDraft[];
   onConfirm: (task: FlexibleTask) => void;
   onRemove: (id: string) => void;
@@ -81,11 +85,11 @@ export function TaskEstimatesCard({
     <EstimateCard draft={draft} key={draft.id} onConfirm={onConfirm} onRemove={onRemove} settings={settings} />
   );
   return (
-    <section className="rail-card estimate-review-card">
+    <section aria-labelledby="estimates-title" className="rail-card estimate-review-card" ref={cardRef} tabIndex={-1}>
       <div className="section-heading compact">
         <div>
           <span className="section-kicker">Estimate needed</span>
-          <h2>Before planning</h2>
+          <h2 id="estimates-title">Before planning</h2>
         </div>
         <span className="count-badge">{soon.length}</span>
       </div>

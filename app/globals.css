@@ -368,7 +368,7 @@ h1 {
   color: var(--danger);
 }
 
-.action-card li + li {
+.action-card ul > li + li {
   margin-top: 4px;
 }
 

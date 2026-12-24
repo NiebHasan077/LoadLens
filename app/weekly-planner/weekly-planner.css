@@ -1222,6 +1222,66 @@
   max-width: 220px;
 }
 
+.setup-steps {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.setup-steps > li {
+  background: #f7f8f4;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  padding: 15px;
+}
+
+.setup-steps > li.next {
+  background: #eef6dc;
+  border-color: #c9d7a5;
+}
+
+.setup-steps h3 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.setup-steps p {
+  font-size: 12px;
+  margin: 5px 0 13px;
+}
+
+.setup-steps > li > button {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.rhythm-picker {
+  border: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: auto 0 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.rhythm-picker label {
+  flex-direction: column;
+  font-size: 11px;
+  gap: 1px;
+  line-height: 1.3;
+  padding: 5px 3px;
+  text-align: center;
+}
+
+.rhythm-picker small {
+  font-size: 10px;
+}
+
 @media (max-width: 1120px) {
   .workspace-grid {
     grid-template-columns: 1fr;
@@ -1229,6 +1289,10 @@
 
   .planning-rail {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .setup-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .planning-rail > .explanation-card,
@@ -1316,7 +1380,8 @@
     margin-top: 16px;
   }
 
-  .metric-grid {
+  .metric-grid,
+  .setup-steps {
     grid-template-columns: 1fr;
   }
 

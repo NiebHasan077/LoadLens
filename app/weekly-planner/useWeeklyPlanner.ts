@@ -34,6 +34,7 @@ import { usePlannerPersistence } from "../usePlannerPersistence";
 import { BACK_TO_LOCAL_MESSAGE } from "./plan-text";
 import { useAiPlan } from "./useAiPlan";
 import { useNextSlot } from "./useNextSlot";
+import { openGuide } from "./useSetupGuide";
 
 function resetQuestion(hasNextWeek: boolean) {
   return `Delete your saved week${hasNextWeek ? " and the next one" : ""} and start again? This cannot be undone.`;
@@ -188,6 +189,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   function resetWeeklyPlanner() {
     const mayHoldMore = !persistenceReady || persistenceStatus === "load-failed";
     if ((hasOwnWork || mayHoldMore) && !window.confirm(resetQuestion(hasNextWeek))) return;
+    openGuide.keep(null);
     resetSavedPlanner();
   }
 

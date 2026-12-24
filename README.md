@@ -109,8 +109,10 @@ structured JSON output.
 The planner opens on the current week in your browser's time zone, empty apart
 from meals. Your week is saved for this browser as you change it.
 
-1. Choose **Load demo week** to review a sample student's classes, deadlines,
-   and personal commitments, or start on your own week.
+1. Follow the four steps on the empty week: bring in your calendar, add the classes
+   and shifts that it lacks, choose when you like to work, and say what you have to
+   do. Or choose **Load demo week** to review a sample student's classes, deadlines,
+   and personal commitments.
 2. Add a task from the calendar or **Add task**.
 3. Confirm its effort, priority, earliest start, and deadline.
 4. Review the local plan, or choose **Plan with AI** for an AI-generated one. Under

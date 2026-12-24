@@ -94,9 +94,17 @@ semester and **Course planner** for start-of-semester section selection.
 - With nothing saved, the Weekly Planner opens on the current week in the
   browser's time zone, from now on, with only the built-in meals; once Sunday's
   study hours are over, it opens on the next week
-- While that week is empty, without even a changed meal, a card offers to import
-  the student's calendar, from Canvas or a file, a first task, and **Load demo week**, which shows
-  recurring classes, a work shift, protected boundaries, and mock Canvas items
+- While that week is empty, without even a changed meal, the Setup Guide leads to
+  a first plan in four steps: import a calendar from Canvas or a file, add the
+  classes and shifts that it lacks, choose a work rhythm, and give a task or a
+  deadline from the calendar its length. They work in any order, a step ticks once
+  the week holds what it is about, and the first open one has the main button. The
+  guide stays until the student closes it, loads a copy of a plan or begins another
+  week. The verdict beside the title is **Not known yet** while nothing is in the
+  week, since an empty week always fits
+- The guide also offers **Load demo week**, as long as the student has put nothing
+  of their own into the week. It shows recurring classes, a work shift, protected
+  boundaries, and mock Canvas items
 - **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
 - When the saved week is over, the planner opens on the current week instead,
@@ -106,7 +114,8 @@ semester and **Course planner** for start-of-semester section selection.
 - **This week** and **Next week** above the dates switch between the current week
   and the one after it, which has everything that the planner does for a week. It
   begins with the classes, the work shifts and the work that the current week has
-  no time for. Looking at it saves nothing; the first change does, and the
+  no time for. When that is nothing, a card offers to import a calendar or to add a
+  task. Looking at it saves nothing; the first change does, and the
   current week keeps its plan. Once that week is over, the planned one opens as
   the student left it. The demo week and a week that is over have no switch
 - A student who left from the Course planner comes back to it, and the week that
@@ -339,6 +348,15 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   week before and end with it. The Coach and the task form send no AI request
   about a week that is over; a task added to it by hand comes along when its
   deadline is later. The demo week never ends.
+- **Coach at work:** The messages say so, count the seconds, and after 10 of them
+  name the longest that an answer can take. The student can write the next message
+  meanwhile and send it once the answer is here. **Stop** takes the question back
+  and ends the request on the server, and **Retry** asks it again. A question goes
+  on while the drawer is closed or the other planner is open. The answer comes as a
+  whole, because LoadLens checks it before it shows any of it.
+- **Buttons that go away when pressed:** The keyboard focus moves on: to the
+  week's title from the cards above the week, to the messages from **Retry**, to
+  the message field from **Stop**, and to the estimates from the guide's last step.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20

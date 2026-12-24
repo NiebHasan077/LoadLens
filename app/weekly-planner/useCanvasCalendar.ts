@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { offersIn } from "@/lib/loadlens/calendar-import";
 import { localDate } from "@/lib/loadlens/zoned-time";
+import { browserValue } from "../browser-value";
 import {
   requestCalendar,
   requestConnection,
@@ -15,24 +16,8 @@ export type CanvasNews =
   | { kind: "entries"; text: string; titles: string[] }
   | { kind: "refused" };
 
-// The day and the week of the last look whose result the student knows. The browser keeps it.
-const STORAGE_KEY = "loadlens-canvas-looked";
-
-function lastLook() {
-  try {
-    return localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function rememberLook(look: string) {
-  try {
-    localStorage.setItem(STORAGE_KEY, look);
-  } catch {
-    // This browser keeps nothing for the site, so each visit looks.
-  }
-}
+/** The day and the week of the last look whose result the student knows. */
+const lastLook = browserValue("loadlens-canvas-looked");
 
 /**
  * The student's Canvas calendar. The server keeps the link to it, encrypted, and
@@ -65,7 +50,7 @@ export function useCanvasCalendar({ isShown, planner }: { isShown: boolean; plan
     setConnection(({ canConnect }) => ({ canConnect, school: null }));
   }
 
-  const isLookDue = useEffectEvent(() => lastLook() !== look && found?.look !== look);
+  const isLookDue = useEffectEvent(() => lastLook.read() !== look && found?.look !== look);
 
   const showResult = useEffectEvent((answer: CanvasAnswer) => {
     // The student may have read the calendar themselves in the meantime.
@@ -74,7 +59,7 @@ export function useCanvasCalendar({ isShown, planner }: { isShown: boolean; plan
       const offers = offersIn(answer.text, true, importTarget, Date.now())?.offers ?? [];
       const titles = offers.filter(({ isSuggested }) => isSuggested).map(({ title }) => title);
       if (titles.length > 0) setFound({ look, news: { kind: "entries", text: answer.text, titles } });
-      else rememberLook(look);
+      else lastLook.keep(look);
     } else if (answer.code === "kept_link_refused") {
       setFound({ look, news: { kind: "refused" } });
     } else if (answer.code === "not_connected") {
@@ -97,7 +82,7 @@ export function useCanvasCalendar({ isShown, planner }: { isShown: boolean; plan
   function endNews() {
     // The planner looks for the current week, which the next one says nothing about.
     if (isNextWeek) return;
-    rememberLook(look);
+    lastLook.keep(look);
     setFound(null);
   }
 

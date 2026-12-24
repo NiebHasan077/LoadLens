@@ -115,6 +115,7 @@ export function useWeeklyCoach({
   async function requestWeeklyCoach(
     message: string,
     session: CoachSession,
+    signal: AbortSignal,
   ): Promise<CoachSuccessfulResponse | CoachError> {
     const state = currentWeeklyCoachState();
     // No change fits in a week that is over, so asking would only use up a request.
@@ -155,7 +156,7 @@ export function useWeeklyCoach({
           ? { id: selectedTarget.id, kind: selectedTarget.kind }
           : null,
         state,
-      });
+      }, signal);
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||

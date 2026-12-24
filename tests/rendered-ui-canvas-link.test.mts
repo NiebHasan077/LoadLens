@@ -169,6 +169,8 @@ test("a student can leave out all that Canvas suggests, and a reset week is offe
     await view.button("Leave these out").click();
     await view.closed();
     assert.equal(await view.drafts.count(), 0);
+    // The week is as empty as before, but its calendar is here.
+    await view.planner.getByText("✓ Step 1 done").waitFor();
 
     await view.update();
     const survey = "Course survey | Due Sat, Dec 26, 12:00 PM";
@@ -319,7 +321,7 @@ test("once a day the planner looks for changes in Canvas, and offers what it fin
     ).waitFor();
     assert.equal(calls.length, 2);
     // It is one card at a time, and next week is another matter.
-    const emptyWeek = view.planner.getByRole("region", { name: "Bring in your calendar" });
+    const emptyWeek = view.planner.getByRole("region", { name: /^(Bring in your calendar|Set up your week)/ });
     assert.equal(await emptyWeek.count(), 0);
     await app.page.getByRole("button", { name: "Next week" }).click();
     await emptyWeek.waitFor();

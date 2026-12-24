@@ -355,7 +355,8 @@ test("a planned next week counts as the student's work, also when this week is e
     await view.addTask("Packing", "60", "2026-12-29T17:00");
     await empty.waitFor({ state: "detached" });
     await view.thisWeek.click();
-    await empty.getByText("Your week is empty").waitFor();
+    await view.planner.getByRole("region", { name: "Set up your week in four steps" }).getByText("Your week is empty").waitFor();
+    assert.equal(await empty.count(), 0);
     assert.equal(await demo.count(), 0);
     await view.planner.getByRole("region", { name: "Keep your week and the next one in a file" }).waitFor();
 

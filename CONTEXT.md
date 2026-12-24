@@ -98,6 +98,10 @@ _Avoid_: Rollover, migration, week reset
 The week after the current one, planned before it starts. It is saved beside the current week and takes its place once that one is over.
 _Avoid_: Upcoming week, future week, second week
 
+**Setup Guide**:
+The steps that take a student from an empty current week to a first plan: calendar, classes and shifts, work rhythm, first task.
+_Avoid_: Onboarding, tour, wizard
+
 **Planner Copy**:
 A file that holds what one planner saves. The student keeps it and can load it again, also in another browser.
 _Avoid_: Export, backup, calendar file

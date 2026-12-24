@@ -1,3 +1,4 @@
+/** Gives a request up after `timeoutMs`, or when the caller's own signal in `init` aborts. */
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit,
@@ -7,7 +8,10 @@ export async function fetchWithTimeout(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    const signal = init.signal
+      ? AbortSignal.any([init.signal, controller.signal])
+      : controller.signal;
+    return await fetch(input, { ...init, signal });
   } finally {
     clearTimeout(timeout);
   }

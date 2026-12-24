@@ -3,8 +3,8 @@ import type { Handover } from "@/lib/loadlens/new-week";
 import { ActionCard } from "../ActionCard";
 
 // What the Weekly Planner shows where one week ends and another begins: a
-// notice while the saved week loads, and cards for a week that is still empty,
-// one that has ended, and one that follows a saved week.
+// notice while the saved week loads, and cards for a next week that is still
+// empty, a week that has ended, and one that follows a saved week.
 
 export function OpeningWeek() {
   return (
@@ -15,27 +15,12 @@ export function OpeningWeek() {
   );
 }
 
-/** Offers the demo week only where `onLoadDemoWeek` says it can take the empty week's place. */
-export function EmptyWeekCard({
-  isNextWeek,
-  onAddTask,
-  onImport,
-  onLoadDemoWeek,
-}: {
-  isNextWeek: boolean;
-  onAddTask: () => void;
-  onImport: () => void;
-  onLoadDemoWeek: (() => void) | null;
-}) {
+/** For a next week that the student looks at before anything is in it. */
+export function EmptyNextWeekCard({ onAddTask, onImport }: { onAddTask: () => void; onImport: () => void }) {
   return (
     <ActionCard
       actions={
         <>
-          {onLoadDemoWeek && (
-            <button className="ghost-button" onClick={onLoadDemoWeek} type="button">
-              Load demo week
-            </button>
-          )}
           <button className="ghost-button" onClick={onAddTask} type="button">
             Add a task
           </button>
@@ -44,13 +29,12 @@ export function EmptyWeekCard({
           </button>
         </>
       }
-      kicker={isNextWeek ? "Next week is empty" : "Your week is empty"}
-      title={`Bring in your calendar, or ${onLoadDemoWeek ? "look around first" : "add a task"}`}
+      kicker="Next week is empty"
+      title="Bring in your calendar, or add a task"
       titleId="empty-week-title"
     >
       <p>
         Your calendar holds your classes and deadlines already, and you choose what enters the week. You can also add a task with its duration and deadline, and LoadLens finds the time for it.
-        {onLoadDemoWeek && " The demo week shows a sample student’s classes, deadlines and plan."}
       </p>
     </ActionCard>
   );

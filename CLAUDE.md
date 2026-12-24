@@ -113,6 +113,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   such as the view on screen: changing it would outdate every other open tab.
   A new field of a snapshot also needs its check in
   `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.
+- What a browser keeps outside the saved work, such as the AI Notice that the
+  student agreed to, goes through `browserValue` (`app/browser-value.ts`), which
+  copes with a browser that keeps nothing.
 - When drizzle-kit's SQL cannot do a change, such as moving data between
   columns, write it by hand in a `pnpm db:generate --custom` migration, then
   run `pnpm db:generate` again so drizzle/meta records the new schema.

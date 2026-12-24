@@ -4,7 +4,8 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { aiNoticeId, type AiProvider } from "@/lib/loadlens/ai-notice";
 import { ActionCard } from "./ActionCard";
 import { AiNotice } from "./AiNotice";
-import { keepAgreedNotice, useAgreedNotice } from "./agreed-notice";
+import { agreedNotice } from "./agreed-notice";
+import { useBrowserValue } from "./browser-value";
 
 type AiConsent = {
   /** Whether the server has an AI provider, without which nothing is sent to one. */
@@ -36,11 +37,11 @@ export function AiConsentProvider({
   receivers: readonly AiProvider[];
 }) {
   const notice = aiNoticeId(receivers);
-  const isOn = useAgreedNotice() === notice;
+  const isOn = useBrowserValue(agreedNotice) === notice;
   const [question, setQuestion] = useState<{ next?: () => void } | null>(null);
 
   function answer(turnsOn: boolean) {
-    keepAgreedNotice(turnsOn ? notice : null);
+    agreedNotice.keep(turnsOn ? notice : null);
     setQuestion(null);
     if (turnsOn) question?.next?.();
   }

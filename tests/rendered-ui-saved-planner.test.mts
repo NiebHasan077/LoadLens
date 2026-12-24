@@ -80,7 +80,7 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
     assert.equal(stateRequests(app, "DELETE").length, 1);
     await page.getByRole("button", { name: "Load demo week" }).waitFor();
     assert.equal(await rhythm.inputValue(), "flexible");
-    assert.equal(await card.textContent(), "Flexible · no strong preference");
+    assert.equal(await card.textContent(), "Flexible · any time");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

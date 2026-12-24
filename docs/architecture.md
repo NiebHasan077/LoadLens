@@ -304,7 +304,11 @@ only the ones that LoadLens saved for it.
 
 Which planner is on screen is not part of a snapshot. Each tab keeps it in
 `sessionStorage`, and a new tab opens on the last one shown, from
-`localStorage` (`app/useWorkspaceView.ts`).
+`localStorage` (`app/useWorkspaceView.ts`). Three more things belong to the
+browser and not to the student's work, and go through `app/browser-value.ts`: the
+AI Notice that the student agreed to, the last Daily Look, and the week whose
+Setup Guide is open. In a browser that keeps nothing for the site they last until
+the page is left.
 
 Every table, the planner snapshots and the AI limit counts alike, comes from
 the migrations in `drizzle/`, which `pnpm db:generate` writes from
@@ -383,6 +387,13 @@ fingerprint with the proposal fingerprint, applies the validated operation, and
 uses the existing persistence route. The route reads the state exactly as sent,
 spaces included, because the two fingerprints must be of the same state. Cancel discards the preview, and Undo uses
 the deterministic inverse operation held only in memory.
+
+The session holds the one question that it waits for (`request` in
+`lib/loadlens/coach-session.ts`), so the wait outlives a closed drawer and a look
+at the other planner, and an answer to any other question is dropped. Stop and New
+conversation abort the request, which ends the model call on the server like every
+cancelled AI request. The reply is not streamed: it is one checked response, whose
+facts and proposal LoadLens has to validate before any of it is shown.
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

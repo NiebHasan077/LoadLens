@@ -166,9 +166,12 @@ export async function openApp(options: {
   const server = createServer((message, out) => {
     inFlight += 1;
     lastActivity = performance.now();
+    // As on Cloudflare, the request's signal aborts when the browser cancels it.
+    const cancelled = new AbortController();
     out.on("close", () => {
       inFlight -= 1;
       lastActivity = performance.now();
+      if (!out.writableEnded) cancelled.abort();
     });
     void (async () => {
       const url = new URL(message.url ?? "/", origin);
@@ -188,6 +191,7 @@ export async function openApp(options: {
           method,
           headers: headersOf(message),
           body: method === "GET" || method === "HEAD" ? undefined : body,
+          signal: cancelled.signal,
         }),
         env,
         context,

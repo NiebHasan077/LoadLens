@@ -120,6 +120,7 @@ export function useCourseCoach({
   async function requestCourseCoach(
     message: string,
     session: CoachSession,
+    signal: AbortSignal,
   ): Promise<CoachSuccessfulResponse | CoachError> {
     try {
       const state = currentCourseCoachState();
@@ -144,7 +145,7 @@ export function useCourseCoach({
           ? { id: selectedTarget.id, kind: selectedTarget.kind }
           : null,
         state,
-      });
+      }, signal);
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
+import { draftsByDeadline } from "@/lib/loadlens/later-work";
 import { AiConsentCard, useAiConsent } from "../AiConsent";
 import { ContextualCoachCard } from "../ContextualCoachCard";
 import { PlannerCopy } from "../PlannerCopy";
@@ -14,8 +15,10 @@ import { canCreateTaskAt, taskAtSlot } from "./new-task";
 import { PlanReviewCard } from "./PlanReviewCard";
 import { PlanMetrics, PlanStatus } from "./PlanSummary";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
-import { EmptyWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
+import { SetupGuide } from "./SetupGuide";
+import { EmptyNextWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
 import type { CanvasCalendar } from "./useCanvasCalendar";
+import { useSetupGuide } from "./useSetupGuide";
 import type { WeeklyCoach } from "./useWeeklyCoach";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 import { WeekChoice } from "./WeekChoice";
@@ -37,8 +40,11 @@ export function WeeklyPlanner({
   planner: WeeklyPlannerState;
 }) {
   const [dialog, setDialog] = useState<WeekDialog | null>(null);
+  const estimatesRef = useRef<HTMLElement>(null);
   const planWithAiRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const { isAvailable: hasAi, withConsent } = useAiConsent();
+  const guide = useSetupGuide(planner, canvas.school !== null);
   const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
 
   // A new task can start from now on, not at the start of a week in progress.
@@ -54,6 +60,14 @@ export function WeeklyPlanner({
     const { news } = canvas;
     setDialog({ kind: "import", canvasText: news?.kind === "entries" ? news.text : undefined });
     if (news) canvas.endNews();
+  }
+
+  /** For a button that goes away with what it does: the focus goes on from the week's title. */
+  function fromTheTitle(change: () => void) {
+    return () => {
+      flushSync(change);
+      titleRef.current?.focus();
+    };
   }
 
   /**
@@ -99,7 +113,7 @@ export function WeeklyPlanner({
             />
           )}
           <p className="eyebrow">{weekRangeLabel(week)}</p>
-          <h1>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
+          <h1 ref={titleRef} tabIndex={-1}>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
           <p className="intro-copy">
             {planner.isNextWeek
               ? "It begins with your classes, your work shifts, and the work that this week has no time for. Whatever you change here, this week’s plan stays as it is."
@@ -107,29 +121,37 @@ export function WeeklyPlanner({
           </p>
         </div>
         <div className="intro-side-stack">
-          <PlanStatus plan={planNow} />
-          <ContextualCoachCard
-            card={weeklyContextualCard}
-            onAsk={coach.openCoachFromContextualPrompt}
-          />
+          <PlanStatus isEmpty={planner.isEmpty} plan={planNow} />
+          {!planner.isEmpty && (
+            <ContextualCoachCard
+              card={weeklyContextualCard}
+              onAsk={coach.openCoachFromContextualPrompt}
+            />
+          )}
         </div>
       </div>
 
       {planner.handover && !planner.isNextWeek && (
-        <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
+        <NewWeekCard handover={planner.handover} onClose={fromTheTitle(planner.hideHandover)} />
       )}
       <div role="status">
         {canvas.news && <CanvasNewsCard news={canvas.news} onClose={canvas.endNews} onShow={openImport} />}
       </div>
       {planner.isCurrentWeekOver ? (
-        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={planner.startNewWeek} />
-      ) : planner.isEmpty && !canvas.news && (
-        <EmptyWeekCard
-          isNextWeek={planner.isNextWeek}
+        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={fromTheTitle(planner.startNewWeek)} />
+      ) : canvas.news ? null : guide.isOpen ? (
+        <SetupGuide
+          estimatesNeeded={draftsByDeadline(planner.drafts, settings).soon.length}
+          guide={guide}
+          onAddClass={() => setDialog({ kind: "event" })}
           onAddTask={() => setDialog({ kind: "task" })}
+          onClose={planner.isEmpty ? null : fromTheTitle(guide.close)}
+          onEstimate={() => estimatesRef.current?.focus()}
           onImport={openImport}
-          onLoadDemoWeek={planner.isNextWeek || planner.hasNextWeek ? null : planner.loadDemoWeek}
+          onLoadDemoWeek={planner.hasOwnWork ? null : fromTheTitle(planner.loadDemoWeek)}
         />
+      ) : planner.isNextWeek && planner.isEmpty && (
+        <EmptyNextWeekCard onAddTask={() => setDialog({ kind: "task" })} onImport={openImport} />
       )}
 
       <PlanMetrics
@@ -159,7 +181,7 @@ export function WeeklyPlanner({
           onPlanWithAi={() => withConsent(aiPlan.request)}
           onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
           onUseLocalPlan={showLocalPlan}
-          onWorkRhythmChange={planner.changeWorkRhythm}
+          onWorkRhythmChange={guide.chooseRhythm}
           plan={plan}
           planWithAiRef={planWithAiRef}
           tasks={tasks}
@@ -191,6 +213,7 @@ export function WeeklyPlanner({
           />
           <WorkRhythmCard plan={planNow} workRhythm={settings.workRhythm} />
           <TaskEstimatesCard
+            cardRef={estimatesRef}
             drafts={planner.drafts}
             onConfirm={planner.confirmDraft}
             onRemove={planner.removeDraft}
@@ -210,7 +233,10 @@ export function WeeklyPlanner({
       <PlannerCopy
         contents={planner.hasNextWeek ? "week and the next one" : "week"}
         hasOwnWork={planner.hasOwnWork}
-        onLoad={planner.loadCopy}
+        onLoad={(copy) => {
+          guide.close();
+          planner.loadCopy(copy);
+        }}
         planner="weekly"
         state={planner.savedSnapshot}
         status={planner.persistenceStatus}

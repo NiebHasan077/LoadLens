@@ -1781,9 +1781,32 @@ expect more gates.
 
 ### P11. Coach waiting state and first-run experience
 
-- **Status:** todo
+- **Status:** done. Setup Guide in the glossary.
+- **Why:** the Coach showed three dots for up to 35 seconds, with the message
+  field locked and no way back. An empty week showed one card with three buttons
+  and the verdict **Feasible**, which says nothing about a student's week.
 - **Done when:** the Coach shows progress while it works, and a student with no
   data is guided through courses, weekly rhythm and calendar import.
+- **Result, Coach:** it counts the seconds, names the longest wait after 10 of
+  them, and has a **Stop** button that ends the model call too. The student can
+  write on meanwhile. The session holds the request itself, so New conversation
+  and the other planner cannot mix answers up.
+- **Result, first run:** the Setup Guide on an empty current week, with four steps
+  that tick as the week fills. The verdict says **Not known yet** until then, and
+  the Coach's card beside the title waits for a week that holds something. Lint 0,
+  typecheck 0, 563 unit tests, build, 192 rendered tests, Coach evaluation 30 of
+  30. All 37 deliberate breaks are caught.
+- **Choices to confirm:** the calendar comes before the classes, since an import
+  often brings them. A fourth step leads to the first task, without which there is
+  no plan to look at. The guide stays until the student closes it, and an empty
+  week cannot close it. The AI Notice stays where an AI feature is first used (P5)
+  and is no step here.
+- **Left out:** streaming the Coach's answer. It holds a proposal and facts that
+  LoadLens checks before it shows any of it, so there is nothing to show earlier.
+- **Found on the way:** the focus was lost with **Load demo week**, **Start the
+  new week** and **Got it**, which now hand it to the week's title.
+- **Second reviewer:** yes, for the cancelled requests, in the batch at the end of
+  the phase.
 
 ### P12. Optional sign-in
 
@@ -2160,11 +2183,11 @@ expect more gates.
   current UTC day and minute count. The daily job from T10 could also delete
   counts from earlier days, with the same batch limit. It deletes data, so
   it needs the owner's go-ahead. Found in T10.
-- **The keyboard focus is lost with what vanishes when pressed.** The buttons
-  **Load demo week**, **Start the new week** and **Got it** go away, and so does
-  the calendar block of an item that is deleted in its editor. The focus then
-  goes to the top of the page. It should move to the week's heading. Found in
-  P1c and P13.
+- **The keyboard focus is lost with what vanishes when pressed.** It goes to the
+  top of the page after an item is deleted in its editor, a draft is removed,
+  **See what is new** closes its card, and the Coach's **Apply**, **Cancel** and
+  **Undo**. P11 made the cards above the week hand it to the week's title. Found in
+  P1c, P13 and P11.
 - **The week grids take hundreds of Tab presses.** Every empty half hour is a
   button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
   its first task block is the 44th stop; the Course Planner has 221, 180 of

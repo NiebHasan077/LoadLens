@@ -6,15 +6,19 @@ import type {
 import { formatDuration } from "./calendar";
 import { planSummary, statusLabel } from "./plan-text";
 
-/** Whether the week fits, in a word and a sentence, beside the planner's title. */
-export function PlanStatus({ plan }: { plan: Plan }) {
+/** Whether the week fits, in a word and a sentence, beside the planner's title. An empty week always would. */
+export function PlanStatus({ isEmpty, plan }: { isEmpty: boolean; plan: Plan }) {
   return (
-    <div className={`status-panel ${plan.feasibility}`}>
+    <div className={`status-panel ${isEmpty ? "" : plan.feasibility}`}>
       <div>
         <span className="status-kicker">Weekly feasibility</span>
-        <strong>{statusLabel(plan)}</strong>
+        <strong>{isEmpty ? "Not known yet" : statusLabel(plan)}</strong>
       </div>
-      <p>{planSummary(plan)}</p>
+      <p>
+        {isEmpty
+          ? "LoadLens says here whether your week is doable, once it knows what you have to do."
+          : planSummary(plan)}
+      </p>
     </div>
   );
 }
