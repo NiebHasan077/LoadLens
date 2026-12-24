@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { buildClaudePlanningContext } from "../../lib/loadlens/claude-schedule.ts";
+import { buildClaudePlanningContext } from "../../lib/loadlens/planning-context.ts";
 import { buildPlan } from "../../lib/loadlens/scheduler.ts";
 import type { SchedulingInput } from "../../lib/loadlens/types.ts";
 
 /**
- * The local scheduler's own plan, written in the shape the model must return.
- * `moves` gives blocks another start: the one in the local plan, then the new one.
+ * The local scheduler's own plan, written in the shape the model must return
+ * when the student wrote no wishes. `moves` gives blocks another start: the
+ * one in the local plan, then the new one.
  */
 export function validSchedule(input: SchedulingInput, moves: Record<string, string> = {}) {
   const newStarts = new Map(Object.entries(moves).map(([from, to]) => [Date.parse(from), to]));
@@ -22,11 +23,19 @@ export function validSchedule(input: SchedulingInput, moves: Record<string, stri
       );
       assert.notEqual(matchingIndex, -1);
       const [{ startAt }] = unusedBlocks.splice(matchingIndex, 1);
-      const newStart = newStarts.get(Date.parse(startAt));
-      newStarts.delete(Date.parse(startAt));
-      return { blockId: requiredBlock.id, startAt: newStart ?? startAt };
+      const start = Date.parse(startAt);
+      const newStart = newStarts.get(start);
+      newStarts.delete(start);
+      const candidate = requiredBlock.candidateStartAts.find((option) => Date.parse(option) === start);
+      assert.ok(candidate, "the local plan starts each block at one of its candidates");
+      return { blockId: requiredBlock.id, startAt: newStart ?? candidate };
     }),
   );
   assert.deepEqual([...newStarts], [], "the local plan has a block at the start of every move");
-  return { placements };
+  return { wishes: [] as object[], placements };
+}
+
+/** One wish as the model writes it down, with null for what its kind does not need. */
+export function wishEntry(words: string, kind: string, fields: object = {}) {
+  return { words, kind, dates: null, time: null, taskId: null, partOfDay: null, ...fields };
 }

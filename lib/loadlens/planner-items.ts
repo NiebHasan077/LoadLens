@@ -18,6 +18,7 @@ import type {
   SourceReference,
   UnscheduledWork,
 } from "./types.ts";
+import { parsePlanWishes } from "./wishes.ts";
 
 // What each item of a planner may hold. The forms keep to these limits, and
 // the parsers check what arrives from outside the page: a Coach request and a
@@ -285,6 +286,7 @@ export function parsePlan(value: unknown): Plan {
   }
   const blocks = value.blocks.map(parsePlanBlock);
   assertUniqueIds(blocks, "Scheduled blocks");
+  const wishes = value.wishes === undefined ? undefined : parsePlanWishes(value.wishes);
   return {
     id: text(value.id, "Plan id", 160),
     status: oneOf(value.status, ["proposed", "accepted"] as const, "Plan status"),
@@ -295,6 +297,7 @@ export function parsePlan(value: unknown): Plan {
     feasibility: oneOf(value.feasibility, ["feasible", "at-risk", "infeasible"] as const, "Plan feasibility"),
     metrics: parsePlanMetrics(value.metrics),
     issues: value.issues.map(parsePlanIssue),
+    ...(wishes && { wishes }),
   };
 }
 

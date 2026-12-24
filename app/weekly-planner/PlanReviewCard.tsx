@@ -12,6 +12,7 @@ import {
   moveTimes,
   planSummary,
   REST_PLAN_MESSAGE,
+  unplannedWishes,
 } from "./plan-text";
 
 /** Where the marker above the calendar links to. */
@@ -37,7 +38,7 @@ function MoveList({ comparison, moves, timeZone }: {
   );
 }
 
-/** The AI plan beside the local one: the numbers of both, and each block that starts at another time. */
+/** The AI plan beside the local one: the wishes, the numbers of both, and each block that starts at another time. */
 function ComparisonWithLocal({
   comparison,
   onUseLocalPlan,
@@ -51,8 +52,9 @@ function ComparisonWithLocal({
   timeZone: string;
   workRhythm: WorkRhythm;
 }) {
-  const { localPlan, moves } = comparison;
+  const { moves } = comparison;
   const more = moves.slice(MOVES_AT_ONCE);
+  const unplanned = unplannedWishes(plan);
   return (
     <div className="plan-comparison" id={COMPARISON_ID}>
       <table>
@@ -65,9 +67,9 @@ function ComparisonWithLocal({
           </tr>
         </thead>
         <tbody>
-          {comparisonRows(plan, localPlan, workRhythm).map(({ ai, label, local }) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
+          {comparisonRows(comparison, plan, workRhythm).map(({ ai, label, local, reading }, index) => (
+            <tr key={index}>
+              <th scope="row">{label}{reading && <small>{reading}</small>}</th>
               <td>{ai}</td>
               <td>{local}</td>
             </tr>
@@ -75,6 +77,7 @@ function ComparisonWithLocal({
         </tbody>
       </table>
       <div>
+        {unplanned && <p className="unplanned-wishes">{unplanned}</p>}
         <h3>What moved</h3>
         <p>{movesSummary(comparison, plan)}</p>
         <MoveList comparison={comparison} moves={moves.slice(0, MOVES_AT_ONCE)} timeZone={timeZone} />

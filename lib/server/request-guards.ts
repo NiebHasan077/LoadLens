@@ -14,10 +14,10 @@
  * - Syllabus: at most 50,000 characters of text (150 KB in Chinese or Hindi,
  *   whose characters take three bytes, and more for each line break).
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
- *   331 KB when all is full: two weeks of 100 events and tasks, 100 deadlines
+ *   381 KB when all is full: two weeks of 100 events and tasks, 100 deadlines
  *   without an estimate and 500 decisions about a Canvas calendar, with the
- *   longest ids and titles, in Chinese (291 KB in English). Saving gets the
- *   most room, because a refused save loses the student's work.
+ *   longest ids, titles and wishes, in Chinese (315 KB in English). Saving gets
+ *   the most room, because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  */

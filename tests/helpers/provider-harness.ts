@@ -127,6 +127,15 @@ export function claudeError(status: number, type: string, message: string) {
   );
 }
 
+/** Holds the model's answers back until `release`. */
+export function holdBack() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
+}
+
 /** A `fetch` responder that never answers and rejects when the call is aborted. */
 export function neverAnswers(call: CapturedCall) {
   return new Promise<Response>((_resolve, reject) => {

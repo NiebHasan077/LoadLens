@@ -2,18 +2,32 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  buildClaudePlanningContext,
   CLAUDE_SCHEDULE_SCHEMA,
+  PlanRejection,
   prepareClaudeSchedule,
   type RejectionReason,
   validateClaudeSchedule,
 } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
 import { buildPlan, measurePlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, Plan, SchedulingInput } from "../lib/loadlens/types.ts";
-import { at, event, MONDAY, task, week } from "./helpers/december-week.ts";
+import { localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
+import {
+  at,
+  DECEMBER_WEEK,
+  event,
+  FRIDAY,
+  MONDAY,
+  SATURDAY,
+  SUNDAY,
+  task,
+  THURSDAY,
+  week,
+  WEDNESDAY,
+} from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
-import { validSchedule } from "./helpers/schedule-reply.ts";
+import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
 
 function demoInput(): SchedulingInput {
   const scenario = createDemoScenario();
@@ -76,6 +90,32 @@ test("builds a minimized Claude planning context with exact targets", () => {
   });
 });
 
+test("the model reads every time as the student's clocks show it", () => {
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const input = generatedWeek(seed);
+    const { blocks } = buildPlan(input);
+    const { freeWindows, previousPlanBlocks, tasks } = buildClaudePlanningContext(input, { previousPlanBlocks: blocks });
+    const times = [
+      ...[...freeWindows, ...previousPlanBlocks].flatMap(({ endAt, startAt }) => [startAt, endAt]),
+      ...tasks.flatMap(({ requiredBlocks }) => requiredBlocks.flatMap(({ candidateStartAts }) => candidateStartAts)),
+    ];
+    assert.ok(times.length > 0);
+    for (const time of times) assert.equal(time, toZonedIso(time, input.settings.timezone), `seed ${seed}`);
+  }
+});
+
+test("a start counts by its moment, however the model writes it, and the plan stays in UTC", () => {
+  const input = demoInput();
+  const candidate = validSchedule(input);
+  const inUtc = {
+    ...candidate,
+    placements: candidate.placements.map((entry) => ({ ...entry, startAt: new Date(entry.startAt).toISOString() })),
+  };
+  const plan = validateClaudeSchedule(input, candidate);
+  assert.deepEqual(validateClaudeSchedule(input, inUtc), plan);
+  for (const { startAt } of plan.blocks) assert.equal(startAt, new Date(startAt).toISOString());
+});
+
 test("accepts a Claude schedule only after deterministic validation", () => {
   const input = demoInput();
   const plan = validateClaudeSchedule(input, validSchedule(input));
@@ -122,7 +162,8 @@ test("a plan that breaks a rule is turned down with a code that names no task", 
   const demo = demoInput();
   const valid = validSchedule(demo);
   const [first, second] = valid.placements;
-  const withFirst = (startAt: string) => ({ placements: [{ ...first, startAt }, ...valid.placements.slice(1)] });
+  const withPlacements = (placements: unknown) => ({ wishes: [], placements });
+  const withFirst = (startAt: string) => withPlacements([{ ...first, startAt }, ...valid.placements.slice(1)]);
   // Monday has two free hours, of which the reserve keeps half an hour. The
   // local plan puts the lab on another day.
   const busyMonday = week(
@@ -134,16 +175,22 @@ test("a plan that breaks a rule is turned down with a code that names no task", 
   const [one, two] = validSchedule(twoLabs).placements;
 
   const cases: Array<[RejectionReason, SchedulingInput, unknown]> = [
-    ["shape", demo, { ...valid, placements: "none" }],
-    ["coverage", demo, { placements: [first, second] }],
+    ["shape", demo, withPlacements("none")],
+    ["coverage", demo, withPlacements([first, second])],
     ["start", demo, withFirst("tomorrow morning")],
     ["start", demo, withFirst(demo.fixedEvents[0].startAt)],
-    ["overlap", twoLabs, { placements: [one, { ...two, startAt: one.startAt }] }],
-    ["reserve", busyMonday, { placements: [{ ...lab, startAt: at(MONDAY, "08:00") }] }],
+    ["overlap", twoLabs, withPlacements([one, { ...two, startAt: one.startAt }])],
+    ["reserve", busyMonday, withPlacements([{ ...lab, startAt: at(MONDAY, "08:00") }])],
   ];
   for (const [reason, input, answer] of cases) {
     assert.throws(() => validateClaudeSchedule(input, answer), { name: "PlanRejection", reason }, reason);
   }
+  // The model is told about the starts in the words of its candidates.
+  const [, , , , [, , overlapping]] = cases;
+  assert.throws(
+    () => validateClaudeSchedule(twoLabs, overlapping),
+    (error: unknown) => error instanceof Error && error.message.split(one.startAt).length === 3,
+  );
 });
 
 test("the schedule output format is the same for every request", () => {
@@ -326,7 +373,7 @@ test("a prepared schedule request runs the scheduler once for any number of cand
   if (!prepared.feasible) return;
   assert.throws(() => prepared.validate({}));
   assert.throws(
-    () => prepared.validate({ placements: [] }),
+    () => prepared.validate({ wishes: [], placements: [] }),
     /Claude/,
   );
   const result = prepared.validate(candidate);
@@ -377,6 +424,150 @@ test("a prepared schedule request still rejects an unchanged alternative", () =>
   assert.equal(schedulerRunCount() - before, 1);
 });
 
+// Seven tasks of an hour, of which the local plan puts one on each day.
+const SEVEN_HOURS = week(Array.from({ length: 7 }, (_, index) =>
+  task(`task-${index + 1}`, 60, { splitting: { allowed: false } })));
+
+/** The local plan's answer, with the work of some days at other times. */
+function movedDays(input: SchedulingInput, moves: Record<string, string>) {
+  const starts = Object.entries(moves).map(([date, to]) => {
+    const block = buildPlan(input).blocks.find(({ startAt }) => localDate(startAt, input.settings.timezone) === date);
+    assert.ok(block, `the local plan has work on ${date}`);
+    return [block.startAt, to];
+  });
+  return validSchedule(input, Object.fromEntries(starts)).placements;
+}
+
+/** One wish as the model returns it, with null for what a test leaves out. */
+function prepared(input: SchedulingInput, wishes?: string) {
+  const result = prepareClaudeSchedule(input, { wishes });
+  assert.ok(result.feasible);
+  return result;
+}
+
+test("the model gets the student's wishes with the days they can be about, and how busy a day may get for them", () => {
+  assert.equal(prepared(SEVEN_HOURS).context.wishes, null);
+  assert.equal(prepared(SEVEN_HOURS, " \n").context.wishes, null);
+
+  const { baseline, context } = prepared(SEVEN_HOURS, "  Keep Friday free.\n");
+  assert.equal(baseline.metrics.peakDailyFlexibleMinutes, 60);
+  assert.deepEqual(context.wishes, {
+    inWords: "Keep Friday free.",
+    days: [
+      { name: "Monday", date: MONDAY },
+      { name: "Tuesday", date: "2026-12-22" },
+      { name: "Wednesday", date: WEDNESDAY },
+      { name: "Thursday", date: THURSDAY },
+      { name: "Friday", date: FRIDAY },
+      { name: "Saturday", date: SATURDAY },
+      { name: "Sunday", date: SUNDAY },
+    ],
+    lightDayMinutes: 60,
+    maximumPeakMinutes: 180,
+  });
+
+  // Midweek the days that are over are gone, and a day without free time stays.
+  const settings = { ...SEVEN_HOURS.settings, horizonStartAt: at(THURSDAY, "13:15") };
+  const party = event("Party", at(SATURDAY, "00:00"), at(SATURDAY, "23:45"));
+  const tasks = [task("essay", 60, { earliestStartAt: at(THURSDAY, "13:15") })];
+  const midweek = prepared({ ...SEVEN_HOURS, settings, tasks, fixedEvents: [party] }, "Keep Saturday light").context;
+  assert.equal(midweek.loadBalance.eligibleDates.includes(SATURDAY), false);
+  assert.deepEqual(midweek.wishes?.days.map(({ date }) => date), [THURSDAY, FRIDAY, SATURDAY, SUNDAY]);
+});
+
+test("a wish may make the busiest day up to two hours busier, and nothing else may", () => {
+  const freeFriday = [wishEntry("Friday free", "free-day", { dates: [FRIDAY] })];
+  const { validate } = prepared(SEVEN_HOURS, "Please keep Friday free, and do the shopping early");
+  const onWednesday = (...dates: string[]) =>
+    movedDays(SEVEN_HOURS, Object.fromEntries(dates.map((date, index) => [date, at(WEDNESDAY, `1${index + 2}:00`)])));
+
+  const plan = validate({ wishes: freeFriday, placements: onWednesday(FRIDAY) });
+  assert.equal(plan.metrics.peakDailyFlexibleMinutes, 120);
+  assert.deepEqual(plan.wishes, {
+    inWords: "Please keep Friday free, and do the shopping early",
+    read: [{ words: "Friday free", kind: "free-day", dates: [FRIDAY] }],
+  });
+  // Two hours above the local plan's busiest day is the most.
+  assert.equal(
+    validate({ wishes: freeFriday, placements: onWednesday(FRIDAY, SATURDAY) }).metrics.peakDailyFlexibleMinutes,
+    180,
+  );
+  assert.throws(
+    () => validate({ wishes: freeFriday, placements: onWednesday(FRIDAY, SATURDAY, SUNDAY) }),
+    { name: "PlanRejection", reason: "balance", message: /peak <= 180;.* peak 240/ },
+  );
+
+  // A busier day that brings the wishes no nearer has no reason.
+  const noNearer = { name: "PlanRejection", reason: "balance", message: /peak <= 60 and spread <= 0;.*no nearer/ };
+  assert.throws(() => validate({ wishes: freeFriday, placements: onWednesday(SATURDAY) }), noNearer);
+  const other = [wishEntry("do the shopping early", "other")];
+  assert.throws(() => validate({ wishes: other, placements: onWednesday(FRIDAY) }), noNearer);
+  assert.deepEqual(validate({ wishes: other, placements: onWednesday() }).wishes?.read, [
+    { words: "do the shopping early", kind: "other" },
+  ]);
+
+  // Without wishes from the student, what the model says about them counts for nothing.
+  const without = prepared(SEVEN_HOURS);
+  assert.throws(() => without.validate({ wishes: freeFriday, placements: onWednesday(FRIDAY) }), { reason: "balance" });
+  assert.equal("wishes" in without.validate({ wishes: freeFriday, placements: onWednesday() }), false);
+});
+
+test("an AI plan that goes against the wishes more than the local plan is turned down, in minutes", () => {
+  const { baseline, validate } = prepared(SEVEN_HOURS, "No work after 8 PM. Friday light");
+  const read = [wishEntry("No work after 8 PM", "not-after", { time: "20:00" }), wishEntry("Friday light", "light-day", { dates: [FRIDAY] })];
+  const inTheEvening = movedDays(SEVEN_HOURS, { [SUNDAY]: at(SUNDAY, "20:00"), [FRIDAY]: at(FRIDAY, "19:30") });
+  assert.throws(
+    () => validate({ wishes: read, placements: inTheEvening }),
+    (error: unknown) => {
+      assert.ok(error instanceof PlanRejection);
+      assert.equal(error.reason, "wishes");
+      assert.match(error.message, /90 minutes .* 0 minutes/);
+      assert.match(error.message, /wishes\[0\] \(not-after\): 90, and 0 in LoadLens's own plan/);
+      assert.match(error.message, /wishes\[1\] \(light-day\): 0, and 0/);
+      assert.doesNotMatch(error.message, /8 PM|Friday/);
+      return true;
+    },
+  );
+  assert.equal(baseline.metrics.scheduledMinutes, 420);
+});
+
+test("a wish never loosens the reserve or a deadline", () => {
+  // Monday has two free hours, of which the reserve keeps half an hour, so the
+  // local plan puts the lab on another day.
+  const trip = event("Trip", at(MONDAY, "10:00"), at(MONDAY, "22:00"));
+  const labWeek = week([task("lab", 120, { splitting: { allowed: false } })], [trip]);
+  const labDate = localDate(buildPlan(labWeek).blocks[0].startAt, labWeek.settings.timezone);
+  assert.throws(
+    () => prepared(labWeek, "I would rather work on Monday only").validate({
+      wishes: [wishEntry("on Monday only", "free-day", { dates: DECEMBER_WEEK.dates.slice(1) })],
+      placements: movedDays(labWeek, { [labDate]: at(MONDAY, "08:00") }),
+    }),
+    { reason: "reserve" },
+  );
+
+  const essayWeek = week([task("essay", 60, { deadlineAt: at(WEDNESDAY, "12:00") })]);
+  const essayDate = localDate(buildPlan(essayWeek).blocks[0].startAt, essayWeek.settings.timezone);
+  assert.throws(
+    () => prepared(essayWeek, "Nothing before Thursday please").validate({
+      wishes: [wishEntry("Nothing before Thursday", "free-day", { dates: DECEMBER_WEEK.dates.slice(0, 3) })],
+      placements: movedDays(essayWeek, { [essayDate]: at(THURSDAY, "09:00") }),
+    }),
+    { reason: "start" },
+  );
+});
+
+test("wishes that the model misread are turned down before the plan is weighed", () => {
+  const { validate } = prepared(SEVEN_HOURS, "Friday light");
+  const { placements } = validSchedule(SEVEN_HOURS);
+  for (const [entry, problem] of [
+    [wishEntry("Saturday light", "light-day", { dates: [SATURDAY] }), /wishes\[0\]\.words/],
+    [wishEntry("Friday light", "light-day", { dates: ["2026-12-28"] }), /wishes\[0\]\.dates/],
+    [wishEntry("Friday light", "task-time", { taskId: "thesis", partOfDay: "morning" }), /wishes\[0\]\.taskId/],
+  ] as const) {
+    assert.throws(() => validate({ wishes: [entry], placements }), { name: "PlanRejection", reason: "wishes", message: problem });
+  }
+});
+
 // The planner measures the plan on screen again as the week goes by, so the
 // numbers would jump if an AI plan came with others.
 test("a validated AI plan has the numbers that measuring it gives", () => {
@@ -398,7 +589,7 @@ test("a validated AI plan has the numbers that measuring it gives", () => {
       }
       let plan: Plan;
       try {
-        plan = prepared.validate({ placements });
+        plan = prepared.validate({ wishes: [], placements });
       } catch (error) {
         assert.match(String(error), /Overlapping placements|skewed load distribution/);
         continue;
@@ -429,12 +620,46 @@ test("the schedule route leaves every scheduler run to the prepared request", ()
   assert.doesNotMatch(source, /buildPlan|buildClaudePlanningContext|validateClaudeSchedule/);
 });
 
-test("the schedule output format comes from its one definition, and asks for placements only", () => {
+test("the schedule output format comes from its one definition, and asks for the wishes first", () => {
   // Copied here so that a change to what the model receives is deliberate.
   assert.deepEqual(CLAUDE_SCHEDULE_SCHEMA, {
     type: "object",
     additionalProperties: false,
     properties: {
+      wishes: {
+        type: "array",
+        description: "The wishes in wishes.inWords, one entry for each. Empty when wishes is null.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            words: {
+              type: "string",
+              description: "The passage of wishes.inWords that says it, copied word for word.",
+            },
+            kind: {
+              type: "string",
+              enum: ["light-day", "free-day", "not-before", "not-after", "task-time", "other"],
+              description: "What the wish is about, as the instructions explain it.",
+            },
+            dates: {
+              anyOf: [{ type: "array", items: { type: "string" } }, { type: "null" }],
+              description:
+                "For light-day, free-day, not-before and not-after: the days it is about, as dates from wishes.days, or null for every day.",
+            },
+            time: {
+              type: ["string", "null"],
+              description: "For not-before and not-after: the local time as HH:MM, from 00:00 to 23:59.",
+            },
+            taskId: { type: ["string", "null"], description: "For task-time: the id of the task." },
+            partOfDay: {
+              anyOf: [{ type: "string", enum: ["morning", "afternoon", "evening"] }, { type: "null" }],
+              description: "For task-time.",
+            },
+          },
+          required: ["words", "kind", "dates", "time", "taskId", "partOfDay"],
+        },
+      },
       placements: {
         type: "array",
         description:
@@ -456,7 +681,7 @@ test("the schedule output format comes from its one definition, and asks for pla
         },
       },
     },
-    required: ["placements"],
+    required: ["wishes", "placements"],
   });
 });
 
@@ -466,13 +691,18 @@ test("the schedule check names each wrong shape", () => {
   const [first, ...rest] = candidate.placements;
   const cases: Array<[unknown, RegExp]> = [
     [{ ...candidate, headline: "A calm week" }, /unexpected schedule shape: headline is not part of the contract$/],
-    [{}, /unexpected schedule shape: placements is missing$/],
-    [{ placements: [{ blockId: first.blockId }, ...rest] }, /invalid placement: placements\[0\]\.startAt is missing$/],
+    [{}, /unexpected schedule shape: wishes is missing$/],
+    [{ wishes: [] }, /unexpected schedule shape: placements is missing$/],
+    [{ ...candidate, wishes: [{}] }, /invalid wish: wishes\[0\]\.words is missing$/],
+    [
+      { ...candidate, placements: [{ blockId: first.blockId }, ...rest] },
+      /invalid placement: placements\[0\]\.startAt is missing$/,
+    ],
   ];
-  const offGrid = new Date(Date.parse(first.startAt) + 7 * 60_000).toISOString();
+  const offGrid = toZonedIso(Date.parse(first.startAt) + 7 * 60_000, input.settings.timezone);
   const disguised = `${new Date(offGrid).toUTCString()} (private text the student typed)`;
   assert.throws(
-    () => validateClaudeSchedule(input, { placements: [{ ...first, startAt: disguised }, ...rest] }),
+    () => validateClaudeSchedule(input, { ...candidate, placements: [{ ...first, startAt: disguised }, ...rest] }),
     (error: unknown) =>
       error instanceof Error &&
       error.message.includes(offGrid) &&

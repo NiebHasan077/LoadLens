@@ -1722,11 +1722,35 @@ expect more gates.
 
 ### P9. Preferences the AI plan can win on
 
-- **Status:** todo. The owner chose (2026-12-24) that a wish may make the busiest
-  day up to 2 hours busier. The wishes LoadLens knows are light or free days, no
-  work before or after a time, and a time of day for a task.
+- **Status:** done. Wish in the glossary, and ADR 0007. Not yet tried with a live
+  model, which costs money.
+- **Why:** an AI plan was held to the local plan's busiest day and spread, so it
+  could hardly ever be better in a way that a student cares about.
 - **Done when:** a student can state preferences in words, the validator keeps
   every hard rule and scores the plan on those preferences.
+- **Owner's choice (2026-12-24):** to meet a wish, a plan may make the busiest day
+  up to 2 hours busier. The wishes LoadLens knows are light or free days, no
+  work before or after a time, and a time of day for a task.
+- **Design:** the model reads the wishes out of the words, each with the passage
+  that says it, and the code measures the minutes of work that go against each. A
+  plan that serves them worse than the local plan is turned down, and only one
+  that serves them better may use the 2 hours. The comparison of P10 shows each
+  wish with what LoadLens measured and the result of both plans, since code can
+  not tell whether a model read the words well.
+- **Result:** the field **Your wishes for the plan** above the calendar, folded
+  away and only where an AI model is set up. What a student writes is saved with
+  its week and stays out of the next one, because it is mostly about days of that
+  week. It is part of a saved copy. The schedule prompt is version 27: it explains
+  the kinds of wishes, all its times are local, and a test holds its worked example
+  against the real context and validator. The AI Notice names the wishes, so its
+  version went up and every student is asked again.
+- **Choices to confirm:** a light day holds at most 1 hour of work. The morning
+  ends at 12 PM and the evening begins at 5 PM. Work that has started does not
+  count for a wish.
+- **Found on the way:** the planner took 36 ms for each letter typed in a full
+  week, and a slow phone 200 ms, because it showed the whole week again. The field
+  now keeps the words until the student pauses.
+- **Second reviewer:** yes, in the batch at the end of the phase.
 
 ### P10. Show the difference
 
@@ -2052,6 +2076,12 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **An AI plan request says the same thing several times.** For the demo week the
+  planning context is 46 KB. A third of it is the starts that fit the work rhythm,
+  which for a Flexible rhythm are all of them, and a quarter is what blocks of the
+  same task and length repeat of each other. Naming only the starts that do *not*
+  fit, and one list for equal blocks, would make a plan cheaper and faster. The
+  prompt changes with it, so it belongs into the live run (S9). Found in P9.
 - **Reading a time zone's clock takes about half of the planning time.**
   `wallClockMs` in `lib/loadlens/zoned-time.ts` asks `Intl` for every quarter
   hour. An offset changes at most a few times a year, so one per quarter hour

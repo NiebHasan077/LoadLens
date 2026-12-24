@@ -1,10 +1,11 @@
 import { tooMuchIn, type ImportTarget, type WeekItems } from "./calendar-import.ts";
 import { arrayOf, nullable, object, oneOf, string, type Infer } from "./contract.ts";
 import { newImportedIds } from "./new-ids.ts";
+import { onOneLine, wordsOf } from "./passages.ts";
 import { LONGEST_TITLE } from "./planner-items.ts";
 import { doubleFinder, isSameWork } from "./same-work.ts";
 import type { ImportedTaskDraft } from "./types.ts";
-import { addDays, isDate, localDate, weekdayIndex, zonedIso } from "./zoned-time.ts";
+import { addDays, isClockTime, isDate, localDate, weekdayIndex, zonedIso } from "./zoned-time.ts";
 
 // The deadlines of a course syllabus. A model finds them in the text, and the
 // code here decides which of them can be deadlines and how far the text itself
@@ -54,20 +55,6 @@ export type SyllabusReading = {
   /** How many of the model's entries were no deadline: without a title, or without a real day in the coming year. */
   unusable: number;
 };
-
-/**
- * The words of a text in lower case with one space around each, so that whole
- * words can be looked up in it. No text holds a passage without words, because
- * that gives two spaces in a row.
- */
-function wordsOf(text: string) {
-  return ` ${text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-}
-
-function onOneLine(text: string, longest: number) {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > longest ? `${line.slice(0, longest - 1).trimEnd()}…` : line;
-}
 
 const WEEKDAYS = [/ mon(day)? /, / tue(s|sday)? /, / wed(s|nesday)? /, / thu(r|rs|rsday)? /, / fri(day)? /, / sat(urday)? /, / sun(day)? /];
 
@@ -119,7 +106,7 @@ export function readSyllabusAnswer(
   let past = 0;
   let unusable = 0;
   for (const { date, kind, quote, time, title } of entries) {
-    const isTime = time === null || /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+    const isTime = time === null || isClockTime(time);
     if (!title.trim() || !isDate(date) || !isTime || date > lastDay) {
       unusable += 1;
       continue;

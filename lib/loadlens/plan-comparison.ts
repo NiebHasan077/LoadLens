@@ -2,6 +2,7 @@ import { planRest, restOfWeek } from "./replan.ts";
 import { blocksOutsidePreferences, calculateLoadBalance, datesWithFreeTime } from "./scheduler.ts";
 import { minutesOf } from "./scheduling-helpers.ts";
 import type { Plan, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
+import { onLocalClock, unwantedMinutes, weighWishes, wishReading } from "./wishes.ts";
 import { localDate } from "./zoned-time.ts";
 
 // An AI plan beside the local plan. Both have passed the same checks, so all
@@ -25,6 +26,8 @@ export type BlockMove = {
   /** When it starts in the local plan. Null when that plan divides the task's work differently. */
   from: string | null;
   effects: MoveEffect[];
+  /** The student's wishes that its other time helps or goes against, by their words. */
+  wishes: Array<{ words: string; isHelped: boolean }>;
 };
 
 export type PlanComparison = {
@@ -33,6 +36,11 @@ export type PlanComparison = {
   busiestDays: string[];
   /** The blocks that start at another time, in the order of the AI plan. */
   moves: BlockMove[];
+  /**
+   * The wishes that LoadLens can plan for, in the student's words and as it
+   * reads them, with the minutes of either plan that go against each.
+   */
+  wishes: Array<{ words: string; reading: string; minutes: number; localMinutes: number }>;
 };
 
 function times({ endAt, startAt }: ScheduledTaskBlock) {
@@ -75,6 +83,23 @@ export function comparePlans(input: SchedulingInput, plan: Plan): PlanComparison
   const { outsidePreferredHours, outsideWorkRhythm } =
     blocksOutsidePreferences(input, [...plan.blocks, ...localPlan.blocks]);
 
+  // Work that had started by then was no longer the AI's to plan.
+  const firstStart = Date.parse(rest.input.settings.horizonStartAt);
+  const planned = ({ blocks }: Plan) => blocks.filter(({ startAt }) => Date.parse(startAt) >= firstStart);
+  const plannable = (plan.wishes?.read ?? []).filter((wish) => wish.kind !== "other");
+  const weighed = weighWishes(plannable, planned(plan), planned(localPlan), timezone);
+
+  function wishesOf(block: ScheduledTaskBlock, before: ScheduledTaskBlock): BlockMove["wishes"] {
+    if (weighed.length === 0) return [];
+    const [now, then] = onLocalClock([block, before], timezone);
+    return weighed.flatMap(({ localMinutes, minutes, wish }): BlockMove["wishes"] => {
+      const more = unwantedMinutes(wish, now) - unwantedMinutes(wish, then);
+      if (more < 0 && minutes < localMinutes) return [{ words: wish.words, isHelped: true }];
+      if (more > 0 && minutes > 0) return [{ words: wish.words, isHelped: false }];
+      return [];
+    });
+  }
+
   function effectsOf(block: ScheduledTaskBlock, before: ScheduledTaskBlock): MoveEffect[] {
     const effects: MoveEffect[] = [];
     const day = localDate(before.startAt, timezone);
@@ -85,8 +110,14 @@ export function comparePlans(input: SchedulingInput, plan: Plan): PlanComparison
     if (!was(outsidePreferredHours) && is(outsidePreferredHours)) effects.push("out-of-preferred-hours");
     if (was(outsideWorkRhythm) && !is(outsideWorkRhythm)) effects.push("into-work-rhythm");
     if (!was(outsideWorkRhythm) && is(outsideWorkRhythm)) effects.push("out-of-work-rhythm");
-    if (effects.length > 0) return effects;
-    return [Date.parse(block.startAt) < Date.parse(before.startAt) ? "sooner" : "later"];
+    return effects;
+  }
+
+  /** What a block's other time is good or bad for or, when it is neither, which way it moved. */
+  function changesOf(block: ScheduledTaskBlock, before: ScheduledTaskBlock): Pick<BlockMove, "effects" | "wishes"> {
+    const changes = { effects: effectsOf(block, before), wishes: wishesOf(block, before) };
+    if (changes.effects.length > 0 || changes.wishes.length > 0) return changes;
+    return { ...changes, effects: [Date.parse(block.startAt) < Date.parse(before.startAt) ? "sooner" : "later"] };
   }
 
   const moves = input.tasks.flatMap(({ id, title }) => {
@@ -96,12 +127,14 @@ export function comparePlans(input: SchedulingInput, plan: Plan): PlanComparison
       title,
       minutes: minutesOf([block]),
       from: before && before.startAt,
-      effects: before ? effectsOf(block, before) : [],
+      ...(before ? changesOf(block, before) : { effects: [], wishes: [] }),
     }));
   });
   return {
     localPlan,
     busiestDays,
     moves: moves.sort((left, right) => Date.parse(left.block.startAt) - Date.parse(right.block.startAt)),
+    wishes: weighed.map(({ wish, ...minutes }) =>
+      ({ words: wish.words, reading: wishReading(wish, input.tasks), ...minutes })),
   };
 }

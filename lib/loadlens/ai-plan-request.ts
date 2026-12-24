@@ -14,8 +14,12 @@ export type AiPlanReferenceBlock = {
 
 export type AiPlanRequestBody = {
   input: SchedulingInput;
+  /** 0 for a first plan, then the number of the other one that the student asks for. */
   alternativeRequest: number;
+  /** The plan that another one must differ from. */
   previousPlanBlocks: AiPlanReferenceBlock[];
+  /** What the student wrote about the plan they would like. */
+  wishes: string;
 };
 
 export type AiPlanFetcher = (body: AiPlanRequestBody) => Promise<AiPlanResponse>;
@@ -56,27 +60,19 @@ export function aiPlanFailureMessage(error: unknown): string {
 
 /**
  * Wraps the call to the schedule route so that one week is sent to the model
- * once. A request is remembered by the week's input fingerprint, the number of
- * the alternative asked for and the plan that alternative must differ from. A
- * failed request is forgotten, so asking again tries again.
+ * once. A request is remembered by the week's input fingerprint and all else
+ * that it asks for. A failed request is forgotten, so asking again tries again.
  */
 export function createAiPlanRequester(fetchPlan: AiPlanFetcher) {
   const requests = new Map<string, Promise<AiPlanResponse>>();
 
-  return function requestAiPlan(
-    input: SchedulingInput,
-    fingerprint: string,
-    alternativeRequest = 0,
-    previousPlanBlocks: AiPlanReferenceBlock[] = [],
-  ): Promise<AiPlanResponse> {
-    const previousSignature = previousPlanBlocks
-      .map((block) => `${block.taskId}:${block.startAt}:${block.endAt}`)
-      .join("|");
-    const cacheKey = `${fingerprint}:${alternativeRequest}:${previousSignature}`;
+  return function requestAiPlan(body: AiPlanRequestBody, fingerprint: string): Promise<AiPlanResponse> {
+    const { alternativeRequest, previousPlanBlocks, wishes } = body;
+    const cacheKey = JSON.stringify([fingerprint, alternativeRequest, previousPlanBlocks, wishes]);
     const cached = requests.get(cacheKey);
     if (cached) return cached;
 
-    const request = fetchPlan({ input, alternativeRequest, previousPlanBlocks })
+    const request = fetchPlan(body)
       .catch((error: unknown) => {
         requests.delete(cacheKey);
         throw error;

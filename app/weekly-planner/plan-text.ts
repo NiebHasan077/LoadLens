@@ -1,14 +1,15 @@
 // Sentences that describe a plan, shared by the planner's calendar, summary,
 // review and save cards.
 
-import { formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { dayName, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
 import { reserveConsumedMinutes } from "@/lib/loadlens/scheduler";
 import type { Plan, WorkRhythm } from "@/lib/loadlens/types";
+import { BUSIER_DAY_MINUTES } from "@/lib/loadlens/wishes";
 import { localDate } from "@/lib/loadlens/zoned-time";
-import { dayName, formatDuration } from "./calendar";
+import { formatDuration } from "./calendar";
 
 export const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
@@ -24,6 +25,9 @@ export const REQUEST_DROPPED_MESSAGE =
   "You changed what is on screen before the AI plan was ready, so LoadLens dropped that request. Choose Plan with AI to ask again.";
 export const BACK_TO_LOCAL_MESSAGE =
   "You are back on the local plan. Choose Plan with AI to see an AI plan again.";
+const KINDS_OF_WISHES = "light or free days, hours without work, and a time of day for a task";
+export const WISHES_HINT =
+  `LoadLens can plan for ${KINDS_OF_WISHES}, such as “Keep Friday light” or “No work after 8 PM”. Only an AI plan follows your wishes, and it may make your busiest day up to ${formatDuration(BUSIER_DAY_MINUTES)} busier for them. Deadlines and your protected reserve come first.`;
 
 export function engineLabel(isAiPlan: boolean) {
   return `${isAiPlan ? "AI-generated" : "Local scheduler"} · constraints validated`;
@@ -104,8 +108,13 @@ export function moveLabel({ from }: BlockMove, timeZone: string) {
   return from === null ? "not in the local plan" : `moved from ${dayAndTime(from, timeZone)}`;
 }
 
+/** A student's own words, without the punctuation that ends them. */
+function quoted(words: string) {
+  return `“${words.replace(/[.,;:]+$/, "")}”`;
+}
+
 /** What a moved block gains and loses by its other time. */
-export function moveReasons({ effects, from }: BlockMove, { busiestDays }: PlanComparison, timeZone: string) {
+export function moveReasons({ effects, from, wishes }: BlockMove, { busiestDays }: PlanComparison, timeZone: string) {
   if (from === null) return "The local plan divides this work differently.";
   const reasons: Record<MoveEffect, string> = {
     "off-busiest-day": `Takes work off ${dayName(localDate(from, timeZone))}, ${
@@ -117,15 +126,62 @@ export function moveReasons({ effects, from }: BlockMove, { busiestDays }: PlanC
     sooner: "Comes sooner.",
     later: "Comes later.",
   };
-  return effects.map((effect) => reasons[effect]).join(" ");
+  // Two wishes can come from the same words.
+  return [...new Set([
+    ...wishes.map(({ isHelped, words }) => `${isHelped ? "Helps with" : "Goes against"} ${quoted(words)}.`),
+    ...effects.map((effect) => reasons[effect]),
+  ])].join(" ");
 }
 
-/** The numbers of an AI plan beside those of the local plan. */
-export function comparisonRows(plan: Plan, localPlan: Plan, workRhythm: WorkRhythm) {
+/**
+ * How far an AI plan does what the student has wished for. `written` is what
+ * they have written by now, and the plan may be older than that.
+ */
+export function wishesSummary({ wishes }: PlanComparison, plan: Plan, written: string) {
+  if ((plan.wishes?.inWords ?? "") !== written.trim()) return "You have changed your wishes since it was made.";
+  if (!plan.wishes) return "";
+  const count = plan.wishes.read.length;
+  if (count === 0) return "The AI found no wish in what you wrote.";
+  if (wishes.length === 0) return `LoadLens cannot plan for ${count === 1 ? "your wish" : "any of your wishes"}.`;
+  const met = wishes.filter(({ minutes }) => minutes === 0).length;
+  if (count === 1) return `Your wish is ${met === 1 ? "met" : "not fully met"}.`;
+  if (met === 0) return `None of your ${count} wishes is fully met.`;
+  if (met === count) return `Your ${count} wishes are met.`;
+  return `${met} of your ${count} wishes ${met === 1 ? "is" : "are"} met.`;
+}
+
+/** The wishes of an AI plan that LoadLens has no measure for, or nothing when there are none. */
+export function unplannedWishes({ wishes }: Plan) {
+  const others = (wishes?.read ?? []).filter(({ kind }) => kind === "other").map(({ words }) => quoted(words));
+  if (others.length === 0) return null;
+  const listed = new Intl.ListFormat("en-US", { type: "disjunction" }).format(others);
+  return `LoadLens cannot plan for ${listed}. It can plan for ${KINDS_OF_WISHES}.`;
+}
+
+type ComparisonRow = {
+  label: string;
+  /** For a wish: what LoadLens measures of it. */
+  reading?: string;
+  ai: number | string;
+  local: number | string;
+};
+
+function wishResult(minutesAgainst: number) {
+  return minutesAgainst === 0 ? "Met" : `${formatDuration(minutesAgainst)} against it`;
+}
+
+/** The student's wishes and the numbers of an AI plan, beside those of the local plan. */
+export function comparisonRows(
+  { localPlan, wishes }: PlanComparison,
+  plan: Plan,
+  workRhythm: WorkRhythm,
+): ComparisonRow[] {
   const row = (label: string, valueOf: (plan: Plan) => number | string) =>
     ({ ai: valueOf(plan), label, local: valueOf(localPlan) });
   const usesReserve = [plan, localPlan].some((either) => reserveConsumedMinutes(either) > 0);
   return [
+    ...wishes.map(({ localMinutes, minutes, reading, words }) =>
+      ({ ai: wishResult(minutes), label: quoted(words), local: wishResult(localMinutes), reading })),
     row(`Blocks outside ${PREFERRED_HOURS.label}`, ({ metrics }) => metrics.softPreferenceViolations),
     ...(workRhythm === "flexible"
       ? []

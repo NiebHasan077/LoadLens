@@ -122,6 +122,11 @@ export function isDate(text: string) {
   return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
 }
 
+/** Whether a text is a local time, from 00:00 to 23:59. */
+export function isClockTime(text: string) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+}
+
 /** The local date a number of days after a local date. */
 export function addDays(date: string, days: number) {
   return new Date(dateMs(date) + days * DAY_MS).toISOString().slice(0, 10);

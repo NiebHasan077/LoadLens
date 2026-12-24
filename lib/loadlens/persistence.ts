@@ -36,7 +36,7 @@ export type Revision = { page: string; save: number };
  */
 export type SaveBasis = { replaces: Revision | null; revision: Revision };
 
-/** One week: its events and work, and the plan made from them. */
+/** One week: its events and work, the plan made from them, and what the student would like of it. */
 export type PlannedWeek = {
   settings: PlanningSettings;
   coreFixedEvents: FixedEvent[];
@@ -46,6 +46,8 @@ export type PlannedWeek = {
   acceptedPlan: Plan | null;
   /** The scheduler or, for an AI plan, the model. */
   planSource: "deterministic" | "claude";
+  /** What the student has written about the plan they would like for this week. */
+  wishes?: string;
 };
 
 /**
@@ -85,7 +87,8 @@ function isPlannedWeek(value: unknown): value is PlannedWeek {
     Array.isArray(value.tasks) &&
     isRecord(value.plan) &&
     (value.acceptedPlan === null || isRecord(value.acceptedPlan)) &&
-    (value.planSource === "deterministic" || value.planSource === "claude")
+    (value.planSource === "deterministic" || value.planSource === "claude") &&
+    (value.wishes === undefined || typeof value.wishes === "string")
   );
 }
 

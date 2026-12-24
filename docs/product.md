@@ -38,6 +38,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 - Must, Should, or Could priority
 - Available hours, protected meals, and a simple commute/travel buffer
 - Preferred Work Rhythm: Early Bird, Flexible, or Night Owl
+- Wishes for an AI plan, in the student's own words
 - A consistent 6:00 AM-to-midnight calendar range in schedule and heatmap
   views, supporting early birds and night owls without changing the axes
 - A 12-hour scrollable calendar viewport with pinned weekday headings
@@ -62,6 +63,8 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 - Unplaceable work remains visible
 - Changes produce a new proposed plan; accepted plans are not silently modified
 - Claude generates placements for every required work block, and the local plan stays on screen until they pass every check
+- An AI plan follows the student's wishes as far as the hard constraints allow, and
+  may make the busiest day up to 2 hours busier for them
 - Students may request an Alternative Proposal from unchanged inputs
 - Calendar blocks open an editor for event times or task scheduling constraints
 

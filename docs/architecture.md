@@ -58,6 +58,7 @@ flowchart LR
 - Optimizes Daily Flexible Load before applying Work Rhythm preferences
 - Enumerates legal start timestamps for every required block
 - Validates model-generated blocks and measures their plan itself before display
+- Measures a plan against the student's Wishes (`lib/loadlens/wishes.ts`)
 - Compares an AI Plan with the Local Plan of the same moment and says what moved
   and why (`lib/loadlens/plan-comparison.ts`)
 - Produces an identical Local Plan for identical input
@@ -87,7 +88,7 @@ flowchart LR
 - Marks each route's fixed system prompt for the prompt cache; the student's
   data follows it in the user message, so the shared prefix can be reused
 - Receives confirmed task data, derived free windows, daily limits, exact block
-  durations, and legal start choices
+  durations, legal start choices, and what the student wishes for
 - Validates structured output before returning it to the UI
 - Defines each output contract once, with the builders in
   `lib/loadlens/contract.ts`: one definition yields the output format sent to
@@ -113,12 +114,13 @@ is provider-neutral and configured through the server environment:
   words behind each deadline. The code drops what has no real day in the coming
   year, looks the quoted words up in the text, and tells the browser whether
   they are there and state the day (`lib/loadlens/syllabus.ts`).
-- `/api/claude/plan-proposal` receives normalized scheduling input, builds exact
-  required blocks and the legal starts of each block, then asks the model for one
-  start per block and nothing else. The server derives block end times and
-  validates the full result, including peak daily flexible load and daily-load
-  spread. A plan that fails a check is sent back with the reason, up to twice. A
-  failure changes nothing on the student's calendar.
+- `/api/claude/plan-proposal` receives normalized scheduling input and what the
+  student wrote about the plan they would like. It builds exact required blocks
+  and the legal starts of each block, then asks the model for the Wishes in those
+  words and one start per block. The server derives block end times and
+  validates the full result, including the Wishes, peak daily flexible load and
+  daily-load spread. A plan that fails a check is sent back with the reason, up to
+  twice. A failure changes nothing on the student's calendar.
 - `/api/claude/coach` receives one bounded request plus only the active
   planner state. The server normalizes a minimized Coach context, calls the
   independently configured Coach model once, validates the strict response,
@@ -233,8 +235,9 @@ Each source returns normalized imported items and source metadata:
 Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
 
 - `weekly` stores edited fixed events, Routine Exceptions, confirmed tasks,
-  outstanding drafts, Work Rhythm, the displayed Proposed Plan, the Accepted
-  Plan, and what the student has decided about items of their Canvas calendar.
+  outstanding drafts, Work Rhythm, the student's words on the plan they would
+  like, the displayed Proposed Plan, the Accepted Plan, and what the student has
+  decided about items of their Canvas calendar.
 - `courses` stores selected section IDs and weekly commitments.
 
 An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
@@ -336,6 +339,8 @@ client (T3). The limit counts depend on single conditional upserts with
 - Send a model nothing before the student has agreed to the current AI Notice.
 - Treat a syllabus as untrusted text. The model that reads it has no tools and
   can only return a list of deadlines, and each one waits for the student's tick.
+- Treat what the student wishes for as data. The model that reads it can only
+  return readings and starts. LoadLens checks both, and shows each reading.
 - Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
 - Do not send entire Canvas descriptions by default.

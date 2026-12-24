@@ -18,6 +18,7 @@ This is constraint-aware scheduling, not academic-outcome prediction.
 - Fixed 20% capacity reserve
 - Default travel buffer where applicable
 - Work Rhythm: Early Bird, Flexible, or Night Owl
+- For an AI Plan only: the student's Wishes
 
 ## How the Local Plan is made
 
@@ -57,16 +58,49 @@ into the request, and checks the answer:
 - It gives every required block a stable ID and lists its individually legal
   15-minute start times, out of the slots that the scheduler itself uses
   (`buildSlots`), so there is one rule for both plans.
-- It gives the model the Local Plan's peak load and load spread as upper bounds.
+- It gives the model the Local Plan's peak load and load spread as upper bounds,
+  and the higher peak that a plan may have for the student's Wishes.
 
-The model answers with one start for each block and nothing else. The server
+The model answers with the Wishes it read and one start for each block. The server
 derives task IDs, durations, and end times from immutable block metadata, then
 checks coverage, availability, overlap, split, capacity, reserve and balance. The
 plan's numbers come from `measurePlan`, as those of a Local Plan do. A plan that
 fails a check is turned down with one code: `shape`, `coverage`, `start`,
-`overlap`, `reserve`, `balance`, or `unchanged` for an alternative that moves
-nothing. The model hears the full reason for its next attempt, and the server log
+`overlap`, `reserve`, `wishes`, `balance`, or `unchanged` for an alternative that
+moves nothing. The model hears the full reason for its next attempt, and the server log
 gets only the code, since the reason can name a student's task.
+
+## Wishes
+
+A student can write, in up to 500 characters, what they would like of an AI Plan.
+The model reads the Wishes out of the words, and `lib/loadlens/wishes.ts` decides
+what each of them measures:
+
+| Kind | Example | Work against it |
+| --- | --- | --- |
+| `light-day` | “Keep Friday light” | What the day holds beyond 1 hour |
+| `free-day` | “Nothing on Sunday” | All work of the day |
+| `not-before`, `not-after` | “No work after 8 PM” | Work before or after the time |
+| `task-time` | “The essay in the morning” | Work on that task at another time of day |
+| `other` | “Nothing boring” | None. LoadLens says that it cannot plan for it |
+
+A Wish holds for the days it names, or for every day. The morning ends at 12 PM
+and the evening begins at 5 PM. Work that has started counts neither for a Wish
+nor against it.
+
+A reading is turned down when its passage is not in the student's words, when it
+names a day that is not left to plan, or a task that the week does not have. Then
+the plan is held against the Local Plan:
+
+- More minutes against all Wishes together than in the Local Plan: turned down.
+- Fewer minutes: the busiest day may be up to 2 hours busier than the Local
+  Plan's, as the owner chose, and the load spread is free.
+- As many minutes, or no Wish: the Local Plan's peak and spread are the bounds.
+
+All other checks stay as they are, so no Wish moves a deadline, shortens work or
+uses more of the reserve. The AI Plan keeps the words it was made with and what the
+model read. What the student writes is saved with its week, and the next week
+begins without it. ADR 0007 has the reasons.
 
 ## Plan Comparison
 
@@ -80,7 +114,11 @@ starts at another time, together with the effects that the numbers show:
 - into or out of the preferred hours,
 - into or out of the hours of the Work Rhythm,
 - off the busiest day, when that day gets lighter,
+- nearer to one of the student's Wishes, or further from it,
 - or else only that it comes sooner or later.
+
+Each Wish that has a measure is in it as well, in the student's words and as
+LoadLens read it, with the result of both plans.
 
 A model writes none of it. Before P10 it described its own plan, and a list of
 forbidden words kept it from claiming numbers. That list also turned down valid
@@ -104,7 +142,8 @@ Suggested penalties:
 Exact weights should be constants covered by tests, not LLM-generated values.
 The displayed balance metrics are the peak Daily Flexible Load and the spread
 between the highest and lowest eligible dates. A Claude candidate is rejected
-if either measure is worse than the Local Plan's.
+if either measure is worse than the Local Plan's, unless it is nearer to the
+student's Wishes.
 
 ## Feasibility rules
 

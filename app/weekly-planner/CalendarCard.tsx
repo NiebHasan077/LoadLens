@@ -11,6 +11,7 @@ import { engineLabel, moveLabel } from "./plan-text";
 import { ScheduleList } from "./ScheduleList";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 import { WeekGrid } from "./WeekGrid";
+import { WishesField } from "./WishesField";
 import { WorkloadHeatmap } from "./WorkloadHeatmap";
 import { WorkRhythmSelect } from "./WorkRhythm";
 
@@ -22,7 +23,7 @@ export type CalendarView = "schedule" | "heatmap";
  * import, and a new event or task.
  */
 export function CalendarCard({
-  aiPlan: { comparison, isWaiting, notice },
+  aiPlan: { changeWishes, comparison, isWaiting, notice, wishes },
   calendarView,
   canCreateAt,
   coachButtonRef,
@@ -47,7 +48,7 @@ export function CalendarCard({
   week,
   workRhythm,
 }: {
-  aiPlan: Pick<WeeklyPlannerState["aiPlan"], "comparison" | "isWaiting" | "notice">;
+  aiPlan: Pick<WeeklyPlannerState["aiPlan"], "changeWishes" | "comparison" | "isWaiting" | "notice" | "wishes">;
   calendarView: CalendarView;
   canCreateAt: (date: string, startMinute: number) => boolean;
   coachButtonRef: RefObject<HTMLButtonElement | null>;
@@ -171,12 +172,22 @@ export function CalendarCard({
           )}
         </div>
       </div>
+      {hasWorkLeft && (
+        <WishesField
+          isWaiting={isWaiting}
+          key={week.dates[0]}
+          onChange={changeWishes}
+          onPlan={onPlanWithAi}
+          value={wishes}
+        />
+      )}
       <AiPlanMarker
         comparison={comparison}
         isWaiting={isWaiting}
         notice={notice}
         onUseLocalPlan={onUseLocalPlan}
         plan={plan}
+        wishes={wishes}
       />
       {calendarView === "heatmap" ? (
         <WorkloadHeatmap

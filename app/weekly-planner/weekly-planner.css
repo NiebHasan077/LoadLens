@@ -189,6 +189,41 @@
   width: 10px;
 }
 
+.plan-wishes {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+}
+
+.plan-wishes[open] {
+  padding-bottom: 14px;
+}
+
+.plan-wishes summary {
+  color: var(--green);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.plan-wishes label {
+  margin-top: 12px;
+}
+
+.plan-wishes textarea {
+  font-size: 13px;
+  min-height: 0;
+}
+
+.plan-wishes p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 8px 0 11px;
+  max-width: 760px;
+}
+
 .ai-plan-marker {
   align-items: center;
   background: #f3f0fb;
@@ -1103,14 +1138,23 @@
   text-align: left;
 }
 
+.plan-comparison th small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
 .plan-comparison td {
   font-variant-numeric: tabular-nums;
   font-weight: 750;
-  white-space: nowrap;
 }
 
 .plan-comparison p {
   margin: 0;
+}
+
+.plan-comparison .unplanned-wishes {
+  margin-bottom: 14px;
 }
 
 .plan-moves {

@@ -5,6 +5,7 @@ import {
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
 import { isWithinAWeek } from "@/lib/loadlens/planner-week";
 import type { SchedulingInput } from "@/lib/loadlens/types";
+import { LONGEST_WISHES } from "@/lib/loadlens/wishes";
 import { admitAiRequest } from "@/lib/server/ai-admission";
 import { aiFailureResponse } from "@/lib/server/ai-failure";
 import { callClaudeStructured } from "@/lib/server/ai-gateway";
@@ -125,8 +126,15 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
     startAt: string;
     endAt: string;
   }> = [];
+  let wishes = "";
   try {
     input = parseSchedulingInput(body.input);
+    if (body.wishes !== undefined) {
+      if (typeof body.wishes !== "string" || body.wishes.length > LONGEST_WISHES) {
+        throw new Error("Wishes are invalid");
+      }
+      wishes = body.wishes;
+    }
     if (body.alternativeRequest !== undefined) {
       if (
         typeof body.alternativeRequest !== "number" ||
@@ -170,7 +178,7 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
   // its baseline plan.
   let prepared;
   try {
-    prepared = prepareClaudeSchedule(input, { previousPlanBlocks });
+    prepared = prepareClaudeSchedule(input, { previousPlanBlocks, wishes });
   } catch {
     return jsonResponse({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
   }

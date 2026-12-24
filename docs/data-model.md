@@ -245,6 +245,17 @@ type UnscheduledWork = {
 
 type FeasibilityState = "feasible" | "at-risk" | "infeasible";
 
+// One Wish as the model read it. `words` is the passage that says it, dates and
+// times are local, and `dates` is null for every day.
+type Wish = { words: string } & (
+  | { kind: "light-day" | "free-day"; dates: string[] | null }
+  | { kind: "not-before" | "not-after"; dates: string[] | null; time: string }
+  | { kind: "task-time"; taskId: string; partOfDay: "morning" | "afternoon" | "evening" }
+  | { kind: "other" }
+);
+
+type PlanWishes = { inWords: string; read: Wish[] };
+
 type Plan = {
   id: string;
   status: "proposed" | "accepted";
@@ -255,6 +266,7 @@ type Plan = {
   feasibility: FeasibilityState;
   metrics: PlanMetrics;
   issues: PlanIssue[];
+  wishes?: PlanWishes; // only in an AI Plan: the Wishes it was made with
 };
 ```
 
@@ -293,13 +305,13 @@ type PlanIssue = {
 };
 ```
 
-Claude receives confirmed task facts, derived free windows and limits, and the
-work cut into the blocks of the Local Plan. Its returned starts become a Proposed
-Plan only after deterministic validation; it has no authority to accept or
-silently alter a plan. An AI Plan's `generatedAt` is the start of the rest of the
-week that it was asked for, so that LoadLens can make the Local Plan of that
-moment again for the Plan Comparison. Neither that plan nor the comparison is
-saved.
+Claude receives confirmed task facts, derived free windows and limits, the work
+cut into the blocks of the Local Plan, and what the student wrote about the plan
+they would like. Its returned starts become a Proposed Plan only after
+deterministic validation; it has no authority to accept or silently alter a plan.
+An AI Plan's `generatedAt` is the start of the rest of the week that it was asked
+for, so that LoadLens can make the Local Plan of that moment again for the Plan
+Comparison. Neither that plan nor the comparison is saved.
 
 `Daily Flexible Load` is the sum of movable scheduled-task minutes on a local
 date. It excludes fixed events because the planner cannot redistribute them.
@@ -325,7 +337,8 @@ type PlannerStateRecord = {
 };
 ```
 
-The weekly snapshot includes student-editable planning inputs, the current
+The weekly snapshot includes student-editable planning inputs, the student's
+words on the plan they would like (`wishes`, for each week its own), the current
 validated proposal, and the Accepted Plan. The course snapshot includes selected
 section IDs and student-added weekly commitments. The anonymous owner ID is held
 in an HTTP-only cookie, and reset deletes only that owner's selected scope. A

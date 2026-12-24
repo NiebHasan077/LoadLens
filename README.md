@@ -22,6 +22,8 @@ practical question:
   heatmap.
 - Plans without AI, and on request lets an AI model place the work, then shows
   what that plan moves and why. One press brings the local plan back.
+- Lets a student say what they would like of an AI plan in their own words, such as
+  a light Friday, and shows which of these wishes the plan meets.
 - Preserves planner changes across refreshes with a small Cloudflare D1 store.
 - Saves a copy of a week or a course draft to a file, and loads it again in any
   browser.
@@ -111,7 +113,8 @@ from meals. Your week is saved for this browser as you change it.
    and personal commitments, or start on your own week.
 2. Add a task from the calendar or **Add task**.
 3. Confirm its effort, priority, earliest start, and deadline.
-4. Review the local plan, or choose **Plan with AI** for an AI-generated one.
+4. Review the local plan, or choose **Plan with AI** for an AI-generated one. Under
+   **Your wishes for the plan** you can first write what you would like of it.
 5. Review feasibility, workload balance, tradeoffs, and the proposed calendar.
 6. Accept the plan only when it fits; later proposals remain separate until
    accepted.

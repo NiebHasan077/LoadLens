@@ -41,7 +41,7 @@ test("the hash stays the same, so plan and Coach fingerprints do not change", ()
 });
 
 test("the scheduler, the AI planning context and the Coach context keep no copies", () => {
-  for (const file of ["scheduler.ts", "claude-schedule.ts", "coach-context.ts"]) {
+  for (const file of ["scheduler.ts", "planning-context.ts", "claude-schedule.ts", "coach-context.ts"]) {
     const source = readFileSync(new URL(`../lib/loadlens/${file}`, import.meta.url), "utf8");
     assert.match(source, /from "\.\/scheduling-helpers\.ts"/, file);
     assert.doesNotMatch(

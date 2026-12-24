@@ -10,16 +10,18 @@ import { requestAiPlanForWeek } from "./request-ai-plan";
  * The AI plan of a week. `input` and `plan` are the week on screen. `plan`
  * stays there while the AI works, and an AI plan takes its place once it has
  * passed every check. A request that brings none leaves the week as it is, and
- * `notice` says why.
+ * `notice` says why. `wishes` is what the student would like of the plan.
  */
 export function useAiPlan({
   input,
   onPlan,
   plan,
+  wishes,
 }: {
   input: SchedulingInput;
   onPlan: (plan: Plan) => void;
   plan: Plan;
+  wishes: string;
 }) {
   const [planSource, setPlanSource] = useState<PlannedWeek["planSource"]>("deterministic");
   const [isWaiting, setIsWaiting] = useState(false);
@@ -42,7 +44,8 @@ export function useAiPlan({
 
   /**
    * The only place an AI plan request starts. When the plan on screen already
-   * came from the AI, the request asks for one that differs from it.
+   * came from the AI for the same wishes, the request asks for one that
+   * differs from it.
    */
   async function request() {
     // The AI plans only what has not started, and its plan keeps the rest.
@@ -56,7 +59,8 @@ export function useAiPlan({
       setNotice(NOTHING_TO_PLAN_MESSAGE);
       return;
     }
-    const isAlternative = planSource === "claude";
+    const inWords = wishes.trim();
+    const isAlternative = planSource === "claude" && (plan.wishes?.inWords ?? "") === inWords;
     const attempt = isAlternative ? alternatives + 1 : 0;
     const firstStart = Date.parse(toPlan.input.settings.horizonStartAt);
     const toDifferFrom = isAlternative
@@ -69,7 +73,12 @@ export function useAiPlan({
     setIsWaiting(true);
     setNotice(null);
     try {
-      const result = await requestAiPlanForWeek(toPlan.input, local.inputFingerprint, attempt, toDifferFrom);
+      const result = await requestAiPlanForWeek({
+        input: toPlan.input,
+        alternativeRequest: attempt,
+        previousPlanBlocks: toDifferFrom,
+        wishes: inWords,
+      }, local.inputFingerprint);
       if (isStale()) return;
       onPlan(withStarted(toPlan, result.plan));
       setPlanSource("claude");

@@ -4,7 +4,7 @@ import type { Page } from "playwright";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
 import { type OpenApp, openApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
-import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek } from "./helpers/saved-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
 
@@ -67,15 +67,6 @@ async function replanFromTaskEditor(page: Page) {
   const editor = page.getByRole("dialog");
   await editor.getByRole("button", { name: "Save task and replan" }).click();
   await editor.waitFor({ state: "detached" });
-}
-
-/** Holds the model's answers back until `release`. */
-function holdBack() {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { held, release };
 }
 
 test("the week starts on the local scheduler, and only Plan with AI asks for an AI plan", async () => {

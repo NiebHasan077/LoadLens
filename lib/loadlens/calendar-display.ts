@@ -2,6 +2,7 @@ import type { PlannerWeek } from "./planner-week.ts";
 import {
   localDate,
   localMinuteOfDay,
+  weekdayIndex,
   zonedIso,
   zoneAbbreviation,
 } from "./zoned-time.ts";
@@ -10,6 +11,13 @@ export const CALENDAR_START_MINUTE = 6 * 60;
 export const CALENDAR_END_MINUTE = 24 * 60;
 export const CALENDAR_VISIBLE_MINUTES = 12 * 60;
 export const LATEST_EDITABLE_MINUTE = CALENDAR_END_MINUTE - 1;
+
+export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** The day of a local date, such as "Thursday". */
+export function dayName(date: string) {
+  return DAY_NAMES[weekdayIndex(date)];
+}
 
 export function calendarHourMarks() {
   return Array.from(

@@ -22,6 +22,11 @@ function week(): SchedulingInput {
   };
 }
 
+/** The body of a first request for the week, unless a test asks for something else. */
+function asking(input: SchedulingInput, changes: Partial<AiPlanRequestBody> = {}): AiPlanRequestBody {
+  return { input, alternativeRequest: 0, previousPlanBlocks: [], wishes: "", ...changes };
+}
+
 function countingFetcher(fail: () => boolean = () => false) {
   const bodies: AiPlanRequestBody[] = [];
   const fetchPlan = async (body: AiPlanRequestBody): Promise<AiPlanResponse> => {
@@ -38,8 +43,8 @@ test("an unchanged week never calls the model twice", async () => {
   const input = week();
   const fingerprint = buildPlan(input).inputFingerprint;
 
-  const first = await requestAiPlan(input, fingerprint);
-  const second = await requestAiPlan(week(), fingerprint);
+  const first = await requestAiPlan(asking(input), fingerprint);
+  const second = await requestAiPlan(asking(week()), fingerprint);
 
   assert.equal(bodies.length, 1);
   assert.equal(second, first);
@@ -52,8 +57,8 @@ test("two presses while the first request is still running share one call", asyn
   const fingerprint = buildPlan(input).inputFingerprint;
 
   const [first, second] = await Promise.all([
-    requestAiPlan(input, fingerprint),
-    requestAiPlan(input, fingerprint),
+    requestAiPlan(asking(input), fingerprint),
+    requestAiPlan(asking(input), fingerprint),
   ]);
 
   assert.equal(bodies.length, 1);
@@ -66,8 +71,8 @@ test("a changed week calls the model again", async () => {
   const input = week();
   const changed = { ...input, tasks: input.tasks.slice(1) };
 
-  await requestAiPlan(input, buildPlan(input).inputFingerprint);
-  await requestAiPlan(changed, buildPlan(changed).inputFingerprint);
+  await requestAiPlan(asking(input), buildPlan(input).inputFingerprint);
+  await requestAiPlan(asking(changed), buildPlan(changed).inputFingerprint);
 
   assert.equal(bodies.length, 2);
   assert.notEqual(
@@ -82,13 +87,26 @@ test("asking for another plan calls the model again and names the plan to differ
   const input = week();
   const fingerprint = buildPlan(input).inputFingerprint;
 
-  const first = await requestAiPlan(input, fingerprint);
-  await requestAiPlan(input, fingerprint, 1, first.plan.blocks);
-  await requestAiPlan(input, fingerprint, 1, first.plan.blocks);
+  const first = await requestAiPlan(asking(input), fingerprint);
+  const another = asking(input, { alternativeRequest: 1, previousPlanBlocks: first.plan.blocks });
+  await requestAiPlan(another, fingerprint);
+  await requestAiPlan(another, fingerprint);
 
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].alternativeRequest, 1);
   assert.equal(bodies[1].previousPlanBlocks.length, first.plan.blocks.length);
+});
+
+test("the same week with other wishes calls the model again, and with the same ones it does not", async () => {
+  const { bodies, fetchPlan } = countingFetcher();
+  const requestAiPlan = createAiPlanRequester(fetchPlan);
+  const input = week();
+  const fingerprint = buildPlan(input).inputFingerprint;
+
+  for (const wishes of ["", "Keep Friday light", "Keep Friday light", ""]) {
+    await requestAiPlan(asking(input, { wishes }), fingerprint);
+  }
+  assert.deepEqual(bodies.map(({ wishes }) => wishes), ["", "Keep Friday light"]);
 });
 
 test("a failed request is not remembered, so the next press tries again", async () => {
@@ -98,9 +116,9 @@ test("a failed request is not remembered, so the next press tries again", async 
   const input = week();
   const fingerprint = buildPlan(input).inputFingerprint;
 
-  await assert.rejects(requestAiPlan(input, fingerprint), /unavailable/);
+  await assert.rejects(requestAiPlan(asking(input), fingerprint), /unavailable/);
   failing = false;
-  const retried = await requestAiPlan(input, fingerprint);
+  const retried = await requestAiPlan(asking(input), fingerprint);
 
   assert.equal(bodies.length, 2);
   assert.equal(retried.generationAttempts, 1);

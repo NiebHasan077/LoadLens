@@ -11,7 +11,7 @@ import { weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAsOf, planAt } from "../lib/loadlens/replan.ts";
 import { isRoutineEvent, missedMeals, withRoutines } from "../lib/loadlens/routines.ts";
 import { currentWeek, demoWeek, schedulingInputOf, startingWeek } from "../lib/loadlens/starting-week.ts";
-import type { FixedEvent } from "../lib/loadlens/types.ts";
+import type { FixedEvent, PlanWishes } from "../lib/loadlens/types.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import {
   at,
@@ -30,6 +30,7 @@ import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 
 const NOW = Date.parse(at(WEDNESDAY, "10:05"));
 const NEXT_MONDAY = at("2026-12-28", "08:00");
+const WISHES = "Keep Friday light.\nNo work after 8 PM, and the essay in the morning. Surprise me!";
 const NOT_A_COPY = "This file is not a copy that LoadLens saved.";
 const DAMAGED = "This copy is damaged, so nothing was loaded.";
 
@@ -45,6 +46,21 @@ const LAB: FixedEvent = {
     externalTime: `${at(TUESDAY, "13:00")}/${at(TUESDAY, "14:50")}`,
   },
 };
+
+/** The wishes that the AI read out of the student's words, one of each kind. */
+function wishesFor(taskId: string): PlanWishes {
+  return {
+    inWords: WISHES,
+    read: [
+      { words: "Keep Friday light", kind: "light-day", dates: ["2026-12-25"] },
+      { words: "Keep Friday light", kind: "free-day", dates: null },
+      { words: "No work after 8 PM", kind: "not-after", dates: null, time: "20:00" },
+      { words: "No work", kind: "not-before", dates: [MONDAY, SUNDAY], time: "08:30" },
+      { words: "the essay in the morning", kind: "task-time", taskId, partOfDay: "morning" },
+      { words: "Surprise me", kind: "other" },
+    ],
+  };
+}
 
 /** A week with one of everything that a planner saves, planned by the AI and changed on Wednesday. */
 function fullWeek(): WeeklyPlannerSnapshot {
@@ -65,9 +81,10 @@ function fullWeek(): WeeklyPlannerSnapshot {
   );
   return {
     ...week,
-    plan: planAt(schedulingInputOf(week), week.plan, NOW),
+    plan: { ...planAt(schedulingInputOf(week), week.plan, NOW), wishes: wishesFor(tasks[0].id) },
     acceptedPlan: { ...week.plan, status: "accepted" },
     planSource: "claude",
+    wishes: WISHES,
     calendarDecisions: [`${LAB.source.externalTime} lab@school`, `${at(SATURDAY, "12:00")} survey`],
   };
 }
@@ -156,7 +173,7 @@ test("a copy from when the AI explained its own plan loads without that", () => 
       Object.assign(week!, { claudeExplanation: { headline: "A calm week" }, claudeQualityScore: 91, claudeGenerationAttempts: 2 });
     }
   });
-  assert.deepEqual(loaded, { state: BOTH_WEEKS });
+  assert.deepEqual(loaded, readChanged(BOTH_WEEKS, () => undefined));
 });
 
 test("a file of the other planner, or of a newer LoadLens, says so", () => {
@@ -221,6 +238,14 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["a decision that is no text", (week) => { week.calendarDecisions = [7 as never]; }],
     ["a decision as long as a page", (week) => { week.calendarDecisions = ["x".repeat(201)]; }],
     ["more decisions than LoadLens keeps", (week) => { week.calendarDecisions = Array(501).fill("x"); }],
+    ["wishes that are no text", (week) => { week.wishes = ["x"] as never; }],
+    ["wishes that say nothing", (week) => { week.wishes = " "; }],
+    ["wishes longer than the field takes", (week) => { week.wishes = "x".repeat(501); }],
+    ["a plan's wishes without what was read of them", ({ plan }) => { plan.wishes = { inWords: "Rest" } as never; }],
+    ["a plan's wish of no known kind", ({ plan }) => { plan.wishes!.read[0].kind = "party" as never; }],
+    ["a plan's wish for no task", ({ plan }) => {
+      plan.wishes!.read[4] = { words: "Early", kind: "task-time", partOfDay: "morning" } as never;
+    }],
   ];
   assert.ok("state" in readChanged(FULL_WEEK, () => undefined));
   for (const [name, change] of changes) {
@@ -316,7 +341,8 @@ test("a file with any one value changed is refused, or its week still works", ()
       task("Grant", 60, { earliestStartAt: NEXT_MONDAY, deadlineAt: at("2027-01-08", "17:00") }),
     ],
   }, Date.parse(settings.horizonStartAt));
-  const { text } = plannerFile("weekly", withNextWeek(small), NOW);
+  const wished = { ...small, plan: { ...small.plan, wishes: wishesFor("Essay") }, wishes: WISHES };
+  const { text } = plannerFile("weekly", withNextWeek(wished), NOW);
 
   /** The place of every value in the file's week, objects and lists included, but not the numbers that a plan only shows. */
   const places = (value: unknown, place: string[]): string[][] => [

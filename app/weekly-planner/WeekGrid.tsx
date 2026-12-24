@@ -6,6 +6,7 @@ import type {
 } from "@/lib/loadlens/types";
 import {
   calendarHourMarks,
+  DAY_NAMES,
   formatCalendarHour,
   formatTime,
   rangeEndMinute,
@@ -18,7 +19,6 @@ import {
   PIXELS_PER_MINUTE,
   CALENDAR_VIEWPORT_HEIGHT,
   DAY_LABELS,
-  DAY_NAMES,
   sourceLabels,
   formatMinuteOfDay,
 } from "./calendar";

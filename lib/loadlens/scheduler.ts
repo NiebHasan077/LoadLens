@@ -21,12 +21,14 @@ import {
   slotStarts,
   stableHash,
 } from "./scheduling-helpers.ts";
-import { localDate, localMinuteOfDay } from "./zoned-time.ts";
+import { localDate, localMinuteOfDay, toZonedIso } from "./zoned-time.ts";
 
 /** A quarter hour in which the student may work, taken or not. */
 type WorkingSlot = {
   start: number;
   end: number;
+  /** The start as the student's clocks show it, and its date. */
+  startAt: string;
   dayKey: string;
   preferred: boolean;
   occupied: boolean;
@@ -173,10 +175,13 @@ export function buildSlots({ availability, fixedEvents, settings }: SchedulingIn
     const end = start + SLOT_MS;
     const isIn = ({ startAt, endAt }: { startAt: string; endAt: string }) =>
       overlaps(start, end, toMs(startAt), toMs(endAt));
+    // Reading the zone's clock costs the most time here, so each slot does it once.
+    const startAt = toZonedIso(start, settings.timezone);
     return {
       start,
       end,
-      dayKey: localDate(start, settings.timezone),
+      startAt,
+      dayKey: startAt.slice(0, 10),
       preferred: preferred.some(isIn),
       occupied: fixedEvents.some(isIn),
     };

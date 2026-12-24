@@ -115,6 +115,27 @@ export type PlanMetrics = {
   workRhythmViolations: number;
 };
 
+export type PartOfDay = "morning" | "afternoon" | "evening";
+
+/**
+ * One thing that a student would like of a plan, as a model read it. `words` is
+ * the passage that says so. Dates and times are local, and `dates` is null for
+ * every day.
+ */
+export type Wish = { words: string } & (
+  | { kind: "light-day" | "free-day"; dates: string[] | null }
+  | { kind: "not-before" | "not-after"; dates: string[] | null; time: string }
+  | { kind: "task-time"; taskId: string; partOfDay: PartOfDay }
+  /** Something that LoadLens cannot plan for. */
+  | { kind: "other" }
+);
+
+/** A wish that a plan can be measured against. */
+export type PlannableWish = Exclude<Wish, { kind: "other" }>;
+
+/** What the student wrote about the plan they would like, and the wishes in it. */
+export type PlanWishes = { inWords: string; read: Wish[] };
+
 export type Plan = {
   id: string;
   status: "proposed" | "accepted";
@@ -125,6 +146,8 @@ export type Plan = {
   feasibility: FeasibilityState;
   metrics: PlanMetrics;
   issues: PlanIssue[];
+  /** Only in an AI plan: the wishes that it was made with. */
+  wishes?: PlanWishes;
 };
 
 export type SchedulingInput = {

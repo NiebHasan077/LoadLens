@@ -1,71 +1,21 @@
 import { arrayOf, ContractError, object, string } from "./contract.ts";
 import {
+  planningContextFromBaseline,
+  type ClaudePlanningContext,
+  type DividedWeek,
+  type PlanningContextOptions,
+} from "./planning-context.ts";
+import {
   buildPlan,
   buildSlots,
   calculateLoadBalance,
   measurePlan,
   reserveConsumedMinutes,
-  workRhythmDistanceMinutes,
 } from "./scheduler.ts";
 import type { Plan, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
-import {
-  MAX_SPLIT_BLOCK_MINUTES,
-  overlaps,
-  SLOT_MINUTES,
-  SLOT_MS,
-  stableHash,
-} from "./scheduling-helpers.ts";
-
-export type ClaudeFreeWindow = {
-  id: string;
-  startAt: string;
-  endAt: string;
-  preferred: boolean;
-};
-
-export type ClaudePlanningContext = {
-  timezone: string;
-  horizonStartAt: string;
-  horizonEndAt: string;
-  capacityReservePercent: number;
-  maximumReserveUseMinutes: number;
-  workRhythm: "early-bird" | "flexible" | "night-owl";
-  loadBalance: {
-    eligibleDates: string[];
-    targetAverageMinutes: number;
-    maximumPeakMinutes: number;
-    maximumSpreadMinutes: number;
-  };
-  dailyLimits: Array<{
-    date: string;
-    preferredFlexibleLimitMinutes: number;
-    absoluteFlexibleLimitMinutes: number;
-  }>;
-  previousPlanBlocks: Array<{
-    taskId: string;
-    startAt: string;
-    endAt: string;
-  }>;
-  freeWindows: ClaudeFreeWindow[];
-  tasks: Array<{
-    id: string;
-    title: string;
-    earliestStartAt: string;
-    deadlineAt: string;
-    priority: "must" | "should" | "could";
-    targetScheduledMinutes: number;
-    splittingAllowed: boolean;
-    minimumBlockMinutes: number;
-    maximumBlockMinutes: number;
-    requiredBlocks: Array<{
-      id: string;
-      durationMinutes: number;
-      candidateStartAts: string[];
-      preferredCandidateStartAts: string[];
-      workRhythmCandidateStartAts: string[];
-    }>;
-  }>;
-};
+import { MAX_SPLIT_BLOCK_MINUTES, overlaps, SLOT_MS, stableHash } from "./scheduling-helpers.ts";
+import { readWishes, weighWishes, WISH_ENTRIES } from "./wishes.ts";
+import { toZonedIso } from "./zoned-time.ts";
 
 /** What is wrong with an AI plan that LoadLens turns down, in a word that the log may hold. */
 export type RejectionReason =
@@ -74,6 +24,7 @@ export type RejectionReason =
   | "start"
   | "overlap"
   | "reserve"
+  | "wishes"
   | "balance"
   | "unchanged";
 
@@ -95,10 +46,12 @@ export class PlanRejection extends Error {
  * The schedule output format, the same for every request, so the provider
  * compiles it once and can cache it (S1). The block IDs and each block's legal
  * start times travel in the prompt's planning context instead, and
- * `placedBlocks` rejects any start that is not one of them. The model gives no
+ * `placedBlocks` rejects any start that is not one of them. The wishes come
+ * first, so that the model has read them when it places the work. It gives no
  * reasons: `plan-comparison.ts` says what its plan changes, from facts.
  */
 const CLAUDE_SCHEDULE_CONTRACT = object({
+  wishes: WISH_ENTRIES,
   placements: arrayOf(
     object({
       blockId: string("A required block ID from the planning context."),
@@ -117,17 +70,17 @@ function checkScheduleShape(value: unknown) {
     return CLAUDE_SCHEDULE_CONTRACT.check(value);
   } catch (error) {
     if (!(error instanceof ContractError)) throw error;
-    const problem = error.path.startsWith("placements[")
-      ? "an invalid placement"
-      : "an unexpected schedule shape";
+    let problem = "an unexpected schedule shape";
+    if (error.path.startsWith("wishes[")) problem = "an invalid wish";
+    if (error.path.startsWith("placements[")) problem = "an invalid placement";
     throw new PlanRejection("shape", `Claude returned ${problem}: ${error.message}`);
   }
 }
 
-/** The block for each of the model's placements, with its task and length from the context. */
-function placedBlocks(value: unknown, context: ClaudePlanningContext) {
-  const output = checkScheduleShape(value);
+type ScheduleAnswer = ReturnType<typeof checkScheduleShape>;
 
+/** The block for each of the model's placements, with its task and length from the context. */
+function placedBlocks(output: ScheduleAnswer, context: ClaudePlanningContext) {
   const requiredBlocks = context.tasks.flatMap((task) =>
     task.requiredBlocks.map((block) => ({
       ...block,
@@ -146,49 +99,22 @@ function placedBlocks(value: unknown, context: ClaudePlanningContext) {
     if (!Number.isFinite(start)) {
       throw new PlanRejection("start", `Claude returned an invalid placement for ${requiredBlock.id}`);
     }
-    const startAt = new Date(start).toISOString();
-    if (!requiredBlock.candidateStartAts.includes(startAt)) {
+    const localStartAt = toZonedIso(start, context.timezone);
+    if (!requiredBlock.candidateStartAts.includes(localStartAt)) {
       throw new PlanRejection(
         "start",
-        `Claude chose ${startAt} for ${requiredBlock.id}, which is not one of its candidateStartAts`,
+        `Claude chose ${localStartAt} for ${requiredBlock.id}, which is not one of its candidateStartAts`,
       );
     }
     return {
       blockId: requiredBlock.id,
       taskId: requiredBlock.taskId,
-      startAt,
+      startAt: new Date(start).toISOString(),
       endAt: new Date(
         start + requiredBlock.durationMinutes * 60_000,
       ).toISOString(),
     };
   });
-}
-
-/** The input's week in quarter hours, which one request needs more than once. */
-type DividedWeek = ReturnType<typeof buildSlots>;
-type FreeSlot = DividedWeek["slots"][number];
-
-function buildFreeWindows(slots: FreeSlot[]): ClaudeFreeWindow[] {
-  const windows: Array<FreeSlot & { lastEnd: number }> = [];
-  slots.forEach((slot) => {
-    const previous = windows.at(-1);
-    if (
-      previous &&
-      previous.lastEnd === slot.start &&
-      previous.dayKey === slot.dayKey &&
-      previous.preferred === slot.preferred
-    ) {
-      previous.lastEnd = slot.end;
-      return;
-    }
-    windows.push({ ...slot, lastEnd: slot.end });
-  });
-  return windows.map((window, index) => ({
-    id: `free-${index + 1}`,
-    startAt: new Date(window.start).toISOString(),
-    endAt: new Date(window.lastEnd).toISOString(),
-    preferred: window.preferred,
-  }));
 }
 
 function blockSignature(
@@ -207,135 +133,6 @@ function blockSignature(
           left.taskId.localeCompare(right.taskId),
       ),
   );
-}
-
-type PlanningContextOptions = {
-  previousPlanBlocks?: Array<{
-    taskId: string;
-    startAt: string;
-    endAt: string;
-  }>;
-};
-
-export function buildClaudePlanningContext(
-  input: SchedulingInput,
-  options: PlanningContextOptions = {},
-): ClaudePlanningContext {
-  return planningContextFromBaseline(input, buildPlan(input), options, buildSlots(input));
-}
-
-function planningContextFromBaseline(
-  input: SchedulingInput,
-  baseline: Plan,
-  options: PlanningContextOptions,
-  { days, slots }: DividedWeek,
-): ClaudePlanningContext {
-  const freeSlots = slots.filter(({ occupied }) => !occupied);
-  const unscheduled = new Map(
-    baseline.unscheduled.map((item) => [item.taskId, item.remainingMinutes]),
-  );
-  const durationsByTask = new Map<string, number[]>();
-  baseline.blocks.forEach((block) => {
-    const duration = (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000;
-    const durations = durationsByTask.get(block.taskId) ?? [];
-    durations.push(duration);
-    durationsByTask.set(block.taskId, durations);
-  });
-  const freeSlotByStart = new Map(freeSlots.map((slot) => [slot.start, slot]));
-  const candidateStartOptions = (
-    earliestStartAt: string,
-    deadlineAt: string,
-    durationMinutes: number,
-  ) => {
-    const earliest = Date.parse(earliestStartAt);
-    const deadline = Date.parse(deadlineAt);
-    const durationSlots = durationMinutes / SLOT_MINUTES;
-    const candidates = freeSlots.flatMap((slot) => {
-      if (slot.start < earliest || slot.start + durationMinutes * 60_000 > deadline) {
-        return [];
-      }
-      let preferred = true;
-      for (let offset = 0; offset < durationSlots; offset += 1) {
-        const candidateSlot = freeSlotByStart.get(slot.start + offset * SLOT_MS);
-        if (!candidateSlot) return [];
-        if (!candidateSlot.preferred) preferred = false;
-      }
-      return [{ startAt: new Date(slot.start).toISOString(), preferred }];
-    });
-    return {
-      candidateStartAts: candidates.map((candidate) => candidate.startAt),
-      preferredCandidateStartAts: candidates
-        .filter((candidate) => candidate.preferred)
-        .map((candidate) => candidate.startAt),
-      workRhythmCandidateStartAts: candidates
-        .filter(
-          (candidate) =>
-            workRhythmDistanceMinutes(
-              Date.parse(candidate.startAt),
-              durationMinutes,
-              input.settings.timezone,
-              input.settings.workRhythm ?? "flexible",
-            ) === 0,
-        )
-        .map((candidate) => candidate.startAt),
-    };
-  };
-  return {
-    timezone: input.settings.timezone,
-    horizonStartAt: input.settings.horizonStartAt,
-    horizonEndAt: input.settings.horizonEndAt,
-    capacityReservePercent: input.settings.capacityReservePercent,
-    maximumReserveUseMinutes: reserveConsumedMinutes(baseline),
-    workRhythm: input.settings.workRhythm ?? "flexible",
-    loadBalance: {
-      eligibleDates: [...days.keys()],
-      targetAverageMinutes: baseline.metrics.dailyFlexibleAverageMinutes,
-      maximumPeakMinutes: baseline.metrics.peakDailyFlexibleMinutes,
-      maximumSpreadMinutes: baseline.metrics.dailyFlexibleLoadSpreadMinutes,
-    },
-    dailyLimits: [...days].map(([date, { freeSlots: free, usableSlots }]) => ({
-      date,
-      preferredFlexibleLimitMinutes: usableSlots * SLOT_MINUTES,
-      absoluteFlexibleLimitMinutes: free * SLOT_MINUTES,
-    })),
-    previousPlanBlocks: options.previousPlanBlocks ?? [],
-    freeWindows: buildFreeWindows(freeSlots),
-    tasks: input.tasks.map((task) => {
-      const targetScheduledMinutes =
-        task.estimatedMinutes - (unscheduled.get(task.id) ?? 0);
-      const minimumBlockMinutes = task.splitting.allowed
-        ? task.splitting.minimumBlockMinutes
-        : task.estimatedMinutes;
-      const maximumBlockMinutes = task.splitting.allowed
-        ? MAX_SPLIT_BLOCK_MINUTES
-        : task.estimatedMinutes;
-      return {
-        id: task.id,
-        title: task.title,
-        earliestStartAt: task.earliestStartAt,
-        deadlineAt: task.deadlineAt,
-        priority: task.priority,
-        targetScheduledMinutes,
-        splittingAllowed: task.splitting.allowed,
-        minimumBlockMinutes,
-        maximumBlockMinutes,
-        requiredBlocks: [...(durationsByTask.get(task.id) ?? [])]
-          .sort((left, right) => right - left)
-          .map((durationMinutes, index) => {
-            const startOptions = candidateStartOptions(
-              task.earliestStartAt,
-              task.deadlineAt,
-              durationMinutes,
-            );
-            return {
-              id: `${task.id}-block-${index + 1}`,
-              durationMinutes,
-              ...startOptions,
-            };
-          }),
-      };
-    }),
-  };
 }
 
 export type PreparedClaudeSchedule =
@@ -431,12 +228,76 @@ function assertBlocksFit(
     }
     const previous = blocks[index - 1];
     if (previous && overlaps(start, end, Date.parse(previous.startAt), Date.parse(previous.endAt))) {
+      const placement = ({ blockId, endAt, startAt }: typeof block) => {
+        const [from, to] = [startAt, endAt].map((time) => toZonedIso(time, input.settings.timezone));
+        return `${blockId} (${from}–${to})`;
+      };
       throw new PlanRejection(
         "overlap",
-        `Overlapping placements: ${previous.blockId} (${previous.startAt}–${previous.endAt}) and ${block.blockId} (${block.startAt}–${block.endAt}). Choose a different supplied candidateStartAt for at least one of these block IDs.`,
+        `Overlapping placements: ${placement(previous)} and ${placement(block)}. Choose a different supplied candidateStartAt for at least one of these block IDs.`,
       );
     }
   });
+}
+
+/** The wishes in the model's answer. Without words from the student there are none, whatever it says. */
+function wishesInAnswer({ wishes: entries }: ScheduleAnswer, { tasks, wishes }: ClaudePlanningContext) {
+  if (!wishes) return null;
+  try {
+    return {
+      inWords: wishes.inWords,
+      read: readWishes(entries, {
+        inWords: wishes.inWords,
+        dates: wishes.days.map(({ date }) => date),
+        taskIds: tasks.map(({ id }) => id),
+      }),
+    };
+  } catch (error) {
+    throw new PlanRejection("wishes", `Claude misread the wishes: ${error instanceof Error ? error.message : "unknown"}`);
+  }
+}
+
+/**
+ * Holds a plan against the student's wishes, and its days against one another.
+ * The busiest day may be busier than in the local plan only when that brings
+ * the plan nearer to the wishes.
+ */
+function assertWorthwhile(
+  plan: Plan,
+  baseline: Plan,
+  { loadBalance, timezone, wishes }: ClaudePlanningContext,
+) {
+  const weighed = weighWishes(plan.wishes?.read ?? [], plan.blocks, baseline.blocks, timezone);
+  const against = weighed.reduce((total, { minutes }) => total + minutes, 0);
+  const localAgainst = weighed.reduce((total, { localMinutes }) => total + localMinutes, 0);
+  if (against > localAgainst) {
+    const each = weighed.map(({ localMinutes, minutes, wish }, index) =>
+      `wishes[${index}] (${wish.kind}): ${minutes}, and ${localMinutes} in LoadLens's own plan`);
+    throw new PlanRejection(
+      "wishes",
+      `Claude's schedule has ${against} minutes of work that go against the wishes, and LoadLens's own plan has ` +
+        `${localAgainst} minutes. By wish: ${each.join("; ")}. Move the blocks that go against them.`,
+    );
+  }
+
+  const isNearer = wishes !== null && against < localAgainst;
+  const maximumPeak = isNearer ? wishes.maximumPeakMinutes : loadBalance.maximumPeakMinutes;
+  const maximumSpread = isNearer ? Infinity : loadBalance.maximumSpreadMinutes;
+  const { dailyFlexibleLoadSpreadMinutes: spread, peakDailyFlexibleMinutes: peak } = plan.metrics;
+  if (peak <= maximumPeak && spread <= maximumSpread) return;
+  const { eligibleDates } = loadBalance;
+  const { dailyMinutes } = calculateLoadBalance(plan.blocks, timezone, eligibleDates);
+  const dailySummary = eligibleDates.map((date) => `${date}=${dailyMinutes.get(date) ?? 0}`).join(", ");
+  throw new PlanRejection(
+    "balance",
+    `Claude returned a skewed load distribution. Generated daily minutes: ${dailySummary}. ` +
+      `Hard bounds require peak <= ${maximumPeak}${isNearer ? "" : ` and spread <= ${maximumSpread}`}; ` +
+      `the rejected candidate has peak ${peak} and spread ${spread}. ` +
+      (wishes && !isNearer
+        ? "It is no nearer to the wishes than LoadLens's own plan, so they are no reason for a busier day. "
+        : "") +
+      "Move whole blocks off the peak date and recalculate all eligible dates before returning the complete schedule.",
+  );
 }
 
 function validateAgainstBaseline(
@@ -446,7 +307,9 @@ function validateAgainstBaseline(
   baseline: Plan,
   week: DividedWeek,
 ): Plan {
-  const placed = placedBlocks(value, context).sort(
+  const answer = checkScheduleShape(value);
+  const wishes = wishesInAnswer(answer, context);
+  const placed = placedBlocks(answer, context).sort(
     (left, right) => Date.parse(left.startAt) - Date.parse(right.startAt),
   );
   assertBlocksFit(input, placed, week);
@@ -466,24 +329,13 @@ function validateAgainstBaseline(
     blocks,
     unscheduled,
     ...measurePlan(input, { blocks, unscheduled }, week),
+    ...(wishes && { wishes }),
   };
 
   if (reserveConsumedMinutes(plan) > context.maximumReserveUseMinutes) {
     throw new PlanRejection("reserve", "Claude consumed more capacity reserve than the deterministic baseline");
   }
-  const { maximumPeakMinutes, maximumSpreadMinutes, eligibleDates } = context.loadBalance;
-  const { dailyFlexibleLoadSpreadMinutes: spread, peakDailyFlexibleMinutes: peak } = plan.metrics;
-  if (peak > maximumPeakMinutes || spread > maximumSpreadMinutes) {
-    const { dailyMinutes } = calculateLoadBalance(blocks, input.settings.timezone, eligibleDates);
-    const dailySummary = eligibleDates.map((date) => `${date}=${dailyMinutes.get(date) ?? 0}`).join(", ");
-    throw new PlanRejection(
-      "balance",
-      `Claude returned a skewed load distribution. Generated daily minutes: ${dailySummary}. ` +
-        `Hard bounds require peak <= ${maximumPeakMinutes} and spread <= ${maximumSpreadMinutes}; ` +
-        `the rejected candidate has peak ${peak} and spread ${spread}. ` +
-        "Move whole blocks off the peak date and recalculate all eligible dates before returning the complete schedule.",
-    );
-  }
+  assertWorthwhile(plan, baseline, context);
   if (
     context.previousPlanBlocks.length > 0 &&
     blockSignature(blocks) === blockSignature(context.previousPlanBlocks)

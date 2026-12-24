@@ -1,6 +1,6 @@
 // Cards of the Weekly Planner's review rail: accepting the plan, confirming
 // task estimates, and the tradeoffs the plan discloses.
-import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
+import { dayName, formatDay, formatTime } from "@/lib/loadlens/calendar-display";
 import { clashesOf } from "@/lib/loadlens/clashes";
 import { draftsByDeadline, workThatCanWait } from "@/lib/loadlens/later-work";
 import type { MissedMeal } from "@/lib/loadlens/routines";
@@ -12,7 +12,7 @@ import type {
   PlanningSettings,
 } from "@/lib/loadlens/types";
 import { localDate, zonedIso } from "@/lib/loadlens/zoned-time";
-import { dayName, formatDuration } from "./calendar";
+import { formatDuration } from "./calendar";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { EstimateCard } from "./EstimateCard";
 import { replacementSummary } from "./plan-text";

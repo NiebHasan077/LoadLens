@@ -11,6 +11,7 @@ test("recognizes the weekly planner snapshot written by LoadLens, with and witho
   assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts }), true);
   assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, nextWeek: week }), true);
   assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, calendarDecisions: ["2026-12-26T18:00:00Z survey"] }), true);
+  assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, wishes: "Keep Friday light" }), true);
 });
 
 test("rejects incomplete saved planner records", () => {
@@ -19,6 +20,7 @@ test("rejects incomplete saved planner records", () => {
   assert.equal(isWeeklyPlannerSnapshot(week), false);
   assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, nextWeek: { ...week, tasks: null } }), false);
   assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, calendarDecisions: "all" }), false);
+  assert.equal(isWeeklyPlannerSnapshot({ ...week, drafts, wishes: ["Keep Friday light"] }), false);
   assert.equal(
     isCoursePlannerSnapshot({ selectedIds: ["cs-2500-a"], commitments: "bad" }),
     false,

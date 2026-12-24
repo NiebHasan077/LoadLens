@@ -4,7 +4,7 @@ import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
 import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
 import { planAt } from "../lib/loadlens/replan.ts";
 import { buildPlan, measurePlan } from "../lib/loadlens/scheduler.ts";
-import type { Plan, ScheduledTaskBlock, SchedulingInput } from "../lib/loadlens/types.ts";
+import type { Plan, ScheduledTaskBlock, SchedulingInput, Wish } from "../lib/loadlens/types.ts";
 import { at, event, FRIDAY, MONDAY, task, THURSDAY, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
@@ -173,6 +173,77 @@ test("a move off a busiest day says so only when that day gets lighter", () => {
   assert.deepEqual(changed.moves.map(({ block, effects }) => [block.taskId, effects]), [["b", ["sooner"]], ["a", ["later"]]]);
 });
 
+test("each wish is weighed in both plans, and a move says which wishes it helps or goes against", () => {
+  const input = week([
+    task("essay", 60),
+    task("reading", 60),
+    task("quiz", 60, { title: "Practice quiz" }),
+  ]);
+  const local = buildPlan(input);
+  assert.deepEqual(timesIn(local), {
+    essay: [utc(MONDAY, "09:00")],
+    quiz: [utc(TUESDAY, "09:00")],
+    reading: [utc(WEDNESDAY, "09:00")],
+  });
+  const read: Wish[] = [
+    { words: "Wednesday free", kind: "free-day", dates: [WEDNESDAY] },
+    { words: "nothing after 6", kind: "not-after", dates: null, time: "18:00" },
+    { words: "the quiz in the evening", kind: "task-time", taskId: "quiz", partOfDay: "evening" },
+    { words: "before the holidays", kind: "other" },
+    { words: "Friday free", kind: "free-day", dates: [FRIDAY] },
+  ];
+  const plan = {
+    ...withBlocks(input, local, {
+      essay: [hour(MONDAY, "10:00", "11:00")],
+      quiz: [hour(TUESDAY, "17:00", "18:00")],
+      reading: [hour(THURSDAY, "17:30", "18:30")],
+    }),
+    wishes: { inWords: "…", read },
+  };
+  const { moves, wishes } = comparePlans(input, plan);
+  assert.deepEqual(wishes, [
+    { words: "Wednesday free", reading: "No work on Wednesday", minutes: 0, localMinutes: 60 },
+    { words: "nothing after 6", reading: "No work after 6:00 PM", minutes: 30, localMinutes: 0 },
+    { words: "the quiz in the evening", reading: "Practice quiz after 5 PM", minutes: 0, localMinutes: 60 },
+    { words: "Friday free", reading: "No work on Friday", minutes: 0, localMinutes: 0 },
+  ]);
+  assert.deepEqual(moves.map(({ block, effects, wishes: touched }) => [block.taskId, touched, effects]), [
+    ["essay", [], ["later"]],
+    ["quiz", [{ words: "the quiz in the evening", isHelped: true }], []],
+    ["reading", [
+      { words: "Wednesday free", isHelped: true },
+      { words: "nothing after 6", isHelped: false },
+    ], ["off-busiest-day"]],
+  ]);
+});
+
+test("a move helps a wish only when the plan is nearer to it, and goes against one only when it is not met", () => {
+  const input = week([task("essay", 60), task("quiz", 60), task("reading", 60)]);
+  const local = buildPlan(input);
+  const [essay, quiz] = ["essay", "quiz"].map((id) => local.blocks.filter(({ taskId }) => taskId === id));
+  // The essay and the quiz change places, so the days hold as much work as before.
+  const swapped = withBlocks(input, local, {
+    essay: quiz.map(({ endAt, startAt }) => [startAt, endAt]),
+    quiz: essay.map(({ endAt, startAt }) => [startAt, endAt]),
+  });
+  const wishesWith = (kind: "free-day" | "light-day") => {
+    const read: Wish[] = [{ words: "Monday", kind, dates: [MONDAY] }];
+    const { moves } = comparePlans(input, { ...swapped, wishes: { inWords: "Monday", read } });
+    return Object.fromEntries(moves.map(({ block, wishes }) => [block.taskId, wishes]));
+  };
+  assert.deepEqual(wishesWith("free-day"), { essay: [], quiz: [{ words: "Monday", isHelped: false }] });
+  assert.deepEqual(wishesWith("light-day"), { essay: [], quiz: [] });
+});
+
+test("a plan without wishes says nothing about any", () => {
+  const input = week([task("essay", 60)]);
+  const local = buildPlan(input);
+  const moved = withBlocks(input, local, { essay: [hour(TUESDAY, "09:00", "10:00")] });
+  const { moves, wishes } = comparePlans(input, moved);
+  assert.deepEqual(wishes, []);
+  assert.deepEqual(moves[0].wishes, []);
+});
+
 test("a plan made midweek is held against the local plan of that moment, without what had started", () => {
   const input = week([
     task("lab", 240, { deadlineAt: at(MONDAY, "22:00") }),
@@ -187,12 +258,24 @@ test("a plan made midweek is held against the local plan of that moment, without
   assert.ok(quiz);
 
   const moved = { ...quiz, id: "quiz-ai-0", startAt: at(FRIDAY, "15:00"), endAt: at(FRIDAY, "16:00") };
-  const plan = { ...local, blocks: local.blocks.map((block) => block === quiz ? moved : block) };
-  const { busiestDays, localPlan, moves } = comparePlans(input, plan);
+  const read: Wish[] = [
+    { words: "Monday free", kind: "free-day", dates: [MONDAY] },
+    { words: "Thursday free", kind: "free-day", dates: [THURSDAY] },
+  ];
+  const plan = {
+    ...local,
+    blocks: local.blocks.map((block) => block === quiz ? moved : block),
+    wishes: { inWords: "…", read },
+  };
+  const { busiestDays, localPlan, moves, wishes } = comparePlans(input, plan);
   assert.deepEqual(localPlan, local);
   assert.deepEqual(moves.map(({ block, from }) => [block.id, from]), [["quiz-ai-0", quiz.startAt]]);
   // Monday held the most work, but nobody can take any of it off that day now.
   assert.equal(busiestDays.includes(MONDAY), false);
+  assert.deepEqual(wishes.map(({ localMinutes, minutes, words }) => [words, minutes, localMinutes]), [
+    ["Monday free", 0, 0],
+    ["Thursday free", 0, 60],
+  ]);
 });
 
 test("the moves turn the local plan into the AI plan, whatever the week", () => {
@@ -211,7 +294,7 @@ test("the moves turn the local plan into the AI plan, whatever the week", () => 
       changed.startAt = pick(required.find(({ id }) => id === changed.blockId)?.candidateStartAts ?? []);
       let plan: Plan;
       try {
-        plan = prepared.validate({ placements: other });
+        plan = prepared.validate({ wishes: [], placements: other });
       } catch {
         continue;
       }

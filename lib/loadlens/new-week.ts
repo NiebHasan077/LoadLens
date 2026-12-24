@@ -144,6 +144,7 @@ function plannedWeek(
   return {
     ...startingWeek({ ...planned, drafts, tasks: withMoreWork(planned.tasks, tasks) }, now, planned.plan),
     acceptedPlan: planned.acceptedPlan,
+    ...(planned.wishes && { wishes: planned.wishes }),
   };
 }
 

@@ -25,6 +25,7 @@ import { weekOf } from "./planner-week.ts";
 import { isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { assertPlannable } from "./scheduler.ts";
 import type { FlexibleTask, ImportedTaskDraft, Plan, PlanningSettings } from "./types.ts";
+import { LONGEST_WISHES } from "./wishes.ts";
 import { addDays, browserTimeZone, localDate } from "./zoned-time.ts";
 
 // A Planner Copy: what one planner shows, in a file that belongs to the
@@ -111,6 +112,7 @@ function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
 
   const fixedEvents = withRoutines(coreFixedEvents, routineExceptions, weekOf(settings));
   assertPlannable({ fixedEvents, tasks, availability: [], settings });
+  const wishes = value.wishes === undefined ? undefined : text(value.wishes, "Wishes", LONGEST_WISHES);
   return {
     settings,
     coreFixedEvents,
@@ -119,6 +121,7 @@ function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
     plan: parsePlanOf(value.plan, tasks, settings),
     acceptedPlan: orNull(value.acceptedPlan, parsePlan),
     planSource: oneOf(value.planSource, ["deterministic", "claude"] as const, "Plan source"),
+    ...(wishes && { wishes }),
   };
 }
 

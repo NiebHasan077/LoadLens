@@ -66,6 +66,10 @@ _Avoid_: Constraint
 A student's preferred time of day for flexible work: Early Bird, Flexible, or Night Owl. It is a Soft Preference and never expands Availability Windows or overrides deadlines.
 _Avoid_: Student type, chronotype diagnosis
 
+**Wish**:
+One thing that a student says, in their own words, that they would like of a week's AI Plan, such as a light Friday. It is a Soft Preference: LoadLens measures the work that goes against it and never breaks a Hard Constraint for it.
+_Avoid_: Constraint, instruction, goal
+
 **Daily Flexible Load**:
 The total duration of Scheduled Task Blocks placed on one local date. Fixed Events are excluded because they cannot be redistributed by planning.
 _Avoid_: Total workload, busyness
@@ -153,7 +157,7 @@ A concise account of how a Proposed Plan fits the student's week, including feas
 _Avoid_: Why this plan, scheduling decision, approval
 
 **Plan Comparison**:
-What LoadLens finds when it holds an AI Plan against the Local Plan of the same week at the same moment: the numbers of both, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
+What LoadLens finds when it holds an AI Plan against the Local Plan of the same week at the same moment: the numbers of both, how far each meets the student's Wishes, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
 _Avoid_: AI explanation, rationale, quality score
 
 ## Data and AI

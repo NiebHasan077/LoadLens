@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildClaudePlanningContext } from "../lib/loadlens/claude-schedule.ts";
+import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask } from "../lib/loadlens/types.ts";

@@ -83,12 +83,13 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const planStartAt = rest.input.settings.horizonStartAt;
   const planNow = useMemo(() => planAsOf(input, plan, nextSlot), [input, nextSlot, plan]);
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
+  const [wishes, setWishes] = useState("");
   const [handover, setHandover] = useState<Handover | null>(null);
   // Beside the current week: the next one, once the student has planned it.
   const [nextWeek, setNextWeek] = useState<PlannedWeek>();
   // While next week is on screen: the current one, and what the two began with.
   const [ahead, setAhead] = useState<WeekAhead | null>(null);
-  const { planSource, showPlanFrom, ...aiPlan } = useAiPlan({ input, onPlan: setPlan, plan });
+  const { planSource, showPlanFrom, ...aiPlan } = useAiPlan({ input, onPlan: setPlan, plan, wishes });
   const comparison = useMemo(
     () => planSource === "claude" ? comparePlans(input, plan) : null,
     [input, plan, planSource],
@@ -102,6 +103,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setTasks(shown.tasks);
     setPlan(shown.plan);
     setAcceptedPlan(shown.acceptedPlan);
+    setWishes(shown.wishes ?? "");
     showPlanFrom(shown.planSource);
   }
 
@@ -133,7 +135,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     plan,
     acceptedPlan,
     planSource,
-  }), [acceptedPlan, coreFixedEvents, plan, planSource, routineExceptions, settings, tasks]);
+    wishes: wishes.trim() ? wishes : undefined,
+  }), [acceptedPlan, coreFixedEvents, plan, planSource, routineExceptions, settings, tasks, wishes]);
   const savedSnapshot = useMemo(
     () => ahead
       ? savedWithNext(ahead, shown, { calendarDecisions, drafts })
@@ -316,8 +319,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     addFromCalendar,
     addFromSyllabus,
     addTask,
-    /** Asking for an AI plan and, while one is on screen, what it changes. */
-    aiPlan: { ...aiPlan, comparison, returnToLocalPlan },
+    /** The student's wishes, asking for an AI plan and, while one is on screen, what it changes. */
+    aiPlan: { ...aiPlan, changeWishes: setWishes, comparison, returnToLocalPlan, wishes },
     availability: input.availability,
     changeWorkRhythm,
     commitWeeklyCoachAction,

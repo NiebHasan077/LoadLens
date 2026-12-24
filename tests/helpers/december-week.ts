@@ -87,6 +87,7 @@ export function onScreen({
   routineExceptions,
   settings,
   tasks,
+  wishes,
 }: WeeklyPlannerSnapshot): PlannedWeek {
   return {
     settings,
@@ -96,5 +97,6 @@ export function onScreen({
     plan,
     acceptedPlan,
     planSource,
+    wishes,
   };
 }

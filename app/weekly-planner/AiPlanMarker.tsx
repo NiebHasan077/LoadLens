@@ -1,6 +1,6 @@
 import type { PlanComparison } from "@/lib/loadlens/plan-comparison";
 import type { Plan } from "@/lib/loadlens/types";
-import { movesSummary } from "./plan-text";
+import { movesSummary, wishesSummary } from "./plan-text";
 import { COMPARISON_ID } from "./PlanReviewCard";
 
 /**
@@ -14,12 +14,14 @@ export function AiPlanMarker({
   notice,
   onUseLocalPlan,
   plan,
+  wishes,
 }: {
   comparison: PlanComparison | null;
   isWaiting: boolean;
   notice: string | null;
   onUseLocalPlan: () => void;
   plan: Plan;
+  wishes: string;
 }) {
   const hasContent = comparison !== null || isWaiting || notice !== null;
   return (
@@ -32,7 +34,11 @@ export function AiPlanMarker({
           </p>
         )}
         {notice && <p>{notice}</p>}
-        {comparison && <p><strong>This is the AI plan.</strong> {movesSummary(comparison, plan)}</p>}
+        {comparison && (
+          <p>
+            <strong>This is the AI plan.</strong> {movesSummary(comparison, plan)} {wishesSummary(comparison, plan, wishes)}
+          </p>
+        )}
       </div>
       {comparison && comparison.moves.length > 0 && (
         <div className="ai-plan-actions">

@@ -211,6 +211,20 @@ test("a planned week that gets more work has a local plan, and its saved schedul
   assert.equal(opened.acceptedPlan, ahead.nextWeek.acceptedPlan);
 });
 
+test("what the student wrote about a week's plan stays with that week", () => {
+  const wishful: WeeklyPlannerSnapshot = { ...busy, wishes: "No work on Sunday" };
+  assert.equal("wishes" in weekAhead(wishful).next, false);
+  assert.equal("wishes" in newWeekAfter(wishful, NEXT_WEDNESDAY).week, false);
+
+  const ahead = planningAhead(wishful, (next) => ({ ...next, wishes: "Keep Friday light" }));
+  assert.deepEqual([ahead.wishes, ahead.nextWeek.wishes], ["No work on Sunday", "Keep Friday light"]);
+  assert.equal(weekAhead(ahead).next.wishes, "Keep Friday light");
+  const more = { ...ahead, tasks: [...ahead.tasks, task("club budget", 120, LATER)] };
+  for (const before of [ahead, more]) {
+    assert.equal(newWeekAfter(before, NEXT_WEDNESDAY).week.wishes, "Keep Friday light");
+  }
+});
+
 test("a student who was away for the planned week too goes on from it", () => {
   const moved = { ...statistics, startAt: at("2026-12-29", "13:00"), endAt: at("2026-12-29", "14:15") };
   const trip = event("Train", at("2026-12-31", "16:00"), at("2026-12-31", "18:00"));

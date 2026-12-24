@@ -169,9 +169,14 @@ semester and **Course planner** for start-of-semester section selection.
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
+- **Your wishes for the plan**, folded away above the calendar: a field for what
+  the student would like of an AI plan, such as “Keep Friday light”, with what
+  LoadLens can plan for and **Plan with these wishes**. It shows only where an AI
+  model is set up and work is left to plan, and starts open when something is
+  written in it. Each week has its own wishes
 - A marker above the calendar for an AI plan: that it is on its way, then how many
-  blocks start at another time than in the local plan, with **See what moved** and
-  **Use the local plan**
+  blocks start at another time than in the local plan and how many of the
+  student's wishes are met, with **See what moved** and **Use the local plan**
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
@@ -275,10 +280,14 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - Peak daily flexible load, daily load spread, and active flexible-work days
 - A “How does this plan fit your week?” review covering feasibility, load
   distribution, honored preferences, and unavoidable tradeoffs
-- For an AI plan, a table with its numbers beside those of the local plan, and a
-  list of what moved: each block with both times and what that changes, such as
-  “Now in your preferred hours” or “Comes later”. The first five are open and the
-  rest fold away. LoadLens writes all of it from the two plans
+- For an AI plan, a table with the student's wishes and the plan's numbers beside
+  those of the local plan, and a list of what moved: each block with both times and
+  what that changes, such as “Now in your preferred hours” or “Comes later”. The
+  first five are open and the rest fold away. LoadLens writes all of it from the
+  two plans
+- Each wish in the student's own words, with what LoadLens measured below it, such
+  as “At most 1h of work on Friday”, and “Met” or the time that goes against it. A
+  sentence names what LoadLens cannot plan for
 - Accept Plan button
 - When an accepted plan exists, show a change summary before replacement
 
@@ -309,7 +318,9 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - **AI plan on screen:** Each block that starts at another time than in the local
   plan has a purple corner, and its name says where it was. The list view says it
   in words. **Use the local plan** brings the local plan back without asking a
-  model, and puts the keyboard focus on **Plan with AI**.
+  model, and puts the keyboard focus on **Plan with AI**. When the student has
+  changed their wishes since, the marker says so, and the next request is for a
+  first plan with the new wishes, not for another one with the old.
 - **AI Notice:** The first use of **Plan with AI**, the Coach or the task parser
   shows what each of them sends to an AI model, who receives it and how long they
   keep it. **Turn on AI** goes on with what the student wanted, and **Not now**
