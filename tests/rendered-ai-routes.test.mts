@@ -162,6 +162,22 @@ test("task draft: rejects bad input before any model call", async () => {
   }
 });
 
+test("task draft: a deadline after the week, written without its offset, is one on the student's clock", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({
+    draft: { ...validTaskDraft.draft, deadlineAt: "2026-09-22T23:59" },
+    explicitFields: ["title", "deadlineAt"],
+  }));
+  try {
+    const { status, body } = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal((body.draft as { deadlineAt: string }).deadlineAt, "2026-09-22T23:59:00-05:00");
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("task draft: tells the model what time it is in the student's week, but not in the demo week", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
   const fetchStub = stubFetch(() => claudeReply({

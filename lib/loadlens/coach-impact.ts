@@ -63,10 +63,12 @@ export function compareCourseCoachImpact(
   const dailyLoadSummary = (analysis: typeof beforeAnalysis) => analysis.dailyLoad
     .map((day) => `${WEEKDAY_NAMES[day.day]} ${day.occupiedMinutes}m`)
     .join(", ");
+  const busiestDays = (analysis: typeof beforeAnalysis) =>
+    analysis.busiestDays.map((day) => WEEKDAY_NAMES[day]).join(", ") || "None";
   const metrics: CoachImpactMetric[] = [
     metric("courses.conflict-count", "Schedule conflicts", beforeAnalysis.conflicts.length, afterAnalysis.conflicts.length),
-    metric("courses.busiest-day", "Busiest day", WEEKDAY_NAMES[beforeAnalysis.busiestDay.day], WEEKDAY_NAMES[afterAnalysis.busiestDay.day]),
-    metric("courses.busiest-day-minutes", "Busiest day occupied minutes", beforeAnalysis.busiestDay.occupiedMinutes, afterAnalysis.busiestDay.occupiedMinutes),
+    metric("courses.busiest-day", "Busiest day", busiestDays(beforeAnalysis), busiestDays(afterAnalysis)),
+    metric("courses.busiest-day-minutes", "Busiest day occupied minutes", beforeAnalysis.busiestDayMinutes, afterAnalysis.busiestDayMinutes),
     metric("courses.daily-load", "Daily occupied minutes", dailyLoadSummary(beforeAnalysis), dailyLoadSummary(afterAnalysis)),
     metric("courses.lunch-pressure-days", "Lunch pressure days", beforeAnalysis.lunchPressureDays.length, afterAnalysis.lunchPressureDays.length),
     metric("courses.tight-transitions", "Tight transitions", beforeAnalysis.tightTransitions, afterAnalysis.tightTransitions),

@@ -21,7 +21,7 @@ import type {
   UnscheduledWork,
 } from "./types.ts";
 import { parsePlanWishes } from "./wishes.ts";
-import { isDate } from "./zoned-time.ts";
+import { isClockTime, isDate, zonedIso } from "./zoned-time.ts";
 
 // What each item of a planner may hold. The forms keep to these limits, and
 // the parsers check what arrives from outside the page: an AI request and a
@@ -63,6 +63,20 @@ export function timestamp(value: unknown, field: string) {
     throw new Error(`${field} is invalid`);
   }
   return parsed;
+}
+
+/** A date and time with no offset, as a model may write them although it is asked for one. */
+const CLOCK_READING = /^(20\d\d-\d\d-\d\d)T(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?$/;
+
+/**
+ * A time that a model wrote, as an instant. Without an offset it is a time on
+ * the student's own clock, where Date.parse would read it on the server's.
+ */
+export function modelTime(value: string, timeZone: string, field: string) {
+  const [, date, time] = CLOCK_READING.exec(value) ?? [];
+  return date && isDate(date) && isClockTime(time)
+    ? zonedIso(date, time, timeZone)
+    : timestamp(value, field);
 }
 
 /** One instant, or two with a slash between them. */

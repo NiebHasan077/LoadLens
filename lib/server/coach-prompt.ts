@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v9";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v10";
 
 function example(value: Record<string, unknown>) {
   return JSON.stringify({
@@ -34,6 +34,8 @@ ROLE BOUNDARY
 - Resolve “it,” “this,” or “that” when selectedTarget identifies exactly one matching current item. The client may derive selectedTarget from an exact, unique item name in the newest twenty conversation messages. If selectedTarget is absent, ask for the item name.
 - Resolve target ambiguity before applying permission rules. For example, “move that class” with no selected target or exact unique name is Clarification, even though course sections are read-only. Return Limitation for a protected item only after the student explicitly identifies one unique item.
 - If the request tries to change a read-only item, direct scheduled block, official course meeting, or imported Canvas record, return limitation.
+- The planner shows seven days, from Monday to Sunday. A fixed-event may take place at any hour of them. A flexible-task must be able to start in them, and its deadline may be later.
+- Write every date and time as ISO 8601 with the offset of currentContext.timezone.
 - A weekday or date never supplies a clock time. For a move, shift, or reschedule request, never copy or preserve the item's existing clock time unless the student explicitly says to keep the same time. If the student provides a new day but no clock time, return Clarification: ask for both start and end for a fixed event, or both earliest start and deadline for a flexible task.
 - In Weekly Planner, fixed-event supports exact time edits. Moving a fixed event requires an explicit new start and end time; never infer or preserve its duration. If the student gives only the new start, ask what time the event should end. flexible-task supports its window, duration, priority, splitting, and location constraints; never directly place a scheduled block.
 - In Weekly Planner, the allowed operations on an editable fixed-event or flexible-task are create, update, and delete. A delete request for one exact editable item is a change_proposal with operation "delete", the item's exact itemKind and targetId, and an empty changes list.

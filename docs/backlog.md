@@ -2424,39 +2424,22 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q2. The AI features take what the planner takes
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** a task that can start in the week may be due after it, for the task parser and the
   Coach as in the task form. The Coach takes an event at any hour of the seven days. A
   split that never gets any time comes back as a sentence that says why. A tie for the
   busiest day names every day, and a week without work names none.
-- **Findings:**
-  - **A deadline after Sunday 9 PM is refused by the AI features only.** The
-    planning week ends at 9 PM on Sunday. The task form and the scheduler accept
-    a deadline of 11:59 PM, but the task parser refuses it after a paid request
-    ("Deadline is outside the planning horizon"), and the Coach can delete such a
-    task but not change it, which also shows only after a paid request. Since P1c
-    this is common, because work that comes along into a new week is often due
-    after it. A task should only need to start in the week. Found in P1e.
-  - **The Coach refuses events outside study hours at the ends of the week.** It
-    takes the study hours, Monday 8 AM to Sunday 9 PM, for the whole week, so an
-    early Monday class or a late Sunday shift is "outside this planning week".
-    Found in P1d.
-  - **The Coach accepts a split that never gets any time.** Split blocks last at
-    most 120 minutes, so 150 minutes cannot be blocks of 90 or more, and all of
-    the task's time is then unscheduled with no hint why. The task form and the
-    editor refuse this since P23. The Coach should say it in its answer, since a
-    refusal after the paid request says only that it "could not validate that
-    response". Found in P1d.
-  - **The Coach names one busiest day when several tie.** Fixed Events count
-    towards it, meals included, and a tie goes to the first name in the
-    alphabet, so on a new, empty week "What is my busiest day?" gets "Friday"
-    with the hour that its lunch and dinner take. The fact should name every
-    tied day, or none when no work is planned. Found in P1b.
-  - **A time that a model writes without its offset is read in the server's zone.** The
-    task draft and the Coach check a model's times with `Date.parse` only. On Cloudflare
-    "2026-12-21T17:00" then means 5 PM in UTC, which is 11 AM for a student in Chicago.
-    Read it in the week's own time zone, and refuse a day that its month does not have.
-    Found in S8.
+- **Result:** a task has to be able to start in the week, and may be due after it, for the
+  task parser and the Coach alike. An event of the Coach may take place at any hour of
+  the seven days and end after them, as in the event form. When LoadLens understood a
+  change and cannot make it, the Coach now answers with the task form's own sentence, or
+  with one that names the week on screen, where the student used to read "could not
+  validate that response" after a paid request. The busiest day is a list: every day that
+  ties for it, and none when nothing but meals is planned. The Course Planner's card and
+  the two cards beside the titles say it the same way, since Monday and Wednesday tie in
+  the sample draft. A model's time without an offset is one on the student's clock, and a
+  day that its month does not have is refused (`modelTime` in
+  `lib/loadlens/planner-items.ts`). The Coach's prompt is `loadlens-coach-v10`.
 
 ### Q3. Say that a block was not done
 

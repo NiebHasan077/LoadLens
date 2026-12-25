@@ -26,16 +26,20 @@ function numberFact(context: WeeklyCoachContext | CourseCoachContext, id: string
   return typeof value === "number" ? value : 0;
 }
 
-function stringFact(context: WeeklyCoachContext | CourseCoachContext, id: string) {
-  const value = fact(context, id);
-  return typeof value === "string" ? value : "your busiest day";
-}
-
 function stringListFact(context: WeeklyCoachContext | CourseCoachContext, id: string) {
   const value = fact(context, id);
   return Array.isArray(value) && value.every((item) => typeof item === "string")
     ? value
     : [];
+}
+
+const listed = new Intl.ListFormat("en-US");
+
+/** A question about why these days are the busiest, without its end. */
+function whyBusiest(days: readonly string[]) {
+  return days.length === 1
+    ? `Why is ${days[0]} my busiest day`
+    : `Why are ${listed.format(days)} my busiest days`;
 }
 
 /** The local dates of a week under way that are not over, today first, or null before it begins. */
@@ -93,17 +97,18 @@ export function selectWeeklyContextualPrompt(
   const balanceGap = dates
     ? balanceGapAhead(context, dates)
     : numberFact(context, "weekly.balance-gap");
-  const busiestDay = stringFact(context, "weekly.busiest-day");
-  if (balanceGap >= 120) {
+  const busiestDays = stringListFact(context, "weekly.busiest-day");
+  if (balanceGap >= 120 && busiestDays.length > 0) {
     return {
       id: "weekly-load-balance",
       planner: "weekly",
       tone: "lavender",
       sticker: "balance",
       eyebrow: "Balance check",
-      title: `${busiestDay} is carrying the ${dates ? "rest of the week" : "week"}.`,
+      title: `${listed.format(busiestDays)} ${busiestDays.length === 1 ? "is" : "are"} carrying the ${
+        dates ? "rest of the week" : "week"}.`,
       body: `Your validated flexible-work load is uneven enough to deserve a closer look ${dates ? "while you can still move it" : "before the week begins"}.`,
-      prompt: `Why is ${busiestDay} my busiest day, and where could I rebalance flexible work?`,
+      prompt: `${whyBusiest(busiestDays)}, and where could I rebalance flexible work?`,
     };
   }
 
@@ -179,16 +184,29 @@ export function selectCourseContextualPrompt(
     };
   }
 
-  const busiestDay = stringFact(context, "courses.busiest-day");
+  const busiestDays = stringListFact(context, "courses.busiest-day");
+  if (busiestDays.length === 0) {
+    return {
+      id: "courses-empty",
+      planner: "courses",
+      tone: "lime",
+      sticker: "balance",
+      eyebrow: "A blank semester",
+      title: "Nothing is scheduled yet.",
+      body: "Choose a section or add a weekly task, and LoadLens shows how full each day would be.",
+      prompt: "What do you check in a course draft, and what is in mine so far?",
+    };
+  }
   return {
     id: "courses-busiest-day",
     planner: "courses",
     tone: "lime",
     sticker: "balance",
     eyebrow: "Semester snapshot",
-    title: `${busiestDay} carries the most scheduled time.`,
-    body: "There are no overlaps, so the next useful check is whether that day still feels livable.",
-    prompt: `Why is ${busiestDay} my busiest day, and how balanced is this course draft?`,
+    title: `${listed.format(busiestDays)} ${busiestDays.length === 1 ? "carries" : "carry"} the most scheduled time.`,
+    body: `There are no overlaps, so the next useful check is whether ${
+      busiestDays.length === 1 ? "that day still feels" : "those days still feel"} livable.`,
+    prompt: `${whyBusiest(busiestDays)}, and how balanced is this course draft?`,
   };
 }
 

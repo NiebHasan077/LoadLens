@@ -173,7 +173,11 @@ export async function handleCoachRequest(
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
       signal: incomingRequestSignal(request),
     });
-    const output = parseCoachStructuredModelOutput(rawOutput);
+    const output = parseCoachStructuredModelOutput(
+      rawOutput,
+      // The times of a course draft are minutes of the day, in no zone.
+      parsedRequest.planner === "weekly" ? parsedRequest.state.settings.timezone : "UTC",
+    );
     const result = buildCoachResponse(parsedRequest, context, output, {
       createId: dependencies.createId ?? ((prefix) => `${prefix}-${crypto.randomUUID()}`),
       now,

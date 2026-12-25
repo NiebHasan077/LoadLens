@@ -43,7 +43,9 @@ export type CoursePlanAnalysis = {
   selectedCourseCount: number;
   conflicts: CourseConflict[];
   dailyLoad: DailyLoad[];
-  busiestDay: DailyLoad;
+  /** Every day that ties for the most occupied time, or none when nothing is scheduled. */
+  busiestDays: WeekdayIndex[];
+  busiestDayMinutes: number;
   lunchPressureDays: WeekdayIndex[];
   tightTransitions: number;
 };
@@ -381,9 +383,10 @@ export function analyzeCoursePlan(
     day,
     occupiedMinutes: unionMinutes(meetings),
   }));
-  const busiestDay = dailyLoad.reduce((busiest, current) =>
-    current.occupiedMinutes > busiest.occupiedMinutes ? current : busiest,
-  );
+  const busiestDayMinutes = Math.max(...dailyLoad.map(({ occupiedMinutes }) => occupiedMinutes));
+  const busiestDays = dailyLoad
+    .filter(({ occupiedMinutes }) => occupiedMinutes > 0 && occupiedMinutes === busiestDayMinutes)
+    .map(({ day }) => day);
   const daysWithClasses = new Set(
     selectedCourses.flatMap((course) => course.meetings.map((meeting) => meeting.day)),
   );
@@ -413,7 +416,8 @@ export function analyzeCoursePlan(
     selectedCourseCount: selectedCourses.length,
     conflicts,
     dailyLoad,
-    busiestDay,
+    busiestDays,
+    busiestDayMinutes,
     lunchPressureDays,
     tightTransitions,
   };

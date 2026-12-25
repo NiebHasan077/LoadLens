@@ -6,7 +6,7 @@ import { AiConsentCard } from "./AiConsent";
 import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { PlannerCopy } from "./PlannerCopy";
-import { WEEKDAY_NAMES, type WeekdayIndex } from "@/lib/loadlens/course-planner";
+import { WEEKDAY_NAMES, type CoursePlanAnalysis, type WeekdayIndex } from "@/lib/loadlens/course-planner";
 import type { PersistenceStatus } from "@/lib/loadlens/persistence";
 import type { CoachSession, CoachSessionAction } from "@/lib/loadlens/coach-session";
 import { buildCourseCoachContext } from "@/lib/loadlens/coach-context";
@@ -37,6 +37,28 @@ const persistenceLabels: Record<PersistenceStatus, string> = {
   "load-failed": "Saved draft did not load. Changes are not saved; reload to try again.",
   outdated: "Changes not saved",
 };
+
+/** The days with the most occupied time, with short names when several tie. */
+function BusiestDays({ analysis }: { analysis: CoursePlanAnalysis }) {
+  const names = analysis.busiestDays.map((day) => WEEKDAY_NAMES[day]);
+  const hours = Math.round(analysis.busiestDayMinutes / 60 * 10) / 10;
+  if (names.length < 2) {
+    return (
+      <article>
+        <span>Busiest day</span>
+        <strong>{names[0] ?? "None"}</strong>
+        <small>{hours} occupied hours</small>
+      </article>
+    );
+  }
+  return (
+    <article>
+      <span>Busiest days</span>
+      <strong>{new Intl.ListFormat("en-US").format(names.map((name) => name.slice(0, 3)))}</strong>
+      <small>{hours} occupied hours each</small>
+    </article>
+  );
+}
 
 export function CoursePlanner({
   coachSession,
@@ -205,11 +227,7 @@ export function CoursePlanner({
             <article><span>Selected courses</span><strong>{analysis.selectedCourseCount}</strong></article>
             <article><span>Credits</span><strong>{analysis.selectedCredits}</strong></article>
             <article><span>Schedule conflicts</span><strong>{analysis.conflicts.length}</strong></article>
-            <article>
-              <span>Busiest day</span>
-              <strong>{WEEKDAY_NAMES[analysis.busiestDay.day]}</strong>
-              <small>{Math.round(analysis.busiestDay.occupiedMinutes / 60 * 10) / 10} occupied hours</small>
-            </article>
+            <BusiestDays analysis={analysis} />
           </section>
 
           <div className="course-planner-grid">

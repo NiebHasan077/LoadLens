@@ -26,7 +26,9 @@ test("default semester draft fits around fixed commitments", () => {
   assert.equal(analysis.selectedCourseCount, 4);
   assert.equal(analysis.selectedCredits, 12);
   assert.equal(analysis.conflicts.length, 0);
-  assert.equal(analysis.busiestDay.day, 0);
+  assert.deepEqual([analysis.busiestDays, analysis.busiestDayMinutes], [[0, 2], 300]);
+  const empty = analyzeCoursePlan([], []);
+  assert.deepEqual([empty.busiestDays, empty.busiestDayMinutes], [[], 0]);
 });
 
 test("detects a selected course-section overlap", () => {
