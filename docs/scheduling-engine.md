@@ -185,6 +185,10 @@ No Infeasible condition exists, but one or more are true:
 
 Could work may remain unscheduled without changing Feasible to At Risk, but it must remain visible.
 
+A deadline without an estimate is not in the plan, so the state says nothing about it.
+The planner counts those of the week (`deadlinesLeftOut` in `lib/loadlens/later-work.ts`)
+and names them beside the state.
+
 ### Waiting Work
 
 Unscheduled Work can wait when its deadline is after the week and the study

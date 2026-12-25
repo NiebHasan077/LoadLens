@@ -619,6 +619,7 @@ textarea {
   color: var(--ink);
   cursor: pointer;
   display: inline-flex;
+  flex: none;
   font-size: 22px;
   height: 36px;
   justify-content: center;

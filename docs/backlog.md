@@ -2332,8 +2332,62 @@ expect more gates.
   or with the name of a month that does not begin like the English one, gets no tick either.
 - **Second reviewer:** no. These are the findings of one.
 
+### P31. The verdict says which deadlines it does not count
+
+- **Status:** done. Found in a walk through the app as a new student at the end of the
+  phase.
+- **Why:** after a calendar or a syllabus came in, the week read "Feasible" in green
+  while its deadlines still waited for an estimate and nothing counted them. That is the
+  moment when a new student looks at the verdict for the first time.
+- **Done when:** the verdict on a week never covers a deadline that the plan leaves out
+  without saying so.
+- **Checks:**
+  - With only such deadlines the verdict is **Not known yet**, and the sentence says how
+    many wait for an estimate.
+  - With other work that fits it is **Feasible so far**. At risk and Needs a change stay
+    the first thing to say. The sentence names the deadlines in each case.
+  - Next week has its own verdict. A deadline that is over, or due after the week on
+    screen, is not named.
+- **Design:** the state of a plan stays one of three, since the scheduler, the saved week
+  and the Coach use it. `verdictOn` in `app/weekly-planner/plan-text.ts` puts the state and
+  the deadlines that wait into words.
+- **Result:** the walk now reads "Not known yet" after the import, and names the two
+  deadlines that wait for an estimate. Lint 0, typecheck 0, 639 unit tests, build, 223
+  rendered tests, Coach evaluation 30 of 30. All 19 deliberate breaks are caught.
+- **Also:** the round button that closes a dialog was squeezed to an oval beside a title
+  of two lines on a phone. It keeps its shape now.
+- **Second reviewer:** no. It changes words on the screen.
+
+### P32. When a week counts as "At risk"
+
+- **Status:** todo, waits for the owner's choice.
+- **Why:** most ordinary weeks read "At risk" although all of their work fits and the
+  reserve is untouched. In 2,000 made-up weeks with three to five classes and three to
+  six must-do tasks of one to five hours, planned from Monday morning, it was 59% of the
+  weeks with a Flexible rhythm, 72% with Early bird and 76% with Night owl. The only
+  cause was a block outside 9 AM to 8 PM or off the chosen rhythm. The sentence beside
+  the verdict does not name the block or the reason.
+- **The choice:** `docs/scheduling-engine.md` makes any violated soft preference a reason
+  for At Risk.
+  - Only what may not fit counts: the reserve is used, or should-do work gets no time.
+    Work at other hours becomes a note beside a Feasible verdict. Recommended.
+  - The rule stays, and the verdict names the blocks that cause it.
+- **Found when measuring:**
+  - The two preferences contradict each other. An Early bird's week is at risk for a
+    block at 8 AM, which the chosen rhythm asks for, and a Night owl's work stops at
+    8 PM and moves into the day instead.
+  - `candidateScore` in `lib/loadlens/scheduler.ts` compares blocks of different lengths
+    by their whole cost. An hour at 8 AM costs as much as two hours within the preferred
+    hours, and wins because it is earlier.
+- **Done when:** the verdict follows the choice, the reason for each At Risk is on screen
+  in words, and the hours of the chosen rhythm count as preferred ones.
+
 ## Findings not yet scheduled
 
+- **The Coach does not know of deadlines without an estimate.** What it is told about the
+  week holds the plan and its numbers, so it can answer that the week is feasible while
+  the planner says **Feasible so far**. Telling it means one more field for the model, and
+  the AI Notice has to cover that. Found in P31.
 - **Google asks for its own logo and font on the sign-in button.** The button keeps
   to Google's colours, sizes and words, but has the older flat logo and the page's
   font. The files to use are in the download on Google's

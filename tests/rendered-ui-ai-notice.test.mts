@@ -180,6 +180,12 @@ test("a student reads the notice again at the end of either planner, and turns A
     await view.card.getByRole("heading", { name: "AI is on" }).waitFor();
     assert.equal(await view.coach.count(), 0);
     await seeWhatIsSent.click();
+    // On a phone the title takes two lines, and the round button beside it keeps its shape.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { height, width } = (await view.notice.getByRole("button", { name: "Close this notice" }).boundingBox())!;
+    assert.equal(width, height);
+    await page.setViewportSize(desktop);
     await view.notice.getByRole("button", { name: "Close", exact: true }).click();
     await view.card.getByRole("heading", { name: "AI is on" }).waitFor();
 

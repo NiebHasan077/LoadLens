@@ -101,7 +101,8 @@ semester and **Course planner** for start-of-semester section selection.
   the week holds what it is about, and the first open one has the main button. The
   guide stays until the student closes it, loads a copy of a plan or begins another
   week. The verdict beside the title is **Not known yet** while nothing is in the
-  week, since an empty week always fits
+  week, since an empty week always fits, and while all of its work is deadlines
+  without an estimate
 - The guide also offers **Load demo week**, as long as the student has put nothing
   of their own into the week. It shows recurring classes, a work shift, protected
   boundaries, and mock Canvas items
@@ -288,7 +289,9 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 
 ### 4. Plan review
 
-- Feasible, At Risk, or Infeasible state
+- Feasible, At Risk, or Infeasible state. A week that fits is **Feasible so far**
+  while it has deadlines without an estimate, and the sentence beside the state says
+  how many of them are not counted yet
 - Scheduled versus available hours
 - Both planner calendars and workload heatmaps use a consistent 6:00 AM to
   midnight timeline. This keeps early-morning and late-evening commitments

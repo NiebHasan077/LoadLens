@@ -4,21 +4,17 @@ import type {
   PlanningSettings,
 } from "@/lib/loadlens/types";
 import { formatDuration } from "./calendar";
-import { planSummary, statusLabel } from "./plan-text";
+import { verdictOn } from "./plan-text";
 
-/** Whether the week fits, in a word and a sentence, beside the planner's title. An empty week always would. */
-export function PlanStatus({ isEmpty, plan }: { isEmpty: boolean; plan: Plan }) {
+/** Whether the week fits, beside the planner's title. */
+export function PlanStatus({ label, sentence, state }: ReturnType<typeof verdictOn>) {
   return (
-    <div className={`status-panel ${isEmpty ? "" : plan.feasibility}`}>
+    <div className={`status-panel ${state ?? ""}`}>
       <div>
         <span className="status-kicker">Weekly feasibility</span>
-        <strong>{isEmpty ? "Not known yet" : statusLabel(plan)}</strong>
+        <strong>{label}</strong>
       </div>
-      <p>
-        {isEmpty
-          ? "LoadLens says here whether your week is doable, once it knows what you have to do."
-          : planSummary(plan)}
-      </p>
+      <p>{sentence}</p>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
-import { draftsByDeadline, workThatCanWait } from "../lib/loadlens/later-work.ts";
+import { deadlinesLeftOut, draftsByDeadline, workThatCanWait } from "../lib/loadlens/later-work.ts";
 import { planAsOf } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, ImportedTaskDraft, SchedulingInput } from "../lib/loadlens/types.ts";
@@ -154,9 +154,10 @@ test("whatever the week, each minute without a place is either missing or waits"
   assert.ok(waits > 20 && missing > 20, `${waits} wait, ${missing} are missing`);
 });
 
+const draft = (id: string, deadlineAt?: string): ImportedTaskDraft =>
+  ({ id, title: id, deadlineAt, source: { kind: "syllabus", label: "Syllabus" }, confirmationState: "estimate-needed" });
+
 test("deadlines without an estimate stand in order, and those after the next week apart", () => {
-  const draft = (id: string, deadlineAt?: string): ImportedTaskDraft =>
-    ({ id, title: id, deadlineAt, source: { kind: "syllabus", label: "Syllabus" }, confirmationState: "estimate-needed" });
   const drafts = [
     draft("essay", at("2027-03-01", "17:00")),
     draft("quiz", at("2027-01-03", "23:59")),
@@ -167,4 +168,13 @@ test("deadlines without an estimate stand in order, and those after the next wee
   const ids = (some: ImportedTaskDraft[]) => some.map(({ id }) => id);
   const { lastDay, later, soon } = draftsByDeadline(drafts, week([]).settings);
   assert.deepEqual([lastDay, ids(soon), ids(later)], ["2027-01-03", ["undated", "reading", "quiz"], ["lab", "essay"]]);
+});
+
+test("a plan leaves out the deadlines of its week that have no estimate, until they are over", () => {
+  const { settings } = week([]);
+  const drafts = [at(MONDAY, "09:00"), at(WEDNESDAY, "23:59"), at(SUNDAY, "23:59"), at(NEXT_MONDAY, "00:00"), undefined]
+    .map((deadlineAt, index) => draft(`draft-${index}`, deadlineAt));
+  assert.equal(deadlinesLeftOut(drafts, settings, settings.horizonStartAt), 3);
+  assert.equal(deadlinesLeftOut(drafts, settings, at(MONDAY, "09:00")), 2);
+  assert.equal(deadlinesLeftOut(drafts, settings, at(SUNDAY, "23:59")), 0);
 });

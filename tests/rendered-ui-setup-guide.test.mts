@@ -64,10 +64,14 @@ test("an empty week opens with a guide, whose steps tick as the student takes th
     assert.ok(await isFocused(guide.button("Import your calendar")));
     // The demo week would take the place of the student's own.
     assert.equal(await guide.button("Load demo week").count(), 0);
+    const waits = "1 deadline this week waits for your estimate. LoadLens can answer once it knows how long it takes.";
+    assert.deepEqual(await status.locator("strong, p").allTextContents(), ["Not known yet", waits]);
 
     await guide.addEvent("CHEM 101");
     assert.ok(await isFocused(guide.button("Add a class or shift")));
-    await status.getByText("Feasible").waitFor();
+    // Nor does the card take on the color of an answer.
+    assert.deepEqual(await status.locator("strong, p").allTextContents(), ["Not known yet", waits]);
+    assert.equal((await status.getAttribute("class"))?.trim(), "status-panel");
     assert.deepEqual(await guide.next(), ["Choose when you like to work"]);
 
     // Every week starts as flexible, so no answer is marked until the student gives one, and that one counts too.
@@ -93,6 +97,7 @@ test("an empty week opens with a guide, whose steps tick as the student takes th
     await estimates.getByLabel("Estimated hours").fill("2");
     await estimates.getByRole("button", { name: "Confirm estimate and replan" }).click();
     await guide.title.getByText("Your week is set up").waitFor();
+    assert.doesNotMatch(await status.innerText(), /Not known yet|wait/);
     assert.deepEqual(await guide.next(), []);
     assert.equal(await guide.button("Add a task").count(), 1);
 

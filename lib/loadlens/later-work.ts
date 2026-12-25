@@ -84,3 +84,14 @@ export function draftsByDeadline(drafts: readonly ImportedTaskDraft[], settings:
   const inOrder = [...drafts].sort((left, right) => dueAt(left) - dueAt(right));
   return { lastDay, later: inOrder.filter((draft) => !isSoon(draft)), soon: inOrder.filter(isSoon) };
 }
+
+/**
+ * How many of the week's deadlines have no estimate yet. The plan leaves them
+ * out, so it cannot say whether they fit. One that is over at `from` is no work
+ * any more.
+ */
+export function deadlinesLeftOut(drafts: readonly ImportedTaskDraft[], settings: PlanningSettings, from: string) {
+  const { dates, timeZone } = weekOf(settings);
+  return drafts.filter(({ deadlineAt }) =>
+    deadlineAt && Date.parse(deadlineAt) > Date.parse(from) && localDate(deadlineAt, timeZone) <= dates[6]).length;
+}

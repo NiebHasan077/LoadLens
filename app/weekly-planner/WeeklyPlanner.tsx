@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
-import { draftsByDeadline } from "@/lib/loadlens/later-work";
+import { deadlinesLeftOut, draftsByDeadline } from "@/lib/loadlens/later-work";
 import { AccountCard, AccountNews } from "../Account";
 import { AiConsentCard, useAiConsent } from "../AiConsent";
 import { ContextualCoachCard } from "../ContextualCoachCard";
@@ -15,6 +15,7 @@ import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { canCreateTaskAt, taskAtSlot } from "./new-task";
 import { PlanReviewCard } from "./PlanReviewCard";
 import { PlanMetrics, PlanStatus } from "./PlanSummary";
+import { verdictOn } from "./plan-text";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { SetupGuide } from "./SetupGuide";
 import { EmptyNextWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
@@ -91,6 +92,13 @@ export function WeeklyPlanner({
     [availability, fixedEvents, nextSlot, plan, settings, tasks],
   );
 
+  const verdict = verdictOn(planNow, {
+    hasWork: tasks.length > 0,
+    isEmpty: planner.isEmpty,
+    isNextWeek: planner.isNextWeek,
+    leftOut: deadlinesLeftOut(planner.drafts, settings, planStartAt),
+  });
+
   return (
     <section className="page-shell" id="top" data-testid="weekly-planner">
       {dialog && (
@@ -122,7 +130,7 @@ export function WeeklyPlanner({
           </p>
         </div>
         <div className="intro-side-stack">
-          <PlanStatus isEmpty={planner.isEmpty} plan={planNow} />
+          <PlanStatus {...verdict} />
           {!planner.isEmpty && (
             <ContextualCoachCard
               card={weeklyContextualCard}

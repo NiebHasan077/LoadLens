@@ -65,10 +65,37 @@ export function planSummary(plan: Plan) {
   return `${fitSummary(plan, "work that cannot wait")} ${formatDuration(waiting)} can wait until the week after.`;
 }
 
-export function statusLabel(plan: Plan) {
-  if (plan.feasibility === "at-risk") return "At risk";
-  if (plan.feasibility === "infeasible") return "Needs a change";
-  return plan.feasibility[0].toUpperCase() + plan.feasibility.slice(1);
+const STATUS_LABELS = { "at-risk": "At risk", feasible: "Feasible", infeasible: "Needs a change" } as const;
+
+/**
+ * Whether the week fits, in a word and a sentence. The plan leaves out the
+ * deadlines without an estimate, so where it holds no work the answer is not
+ * known yet, and where it does, a week that fits does so only so far.
+ */
+export function verdictOn(
+  plan: Plan,
+  { hasWork, isEmpty, isNextWeek, leftOut }: { hasWork: boolean; isEmpty: boolean; isNextWeek: boolean; leftOut: number },
+) {
+  const fits = plan.feasibility === "feasible";
+  const isKnown = !fits || (!isEmpty && (hasWork || leftOut === 0));
+  const isOne = leftOut === 1;
+  const waiting = `${leftOut} ${isOne ? "deadline" : "deadlines"} ${isNextWeek ? "next" : "this"} week ${isOne ? "waits for your estimate" : "wait for your estimates"}`;
+  if (!isKnown) {
+    return {
+      label: "Not known yet",
+      sentence: leftOut === 0
+        ? "LoadLens says here whether your week is doable, once it knows what you have to do."
+        : `${waiting}. LoadLens can answer once it knows how long ${isOne ? "it takes" : "they take"}.`,
+      state: null,
+    };
+  }
+  return {
+    label: fits && leftOut > 0 ? "Feasible so far" : STATUS_LABELS[plan.feasibility],
+    sentence: leftOut === 0
+      ? planSummary(plan)
+      : `${planSummary(plan)} ${waiting} and ${isOne ? "is" : "are"} not counted yet.`,
+    state: plan.feasibility,
+  };
 }
 
 export function loadBalanceSummary(plan: Plan) {

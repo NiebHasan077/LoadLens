@@ -57,6 +57,7 @@ function screen({ page }: OpenApp) {
     thisWeek: choice.getByRole("button", { name: "This week" }),
     nextWeek: choice.getByRole("button", { name: "Next week" }),
     dates: planner.locator(".intro-row .eyebrow"),
+    verdict: () => planner.locator(".status-panel").locator("strong, p").allTextContents(),
     heading: planner.getByRole("heading", { level: 1 }),
     ended: planner.getByRole("region", { name: "Go on to the new week when you are ready" }),
     /** The rows of the Tradeoffs card. */
@@ -374,6 +375,41 @@ test("a planned next week counts as the student's work, also when this week is e
     await demo.click();
     await demo.waitFor({ state: "detached" });
     assert.equal(await view.choice.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the verdict on a week names the deadlines that it leaves out, each week its own", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const view = screen(app);
+    const quiz = draft("quiz", "Quiz", at(SUNDAY, "17:00"));
+    const lab = draft("lab", "Lab report", at(SUNDAY, "23:59"));
+    const survey = draft("survey", "Survey", at(NEXT_MONDAY, "12:00"));
+    const later = draft("project", "Project", DUE_LATER);
+    const reading = task("reading", 60, { title: "Reading" });
+    await openSavedWeek(app, savedAt(NOW, { coreFixedEvents: [], tasks: [reading], drafts: [quiz, lab, survey, later] }));
+    const fits = "All must-do and should-do work fits while preserving your protected capacity.";
+    assert.deepEqual(await view.verdict(), [
+      "Feasible so far", `${fits} 2 deadlines this week wait for your estimates and are not counted yet.`,
+    ]);
+    await view.nextWeek.click();
+    assert.deepEqual(await view.verdict(), [
+      "Not known yet",
+      "1 deadline next week waits for your estimate. LoadLens can answer once it knows how long it takes.",
+    ]);
+
+    // What does not fit stays the first thing to say.
+    const clash = [dentist, { ...dentist, id: "advising", title: "Advising" }].map((event) => ({
+      ...event, startAt: at(SUNDAY, "10:00"), endAt: at(SUNDAY, "11:00"),
+    }));
+    await openSavedWeek(app, savedAt(NOW, { coreFixedEvents: clash, tasks: [], drafts: [quiz] }));
+    assert.deepEqual(await view.verdict(), [
+      "Needs a change",
+      "Some of your events overlap, so you cannot make them all. 1 deadline this week waits for your estimate and is not counted yet.",
+    ]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
