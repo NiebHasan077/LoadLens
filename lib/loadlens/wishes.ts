@@ -92,7 +92,7 @@ export function readWishes(
   const said = wordsOf(inWords);
   const wishes = entries.map((entry, index) => {
     const path = `wishes[${index}]`;
-    if (!said.includes(wordsOf(entry.words))) {
+    if (!entry.words.trim() || !said.includes(wordsOf(entry.words))) {
       throw new Error(`${path}.words is a passage that is not in wishes.inWords`);
     }
     const wish = wishOf({ ...entry, words: onOneLine(entry.words, LONGEST_PASSAGE) }, path);

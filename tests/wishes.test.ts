@@ -155,6 +155,19 @@ test("a wish that the model lists twice counts once, whatever passage it gives f
 
 test("without wishes from the student, the model may not make up any", () => {
   assert.throws(() => readWishes([entry("light-day", { dates: [FRIDAY] })], { ...WEEK, inWords: "" }), /words/);
+  // A saved plan with such a reading would not load.
+  assert.throws(() => readWishes([entry("other", { words: " " })], { ...WEEK, inWords: "🙂🙂" }), /words/);
+});
+
+test("a wish is found in a script that puts no spaces between words", () => {
+  for (const [inWords, passage] of [
+    ["星期五请轻松一点，晚上八点以后不要安排。", "星期五请轻松"],
+    ["金曜日は軽めで夜は勉強しない", "金曜日は軽め"],
+    ["금요일은 가볍게 해주세요", "금요일은 가볍게"],
+  ]) {
+    const wish = entry("light-day", { words: passage, dates: [FRIDAY] });
+    assert.deepEqual(readWishes([wish], { ...WEEK, inWords }), [{ words: passage, kind: "light-day", dates: [FRIDAY] }]);
+  }
 });
 
 test("a long passage is cut for the screen", () => {

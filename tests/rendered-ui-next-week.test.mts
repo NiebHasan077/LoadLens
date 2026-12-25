@@ -296,7 +296,7 @@ test("a deadline that is planned this week is not offered again to the next one"
       "Tick what should enter your week of December 28 – January 3. 1 entry of it is in your planner already.",
     ).waitFor();
     assert.deepEqual(await calendar.offers("Events"), [[true, "Recital | Tue 6:00 PM–7:00 PM"]]);
-    assert.deepEqual((await calendar.offers("Deadlines")).map(([, text]) => text), ["Lab report | Due Fri, Jan 1, 11:59 PM"]);
+    assert.deepEqual((await calendar.offers("Deadlines")).map(([, text]) => text), ["Lab report | Due Fri, Jan 1, 2027, 11:59 PM"]);
     await calendar.add.click();
     await calendar.dialog.waitFor({ state: "detached" });
     const stored = await lastSavedWeek(app);

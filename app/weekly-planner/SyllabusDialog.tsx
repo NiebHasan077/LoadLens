@@ -8,6 +8,7 @@ import {
   syllabusOffers,
   type SyllabusOffer,
 } from "@/lib/loadlens/syllabus";
+import { zoneAbbreviation } from "@/lib/loadlens/zoned-time";
 import { useAiConsent } from "../AiConsent";
 import { Dialog } from "../Dialog";
 import { useRequestSignal } from "../useRequestSignal";
@@ -31,10 +32,17 @@ function summaryOf({ known, offers, past, unusable }: Found) {
   ].filter(Boolean).join(" ");
 }
 
-function noteOn({ double, isDayStated, quote }: SyllabusOffer) {
-  if (double) return `${double} is due that day too. Tick this one only if it is something else.`;
+function doubtAbout({ double, isSettled, quote }: SyllabusOffer) {
+  if (double) return `Your planner already has ${double}. Tick this one only if it is something else.`;
   if (!quote) return "LoadLens could not find this in your text, so check it before you tick it.";
-  return isDayStated ? null : "The text does not state this day, so the AI worked it out. Check it before you tick it.";
+  return isSettled ? null : "LoadLens cannot confirm from these words when this is due, so check it before you tick it.";
+}
+
+function noteOn(offer: SyllabusOffer) {
+  const { deadlineAt, givenIn } = offer;
+  const conversion = givenIn
+    && `LoadLens turned ${formatDay(deadlineAt, givenIn)}, ${formatTime(deadlineAt, givenIn)} ${zoneAbbreviation(deadlineAt, givenIn)} into your time.`;
+  return [conversion, doubtAbout(offer)].filter(Boolean).join(" ") || null;
 }
 
 function tooLongProblem({ length }: string) {

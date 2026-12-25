@@ -32,7 +32,8 @@ export const CLAUDE_ROUTE_SETTINGS: Record<AiRoute, ClaudeRouteSettings> = {
   // A small extraction from one sentence of student text.
   taskDraft: { effort: "low", maxTokens: 2_000, readsEffortSetting: false },
   // Mostly copying, but some days have to be worked out from others. A long
-  // syllabus with 60 deadlines takes about 5,000 tokens to answer.
+  // syllabus with 60 deadlines takes about 5,000 tokens to answer, and 7,000
+  // when each of them names a time zone.
   syllabus: { effort: "medium", maxTokens: 16_000, readsEffortSetting: false },
   // The hardest call: a start for every block of a full week.
   schedule: { effort: "medium", maxTokens: 16_000, readsEffortSetting: true },

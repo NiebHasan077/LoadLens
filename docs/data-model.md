@@ -173,14 +173,24 @@ Offers:
   than a year ahead. One that is over is counted too.
 - A deadline is at the end of its day unless the syllabus gives a time. An exam
   becomes "Study for ...", due when the exam starts, or at the end of the day
-  before when the syllabus gives no time.
+  before when the syllabus gives no time (`examDay` keeps the day itself).
+- A time in a zone that the syllabus names, such as 11:59 PM ET, is turned into
+  the student's own. `givenIn` keeps that zone for the note beside the deadline.
 - The course stands in brackets after the title, as Canvas writes it, unless the
   title names it.
 - The words that the model quotes are looked up in the text. The deadline has a
-  tick at first when they are there and state its day, as in "Oct 14" or "10/14",
-  with no other weekday beside it.
+  tick at first when they are there and settle when it is due (`isSettled`):
+  - They hold its day, as in "Oct 14" or "10/14", with no other weekday beside it.
+  - They state its year. Where they state none, it is a year that the syllabus
+    names, and if that leaves more than one, the one that brings the day closest
+    to today (`lib/loadlens/dates-in-text.ts`).
+  - The text names the time zone that the model gives, and where it gives none, the
+    words hold none that it overlooked.
+- What a syllabus says twice is one deadline: two entries with the same title and
+  day, unless they give two times. The one that the text bears out best stays.
 - Work that the planner holds under the same title and time is left out and
-  counted. What may be the same under another title gets no tick.
+  counted. What may be the same under another title gets no tick. For an exam
+  without a time, that is also work that is due on the day of the exam.
 
 ## Imported task draft
 

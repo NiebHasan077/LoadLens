@@ -161,9 +161,11 @@ semester and **Course planner** for start-of-semester section selection.
   student sees what the AI will get and can take parts out of it. The AI then
   finds the deadlines, and the dialog lists them with the words of the syllabus
   behind each one. A deadline starts without a tick when those words are not in
-  the text or do not state the day, or when the planner may hold the same work,
-  and a note says which. What the student adds waits for an estimate. **Change
-  the text** goes back with the text as it was
+  the text or do not settle when it is due, or when the planner may hold the same
+  work, and a note says which. A time that the syllabus gives in another zone is
+  shown in the student's own, and a note says what it was. A date of another year
+  shows its year, here and in the planner. What the student adds waits for an
+  estimate. **Change the text** goes back with the text as it was
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
   the rest of the link is private. **Disconnect** deletes it. What the student left

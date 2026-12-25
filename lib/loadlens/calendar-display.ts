@@ -49,10 +49,16 @@ export function formatWeekday(value: string, timeZone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date(value));
 }
 
-/** An instant's date in the zone, such as "Wed, Dec 23". */
-export function formatDay(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" })
-    .format(new Date(value));
+/** An instant's date in the zone, such as "Wed, Dec 23", and with the year when it is not this one. */
+export function formatDay(value: string, timeZone: string, now = Date.now()) {
+  const yearOf = (instant: string | number) => localDate(instant, timeZone).slice(0, 4);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: yearOf(value) === yearOf(now) ? undefined : "numeric",
+  }).format(new Date(value));
 }
 
 /** When events take place, by day, with the days that share a time together: "Mon, Wed 9:00 AM–9:50 AM". */

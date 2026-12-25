@@ -2295,7 +2295,7 @@ expect more gates.
 
 ### P30. What the second review found in reading a syllabus
 
-- **Status:** todo.
+- **Status:** done. From the review at the end of the phase, like P28.
 - **Why:** a syllabus without a year brings back deadlines that are over as next
   year's, with a tick, and no screen shows the year. A time in another zone counts as
   the student's own.
@@ -2308,6 +2308,28 @@ expect more gates.
   - What a syllabus says twice is offered once, and an exam that the planner has on its
     own day shows as a possible double.
   - Wishes and quotes in Chinese, Japanese, Korean or Thai are found in the text.
+- **Design:** the code works out the year of a deadline and takes the model's word only
+  where both agree. The quoted words settle it when they give a year. Otherwise it is
+  one that the syllabus names, and where that leaves more than one, the one that brings
+  the day closest to today (`lib/loadlens/dates-in-text.ts`). The model gives a time as
+  the syllabus does, with the zone that it names and the words that name it. The code
+  turns it into the student's time and looks those words up in the text. Two entries
+  with the same title and day are one unless they give two times, and the one that the
+  text bears out best stays. In a script without spaces between words each character
+  counts as a word. A deadline that is not settled is still offered, without a tick and
+  with a note that says why.
+- **Result:** the reviewer's own scripts find none of the four problems any more. In
+  8,500 random and hostile answers with 167,000 entries nothing was offered twice, none
+  was over, and no tick was on a day more than half a year away unless the text names its
+  year. An answer with 60 deadlines about the longest text takes the server 5 ms, as
+  before. When all of that text is in Chinese it is 13 ms, where Workers Free allows 10,
+  and 5 ms at 20,000 characters. Lint 0, typecheck 0, 638 unit tests, build, 222 rendered
+  tests, Coach evaluation 30 of 30. All 67 deliberate breaks are caught. One gap in the
+  tests showed on the way and is closed. A wish without any words, which would have kept
+  the saved week from loading, is refused now. The prompt was not tried with a live model.
+- **Known limits:** a course that runs over two years, such as "2026/27", gets no tick for
+  a spring deadline without a year or weekday when it is read in the fall. A date in Thai,
+  or with the name of a month that does not begin like the English one, gets no tick either.
 - **Second reviewer:** no. These are the findings of one.
 
 ## Findings not yet scheduled

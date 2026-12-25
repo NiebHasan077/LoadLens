@@ -111,9 +111,11 @@ is provider-neutral and configured through the server environment:
   fields are nulled before the browser receives an editable draft.
 - `/api/claude/syllabus` receives the text of a syllabus and the student's time
   zone, and gives the model that text and today's date. The model quotes the
-  words behind each deadline. The code drops what has no real day in the coming
-  year, looks the quoted words up in the text, and tells the browser whether
-  they are there and state the day (`lib/loadlens/syllabus.ts`).
+  words behind each deadline, and names the time zone where the syllabus does.
+  The code drops what has no real day in the coming year, turns each time into the
+  student's zone, looks the quoted words up in the text, and tells the browser
+  whether they are there and settle when the work is due
+  (`lib/loadlens/syllabus.ts`).
 - `/api/claude/plan-proposal` receives normalized scheduling input and what the
   student wrote about the plan they would like. It builds exact required blocks
   and the legal starts of each block, then asks the model for the Wishes in those
@@ -441,7 +443,7 @@ loads itself again.
 - A Sign-in that has ended elsewhere: go on as a browser without one. A save of the Account's week from a page that is still open is refused as outdated.
 - A browser that keeps no cookies: show the planners, save nothing, and say so at the first change.
 - A syllabus file that is too large, no text, or a scan without any: say which, and leave pasting the text as the way in.
-- A deadline whose quoted words are not in the syllabus, or do not state the day: offer it without a tick, and say so.
+- A deadline whose quoted words are not in the syllabus, or do not settle its day, its year or its time zone: offer it without a tick, and say so.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.

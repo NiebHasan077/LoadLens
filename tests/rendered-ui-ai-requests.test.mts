@@ -179,7 +179,9 @@ test("the Coach, a calendar and a syllabus work in a browser that lacks what Saf
     },
     {
       course: "CHEM 101",
-      deadlines: [{ title: "Lab report", kind: "work", date: "2026-12-30", time: null, quote: "Lab report: Dec 30" }],
+      deadlines: [
+        { title: "Lab report", kind: "work", date: "2026-12-30", time: null, zone: null, quote: "Lab report: Dec 30" },
+      ],
     },
   ];
   const fetchStub = stubFetch((_call, index) => claudeReply(answers[index]));

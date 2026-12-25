@@ -8,6 +8,7 @@ import {
   calendarHourMarks,
   formatCalendarHour,
   formatCalendarMinute,
+  formatDay,
   formatTime,
   formatWeekday,
   rangeEndMinute,
@@ -39,6 +40,16 @@ test("times and weekdays read in the week's time zone", () => {
   assert.equal(formatTime("2026-12-14T14:00:00Z", "Asia/Tokyo"), "11:00 PM");
   assert.equal(formatWeekday("2026-09-16T04:30:00Z", CHICAGO), "Tue");
   assert.equal(formatWeekday("2026-09-16T04:30:00Z", "Asia/Tokyo"), "Wed");
+});
+
+test("a date says its year when that is not this one", () => {
+  // It is still 2026 in Chicago.
+  const now = Date.parse("2027-01-01T04:00:00Z");
+  assert.equal(formatDay("2026-12-23T14:00:00Z", CHICAGO, now), "Wed, Dec 23");
+  assert.equal(formatDay("2027-01-01T05:59:00Z", CHICAGO, now), "Thu, Dec 31");
+  assert.equal(formatDay("2027-01-01T06:00:00Z", CHICAGO, now), "Fri, Jan 1, 2027");
+  assert.equal(formatDay("2025-09-14T14:00:00Z", CHICAGO, now), "Sun, Sep 14, 2025");
+  assert.equal(formatDay("2027-01-01T06:00:00Z", CHICAGO, now + 2 * 60 * 60_000), "Fri, Jan 1");
 });
 
 test("an item that runs to or past midnight fills the rest of its day", () => {

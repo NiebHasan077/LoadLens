@@ -347,6 +347,7 @@ const validSyllabus = {
     kind: "work",
     date: "2027-02-12",
     time: null,
+    zone: null,
     quote: "Problem set 3 is due Friday, February 12",
   }],
 };
@@ -374,7 +375,9 @@ test("syllabus: returns the deadlines that the code accepts, and sends the text 
         title: "Problem set 3 [CHEM 101]",
         deadlineAt: "2027-02-12T23:59:00-06:00",
         quote: "Problem set 3 is due Friday, February 12",
-        isDayStated: true,
+        isSettled: true,
+        givenIn: null,
+        examDay: null,
       }],
       past: 1,
       unusable: 1,

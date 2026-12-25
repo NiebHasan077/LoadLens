@@ -23,8 +23,10 @@ const SYLLABUS = `
   <p>Read chapter 9 by the Friday of week 5.</p>
   <p>Final exam: February 10, 2:00 PM</p>`;
 
-function entry(title: string, date: string, quote: string, more: { kind?: string; time?: string } = {}) {
-  return { title, date, quote, kind: "work", time: null, ...more };
+type More = { kind?: string; time?: string; zone?: { name: string; words: string } };
+
+function entry(title: string, date: string, quote: string, more: More = {}) {
+  return { title, date, quote, kind: "work", time: null, zone: null, ...more };
 }
 
 const FOUND = {
@@ -115,11 +117,11 @@ test("the deadlines in a PDF wait for an estimate once the student has ticked th
     assert.deepEqual(await view.offers(), [
       [true, "Problem set 2 [CHEM 101]", "Due Wed, Dec 23, 5:00 PM\n2 Dec 23 Gases Problem set 2 (5:00 PM)"],
       [true, "Lab report 1 [CHEM 101]", "Due Wed, Dec 30, 11:59 PM\n3 Dec 30 Liquids Lab report 1"],
-      [false, "Chapter 9 [CHEM 101]", "Due Fri, Jan 22, 11:59 PM\nRead chapter 9 by the Friday of week 5.",
-        "The text does not state this day, so the AI worked it out. Check it before you tick it."],
-      [false, "Term paper [CHEM 101]", "Due Mon, Feb 1, 11:59 PM",
+      [false, "Chapter 9 [CHEM 101]", "Due Fri, Jan 22, 2027, 11:59 PM\nRead chapter 9 by the Friday of week 5.",
+        "LoadLens cannot confirm from these words when this is due, so check it before you tick it."],
+      [false, "Term paper [CHEM 101]", "Due Mon, Feb 1, 2027, 11:59 PM",
         "LoadLens could not find this in your text, so check it before you tick it."],
-      [true, "Study for Final exam [CHEM 101]", "Due Wed, Feb 10, 2:00 PM\nFinal exam: February 10, 2:00 PM"],
+      [true, "Study for Final exam [CHEM 101]", "Due Wed, Feb 10, 2027, 2:00 PM\nFinal exam: February 10, 2:00 PM"],
     ]);
 
     await view.row("Chapter 9").check();
@@ -129,7 +131,7 @@ test("the deadlines in a PDF wait for an estimate once the student has ticked th
       "Problem set 2 [CHEM 101]", "Lab report 1 [CHEM 101]", "Chapter 9 [CHEM 101]", "Study for Final exam [CHEM 101]",
     ]);
     assert.equal(await view.waiting.locator(".count-badge").innerText(), "2");
-    const later = view.waiting.getByText("2 more due after Sun, Jan 3");
+    const later = view.waiting.getByText("2 more due after Sun, Jan 3, 2027");
     const exam = view.waiting.locator(".estimate-card", { hasText: "Study for Final exam" });
     assert.equal(await exam.isVisible(), false);
     await later.click();
@@ -155,6 +157,60 @@ test("the deadlines in a PDF wait for an estimate once the student has ticked th
       true,
       "Pset 2: Gases [CHEM-101-002] | Due Wed, Dec 23, 11:59 PM | May be the same as Problem set 2 [CHEM 101], which is due that day too",
     ]]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    fetchStub.restore();
+    await app.close();
+    restoreEnvironment();
+  }
+});
+
+test("a syllabus without years and with the times of another zone shows what LoadLens made of it", async () => {
+  const restoreEnvironment = withEnvironment(CLAUDE);
+  const zone = { name: "America/New_York", words: "ET" };
+  const fetchStub = stubFetch(() => claudeReply({
+    course: "HIST 202",
+    deadlines: [
+      // It was due four weeks ago, and not in another year.
+      entry("Essay plan", "2027-09-14", "1 Sep 14 Essay plan", { time: "23:59", zone }),
+      entry("Essay 1", "2026-10-19", "2 Oct 19 Essay 1", { time: "23:59", zone }),
+      entry("Essay 1", "2026-10-19", "Essay 1, October 19"),
+      entry("Essay 2", "2027-01-11", "3 Jan 11 Essay 2", { time: "23:59", zone }),
+      entry("Midterm", "2026-10-14", "Midterm: October 14", { kind: "exam" }),
+    ],
+  }));
+  const app = await openApp({ now: "2026-10-10T12:00:00-05:00", start: "new" });
+  try {
+    const calendar = importScreen(app);
+    await calendar.open();
+    await calendar.file.setInputFiles(icsFile(
+      ["UID:event-assignment-1", "DTSTART:20261014T150000Z", "SUMMARY:Midterm [HIST 202]"],
+    ));
+    await calendar.row("Midterm").check();
+    await calendar.add.click();
+    await calendar.dialog.waitFor({ state: "detached" });
+
+    const view = screen(app);
+    await view.open();
+    await view.text.fill("HIST 202\nAll work is due at 11:59 PM ET.\n1 Sep 14 Essay plan\n2 Oct 19 Essay 1\n3 Jan 11 Essay 2\nMidterm: October 14");
+    await view.find.click();
+    await view.add.waitFor();
+    assert.deepEqual(await view.offers(), [
+      [false, "Study for Midterm [HIST 202]", "Due Tue, Oct 13, 11:59 PM\nMidterm: October 14",
+        "Your planner already has Midterm [HIST 202]. Tick this one only if it is something else."],
+      [true, "Essay 1 [HIST 202]", "Due Mon, Oct 19, 10:59 PM\n2 Oct 19 Essay 1",
+        "LoadLens turned Mon, Oct 19, 11:59 PM EDT into your time."],
+      [true, "Essay 2 [HIST 202]", "Due Mon, Jan 11, 2027, 10:59 PM\n3 Jan 11 Essay 2",
+        "LoadLens turned Mon, Jan 11, 2027, 11:59 PM EST into your time."],
+      [false, "Essay plan [HIST 202]", "Due Tue, Sep 14, 2027, 10:59 PM\n1 Sep 14 Essay plan",
+        "LoadLens turned Tue, Sep 14, 2027, 11:59 PM EDT into your time. LoadLens cannot confirm from these words when this is due, so check it before you tick it."],
+    ]);
+
+    await view.add.click();
+    await view.dialog.waitFor({ state: "detached" });
+    assert.deepEqual(await view.drafts(), ["Midterm [HIST 202]", "Essay 1 [HIST 202]", "Essay 2 [HIST 202]"]);
+    await view.waiting.getByText("2 more due after Sun, Oct 18").click();
+    await view.waiting.getByText("Due Mon, Jan 11, 2027 · 10:59 PM").waitFor();
     assert.deepEqual(app.errors, []);
   } finally {
     fetchStub.restore();
