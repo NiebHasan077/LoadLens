@@ -2402,6 +2402,10 @@ expect more gates.
   earlier. In 612 of 1,040 ordinary Flexible weeks at least one block is outside 9 AM to
   8 PM, and the note under the verdict says so. A cost for each hour would change most
   plans, so it needs its own measurement. Found in P32.
+- **The verdict card grows tall beside a long label.** At a width of 1,280 px the label
+  **Feasible so far** leaves about 150 px for the sentence. With the note on preferred
+  hours the text then takes ten lines. The card is still readable, but it pushes the
+  numbers down. Setting the sentence under a long label would help. Found in P32.
 - **The Coach does not know of deadlines without an estimate.** What it is told about the
   week holds the plan and its numbers, so it can answer that the week is feasible while
   the planner says **Feasible so far**. Telling it means one more field for the model, and
