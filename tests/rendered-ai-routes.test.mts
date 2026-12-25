@@ -143,6 +143,10 @@ test("task draft: rejects bad input before any model call", async () => {
     assert.equal(notJson.status, 400);
     assert.equal(notJson.body.code, "invalid_input");
 
+    for (const body of [null, [], "a task"]) {
+      assert.equal((await post("/api/claude/task-draft", body)).status, 400, JSON.stringify(body));
+    }
+
     const emptyText = await post("/api/claude/task-draft", { ...taskDraftRequest, text: " " });
     assert.equal(emptyText.status, 400);
 

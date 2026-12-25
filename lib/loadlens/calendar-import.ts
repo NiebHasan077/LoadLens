@@ -1,5 +1,6 @@
 import { readCalendar, type DaysToRead, type ImportedItem } from "./calendar-file.ts";
 import { placeOf } from "./event-form.ts";
+import { groupBy } from "./group-by.ts";
 import { newImportedIds } from "./new-ids.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { weekOf } from "./planner-week.ts";
@@ -185,7 +186,7 @@ export function offersFrom(
   const busy: Array<Pick<FixedEvent, "endAt" | "startAt" | "title">> =
     [...withOffers(current, changes, settings, now).coreFixedEvents];
   // The dates of one title are one offer, but for those that the student has decided about.
-  const groups = Map.groupBy(events, (event) => `${decided.has(decisionOn(event))} ${event.title}`);
+  const groups = groupBy(events, (event) => `${decided.has(decisionOn(event))} ${event.title}`);
   const eventOffers = [...groups.values()].map((group): Offer => {
     const overlapping = busy.filter((other) => group.some((event) => overlaps(
       Date.parse(event.startAt), Date.parse(event.endAt), Date.parse(other.startAt), Date.parse(other.endAt),

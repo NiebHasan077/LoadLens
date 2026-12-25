@@ -27,6 +27,9 @@ function asking(input: SchedulingInput, changes: Partial<AiPlanRequestBody> = {}
   return { input, alternativeRequest: 0, previousPlanBlocks: [], wishes: "", ...changes };
 }
 
+/** Of a request that nobody ends. */
+const SIGNAL = new AbortController().signal;
+
 function countingFetcher(fail: () => boolean = () => false) {
   const bodies: AiPlanRequestBody[] = [];
   const fetchPlan = async (body: AiPlanRequestBody): Promise<AiPlanResponse> => {
@@ -43,8 +46,8 @@ test("an unchanged week never calls the model twice", async () => {
   const input = week();
   const fingerprint = buildPlan(input).inputFingerprint;
 
-  const first = await requestAiPlan(asking(input), fingerprint);
-  const second = await requestAiPlan(asking(week()), fingerprint);
+  const first = await requestAiPlan(asking(input), fingerprint, SIGNAL);
+  const second = await requestAiPlan(asking(week()), fingerprint, SIGNAL);
 
   assert.equal(bodies.length, 1);
   assert.equal(second, first);
@@ -57,8 +60,8 @@ test("two presses while the first request is still running share one call", asyn
   const fingerprint = buildPlan(input).inputFingerprint;
 
   const [first, second] = await Promise.all([
-    requestAiPlan(asking(input), fingerprint),
-    requestAiPlan(asking(input), fingerprint),
+    requestAiPlan(asking(input), fingerprint, SIGNAL),
+    requestAiPlan(asking(input), fingerprint, SIGNAL),
   ]);
 
   assert.equal(bodies.length, 1);
@@ -71,8 +74,8 @@ test("a changed week calls the model again", async () => {
   const input = week();
   const changed = { ...input, tasks: input.tasks.slice(1) };
 
-  await requestAiPlan(asking(input), buildPlan(input).inputFingerprint);
-  await requestAiPlan(asking(changed), buildPlan(changed).inputFingerprint);
+  await requestAiPlan(asking(input), buildPlan(input).inputFingerprint, SIGNAL);
+  await requestAiPlan(asking(changed), buildPlan(changed).inputFingerprint, SIGNAL);
 
   assert.equal(bodies.length, 2);
   assert.notEqual(
@@ -87,10 +90,10 @@ test("asking for another plan calls the model again and names the plan to differ
   const input = week();
   const fingerprint = buildPlan(input).inputFingerprint;
 
-  const first = await requestAiPlan(asking(input), fingerprint);
+  const first = await requestAiPlan(asking(input), fingerprint, SIGNAL);
   const another = asking(input, { alternativeRequest: 1, previousPlanBlocks: first.plan.blocks });
-  await requestAiPlan(another, fingerprint);
-  await requestAiPlan(another, fingerprint);
+  await requestAiPlan(another, fingerprint, SIGNAL);
+  await requestAiPlan(another, fingerprint, SIGNAL);
 
   assert.equal(bodies.length, 2);
   assert.equal(bodies[1].alternativeRequest, 1);
@@ -104,7 +107,7 @@ test("the same week with other wishes calls the model again, and with the same o
   const fingerprint = buildPlan(input).inputFingerprint;
 
   for (const wishes of ["", "Keep Friday light", "Keep Friday light", ""]) {
-    await requestAiPlan(asking(input, { wishes }), fingerprint);
+    await requestAiPlan(asking(input, { wishes }), fingerprint, SIGNAL);
   }
   assert.deepEqual(bodies.map(({ wishes }) => wishes), ["", "Keep Friday light"]);
 });
@@ -116,12 +119,33 @@ test("a failed request is not remembered, so the next press tries again", async 
   const input = week();
   const fingerprint = buildPlan(input).inputFingerprint;
 
-  await assert.rejects(requestAiPlan(asking(input), fingerprint), /unavailable/);
+  await assert.rejects(requestAiPlan(asking(input), fingerprint, SIGNAL), /unavailable/);
   failing = false;
-  const retried = await requestAiPlan(asking(input), fingerprint);
+  const retried = await requestAiPlan(asking(input), fingerprint, SIGNAL);
 
   assert.equal(bodies.length, 2);
   assert.equal(retried.generationAttempts, 1);
+});
+
+test("a request that was ended is not remembered either", async () => {
+  const signals: AbortSignal[] = [];
+  const requestAiPlan = createAiPlanRequester((body, signal) => {
+    signals.push(signal);
+    return new Promise((resolve, reject) => {
+      if (signals.length > 1) resolve({ plan: buildPlan(body.input), generationAttempts: 1 });
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+  });
+  const input = week();
+  const fingerprint = buildPlan(input).inputFingerprint;
+  const controller = new AbortController();
+  const ended = requestAiPlan(asking(input), fingerprint, controller.signal);
+  controller.abort();
+  await assert.rejects(ended, { name: "AbortError" });
+
+  const { generationAttempts } = await requestAiPlan(asking(input), fingerprint, SIGNAL);
+  assert.equal(generationAttempts, 1);
+  assert.deepEqual(signals, [controller.signal, SIGNAL], "each request ends by its own signal");
 });
 
 test("past the daily AI allowance the plan view shows the server's message", () => {

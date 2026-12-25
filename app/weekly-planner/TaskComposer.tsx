@@ -18,6 +18,7 @@ import { problemWithTask } from "@/lib/loadlens/task-form";
 import { useAiConsent } from "../AiConsent";
 import { askAi } from "../ask-ai";
 import { Dialog } from "../Dialog";
+import { useRequestSignal } from "../useRequestSignal";
 
 export type EditableTask = {
   title: string;
@@ -82,6 +83,7 @@ function TaskComposer({
   onAdd: (task: FlexibleTask) => void;
 }) {
   const { withConsent } = useAiConsent();
+  const requestSignal = useRequestSignal();
   const [studentText, setStudentText] = useState("");
   const [editable, setEditable] = useState<EditableTask>(
     () => initialEditable ?? defaultEditableTask(context),
@@ -100,9 +102,9 @@ function TaskComposer({
     setParseState("loading");
     setParseMessage("");
     try {
-      const response = await askAi("taskDraft", { text: studentText, context });
-      const result = (await response.json()) as ParsedTaskDraft & { message?: string };
-      if (!response.ok) throw new Error(result.message ?? "The AI service could not parse this task.");
+      const { body, ok } = await askAi("taskDraft", { text: studentText, context }, requestSignal());
+      const result = body as ParsedTaskDraft & { message?: string };
+      if (!ok) throw new Error(result.message ?? "The AI service could not parse this task.");
       setEditable(editableFromClaude(result.draft, context.timezone));
       setMissingFields(result.missingFields);
       setParseState("ready");

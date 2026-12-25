@@ -1,3 +1,4 @@
+import { groupBy } from "./group-by.ts";
 import type { PlannerWeek } from "./planner-week.ts";
 import {
   localDate,
@@ -56,7 +57,7 @@ export function formatDay(value: string, timeZone: string) {
 
 /** When events take place, by day, with the days that share a time together: "Mon, Wed 9:00 AM–9:50 AM". */
 export function timesLabel(events: ReadonlyArray<{ startAt: string; endAt: string }>, timeZone: string) {
-  const byTime = Map.groupBy(events, ({ startAt, endAt }) =>
+  const byTime = groupBy(events, ({ startAt, endAt }) =>
     `${formatTime(startAt, timeZone)}–${formatTime(endAt, timeZone)}`);
   return [...byTime].map(([time, group]) => {
     const days = new Set(group.map(({ startAt }) => formatWeekday(startAt, timeZone)));

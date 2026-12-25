@@ -1,3 +1,4 @@
+import { groupBy } from "./group-by.ts";
 import { localDate } from "./zoned-time.ts";
 
 // A syllabus, a calendar and the student can each name the same piece of work.
@@ -28,7 +29,7 @@ export function isSameWork(left: KnownWork, right: KnownWork) {
  * It returns the other title, or null.
  */
 export function doubleFinder(work: readonly KnownWork[], timeZone: string) {
-  const byDay = Map.groupBy(
+  const byDay = groupBy(
     work.filter(({ deadlineAt }) => deadlineAt !== undefined),
     ({ deadlineAt }) => localDate(deadlineAt!, timeZone),
   );

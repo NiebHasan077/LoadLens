@@ -140,6 +140,12 @@ schedule, with every attempt and the fallback given only what is left),
 without a model when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
 
+The page waits five seconds longer than the route's time budget, for the whole
+answer (`lib/loadlens/fetch-json.ts`), and ends a request that nobody waits for any
+more: the week has changed, the dialog that asked is closed, the student pressed
+**Stop** or turned AI off, also in another tab (`app/ask-ai.ts`). The route then ends
+the model call that is running and starts no other.
+
 An AI Plan is meant to be ready within 20 seconds (`AI_PLAN_TARGET_MS`). The
 `ai_plan` line in the server log says how each request went: `outcome` (`ready`,
 `failed` or `cancelled`), `durationMs` over all attempts, `isOnTarget`, `attempts`,
@@ -421,6 +427,7 @@ loads itself again.
 - AI provider unavailable: allow structured manual task entry, and keep the plan that is on screen.
 - No AI Consent, or one to an older AI Notice: refuse before any model call or count, ask for a reload, which shows today's notice, and keep the local planner.
 - Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
+- AI turned off while a request is on its way: end the request, say so where the student asked, and change nothing.
 - Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
 - One address's daily AI requests used: refuse that address before any model call until midnight UTC, say so, and keep the local planner.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.

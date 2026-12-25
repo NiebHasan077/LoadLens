@@ -10,6 +10,7 @@ import {
 } from "@/lib/loadlens/syllabus";
 import { useAiConsent } from "../AiConsent";
 import { Dialog } from "../Dialog";
+import { useRequestSignal } from "../useRequestSignal";
 import { ImportChoice } from "./ImportChoice";
 import { requestSyllabus } from "./request-syllabus";
 import { readSyllabusFile } from "./syllabus-file";
@@ -72,6 +73,7 @@ export function SyllabusDialog({
   const [found, setFound] = useState<Found | null>(null);
   const [problem, setProblem] = useState("");
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const requestSignal = useRequestSignal();
 
   async function readFile({ currentTarget: input }: ChangeEvent<HTMLInputElement>) {
     const file = input.files?.[0];
@@ -90,7 +92,7 @@ export function SyllabusDialog({
 
   async function findDeadlines() {
     setWaitingFor("ai");
-    const answer = await requestSyllabus(text, timeZone);
+    const answer = await requestSyllabus(text, timeZone, requestSignal());
     setWaitingFor(null);
     if ("message" in answer) setProblem(answer.message);
     else setFound({ ...answer, ...syllabusOffers(answer.deadlines, target) });

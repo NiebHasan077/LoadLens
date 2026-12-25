@@ -333,6 +333,41 @@ test("while the Coach works, the student sees for how long, writes on, and can t
   }
 });
 
+test("Enter that ends a word of an input method sends nothing, and Retry shows only where asking again can help", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply(CLARIFYING, { stop_reason: "max_tokens" }));
+  const app = await openApp({ now: at(MONDAY, "09:00"), start: "new" });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const retry = panel.log.getByRole("button", { name: "Retry" });
+    await panel.open();
+    await panel.composer.fill("我这周忙吗");
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      await panel.composer.dispatchEvent("keydown", { key: "Enter", ...composing });
+    }
+    assert.equal(await panel.composer.inputValue(), "我这周忙吗");
+    assert.equal(await panel.log.getByRole("article").count(), 0);
+
+    // The same question would get an answer of the same length.
+    await panel.composer.press("Enter");
+    await panel.log.getByText("was cut off").waitFor();
+    assert.equal(await panel.log.locator(".coach-message.student").count(), 1);
+    assert.equal(await retry.count(), 0);
+
+    // A connection can come back.
+    await page.route("**/api/claude/coach", (route) => route.abort());
+    await panel.send("How busy am I?");
+    await panel.log.getByText("could not reach the AI service").waitFor();
+    assert.equal(await retry.isVisible(), true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("a new conversation drops the question that the Coach still works on, also from the other planner", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const first = holdBack();

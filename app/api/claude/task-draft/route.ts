@@ -33,14 +33,14 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
   if (raw === null) {
     return jsonResponse({ code: "request_too_large", message: "This task request is too large." }, 413);
   }
-  let body: Record<string, unknown>;
+  let body: { text?: unknown; context?: unknown } | null;
   try {
-    body = JSON.parse(raw) as Record<string, unknown>;
+    body = JSON.parse(raw);
   } catch {
     return jsonResponse({ code: "invalid_input", message: "Enter a task to parse." }, 400);
   }
 
-  const text = typeof body.text === "string" ? body.text.trim() : "";
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
   if (!text || text.length > 1_000) {
     return jsonResponse(
       { code: "invalid_input", message: "Task text must be between 1 and 1,000 characters." },
@@ -50,7 +50,7 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
 
   let context: TaskDraftContext;
   try {
-    context = parseTaskDraftContext(body.context);
+    context = parseTaskDraftContext(body?.context);
   } catch {
     return jsonResponse({ code: "invalid_input", message: "Planning context is invalid." }, 400);
   }

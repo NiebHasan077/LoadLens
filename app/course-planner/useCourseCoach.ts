@@ -137,7 +137,7 @@ export function useCourseCoach({
       ) {
         dispatch({ type: "select-target", target: selectedTarget });
       }
-      const response = await askAi("coach", {
+      const { body } = await askAi("coach", {
         planner: "courses",
         message,
         recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
@@ -146,7 +146,7 @@ export function useCourseCoach({
           : null,
         state,
       }, signal);
-      const result = await response.json() as CoachSuccessfulResponse | CoachError;
+      const result = body as CoachSuccessfulResponse | CoachError;
       if (
         !result ||
         !["answer", "clarification", "change_proposal", "limitation", "error"].includes(result.type)

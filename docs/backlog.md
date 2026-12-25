@@ -2219,6 +2219,78 @@ expect more gates.
   would show a second one to disconnect. The student can connect it again.
 - **Second reviewer:** no. These are the findings of one.
 
+### P28. What the second review found in asking the AI
+
+- **Status:** done. From the review at the end of the phase, which found twelve
+  problems in the AI features. P28 to P30 take them.
+- **Why:** a request that nobody waits for any more goes on, and costs up to three
+  model calls. Its answer can still replace the plan after the student has turned AI
+  off. Safari before 17.4 lacks two functions that the Coach and the imports use.
+- **Done when:** none of these problems can be reproduced any more, and each has a
+  test.
+- **Checks:**
+  - An AI plan request ends when the student changes the week, and the server asks the
+    model nothing more.
+  - Turning AI off, also in another tab, ends every request that is on its way. The
+    page says so, and no answer shows up later.
+  - Closing the dialog ends the request of the syllabus and of a task in the student's
+    own words.
+  - An answer that stops halfway is given up at the time limit.
+  - The Coach, a calendar import and a syllabus work in a browser without
+    `AbortSignal.any` and `Map.groupBy`.
+  - The Coach offers **Retry** only where asking again can help.
+  - Enter that ends a word in an input method, as for Chinese or Japanese, does not
+    send the message to the Coach.
+  - A task draft request with the body `null` is refused with 400.
+- **Design:** `askAi` ends a request when its signal aborts and when the student turns
+  AI off, and a request that ends in the browser ends the model's work on the server.
+  Each feature brings its signal: the plan ends its request when another plan is shown,
+  the syllabus and the task form when their dialog closes, and the Coach when the
+  student presses **Stop**. The type check knows the functions of ES2023 only, so a
+  newer one that an older browser lacks does not pass it.
+- **Result:** the reviewer's scripts reproduce none of these problems any more. Lint 0,
+  typecheck 0, 614 unit tests, build, 214 rendered tests, Coach evaluation 30 of 30.
+  All 21 deliberate breaks are caught, one of them only after a test was added.
+- **Second reviewer:** no. These are the findings of one.
+
+### P29. What the second review found in the plans of an AI
+
+- **Status:** todo.
+- **Why:** in the middle of a week the server measures an AI plan against a plan that
+  leaves out today's started work, so it can serve the wishes worse and make a day
+  more than two hours busier than the student is told. The page compares with a third
+  plan, which was never on screen.
+- **Done when:** the server's checks, Plan Comparison and **Use the local plan** mean
+  the same plan, the one that the student had, and each problem has a test.
+- **Checks:**
+  - Over random weeks and moments, no accepted AI plan serves the wishes worse than the
+    local plan beside it, or makes the busiest day more than 120 minutes busier.
+  - An AI plan that leaves every block where the calendar has it has moved nothing, and
+    **Use the local plan** brings back exactly the plan that was on screen, also after a
+    reload.
+  - Work that begins while the AI plans stays where it is. An AI plan that comes too
+    late for that is not taken, and the page says why.
+  - "Takes work off Monday" is said only of a block that leaves Monday.
+  - A wish that the model lists twice counts once.
+- **Second reviewer:** no. These are the findings of one.
+
+### P30. What the second review found in reading a syllabus
+
+- **Status:** todo.
+- **Why:** a syllabus without a year brings back deadlines that are over as next
+  year's, with a tick, and no screen shows the year. A time in another zone counts as
+  the student's own.
+- **Done when:** each problem has a test, and no deadline that the text does not bear
+  out starts with a tick.
+- **Checks:**
+  - A deadline without a year means the year that brings it closest to today. A date of
+    another year shows its year.
+  - "11:59 PM ET" is turned into the student's time, and the page says so.
+  - What a syllabus says twice is offered once, and an exam that the planner has on its
+    own day shows as a possible double.
+  - Wishes and quotes in Chinese, Japanese, Korean or Thai are found in the text.
+- **Second reviewer:** no. These are the findings of one.
+
 ## Findings not yet scheduled
 
 - **Google asks for its own logo and font on the sign-in button.** The button keeps

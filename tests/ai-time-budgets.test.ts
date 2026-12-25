@@ -128,7 +128,7 @@ test("the browser asks the AI in one place, which waits as long as the shared wa
   )));
   const asking = [...sources].filter(([, source]) => source.includes("/api/claude/"));
   assert.deepEqual(asking.map(([name]) => name), ["ask-ai.ts"]);
-  assert.match(asking[0][1], /fetchWithTimeout\(PATHS\[route\], [^]+\}, browserWaitMs\(route\)\);/);
+  assert.match(asking[0][1], /fetchJson\(PATHS\[route\], [^]+timeoutMs: browserWaitMs\(route\),/);
 });
 
 test("a call without its own limit gets its route's whole budget", async () => {

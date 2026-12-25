@@ -28,14 +28,14 @@ export function useAiPlan({
   const [notice, setNotice] = useState<string | null>(null);
   // How many times the student has asked for another plan than the AI's last one.
   const [alternatives, setAlternatives] = useState(0);
-  const latestRequest = useRef(0);
+  const running = useRef<AbortController | null>(null);
 
   /**
    * For any plan that comes from elsewhere: the local scheduler, a saved week.
-   * A request that is on its way belongs to the plan it began with.
+   * A request that is on its way belongs to the plan it began with, so it ends.
    */
   function showPlanFrom(source: PlannedWeek["planSource"], nextNotice?: string) {
-    latestRequest.current += 1;
+    running.current?.abort();
     setPlanSource(source);
     setAlternatives(0);
     setIsWaiting(false);
@@ -67,9 +67,8 @@ export function useAiPlan({
       ? plan.blocks.filter((block) => Date.parse(block.startAt) >= firstStart)
       : [];
 
-    latestRequest.current += 1;
-    const thisRequest = latestRequest.current;
-    const isStale = () => latestRequest.current !== thisRequest;
+    const controller = new AbortController();
+    running.current = controller;
     setIsWaiting(true);
     setNotice(null);
     try {
@@ -78,13 +77,13 @@ export function useAiPlan({
         alternativeRequest: attempt,
         previousPlanBlocks: toDifferFrom,
         wishes: inWords,
-      }, local.inputFingerprint);
-      if (isStale()) return;
+      }, local.inputFingerprint, controller.signal);
+      if (controller.signal.aborted) return;
       onPlan(withStarted(toPlan, result.plan));
       setPlanSource("claude");
       setAlternatives(attempt);
     } catch (error) {
-      if (isStale()) return;
+      if (controller.signal.aborted) return;
       setNotice(aiPlanFailureMessage(error));
     }
     setIsWaiting(false);

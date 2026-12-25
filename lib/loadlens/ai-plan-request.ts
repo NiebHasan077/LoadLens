@@ -22,7 +22,7 @@ export type AiPlanRequestBody = {
   wishes: string;
 };
 
-export type AiPlanFetcher = (body: AiPlanRequestBody) => Promise<AiPlanResponse>;
+export type AiPlanFetcher = (body: AiPlanRequestBody, signal: AbortSignal) => Promise<AiPlanResponse>;
 
 export const AI_PLAN_FAILED_MESSAGE =
   "The AI could not make a plan this time, and nothing on your calendar has changed. You can try again.";
@@ -61,18 +61,23 @@ export function aiPlanFailureMessage(error: unknown): string {
 /**
  * Wraps the call to the schedule route so that one week is sent to the model
  * once. A request is remembered by the week's input fingerprint and all else
- * that it asks for. A failed request is forgotten, so asking again tries again.
+ * that it asks for. One that failed or was ended is forgotten, so asking again
+ * tries again.
  */
 export function createAiPlanRequester(fetchPlan: AiPlanFetcher) {
   const requests = new Map<string, Promise<AiPlanResponse>>();
 
-  return function requestAiPlan(body: AiPlanRequestBody, fingerprint: string): Promise<AiPlanResponse> {
+  return function requestAiPlan(
+    body: AiPlanRequestBody,
+    fingerprint: string,
+    signal: AbortSignal,
+  ): Promise<AiPlanResponse> {
     const { alternativeRequest, previousPlanBlocks, wishes } = body;
     const cacheKey = JSON.stringify([fingerprint, alternativeRequest, previousPlanBlocks, wishes]);
     const cached = requests.get(cacheKey);
     if (cached) return cached;
 
-    const request = fetchPlan(body)
+    const request = fetchPlan(body, signal)
       .catch((error: unknown) => {
         requests.delete(cacheKey);
         throw error;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
-import { type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { eventually, type OpenApp, openApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek } from "./helpers/saved-week.ts";
@@ -260,6 +260,7 @@ test("a change to the week while the AI works drops the request, whatever comes 
         await replanFromTaskEditor(page);
         assert.deepEqual(await view.lines(), dropped);
         assert.equal(await view.planWithAi.isEnabled(), true);
+        await eventually(() => fetchStub.calls[0].signal?.aborted, "the model still works on a plan that was dropped");
         const blocks = await view.blocks();
         release();
         await app.idle();

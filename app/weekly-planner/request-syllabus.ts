@@ -7,11 +7,12 @@ const NO_ANSWER = "The AI did not answer. Check your connection and try again, o
 export async function requestSyllabus(
   text: string,
   timezone: string,
+  signal?: AbortSignal,
 ): Promise<SyllabusReading | { message: string }> {
   try {
-    const response = await askAi("syllabus", { text, timezone });
-    const answer = await response.json() as SyllabusReading & { message?: string };
-    return response.ok ? answer : { message: answer.message ?? NO_ANSWER };
+    const { body, ok } = await askAi("syllabus", { text, timezone }, signal);
+    const answer = body as SyllabusReading & { message?: string };
+    return ok ? answer : { message: answer.message ?? NO_ANSWER };
   } catch {
     return { message: NO_ANSWER };
   }

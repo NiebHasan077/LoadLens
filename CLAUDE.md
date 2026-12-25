@@ -100,7 +100,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   limit per address, the daily allowance per browser, the daily cap per address
   and the whole app's daily budget, in that order.
 - A client component starts an AI feature through `withConsent`
-  (`app/AiConsent.tsx`) and sends its request with `askAi` (`app/ask-ai.ts`).
+  (`app/AiConsent.tsx`) and sends its request with `askAi` (`app/ask-ai.ts`), with
+  a signal that ends it once nobody waits for the answer.
   What the routes send to a model must be what `lib/loadlens/ai-notice.ts` says.
   A test lists the fields; when one is new, change the text if it does not cover
   the field, and raise its version. The wording is the owner's to approve.

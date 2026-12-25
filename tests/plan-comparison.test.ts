@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
+import { groupBy } from "../lib/loadlens/group-by.ts";
 import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
 import { planAt } from "../lib/loadlens/replan.ts";
 import { buildPlan, measurePlan } from "../lib/loadlens/scheduler.ts";
@@ -22,8 +23,8 @@ function withBlocks(input: SchedulingInput, plan: Plan, times: Record<string, Ti
 
 /** Each task's blocks in the plan, as local times that a test can name. */
 function timesIn(plan: Plan) {
-  return Object.fromEntries(Object.entries(Object.groupBy(plan.blocks, ({ taskId }) => taskId))
-    .map(([taskId, blocks]) => [taskId, blocks?.map(({ startAt }) => new Date(startAt).toISOString())]));
+  return Object.fromEntries([...groupBy(plan.blocks, ({ taskId }) => taskId)]
+    .map(([taskId, blocks]) => [taskId, blocks.map(({ startAt }) => new Date(startAt).toISOString())]));
 }
 
 function utc(date: string, time: string) {

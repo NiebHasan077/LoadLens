@@ -11,6 +11,7 @@ import {
   type Component,
   type Zones,
 } from "./ical.ts";
+import { groupBy } from "./group-by.ts";
 import { LONGEST_TITLE } from "./planner-items.ts";
 import { parseRepeatRule, repeatDates } from "./repeat-rule.ts";
 import { stableHash } from "./scheduling-helpers.ts";
@@ -245,7 +246,7 @@ export function readCalendar(text: string, days: DaysToRead): { items: ImportedI
     zones: zonesOf(components),
   };
   const events = components.filter(({ name }) => name === "VEVENT");
-  const changesByUid = Map.groupBy(events.filter(({ properties }) => properties.has("RECURRENCE-ID")), uidOf);
+  const changesByUid = groupBy(events.filter(({ properties }) => properties.has("RECURRENCE-ID")), uidOf);
 
   const read = [
     ...events.map((event) => event.isComplete ? readEvent(event, changesByUid.get(uidOf(event)) ?? [], reader) : null),

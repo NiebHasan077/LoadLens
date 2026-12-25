@@ -155,6 +155,7 @@ export function LoadLensCoach({
         role: "coach",
         responseType: reply.type,
         text: reply.message,
+        canRetry: reply.type === "error" && reply.retryable,
         ...(reply.type === "answer" && "facts" in reply
           ? { facts: reply.facts }
           : {}),
@@ -183,6 +184,7 @@ export function LoadLensCoach({
         role: "coach",
         responseType: "stopped",
         text: "You stopped this question. Nothing in your calendar has changed.",
+        canRetry: true,
       },
       proposal: null,
     });
@@ -190,7 +192,10 @@ export function LoadLensCoach({
   }
 
   function handleComposerKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
+    // An input method, as for Chinese or Japanese, ends a word with Enter too.
+    // Safari reports that key as 229 once the word has ended.
+    const isComposing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === "Enter" && !event.shiftKey && !isComposing) {
       event.preventDefault();
       submit();
     }
@@ -241,6 +246,7 @@ export function LoadLensCoach({
             text: error instanceof Error
               ? `${error.message}. No calendar changes were made.`
               : "That proposal could not be applied. No calendar changes were made.",
+            canRetry: true,
           }],
         });
       }
@@ -254,6 +260,7 @@ export function LoadLensCoach({
         role: "coach",
         responseType: "error",
         text: "That preview was not validated against the current planner, so no calendar change was made.",
+        canRetry: true,
       }],
     });
   }
@@ -320,8 +327,6 @@ export function LoadLensCoach({
     .reverse()
     .find((message) => message.role === "student")?.text;
   const latestMessageId = session.messages.at(-1)?.id;
-  const isUnanswered = (responseType: CoachSession["messages"][number]["responseType"]) =>
-    responseType === "error" || responseType === "stopped";
   const canSend = session.draft.trim() !== "" && session.request === null;
   const validatedPendingProposal = isValidatedProposal(session.pendingProposal)
     ? session.pendingProposal
@@ -406,7 +411,7 @@ export function LoadLensCoach({
                     ))}
                   </dl>
                 )}
-                {isUnanswered(message.responseType) && message.id === latestMessageId && lastStudentMessage && !session.request && (
+                {message.canRetry && message.id === latestMessageId && lastStudentMessage && !session.request && (
                   <button
                     className="coach-inline-action"
                     onClick={() => askAgain(lastStudentMessage)}

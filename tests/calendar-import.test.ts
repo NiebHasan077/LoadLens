@@ -14,6 +14,7 @@ import {
   type Offer,
   type WeekItems,
 } from "../lib/loadlens/calendar-import.ts";
+import { groupBy } from "../lib/loadlens/group-by.ts";
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FlexibleTask, ImportedTaskDraft } from "../lib/loadlens/types.ts";
@@ -496,15 +497,15 @@ test("a deadline names work from a syllabus or by hand that may be the same, and
 });
 
 test("the kind of an event is guessed from its title", () => {
-  const guesses = Object.groupBy([
+  const guesses = Object.fromEntries(groupBy([
     "CHEM 101", "CS 61A Discussion", "Intro to Law [LAW-2210]", "Lecture: Cells", "Bio lab", "Seminar",
     "Midterm exam", "CHEM 101 Final", "Quiz 3", "Math test",
     "Work", "Work: front desk", "Closing shift",
     "Group meeting", "Office hours with Dr. Lee", "Advising appointment",
     "Flight to Denver", "Train home",
     "Workout", "Homework night", "Group work", "Dentist", "Lunch with Sam", "Laboratory tour",
-  ], categoryOf);
-  assert.deepEqual({ ...guesses }, {
+  ], categoryOf));
+  assert.deepEqual(guesses, {
     class: ["CHEM 101", "CS 61A Discussion", "Intro to Law [LAW-2210]", "Lecture: Cells", "Bio lab", "Seminar"],
     exam: ["Midterm exam", "CHEM 101 Final", "Quiz 3", "Math test"],
     work: ["Work", "Work: front desk", "Closing shift"],

@@ -23,6 +23,8 @@ export type CoachSessionMessage = {
   responseType: CoachSessionResponseType | null;
   text: string;
   facts?: CoachFact[];
+  /** Whether asking the question again can bring what this message does not. */
+  canRetry?: boolean;
 };
 
 export type CoachSessionTarget = {

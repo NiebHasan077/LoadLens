@@ -330,7 +330,7 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   that fails changes nothing on the calendar, never blocks edits or replans, and
   an AI plan from before stays.
 - **Waiting for an AI plan:** The local plan stays on screen and can be edited.
-  An edit, a replan or **Load the newer week** drops the request, which the marker
+  An edit, a replan or **Load the newer week** ends the request, which the marker
   says, so an answer never lands on a week it was not made for.
 - **AI plan on screen:** Each block that starts at another time than in the local
   plan has a purple corner, and its name says where it was. The list view says it
@@ -343,7 +343,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   keep it. **Turn on AI** goes on with what the student wanted, and **Not now**
   leaves everything as it was, also a form that is open below the notice. A card
   at the end of both planners says whether AI is on, shows the notice again and
-  turns AI off. Without an AI provider there is neither notice nor card.
+  turns AI off, which ends what the AI works on, in every open tab, and says so
+  there. Without an AI provider there is neither notice nor card.
 - **Signing in:** Google shows the student's accounts, and comes back to the planner
   that was on screen. What this browser had saved is then in the account. When the
   account has a week or a draft of its own, that one opens, and a card says that this
@@ -369,9 +370,12 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - **Coach at work:** The messages say so, count the seconds, and after 10 of them
   name the longest that an answer can take. The student can write the next message
   meanwhile and send it once the answer is here. **Stop** takes the question back
-  and ends the request on the server, and **Retry** asks it again. A question goes
+  and ends the request on the server. **Retry** asks it again, and is there only
+  when that can help, so not after an answer that was too long. A question goes
   on while the drawer is closed or the other planner is open. The answer comes as a
   whole, because LoadLens checks it before it shows any of it.
+- **Enter in the Coach:** It sends the message, but not while it ends a word in an
+  input method, as for Chinese or Japanese. Shift and Enter start a new line.
 - **Buttons that go away when pressed:** The keyboard focus moves on: to the
   week's title from the cards above the week, to the messages from **Retry**, to
   the message field from **Stop**, and to the estimates from the guide's last step.
