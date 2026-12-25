@@ -294,6 +294,7 @@
 .course-plan-main {
   display: grid;
   gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
@@ -302,89 +303,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.weekly-task-form {
-  align-items: end;
-  background: #f7f8f3;
-  border: 1px solid #dde2d8;
-  border-radius: 14px;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: minmax(180px, 1.25fr) minmax(300px, 1.8fr) minmax(115px, 0.7fr) minmax(115px, 0.7fr) minmax(145px, 0.8fr);
-  margin-bottom: 14px;
-  padding: 16px;
-}
-
-.weekly-task-form-heading {
-  align-items: end;
-  display: flex;
-  gap: 16px;
-  grid-column: 1 / -1;
-  justify-content: space-between;
-}
-
-.weekly-task-form h3 {
-  font-size: 16px;
-  margin: 2px 0 0;
-}
-
-.weekly-task-form-heading p {
-  color: var(--muted);
-  font-size: 10px;
-  margin: 0;
-}
-
-.weekly-task-form label,
-.weekly-task-form legend {
-  color: var(--muted);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-}
-
-.weekly-task-form input,
-.weekly-task-form select {
-  background: white;
-  border: 1px solid #cfd5cb;
-  border-radius: 8px;
-  color: var(--ink);
-  display: block;
-  font: inherit;
-  margin-top: 5px;
-  min-height: 38px;
-  padding: 8px 9px;
-  width: 100%;
-}
-
-.weekly-task-form fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-
-.weekly-task-submit .form-error {
-  max-width: 180px;
-}
-
-.weekly-task-submit {
-  align-items: center;
-  display: flex;
-  gap: 12px;
-  grid-column: 1 / -1;
-  justify-content: flex-end;
-}
-
-.weekly-task-submit > span {
-  color: var(--muted);
-  font-size: 10px;
-  margin-right: auto;
-}
-
-.weekly-task-submit .primary-button {
-  min-width: 172px;
-  white-space: nowrap;
 }
 
 .student-weekly-tasks {
@@ -436,8 +354,8 @@
 
 .course-week-grid {
   display: grid;
-  grid-template-columns: 58px repeat(5, minmax(135px, 1fr));
-  min-width: 790px;
+  grid-template-columns: 58px repeat(5, minmax(125px, 1fr));
+  min-width: 690px;
 }
 
 .course-day-heading {
@@ -670,7 +588,7 @@
 }
 
 .course-heatmap-insight span {
-  color: #8b8e88;
+  color: var(--muted);
 }
 
 .course-insights-card {
@@ -737,21 +655,12 @@
 
 @media (max-width: 1120px) {
   .course-planner-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .course-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     height: 280px;
-  }
-
-  .weekly-task-form {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .weekly-task-form-heading,
-  .weekly-task-form fieldset {
-    grid-column: 1 / -1;
   }
 }
 
@@ -771,14 +680,6 @@
   .course-insights-card {
     grid-template-columns: 1fr;
   }
-
-  .weekly-task-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .weekly-task-submit {
-    grid-column: 1 / -1;
-  }
 }
 
 @media (max-width: 560px) {
@@ -794,24 +695,6 @@
 
   .course-detail-grid .wide {
     grid-column: auto;
-  }
-
-  .weekly-task-form {
-    grid-template-columns: 1fr;
-  }
-
-  .weekly-task-submit {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .weekly-task-submit .primary-button {
-    width: 100%;
-  }
-
-  .weekly-task-form-heading {
-    align-items: start;
-    display: grid;
   }
 
   .course-calendar-controls {

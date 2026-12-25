@@ -459,7 +459,7 @@ h1 {
 }
 
 .heat-scale small {
-  color: #899089;
+  color: var(--muted);
   display: block;
   font-size: 9px;
   margin-top: 2px;
@@ -507,7 +507,7 @@ h1 {
 .time-label {
   background: rgba(255, 255, 255, 0.94);
   border-radius: 3px;
-  color: #8a918b;
+  color: var(--muted);
   font-size: 9px;
   line-height: 1;
   padding: 1px 3px;

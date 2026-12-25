@@ -56,7 +56,7 @@ export function CourseWeek({
       style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
     >
       <div className="course-week-grid">
-        <div className="corner-label">CDT</div>
+        <div className="corner-label" />
         {DAY_SHORT.map((day) => <div className="course-day-heading" key={day}>{day}</div>)}
         <div
           className="time-rail"

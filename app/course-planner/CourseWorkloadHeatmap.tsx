@@ -78,7 +78,7 @@ export function CourseWorkloadHeatmap({
         style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
       >
         <div className="course-week-grid" role="grid">
-          <div className="corner-label">CDT</div>
+          <div className="corner-label" />
           {DAY_SHORT.map((day) => <div className="course-day-heading" key={day} role="columnheader">{day}</div>)}
           <div className="time-rail" style={{ height: (DISPLAY_END - DISPLAY_START) * PIXELS_PER_MINUTE }}>
             {hours.map((hour) => (

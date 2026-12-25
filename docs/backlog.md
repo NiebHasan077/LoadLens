@@ -2408,39 +2408,19 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q1. Screens that fit
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** at 390, 700 and 1,280 px no screen of either planner scrolls sideways, and the
   course grid scrolls inside its own box. The course grid names no time zone. The hour
   labels of both planners have a contrast of at least 4.5:1. The sentence of the verdict
   has room beside or under a long label. The rules of the old task form are gone.
-- **Findings:**
-  - **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
-    pixels wide, every captured Course Planner screen is about 875 pixels wide,
-    so the whole page scrolls sideways; the Weekly Planner fits. T11 found the
-    cause: `.course-plan-main` sizes its one column to the schedule card's
-    content, and the card's row of controls (Ask LoadLens, + Add weekly task,
-    the view toggle and the legend) does not wrap, so the column is 853 pixels
-    wide in a 390-pixel window. Letting that row wrap and giving the column
-    `minmax(0, 1fr)` should keep the grid scrolling inside its own box, as in
-    the Weekly Planner. Found in T8. T13's checks saw it at 1280 pixels too:
-    the schedule and insights cards end 10 pixels past the window.
-  - **The Course Planner says "CDT" all year.** The corner of its grid and its
-    heatmap is a fixed "CDT", which is wrong from November to March and for a
-    student outside Chicago. Its times are weekdays and minutes with no zone,
-    so the corner could stay empty. Found in P1a.
-  - **The hour labels are below the contrast minimum.** `.time-label` is
-    rgb(138, 145, 139) on white, 3.2:1 at 9 pixels, in both planners; WCAG AA
-    asks for 4.5:1. The muted text colour, `#626d66`, gives about 5.4:1. Found
-    in T11.
-  - **The verdict card grows tall beside a long label.** At a width of 1,280 px the label
-    **Feasible so far** leaves about 150 px for the sentence. With the note on preferred
-    hours the text then takes ten lines. The card is still readable, but it pushes the
-    numbers down. Setting the sentence under a long label would help. Found in P32.
-  - **Three rule sets in the stylesheet style nothing.** `.weekly-task-form`,
-    `.weekly-task-form-heading` and `.weekly-task-submit` match no component;
-    they are left from an older task form. T8 moved them unchanged into
-    `app/course-planner/course-planner.css`, where they were. Delete them with
-    a check that the screens still match. Found in T8.
+- **Result:** the Course Planner's column takes the width of the page instead of its
+  widest content, and its week needs 690 px instead of 790, so at 1,280 px it shows all
+  five days. Its corner is empty. The hours beside each week, the note of the heat scale
+  and the Course Planner's heatmap note use the muted colour, which has 5.4:1 on white.
+  The verdict's sentence stands under a label that leaves it less than 220 px. The 118
+  lines of the old task form are gone. `tests/rendered-ui-screens-fit.test.mts` checks
+  all but the last. `pnpm test:rendered` now runs every `tests/rendered-*` file, so a new
+  one cannot be left out of the list by mistake.
 
 ### Q2. The AI features take what the planner takes
 
