@@ -235,7 +235,7 @@ function parsePlanMetrics(value: unknown): PlanMetrics {
   ) as PlanMetrics;
 }
 
-function parsePlanBlock(value: unknown): ScheduledTaskBlock {
+export function parsePlanBlock(value: unknown): ScheduledTaskBlock {
   if (!isRecord(value)) throw new Error("Scheduled block is invalid");
   const startAt = timestamp(value.startAt, "Scheduled block start");
   const endAt = timestamp(value.endAt, "Scheduled block end");
@@ -252,7 +252,7 @@ function parsePlanBlock(value: unknown): ScheduledTaskBlock {
   };
 }
 
-function parseUnscheduled(value: unknown): UnscheduledWork {
+export function parseUnscheduled(value: unknown): UnscheduledWork {
   if (!isRecord(value)) throw new Error("Unscheduled work is invalid");
   return {
     taskId: text(value.taskId, "Unscheduled task id", 120),

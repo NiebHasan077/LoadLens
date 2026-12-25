@@ -74,9 +74,15 @@ function wishOf({ dates, kind, partOfDay, taskId, time, words }: WishEntry, path
   return { words, kind, dates: days, time };
 }
 
+/** What a wish asks for. For one that LoadLens cannot plan for, only its words say that. */
+function wishKey(wish: Wish) {
+  return JSON.stringify(wish.kind === "other" ? wish : { ...wish, words: null });
+}
+
 /**
- * The wishes that a model read out of the student's words. Throws, with what to
- * change, when one of them has no passage in the words or no place in the week.
+ * The wishes that a model read out of the student's words, each of them once.
+ * Throws, with what to change, when one of them has no passage in the words or
+ * no place in the week.
  */
 export function readWishes(
   entries: WishEntry[],
@@ -84,7 +90,7 @@ export function readWishes(
 ): Wish[] {
   if (entries.length > MOST_WISHES) throw new Error(`wishes holds more than ${MOST_WISHES} entries`);
   const said = wordsOf(inWords);
-  return entries.map((entry, index) => {
+  const wishes = entries.map((entry, index) => {
     const path = `wishes[${index}]`;
     if (!said.includes(wordsOf(entry.words))) {
       throw new Error(`${path}.words is a passage that is not in wishes.inWords`);
@@ -98,6 +104,8 @@ export function readWishes(
     }
     return wish;
   });
+  const keys = wishes.map(wishKey);
+  return wishes.filter((_, index) => keys.indexOf(keys[index]) === index);
 }
 
 const NO_FIELDS = { dates: null, time: null, taskId: null, partOfDay: null };

@@ -37,7 +37,7 @@ export type PlannerStates = { courses: CoursePlannerSnapshot; weekly: WeeklyPlan
 
 const APP = "LoadLens";
 /** In bytes. A state from a file of this size still fits into a save. */
-export const LARGEST_PLANNER_FILE = 399_000;
+export const LARGEST_PLANNER_FILE = 449_000;
 
 const NOT_A_COPY = "This file is not a copy that LoadLens saved.";
 const DAMAGED = "This copy is damaged, so nothing was loaded.";
@@ -121,6 +121,7 @@ function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
     plan: parsePlanOf(value.plan, tasks, settings),
     acceptedPlan: orNull(value.acceptedPlan, parsePlan),
     planSource: oneOf(value.planSource, ["deterministic", "claude"] as const, "Plan source"),
+    ...(value.localPlan !== undefined && { localPlan: parsePlanOf(value.localPlan, tasks, settings) }),
     ...(wishes && { wishes }),
   };
 }

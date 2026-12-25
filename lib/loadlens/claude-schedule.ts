@@ -1,19 +1,22 @@
 import { arrayOf, ContractError, object, string } from "./contract.ts";
+import { firstMisplaced, isPlanOf } from "./plan-rules.ts";
 import {
   planningContextFromBaseline,
   type ClaudePlanningContext,
-  type DividedWeek,
   type PlanningContextOptions,
 } from "./planning-context.ts";
 import {
+  assertPlannable,
   buildPlan,
   buildSlots,
   calculateLoadBalance,
   measurePlan,
+  planWith,
   reserveConsumedMinutes,
+  type DividedWeek,
 } from "./scheduler.ts";
 import type { Plan, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
-import { MAX_SPLIT_BLOCK_MINUTES, overlaps, SLOT_MS, stableHash } from "./scheduling-helpers.ts";
+import { blockKey, stableHash } from "./scheduling-helpers.ts";
 import { readWishes, weighWishes, WISH_ENTRIES } from "./wishes.ts";
 import { toZonedIso } from "./zoned-time.ts";
 
@@ -117,23 +120,16 @@ function placedBlocks(output: ScheduleAnswer, context: ClaudePlanningContext) {
   });
 }
 
-function blockSignature(
-  blocks: Array<{ taskId: string; startAt: string; endAt: string }>,
-) {
-  return JSON.stringify(
-    [...blocks]
-      .map(({ taskId, startAt, endAt }) => ({
-        taskId,
-        startAt: new Date(Date.parse(startAt)).toISOString(),
-        endAt: new Date(Date.parse(endAt)).toISOString(),
-      }))
-      .sort(
-        (left, right) =>
-          Date.parse(left.startAt) - Date.parse(right.startAt) ||
-          left.taskId.localeCompare(right.taskId),
-      ),
-  );
+function haveSameBlocks(...plans: Array<Array<Parameters<typeof blockKey>[0]>>) {
+  const [one, other] = plans.map((blocks) => blocks.map(blockKey).sort().join());
+  return one === other;
 }
+
+/** What a request says beside the week that is left to plan. */
+export type ScheduleRequest = PlanningContextOptions & {
+  /** The local plan that the student has for this week, which the AI plan is held against. */
+  localPlan?: Pick<Plan, "blocks" | "unscheduled">;
+};
 
 export type PreparedClaudeSchedule =
   | { feasible: false; baseline: Plan }
@@ -145,6 +141,9 @@ export type PreparedClaudeSchedule =
       validate: (value: unknown) => Plan;
     };
 
+/** What a candidate is held against: the local plan of what is left, and the blocks that have started. */
+type LocalSide = { baseline: Plan; started: ScheduledTaskBlock[] };
+
 function mustWorkFits(baseline: Plan) {
   return (
     baseline.feasibility !== "infeasible" &&
@@ -153,23 +152,28 @@ function mustWorkFits(baseline: Plan) {
 }
 
 /**
- * Runs the scheduler once for a schedule request. The baseline plan it returns
+ * Takes the student's local plan as the baseline of a schedule request or, when
+ * there is none that fits the week, runs the scheduler once for it. The baseline
  * feeds the planning context and every validation of a model candidate, so a
  * request with several attempts does not run the scheduler again.
  */
 export function prepareClaudeSchedule(
   input: SchedulingInput,
-  options: PlanningContextOptions = {},
+  { localPlan, ...options }: ScheduleRequest = {},
 ): PreparedClaudeSchedule {
-  const baseline = buildPlan(input);
-  if (!mustWorkFits(baseline)) return { feasible: false, baseline };
+  assertPlannable(input);
+  const { started = [] } = options;
   const week = buildSlots(input);
+  const baseline = localPlan && isPlanOf(input, localPlan, week)
+    ? planWith(input, localPlan, week)
+    : buildPlan(input, started);
+  if (!mustWorkFits(baseline)) return { feasible: false, baseline };
   const context = planningContextFromBaseline(input, baseline, options, week);
   return {
     feasible: true,
     baseline,
     context,
-    validate: (value) => validateAgainstBaseline(input, value, context, baseline, week),
+    validate: (value) => validateAgainstBaseline(input, value, context, { baseline, started, week }),
   };
 }
 
@@ -189,55 +193,34 @@ export function validateClaudeSchedule(
     input,
     value,
     suppliedContext ?? planningContextFromBaseline(input, baseline, {}, week),
-    baseline,
-    week,
+    { baseline, started: [], week },
   );
 }
 
 /**
- * Holds blocks, in order of time, against the week itself: the window and block
- * sizes of their task, the time that is free, and one another. A start from the
- * context already promises all but the last, and is not taken at its word.
+ * Holds blocks, in order of time, against the week itself and one another. A
+ * start from the context already promises that a block fits the week, and is not
+ * taken at its word.
  */
 function assertBlocksFit(
   input: SchedulingInput,
   blocks: ReturnType<typeof placedBlocks>,
-  { slots }: DividedWeek,
+  week: DividedWeek,
 ) {
-  const taskById = new Map(input.tasks.map((task) => [task.id, task]));
-  const freeStarts = new Set(slots.filter(({ occupied }) => !occupied).map(({ start }) => start));
-  blocks.forEach((block, index) => {
-    const task = taskById.get(block.taskId);
-    if (!task) throw new PlanRejection("start", `Unknown task in Claude candidate: ${block.taskId}`);
-    const start = Date.parse(block.startAt);
-    const end = Date.parse(block.endAt);
-    if (start < Date.parse(task.earliestStartAt) || end > Date.parse(task.deadlineAt)) {
-      throw new PlanRejection("start", `Claude placed ${task.id} outside its valid scheduling window`);
-    }
-    const duration = (end - start) / 60_000;
-    const isAllowedSize = task.splitting.allowed
-      ? duration >= task.splitting.minimumBlockMinutes && duration <= MAX_SPLIT_BLOCK_MINUTES
-      : duration === task.estimatedMinutes;
-    if (!isAllowedSize) {
-      throw new PlanRejection("start", `Claude used a ${duration}-minute block for ${task.id}, which it does not allow`);
-    }
-    for (let cursor = start; cursor < end; cursor += SLOT_MS) {
-      if (!freeStarts.has(cursor)) {
-        throw new PlanRejection("start", `Claude used unavailable time for ${task.id}`);
-      }
-    }
-    const previous = blocks[index - 1];
-    if (previous && overlaps(start, end, Date.parse(previous.startAt), Date.parse(previous.endAt))) {
-      const placement = ({ blockId, endAt, startAt }: typeof block) => {
-        const [from, to] = [startAt, endAt].map((time) => toZonedIso(time, input.settings.timezone));
-        return `${blockId} (${from}–${to})`;
-      };
-      throw new PlanRejection(
-        "overlap",
-        `Overlapping placements: ${placement(previous)} and ${placement(block)}. Choose a different supplied candidateStartAt for at least one of these block IDs.`,
-      );
-    }
-  });
+  const misplaced = firstMisplaced(input, blocks, week);
+  if (!misplaced) return;
+  const { block, previous, rule } = misplaced;
+  if (!previous || rule !== "no-overlap") {
+    throw new PlanRejection("start", `Claude placed ${block.blockId} against the rule ${rule}`);
+  }
+  const placement = ({ blockId, endAt, startAt }: typeof block) => {
+    const [from, to] = [startAt, endAt].map((time) => toZonedIso(time, input.settings.timezone));
+    return `${blockId} (${from}–${to})`;
+  };
+  throw new PlanRejection(
+    "overlap",
+    `Overlapping placements: ${placement(previous)} and ${placement(block)}. Choose a different supplied candidateStartAt for at least one of these block IDs.`,
+  );
 }
 
 /** The wishes in the model's answer. Without words from the student there are none, whatever it says. */
@@ -260,37 +243,40 @@ function wishesInAnswer({ wishes: entries }: ScheduleAnswer, { tasks, wishes }: 
 /**
  * Holds a plan against the student's wishes, and its days against one another.
  * The busiest day may be busier than in the local plan only when that brings
- * the plan nearer to the wishes.
+ * the plan nearer to the wishes. A wish is about the work that is left to plan,
+ * and a day also holds what has started on it.
  */
 function assertWorthwhile(
   plan: Plan,
-  baseline: Plan,
+  { baseline, started }: LocalSide,
   { loadBalance, timezone, wishes }: ClaudePlanningContext,
 ) {
   const weighed = weighWishes(plan.wishes?.read ?? [], plan.blocks, baseline.blocks, timezone);
   const against = weighed.reduce((total, { minutes }) => total + minutes, 0);
   const localAgainst = weighed.reduce((total, { localMinutes }) => total + localMinutes, 0);
   if (against > localAgainst) {
-    const each = weighed.map(({ localMinutes, minutes, wish }, index) =>
-      `wishes[${index}] (${wish.kind}): ${minutes}, and ${localMinutes} in LoadLens's own plan`);
+    const each = weighed.map(({ localMinutes, minutes, wish }) =>
+      `${wish.kind}: ${minutes}, and ${localMinutes} in LoadLens's own plan`);
     throw new PlanRejection(
       "wishes",
       `Claude's schedule has ${against} minutes of work that go against the wishes, and LoadLens's own plan has ` +
-        `${localAgainst} minutes. By wish: ${each.join("; ")}. Move the blocks that go against them.`,
+        `${localAgainst} minutes. By wish, in your order and each once: ${each.join("; ")}. Move the blocks that go against them.`,
     );
   }
 
   const isNearer = wishes !== null && against < localAgainst;
   const maximumPeak = isNearer ? wishes.maximumPeakMinutes : loadBalance.maximumPeakMinutes;
   const maximumSpread = isNearer ? Infinity : loadBalance.maximumSpreadMinutes;
-  const { dailyFlexibleLoadSpreadMinutes: spread, peakDailyFlexibleMinutes: peak } = plan.metrics;
+  const {
+    dailyFlexibleLoadSpreadMinutes: spread,
+    dailyMinutes,
+    peakDailyFlexibleMinutes: peak,
+  } = calculateLoadBalance([...started, ...plan.blocks], timezone, loadBalance.eligibleDates);
   if (peak <= maximumPeak && spread <= maximumSpread) return;
-  const { eligibleDates } = loadBalance;
-  const { dailyMinutes } = calculateLoadBalance(plan.blocks, timezone, eligibleDates);
-  const dailySummary = eligibleDates.map((date) => `${date}=${dailyMinutes.get(date) ?? 0}`).join(", ");
+  const dailySummary = [...dailyMinutes].map(([date, minutes]) => `${date}=${minutes}`).join(", ");
   throw new PlanRejection(
     "balance",
-    `Claude returned a skewed load distribution. Generated daily minutes: ${dailySummary}. ` +
+    `Claude returned a skewed load distribution. Daily minutes with loadBalance.startedMinutes: ${dailySummary}. ` +
       `Hard bounds require peak <= ${maximumPeak}${isNearer ? "" : ` and spread <= ${maximumSpread}`}; ` +
       `the rejected candidate has peak ${peak} and spread ${spread}. ` +
       (wishes && !isNearer
@@ -304,9 +290,9 @@ function validateAgainstBaseline(
   input: SchedulingInput,
   value: unknown,
   context: ClaudePlanningContext,
-  baseline: Plan,
-  week: DividedWeek,
+  local: LocalSide & { week: DividedWeek },
 ): Plan {
+  const { baseline, week } = local;
   const answer = checkScheduleShape(value);
   const wishes = wishesInAnswer(answer, context);
   const placed = placedBlocks(answer, context).sort(
@@ -335,11 +321,8 @@ function validateAgainstBaseline(
   if (reserveConsumedMinutes(plan) > context.maximumReserveUseMinutes) {
     throw new PlanRejection("reserve", "Claude consumed more capacity reserve than the deterministic baseline");
   }
-  assertWorthwhile(plan, baseline, context);
-  if (
-    context.previousPlanBlocks.length > 0 &&
-    blockSignature(blocks) === blockSignature(context.previousPlanBlocks)
-  ) {
+  assertWorthwhile(plan, local, context);
+  if (context.previousPlanBlocks.length > 0 && haveSameBlocks(blocks, context.previousPlanBlocks)) {
     throw new PlanRejection("unchanged", "Claude returned the same schedule for an alternative request");
   }
   return plan;

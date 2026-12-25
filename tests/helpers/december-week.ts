@@ -82,6 +82,7 @@ export function saved(
 export function onScreen({
   acceptedPlan,
   coreFixedEvents,
+  localPlan,
   plan,
   planSource,
   routineExceptions,
@@ -97,6 +98,7 @@ export function onScreen({
     plan,
     acceptedPlan,
     planSource,
+    localPlan,
     wishes,
   };
 }

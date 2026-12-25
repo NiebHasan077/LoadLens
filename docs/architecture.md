@@ -59,8 +59,8 @@ flowchart LR
 - Enumerates legal start timestamps for every required block
 - Validates model-generated blocks and measures their plan itself before display
 - Measures a plan against the student's Wishes (`lib/loadlens/wishes.ts`)
-- Compares an AI Plan with the Local Plan of the same moment and says what moved
-  and why (`lib/loadlens/plan-comparison.ts`)
+- Compares an AI Plan with the Local Plan that it took the place of and says what
+  moved and why (`lib/loadlens/plan-comparison.ts`)
 - Produces an identical Local Plan for identical input
 
 ### Server-side AI gateway

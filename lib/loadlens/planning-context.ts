@@ -1,7 +1,14 @@
 import { dayName } from "./calendar-display.ts";
-import { buildPlan, buildSlots, reserveConsumedMinutes, workRhythmDistanceMinutes } from "./scheduler.ts";
+import {
+  buildPlan,
+  buildSlots,
+  calculateLoadBalance,
+  reserveConsumedMinutes,
+  workRhythmDistanceMinutes,
+  type DividedWeek,
+} from "./scheduler.ts";
 import { MAX_SPLIT_BLOCK_MINUTES, SLOT_MINUTES, SLOT_MS } from "./scheduling-helpers.ts";
-import type { Plan, PlanningSettings, SchedulingInput } from "./types.ts";
+import type { Plan, PlanningSettings, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
 import { BUSIER_DAY_MINUTES, LIGHT_DAY_MINUTES } from "./wishes.ts";
 import { addDays, localDate, toZonedIso } from "./zoned-time.ts";
 
@@ -26,6 +33,8 @@ export type ClaudePlanningContext = {
   workRhythm: "early-bird" | "flexible" | "night-owl";
   loadBalance: {
     eligibleDates: string[];
+    /** Work of these dates that has started. It stays, and counts in the load of its date. */
+    startedMinutes: Array<{ date: string; minutes: number }>;
     targetAverageMinutes: number;
     maximumPeakMinutes: number;
     maximumSpreadMinutes: number;
@@ -70,8 +79,6 @@ export type ClaudePlanningContext = {
   }>;
 };
 
-/** The input's week in quarter hours, which one request needs more than once. */
-export type DividedWeek = ReturnType<typeof buildSlots>;
 type FreeSlot = DividedWeek["slots"][number];
 
 function buildFreeWindows(slots: FreeSlot[], timeZone: string): ClaudeFreeWindow[] {
@@ -103,6 +110,8 @@ export type PlanningContextOptions = {
     startAt: string;
     endAt: string;
   }>;
+  /** The blocks that had started when the week was divided. The input holds only what is left. */
+  started?: ScheduledTaskBlock[];
   /** What the student wrote about the plan they would like. */
   wishes?: string;
 };
@@ -110,7 +119,7 @@ export type PlanningContextOptions = {
 function wishesToRead(
   words: string,
   { horizonEndAt, horizonStartAt, timezone }: PlanningSettings,
-  { metrics }: Plan,
+  localPeakMinutes: number,
 ): ClaudePlanningContext["wishes"] {
   const inWords = words.trim();
   if (!inWords) return null;
@@ -123,7 +132,7 @@ function wishesToRead(
     inWords,
     days,
     lightDayMinutes: LIGHT_DAY_MINUTES,
-    maximumPeakMinutes: metrics.peakDailyFlexibleMinutes + BUSIER_DAY_MINUTES,
+    maximumPeakMinutes: localPeakMinutes + BUSIER_DAY_MINUTES,
   };
 }
 
@@ -131,16 +140,19 @@ export function buildClaudePlanningContext(
   input: SchedulingInput,
   options: PlanningContextOptions = {},
 ): ClaudePlanningContext {
-  return planningContextFromBaseline(input, buildPlan(input), options, buildSlots(input));
+  return planningContextFromBaseline(input, buildPlan(input, options.started), options, buildSlots(input));
 }
 
 export function planningContextFromBaseline(
   input: SchedulingInput,
   baseline: Plan,
-  options: PlanningContextOptions,
+  { previousPlanBlocks = [], started = [], wishes = "" }: PlanningContextOptions,
   { days, slots }: DividedWeek,
 ): ClaudePlanningContext {
   const { timezone } = input.settings;
+  const eligibleDates = [...days.keys()];
+  const loadOf = (blocks: ScheduledTaskBlock[]) => calculateLoadBalance(blocks, timezone, eligibleDates);
+  const balance = loadOf([...started, ...baseline.blocks]);
   const freeSlots = slots.filter(({ occupied }) => !occupied);
   const unscheduled = new Map(
     baseline.unscheduled.map((item) => [item.taskId, item.remainingMinutes]),
@@ -199,18 +211,20 @@ export function planningContextFromBaseline(
     maximumReserveUseMinutes: reserveConsumedMinutes(baseline),
     workRhythm: input.settings.workRhythm ?? "flexible",
     loadBalance: {
-      eligibleDates: [...days.keys()],
-      targetAverageMinutes: baseline.metrics.dailyFlexibleAverageMinutes,
-      maximumPeakMinutes: baseline.metrics.peakDailyFlexibleMinutes,
-      maximumSpreadMinutes: baseline.metrics.dailyFlexibleLoadSpreadMinutes,
+      eligibleDates,
+      startedMinutes: [...loadOf(started).dailyMinutes]
+        .flatMap(([date, minutes]) => minutes > 0 ? [{ date, minutes }] : []),
+      targetAverageMinutes: balance.dailyFlexibleAverageMinutes,
+      maximumPeakMinutes: balance.peakDailyFlexibleMinutes,
+      maximumSpreadMinutes: balance.dailyFlexibleLoadSpreadMinutes,
     },
     dailyLimits: [...days].map(([date, { freeSlots: free, usableSlots }]) => ({
       date,
       preferredFlexibleLimitMinutes: usableSlots * SLOT_MINUTES,
       absoluteFlexibleLimitMinutes: free * SLOT_MINUTES,
     })),
-    wishes: wishesToRead(options.wishes ?? "", input.settings, baseline),
-    previousPlanBlocks: (options.previousPlanBlocks ?? []).map(({ endAt, startAt, taskId }) => ({
+    wishes: wishesToRead(wishes, input.settings, balance.peakDailyFlexibleMinutes),
+    previousPlanBlocks: previousPlanBlocks.map(({ endAt, startAt, taskId }) => ({
       taskId,
       startAt: toZonedIso(startAt, timezone),
       endAt: toZonedIso(endAt, timezone),
@@ -219,8 +233,9 @@ export function planningContextFromBaseline(
     tasks: input.tasks.map((task) => {
       const targetScheduledMinutes =
         task.estimatedMinutes - (unscheduled.get(task.id) ?? 0);
+      const durations = durationsByTask.get(task.id) ?? [];
       const minimumBlockMinutes = task.splitting.allowed
-        ? task.splitting.minimumBlockMinutes
+        ? Math.min(task.splitting.minimumBlockMinutes, ...durations)
         : task.estimatedMinutes;
       const maximumBlockMinutes = task.splitting.allowed
         ? MAX_SPLIT_BLOCK_MINUTES
@@ -235,7 +250,7 @@ export function planningContextFromBaseline(
         splittingAllowed: task.splitting.allowed,
         minimumBlockMinutes,
         maximumBlockMinutes,
-        requiredBlocks: [...(durationsByTask.get(task.id) ?? [])]
+        requiredBlocks: [...durations]
           .sort((left, right) => right - left)
           .map((durationMinutes, index) => {
             const startOptions = candidateStartOptions(

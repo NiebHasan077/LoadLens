@@ -309,9 +309,9 @@ Claude receives confirmed task facts, derived free windows and limits, the work
 cut into the blocks of the Local Plan, and what the student wrote about the plan
 they would like. Its returned starts become a Proposed Plan only after
 deterministic validation; it has no authority to accept or silently alter a plan.
-An AI Plan's `generatedAt` is the start of the rest of the week that it was asked
-for, so that LoadLens can make the Local Plan of that moment again for the Plan
-Comparison. Neither that plan nor the comparison is saved.
+An AI Plan's `generatedAt` is the start of the rest of the week that it was made
+for. The Local Plan that it took the place of is saved beside it, and the Plan
+Comparison is worked out from the two.
 
 `Daily Flexible Load` is the sum of movable scheduled-task minutes on a local
 date. It excludes fixed events because the planner cannot redistribute them.
@@ -339,7 +339,8 @@ type PlannerStateRecord = {
 
 The weekly snapshot includes student-editable planning inputs, the student's
 words on the plan they would like (`wishes`, for each week its own), the current
-validated proposal, and the Accepted Plan. The course snapshot includes selected
+validated proposal, the Local Plan that an AI Plan took the place of (`localPlan`),
+and the Accepted Plan. The course snapshot includes selected
 section IDs and student-added weekly commitments. The owner is the Account that
 the browser is signed in to, or else the browser itself, whose random ID is held
 in an HTTP-only cookie. Reset deletes only that owner's selected scope. A
@@ -394,7 +395,7 @@ type PlannerCopy = {
 ```
 
 The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). It
-has at most 399,000 bytes, so what it holds still fits into a save. The reader
+has at most 449,000 bytes, so what it holds still fits into a save. The reader
 keeps only the fields it knows, and refuses a week that is not Monday to Sunday
 in a known time zone, a next week that does not follow it, IDs that appear twice,
 a plan of other tasks or another week, study blocks off the quarter hours, and

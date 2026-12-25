@@ -2255,7 +2255,7 @@ expect more gates.
 
 ### P29. What the second review found in the plans of an AI
 
-- **Status:** todo.
+- **Status:** done. From the review at the end of the phase, like P28.
 - **Why:** in the middle of a week the server measures an AI plan against a plan that
   leaves out today's started work, so it can serve the wishes worse and make a day
   more than two hours busier than the student is told. The page compares with a third
@@ -2272,6 +2272,25 @@ expect more gates.
     late for that is not taken, and the page says why.
   - "Takes work off Monday" is said only of a block that leaves Monday.
   - A wish that the model lists twice counts once.
+- **Design:** a request for an AI plan brings along the plan that is on screen and the
+  work that has started. The server uses that plan as its baseline when it keeps the
+  rules and holds all of the work that is left (`lib/loadlens/plan-rules.ts`), and
+  counts started work in each day's load; the prompt (v28) names those minutes. The
+  Local Plan is saved beside the AI plan (`localPlan`), so the comparison and **Use the
+  local plan** mean that one, also after a reload. The AI plans what begins after the
+  longest wait of a request, 125 seconds, so work that begins in between stays. When an
+  answer comes even later, as on a computer that slept, and other work has started by
+  then, the page does not use it and says so. A block takes work off the busiest day
+  only when it leaves that day, and a wish counts once however often the model lists it.
+  A save with two full weeks and both plans takes up to 437 KB, so a save now has room
+  for 450,000 bytes and a plan request for 120,000.
+- **Result:** in a test over 120 random weeks and moments no accepted AI plan is worse
+  for a wish than the plan the student had, or makes a day more than 120 minutes busier.
+  The reviewer's own script, told what the page now sends, finds none in 5,291 accepted
+  plans of 661 weeks. Lint 0, typecheck 0, 628 unit tests, build, 221 rendered
+  tests, Coach evaluation 30 of 30. All 59 deliberate breaks are caught. Five
+  gaps in the tests showed on the way and are closed, and one check turned out to be
+  implied by another and is gone. The prompt was not tried with a live model.
 - **Second reviewer:** no. These are the findings of one.
 
 ### P30. What the second review found in reading a syllabus
@@ -2364,10 +2383,6 @@ expect more gates.
   from now on. A way to say "I did not do this" would put the block's minutes
   back. Moving an event onto a block in progress leaves the two overlapping.
   Found in P1d.
-- **An AI plan made midweek balances only what is left.** The route gets the
-  rest of the week and not today's started work, so the AI may put more on
-  today than the local scheduler would. Sending it needs a new validated field
-  in the request and a line in the prompt, so also a live check. Found in P1d.
 - **The Coach accepts a split that never gets any time.** Split blocks last at
   most 120 minutes, so 150 minutes cannot be blocks of 90 or more, and all of
   the task's time is then unscheduled with no hint why. The task form and the

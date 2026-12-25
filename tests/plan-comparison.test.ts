@@ -3,10 +3,21 @@ import test from "node:test";
 import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
 import { groupBy } from "../lib/loadlens/group-by.ts";
 import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
-import { planAt } from "../lib/loadlens/replan.ts";
+import { planAsOf, planAt } from "../lib/loadlens/replan.ts";
 import { buildPlan, measurePlan } from "../lib/loadlens/scheduler.ts";
 import type { Plan, ScheduledTaskBlock, SchedulingInput, Wish } from "../lib/loadlens/types.ts";
-import { at, event, FRIDAY, MONDAY, task, THURSDAY, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
+import {
+  at,
+  event,
+  FRIDAY,
+  MONDAY,
+  SATURDAY,
+  task,
+  THURSDAY,
+  TUESDAY,
+  WEDNESDAY,
+  week,
+} from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
 
@@ -164,6 +175,13 @@ test("a move off a busiest day says so only when that day gets lighter", () => {
   const sameDay = comparePlans(input, withBlocks(input, local, { hour: [hour(MONDAY, "16:00", "17:00")], lab: [labTimes] }));
   assert.deepEqual(sameDay.moves.map(({ effects }) => effects), [["later"]]);
 
+  // Monday gets lighter, by the hour that leaves it and not by the lab that stays there.
+  const both = comparePlans(input, withBlocks(input, local, {
+    hour: [hour(TUESDAY, "13:00", "14:00")],
+    lab: [hour(MONDAY, "15:00", "17:00")],
+  }));
+  assert.deepEqual(both.moves.map(({ block, effects }) => [block.taskId, effects]), [["lab", ["later"]], ["hour", ["off-busiest-day"]]]);
+
   // Two tasks change days, so each day holds as much as before.
   const two = week([task("a", 60), task("b", 60)]);
   const changed = comparePlans(two, withBlocks(two, buildPlan(two), {
@@ -277,6 +295,27 @@ test("a plan made midweek is held against the local plan of that moment, without
     ["Monday free", 0, 0],
     ["Thursday free", 0, 60],
   ]);
+});
+
+test("an AI plan is held against the plan that it took the place of, also where the scheduler would now make another", () => {
+  const input = week([
+    task("project", 300, { priority: "should", deadlineAt: at(SATURDAY, "20:00") }),
+    task("essay", 240, { deadlineAt: at(THURSDAY, "20:00") }),
+    task("reading", 300, { priority: "should", deadlineAt: at(FRIDAY, "20:00") }),
+  ]);
+  const had = buildPlan(input);
+  const now = Date.parse(at(TUESDAY, "13:05"));
+  const replanned = planAt(input, had, now);
+  assert.notDeepEqual(timesIn(replanned), timesIn(had));
+
+  // The AI has left every block where it was.
+  const plan = { ...replanned, blocks: had.blocks };
+  const { localPlan, moves } = comparePlans(input, plan, had);
+  assert.deepEqual(moves, []);
+  assert.deepEqual(localPlan, planAsOf(input, had, now));
+  // An AI plan from before LoadLens kept that plan is held against a new one.
+  assert.deepEqual(comparePlans(input, plan).localPlan, replanned);
+  assert.ok(comparePlans(input, plan).moves.length > 0);
 });
 
 test("the moves turn the local plan into the AI plan, whatever the week", () => {

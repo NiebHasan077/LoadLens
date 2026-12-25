@@ -1,6 +1,8 @@
 import { isDemoWeek } from "./fixtures.ts";
+import { isPlanOf } from "./plan-rules.ts";
 import { buildPlan, calculateLoadBalance, datesWithFreeTime, measurePlan } from "./scheduler.ts";
 import {
+  blockKey,
   longestMinimumBlock,
   minutesOf,
   roundUpToSlot,
@@ -8,7 +10,7 @@ import {
   stableHash,
 } from "./scheduling-helpers.ts";
 import type { FlexibleTask, Plan, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
-import { localDate, toZonedIso } from "./zoned-time.ts";
+import { toZonedIso } from "./zoned-time.ts";
 
 // Planning in the middle of a week. Work that has started stays where it is
 // and counts as done, and only what is left of each task is planned, from the
@@ -78,18 +80,18 @@ export function restOfWeek(input: SchedulingInput, plan: Plan | null, now: numbe
   };
 }
 
+/** The blocks of a plan that had not started when the week was divided. */
+export function blocksAhead({ started }: RestOfWeek, { blocks }: Plan) {
+  const kept = new Set(started.map(blockKey));
+  return blocks.filter((block) => !kept.has(blockKey(block)));
+}
+
 /** Puts the started blocks back into a plan for the rest of the week, and counts them in its numbers. */
 export function withStarted({ input, started }: RestOfWeek, plan: Plan): Plan {
   if (started.length === 0) return plan;
-  const { timezone } = input.settings;
   const blocks = [...started, ...plan.blocks].sort(byStart);
   // The balance covers the days that can still change, with what today already holds.
-  const dates = datesWithFreeTime(input);
-  const balance = calculateLoadBalance(
-    blocks.filter((block) => dates.includes(localDate(block.startAt, timezone))),
-    timezone,
-    dates,
-  );
+  const balance = calculateLoadBalance(blocks, input.settings.timezone, datesWithFreeTime(input));
   const startedHash = stableHash(JSON.stringify(started));
   return {
     ...plan,
@@ -126,8 +128,27 @@ export function planAsOf(input: SchedulingInput, plan: Plan, now: number): Plan 
   const rest = restOfWeek(input, plan, now);
   if (rest.input === input) return plan;
   const { unscheduled } = plan;
-  const blocks = plan.blocks.filter((block) => !hasStarted(block, now));
+  const blocks = blocksAhead(rest, plan);
   const ahead = { ...plan, blocks, ...measurePlan(rest.input, { blocks, unscheduled }) };
   const { feasibility, metrics, issues } = withStarted(rest, ahead);
   return { ...plan, feasibility, metrics, issues };
+}
+
+/** Whether the same work has started by `now` in two plans of a week, so that one can take the other's place. */
+export function haveSameStart(input: SchedulingInput, one: Plan, other: Plan, now: number) {
+  const [started, startedInOther] = [one, other].map((plan) => restOfWeek(input, plan, now).started.map(blockKey));
+  return started.join() === startedInOther.join();
+}
+
+/**
+ * The local plan that an AI plan for the week from `now` on is held against:
+ * `had`, the one that the student has had. The scheduler makes another one when
+ * `had` is no plan for exactly what is left, for instance because other work has
+ * started in `plan`, the one on screen.
+ */
+export function localPlanFor(input: SchedulingInput, plan: Plan, had: Plan | undefined, now: number): Plan {
+  const rest = restOfWeek(input, plan, now);
+  const stillFits = had !== undefined
+    && isPlanOf(rest.input, { blocks: blocksAhead(rest, had), unscheduled: had.unscheduled });
+  return stillFits ? had : planRest(rest);
 }

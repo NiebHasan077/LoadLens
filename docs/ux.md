@@ -331,11 +331,15 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   an AI plan from before stays.
 - **Waiting for an AI plan:** The local plan stays on screen and can be edited.
   An edit, a replan or **Load the newer week** ends the request, which the marker
-  says, so an answer never lands on a week it was not made for.
+  says, so an answer never lands on a week it was not made for. Work that begins
+  before the answer can be here stays where it is. When other work has started by
+  then, as on a computer that slept, the answer is not used, and the marker says so.
 - **AI plan on screen:** Each block that starts at another time than in the local
   plan has a purple corner, and its name says where it was. The list view says it
-  in words. **Use the local plan** brings the local plan back without asking a
-  model, and puts the keyboard focus on **Plan with AI**. When the student has
+  in words. **Use the local plan** brings back the plan that was on screen before,
+  without asking a model, and puts the keyboard focus on **Plan with AI**. When work
+  has started in the AI plan since, the local scheduler plans what is left again,
+  and the marker says that. When the student has
   changed their wishes since, the marker says so, and the next request is for a
   first plan with the new wishes, not for another one with the old.
 - **AI Notice:** The first use of **Plan with AI**, the Coach or the task parser

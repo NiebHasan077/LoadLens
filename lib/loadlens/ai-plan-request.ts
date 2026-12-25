@@ -1,4 +1,4 @@
-import type { Plan, SchedulingInput } from "./types.ts";
+import type { Plan, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
 
 export type AiPlanResponse = {
   plan: Plan;
@@ -6,18 +6,17 @@ export type AiPlanResponse = {
   generationAttempts: number;
 };
 
-export type AiPlanReferenceBlock = {
-  taskId: string;
-  startAt: string;
-  endAt: string;
-};
-
 export type AiPlanRequestBody = {
+  /** What is left to plan of the week. */
   input: SchedulingInput;
+  /** The blocks that stay, since they have started. */
+  started: ScheduledTaskBlock[];
+  /** What the student's local plan does with the rest. The AI plan is held against it. */
+  localPlan: Pick<Plan, "blocks" | "unscheduled">;
   /** 0 for a first plan, then the number of the other one that the student asks for. */
   alternativeRequest: number;
   /** The plan that another one must differ from. */
-  previousPlanBlocks: AiPlanReferenceBlock[];
+  previousPlanBlocks: ScheduledTaskBlock[];
   /** What the student wrote about the plan they would like. */
   wishes: string;
 };
@@ -59,21 +58,15 @@ export function aiPlanFailureMessage(error: unknown): string {
 }
 
 /**
- * Wraps the call to the schedule route so that one week is sent to the model
- * once. A request is remembered by the week's input fingerprint and all else
- * that it asks for. One that failed or was ended is forgotten, so asking again
- * tries again.
+ * Wraps the call to the schedule route so that the same request is sent to the
+ * model once. One that failed or was ended is forgotten, so asking again tries
+ * again.
  */
 export function createAiPlanRequester(fetchPlan: AiPlanFetcher) {
   const requests = new Map<string, Promise<AiPlanResponse>>();
 
-  return function requestAiPlan(
-    body: AiPlanRequestBody,
-    fingerprint: string,
-    signal: AbortSignal,
-  ): Promise<AiPlanResponse> {
-    const { alternativeRequest, previousPlanBlocks, wishes } = body;
-    const cacheKey = JSON.stringify([fingerprint, alternativeRequest, previousPlanBlocks, wishes]);
+  return function requestAiPlan(body: AiPlanRequestBody, signal: AbortSignal): Promise<AiPlanResponse> {
+    const cacheKey = JSON.stringify(body);
     const cached = requests.get(cacheKey);
     if (cached) return cached;
 

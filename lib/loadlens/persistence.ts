@@ -62,6 +62,8 @@ export type PlannedWeek = {
   acceptedPlan: Plan | null;
   /** The scheduler or, for an AI plan, the model. */
   planSource: "deterministic" | "claude";
+  /** The local plan that the AI plan on screen took the place of. A week from before LoadLens kept it has none. */
+  localPlan?: Plan;
   /** What the student has written about the plan they would like for this week. */
   wishes?: string;
 };
@@ -105,6 +107,7 @@ function isPlannedWeek(value: unknown): value is PlannedWeek {
     isRecord(value.plan) &&
     (value.acceptedPlan === null || isRecord(value.acceptedPlan)) &&
     (value.planSource === "deterministic" || value.planSource === "claude") &&
+    (value.localPlan === undefined || isRecord(value.localPlan)) &&
     (value.wishes === undefined || typeof value.wishes === "string")
   );
 }

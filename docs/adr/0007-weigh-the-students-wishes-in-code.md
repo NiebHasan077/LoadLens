@@ -14,7 +14,7 @@ The student writes what they would like of a plan. The model reads the wishes ou
 
 - **There are few kinds of wishes, and each has a measure:** a light or free day, no work before or after a time, and a time of day for a task. The measure is minutes of work against the wish. Everything else is of the kind `other`, which counts for nothing and which the student is told.
 - **A wish is a Soft Preference.** Deadlines, study hours, events, the length of the work and the reserve hold as before.
-- **An AI plan may not serve the wishes worse than the local plan.** One that serves them better may make the busiest day up to 2 hours busier, as the owner chose. Any other plan keeps to the local plan's bounds.
+- **An AI plan may not serve the wishes worse than the local plan.** One that serves them better may make the busiest day up to 2 hours busier, as the owner chose. Any other plan keeps to the local plan's bounds. The local plan is the one that the student has, and a day's work includes what has started on it.
 - **The reading is shown.** The comparison names each wish in the student's words, says what LoadLens measured, and gives the result of both plans.
 
 ## Consequences

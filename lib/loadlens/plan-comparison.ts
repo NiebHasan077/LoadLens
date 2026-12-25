@@ -1,6 +1,6 @@
-import { planRest, restOfWeek } from "./replan.ts";
+import { blocksAhead, planAsOf, planRest, restOfWeek } from "./replan.ts";
 import { blocksOutsidePreferences, calculateLoadBalance, datesWithFreeTime } from "./scheduler.ts";
-import { minutesOf } from "./scheduling-helpers.ts";
+import { blockKey, minutesOf } from "./scheduling-helpers.ts";
 import type { Plan, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
 import { onLocalClock, unwantedMinutes, weighWishes, wishReading } from "./wishes.ts";
 import { localDate } from "./zoned-time.ts";
@@ -31,6 +31,7 @@ export type BlockMove = {
 };
 
 export type PlanComparison = {
+  /** With its numbers as of the moment that the AI plan was made for. */
   localPlan: Plan;
   /** The local dates with the most work in the local plan, of those that could still change. */
   busiestDays: string[];
@@ -43,18 +44,14 @@ export type PlanComparison = {
   wishes: Array<{ words: string; reading: string; minutes: number; localMinutes: number }>;
 };
 
-function times({ endAt, startAt }: ScheduledTaskBlock) {
-  return `${Date.parse(startAt)} ${Date.parse(endAt)}`;
-}
-
 /**
  * One task's blocks that only the AI plan has, each with the block of the same
  * length that only the local plan has: the first with the first, and so on.
  */
 function movedBlocks(planned: ScheduledTaskBlock[], local: ScheduledTaskBlock[]) {
   const without = (blocks: ScheduledTaskBlock[], others: ScheduledTaskBlock[]) => {
-    const kept = new Set(others.map(times));
-    return blocks.filter((block) => !kept.has(times(block)));
+    const kept = new Set(others.map(blockKey));
+    return blocks.filter((block) => !kept.has(blockKey(block)));
   };
   const left = without(local, planned);
   return without(planned, local).map((block) => {
@@ -64,14 +61,16 @@ function movedBlocks(planned: ScheduledTaskBlock[], local: ScheduledTaskBlock[])
 }
 
 /**
- * What the AI plan of a week changes against the local plan. The local
- * scheduler makes that one again, as of the moment the AI plan was made for, so
- * it is not saved: work that had started by then is in both.
+ * What the AI plan of a week changes against the local plan that it took the
+ * place of, `had`. Work that had started by then is in both. For an AI plan that
+ * was saved without that one, the scheduler plans the week again as of the
+ * moment the AI plan was made for.
  */
-export function comparePlans(input: SchedulingInput, plan: Plan): PlanComparison {
+export function comparePlans(input: SchedulingInput, plan: Plan, had?: Plan): PlanComparison {
   const { timezone } = input.settings;
-  const rest = restOfWeek(input, plan, Date.parse(plan.generatedAt));
-  const localPlan = planRest(rest);
+  const madeFor = Date.parse(plan.generatedAt);
+  const rest = restOfWeek(input, plan, madeFor);
+  const localPlan = had ? planAsOf(input, had, madeFor) : planRest(rest);
 
   const openDates = datesWithFreeTime(rest.input);
   const minutesByDay = ({ blocks }: Plan) => calculateLoadBalance(blocks, timezone, openDates).dailyMinutes;
@@ -84,10 +83,8 @@ export function comparePlans(input: SchedulingInput, plan: Plan): PlanComparison
     blocksOutsidePreferences(input, [...plan.blocks, ...localPlan.blocks]);
 
   // Work that had started by then was no longer the AI's to plan.
-  const firstStart = Date.parse(rest.input.settings.horizonStartAt);
-  const planned = ({ blocks }: Plan) => blocks.filter(({ startAt }) => Date.parse(startAt) >= firstStart);
   const plannable = (plan.wishes?.read ?? []).filter((wish) => wish.kind !== "other");
-  const weighed = weighWishes(plannable, planned(plan), planned(localPlan), timezone);
+  const weighed = weighWishes(plannable, blocksAhead(rest, plan), blocksAhead(rest, localPlan), timezone);
 
   function wishesOf(block: ScheduledTaskBlock, before: ScheduledTaskBlock): BlockMove["wishes"] {
     if (weighed.length === 0) return [];
@@ -102,8 +99,8 @@ export function comparePlans(input: SchedulingInput, plan: Plan): PlanComparison
 
   function effectsOf(block: ScheduledTaskBlock, before: ScheduledTaskBlock): MoveEffect[] {
     const effects: MoveEffect[] = [];
-    const day = localDate(before.startAt, timezone);
-    if (busiestDays.includes(day) && isLighter(day)) effects.push("off-busiest-day");
+    const [day, wasOn] = [block, before].map(({ startAt }) => localDate(startAt, timezone));
+    if (day !== wasOn && busiestDays.includes(wasOn) && isLighter(wasOn)) effects.push("off-busiest-day");
     const was = (outside: ScheduledTaskBlock[]) => outside.includes(before);
     const is = (outside: ScheduledTaskBlock[]) => outside.includes(block);
     if (was(outsidePreferredHours) && !is(outsidePreferredHours)) effects.push("into-preferred-hours");

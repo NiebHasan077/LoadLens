@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
-import type { SchedulingInput } from "../lib/loadlens/types.ts";
 import { eventually, type OpenApp, openApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek } from "./helpers/saved-week.ts";
-import { validSchedule } from "./helpers/schedule-reply.ts";
+import { answerToPage, planRequests } from "./helpers/schedule-reply.ts";
 
 // These tests click through the Weekly Planner's Plan with AI button in the
 // built app in Chromium, so run `pnpm build` first. The model is a stub that
@@ -23,17 +22,6 @@ const MOVES = {
 };
 const MOVED = "This is the AI plan. 2 of 13 blocks start at another time than in the local plan.";
 const FAILED = "The AI could not make a plan this time, and nothing on your calendar has changed. You can try again.";
-
-function planRequests(app: OpenApp) {
-  return app.requests.filter((request) => request.method === "POST" && request.path === "/api/claude/plan-proposal");
-}
-
-function lastWeekSent(app: OpenApp | null) {
-  assert.ok(app, "the provider was called before the app opened");
-  const last = planRequests(app).at(-1);
-  assert.ok(last, "the provider was called without a plan request");
-  return (JSON.parse(last.body) as { input: SchedulingInput }).input;
-}
 
 function planner(page: Page) {
   const calendar = page.getByTestId("weekly-planner").locator(".calendar-card");
@@ -72,7 +60,7 @@ async function replanFromTaskEditor(page: Page) {
 test("the week starts on the local scheduler, and only Plan with AI asks for an AI plan", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let app: OpenApp | null = null;
-  const fetchStub = stubFetch(() => claudeReply(validSchedule(lastWeekSent(app))));
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app)));
   try {
     app = await openApp();
     const { page } = app;
@@ -124,7 +112,7 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
   const { held, release } = holdBack();
   const fetchStub = stubFetch(async () => {
     await held;
-    return claudeReply(validSchedule(lastWeekSent(app), MOVES));
+    return claudeReply(answerToPage(app, MOVES));
   });
   try {
     app = await openApp();
@@ -206,7 +194,7 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
 test("going back to the local plan and to the AI plan again asks the model once", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let app: OpenApp | null = null;
-  const fetchStub = stubFetch(() => claudeReply(validSchedule(lastWeekSent(app), {
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app, {
     ...MOVES,
     "2026-09-14T12:45:00-05:00": "2026-09-14T19:00:00-05:00",
     "2026-09-18T16:00:00-05:00": "2026-09-18T09:00:00-05:00",
@@ -248,7 +236,7 @@ test("a change to the week while the AI works drops the request, whatever comes 
       const { held, release } = holdBack();
       const fetchStub = stubFetch(async () => {
         await held;
-        return claudeReply(hasPlan ? validSchedule(lastWeekSent(app), MOVES) : { placements: [] });
+        return claudeReply(hasPlan ? answerToPage(app, MOVES) : { placements: [] });
       });
       try {
         app = await openApp();
@@ -292,7 +280,7 @@ test("a request that brings no plan leaves the week as it is, on the local plan 
     const asked = planRequests(app!).length;
     if (asked === 1) return claudeReply({ placements: [] });
     if (asked === 3) await held;
-    return claudeReply(validSchedule(lastWeekSent(app), MOVES));
+    return claudeReply(answerToPage(app, MOVES));
   });
   const restoreWarnings = quietServerWarnings();
   try {
@@ -334,7 +322,7 @@ test("a request that brings no plan leaves the week as it is, on the local plan 
 test("after the saved week fails to load, Plan with AI still answers, and nothing is saved", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let app: OpenApp | null = null;
-  const fetchStub = stubFetch(() => claudeReply(validSchedule(lastWeekSent(app))));
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app)));
   const database = withFailingPlanReads();
   const restoreWarnings = quietServerWarnings();
   try {

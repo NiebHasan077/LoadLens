@@ -82,15 +82,17 @@ export function workRhythmDistanceMinutes(
   );
 }
 
+/** How the work of these blocks is spread over the eligible dates. Work on any other date does not count. */
 export function calculateLoadBalance(
-  blocks: Array<{ startAt: string; endAt: string }>,
+  blocks: ReadonlyArray<{ startAt: string; endAt: string }>,
   timezone: string,
   eligibleDates: string[],
 ) {
   const dailyMinutes = new Map(eligibleDates.map((date) => [date, 0]));
   blocks.forEach((block) => {
     const date = localDate(block.startAt, timezone);
-    dailyMinutes.set(date, (dailyMinutes.get(date) ?? 0) + blockMinutes(block));
+    const minutes = dailyMinutes.get(date);
+    if (minutes !== undefined) dailyMinutes.set(date, minutes + blockMinutes(block));
   });
   const values = [...dailyMinutes.values()];
   const totalMinutes = values.reduce((total, minutes) => total + minutes, 0);
@@ -208,6 +210,9 @@ export function buildSlots({ availability, fixedEvents, settings }: SchedulingIn
 
   return { slots, days };
 }
+
+/** The input's week in quarter hours and days, which one request needs more than once. */
+export type DividedWeek = ReturnType<typeof buildSlots>;
 
 /** The local dates on which the input leaves time for flexible work. */
 export function datesWithFreeTime(input: SchedulingInput) {
@@ -434,7 +439,7 @@ function inferUnscheduledReason(
 export function blocksOutsidePreferences(
   input: SchedulingInput,
   blocks: ScheduledTaskBlock[],
-  { slots }: Pick<ReturnType<typeof buildSlots>, "slots"> = buildSlots(input),
+  { slots }: Pick<DividedWeek, "slots"> = buildSlots(input),
 ) {
   const { timezone, workRhythm } = input.settings;
   const slotByStart = new Map(slots.map((slot) => [slot.start, slot]));
@@ -540,6 +545,25 @@ export function measurePlan(
   return { feasibility, metrics, issues };
 }
 
+/** The plan that puts the input's work into these blocks and leaves the rest of it out. */
+export function planWith(
+  input: SchedulingInput,
+  { blocks, unscheduled }: Pick<Plan, "blocks" | "unscheduled">,
+  week: DividedWeek = buildSlots(input),
+): Plan {
+  const { availability, fixedEvents, settings, tasks } = input;
+  const inputFingerprint = stableHash(JSON.stringify({ fixedEvents, tasks, availability, settings }));
+  return {
+    id: `proposal-${inputFingerprint}`,
+    status: "proposed",
+    generatedAt: settings.horizonStartAt,
+    inputFingerprint,
+    blocks,
+    unscheduled,
+    ...measurePlan(input, { blocks, unscheduled }, week),
+  };
+}
+
 let schedulerRuns = 0;
 
 /** How many times `buildPlan` has run in this process. Tests read it to count runs. */
@@ -606,21 +630,5 @@ export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] 
   });
 
   const blocks = state.blocks.sort((a, b) => toMs(a.startAt) - toMs(b.startAt));
-  const fingerprintValue = JSON.stringify({
-    fixedEvents: input.fixedEvents,
-    tasks: input.tasks,
-    availability: input.availability,
-    settings: input.settings,
-  });
-  const inputFingerprint = stableHash(fingerprintValue);
-
-  return {
-    id: `proposal-${inputFingerprint}`,
-    status: "proposed",
-    generatedAt: input.settings.horizonStartAt,
-    inputFingerprint,
-    blocks,
-    unscheduled,
-    ...measurePlan(input, { blocks, unscheduled }, { slots, days }),
-  };
+  return planWith(input, { blocks, unscheduled }, { slots, days });
 }

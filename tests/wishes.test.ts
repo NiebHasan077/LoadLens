@@ -131,8 +131,26 @@ test("a reading that the student's words or the week do not bear out is refused,
   }
   const good = entry("light-day", { dates: [FRIDAY] });
   assert.throws(() => readWishes([good, cases[0][0]], WEEK), /wishes\[1\]\.words/);
-  assert.equal(readWishes(Array(20).fill(good), WEEK).length, 20);
+  assert.equal(readWishes(Array(20).fill(good), WEEK).length, 1);
   assert.throws(() => readWishes(Array(21).fill(good), WEEK), /more than 20/);
+});
+
+test("a wish that the model lists twice counts once, whatever passage it gives for it", () => {
+  const free = entry("free-day", { words: "Keep Friday light", dates: [FRIDAY, SATURDAY] });
+  const read = readWishes([
+    free,
+    { ...free, words: "Friday", dates: [SATURDAY, FRIDAY, FRIDAY] },
+    { ...free, dates: [FRIDAY] },
+    entry("other", { words: "Finish it by Thursday" }),
+    entry("other", { words: "the essay" }),
+    entry("other", { words: "the essay", time: "08:00" }),
+  ], WEEK);
+  assert.deepEqual(read, [
+    { words: "Keep Friday light", kind: "free-day", dates: [FRIDAY, SATURDAY] },
+    { words: "Keep Friday light", kind: "free-day", dates: [FRIDAY] },
+    { words: "Finish it by Thursday", kind: "other" },
+    { words: "the essay", kind: "other" },
+  ]);
 });
 
 test("without wishes from the student, the model may not make up any", () => {

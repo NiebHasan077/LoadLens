@@ -698,6 +698,62 @@ test("schedule proposal: returns a validated plan and repairs after one rejected
   }
 });
 
+test("schedule proposal: the AI plan is held against the student's own plan, and against one of the scheduler without it", async () => {
+  // Two hours of the essay are done. The scheduler would now put the rest on the next day, and the student has it on Friday.
+  const input = week([task("essay", 120)]);
+  const local = buildPlan(input).blocks[0];
+  const [startAt, endAt] = [at(FRIDAY, "14:00"), at(FRIDAY, "16:00")];
+  assert.notEqual(Date.parse(local.startAt), Date.parse(startAt));
+  const started = [{ id: "essay-started-1", taskId: "essay", startAt: at(MONDAY, "08:00"), endAt: at(MONDAY, "10:00") }];
+  const localPlan = { blocks: [{ ...local, startAt, endAt }], unscheduled: [] };
+  const answer = validSchedule(input, {}, { localPlan, started });
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply(answer));
+  try {
+    const asked = await post("/api/claude/plan-proposal", { input, localPlan, started });
+    assert.equal(asked.status, 200, JSON.stringify(asked.body));
+    assert.deepEqual((asked.body.plan as Plan).blocks.map((block) => Date.parse(block.startAt)), [Date.parse(startAt)]);
+    // A page from before this LoadLens sends neither.
+    assert.equal((await post("/api/claude/plan-proposal", { input })).status, 200);
+
+    const balances = fetchStub.calls.map(({ body }) =>
+      JSON.parse((body.messages as Array<{ content: string }>)[0].content).planningContext.loadBalance);
+    assert.deepEqual(balances.map(({ startedMinutes }) => startedMinutes), [[{ date: MONDAY, minutes: 120 }], []]);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: a part of a plan that no page sends is refused before any model call", async () => {
+  const input = week([task("essay", 120)]);
+  const { blocks, unscheduled } = buildPlan(input);
+  const [block] = blocks;
+  const localPlan = { blocks, unscheduled };
+  const wrong: Record<string, object> = {
+    "a local plan that is a list": { localPlan: blocks },
+    "nothing as the local plan": { localPlan: null },
+    "a local plan without its work left over": { localPlan: { blocks } },
+    "a block off the quarter hour": { localPlan: { ...localPlan, blocks: [{ ...block, startAt: at(MONDAY, "09:07") }] } },
+    "a block without a task": { started: [{ ...block, taskId: undefined }] },
+    "work that has started and is no list": { started: { ...block } },
+    "a block that ends before it starts": { previousPlanBlocks: [{ ...block, startAt: block.endAt, endAt: block.startAt }] },
+    "more blocks than a week has quarter hours": { previousPlanBlocks: Array(673).fill(block) },
+  };
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply(validSchedule(input)));
+  try {
+    for (const [name, parts] of Object.entries(wrong)) {
+      const refused = await post("/api/claude/plan-proposal", { input, ...parts });
+      assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], name);
+    }
+    assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("schedule proposal: the wishes travel as data, and the plan that meets them says how LoadLens reads them", async () => {
   const input = week(Array.from({ length: 7 }, (_, index) =>
     task(`task-${index + 1}`, 60, { splitting: { allowed: false } })));
@@ -1667,7 +1723,8 @@ const SENT_FIELDS = {
     "payload.planningContext": "capacityReservePercent dailyLimits freeWindows horizonEndAt horizonStartAt loadBalance maximumReserveUseMinutes previousPlanBlocks tasks timezone wishes workRhythm",
     "payload.planningContext.wishes": "days inWords lightDayMinutes maximumPeakMinutes",
     "payload.planningContext.wishes.days[]": "date name",
-    "payload.planningContext.loadBalance": "eligibleDates maximumPeakMinutes maximumSpreadMinutes targetAverageMinutes",
+    "payload.planningContext.loadBalance": "eligibleDates maximumPeakMinutes maximumSpreadMinutes startedMinutes targetAverageMinutes",
+    "payload.planningContext.loadBalance.startedMinutes[]": "date minutes",
     "payload.planningContext.dailyLimits[]": "absoluteFlexibleLimitMinutes date preferredFlexibleLimitMinutes",
     "payload.planningContext.previousPlanBlocks[]": "endAt startAt taskId",
     "payload.planningContext.freeWindows[]": "endAt id preferred startAt",
@@ -1712,8 +1769,10 @@ test("AI notice: each feature sends a model only what the notice names", async (
   const requests: Array<[feature: string, path: string, body: unknown]> = [
     ["Plan with AI", "/api/claude/plan-proposal", {
       input,
+      started: [{ id: "Term paper-started-1", taskId: "Term paper", startAt: at(MONDAY, "08:00"), endAt: at(MONDAY, "09:00") }],
+      localPlan: { blocks: plan.blocks, unscheduled: plan.unscheduled },
       alternativeRequest: 1,
-      previousPlanBlocks: [{ taskId: "Term paper", startAt: at(SUNDAY, "18:00"), endAt: at(SUNDAY, "20:00") }],
+      previousPlanBlocks: [{ id: "Term paper-claude-1", taskId: "Term paper", startAt: at(SUNDAY, "18:00"), endAt: at(SUNDAY, "20:00") }],
       wishes: "Keep Friday light",
     }],
     ["LoadLens Coach", "/api/claude/coach", {

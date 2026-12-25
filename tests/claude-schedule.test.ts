@@ -384,6 +384,31 @@ test("a prepared schedule request runs the scheduler once for any number of cand
   assert.deepEqual(prepared.baseline, buildPlan(input));
 });
 
+test("the student's own local plan is the baseline, without a scheduler run, as long as it fits the week", () => {
+  const input = week([task("essay", 240), task("reading", 90, { priority: "should" })]);
+  const { blocks } = buildPlan(input);
+  // Its first block, two hours of the essay, is on a day that the scheduler would not choose.
+  const [first, ...others] = blocks;
+  const had = {
+    blocks: [...others, { ...first, startAt: at(SATURDAY, "09:00"), endAt: at(SATURDAY, "11:00") }],
+    unscheduled: [],
+  };
+  const runs = schedulerRunCount();
+  const kept = prepareClaudeSchedule(input, { localPlan: had });
+  assert.ok(kept.feasible);
+  assert.equal(schedulerRunCount(), runs);
+  assert.deepEqual(kept.baseline, { ...buildPlan(input), ...had, ...measurePlan(input, had) });
+  assert.equal(kept.context.loadBalance.maximumPeakMinutes, kept.baseline.metrics.peakDailyFlexibleMinutes);
+  assert.deepEqual(kept.context.tasks.map(({ requiredBlocks }) => requiredBlocks.length), [2, 1]);
+
+  // One that leaves work out, or gives a task the work of another one, is not taken.
+  const unfit = [others, had.blocks.map((block) => ({ ...block, taskId: "essay" }))];
+  for (const wrong of unfit) {
+    const { baseline } = prepareClaudeSchedule(input, { localPlan: { blocks: wrong, unscheduled: [] } });
+    assert.deepEqual(baseline, buildPlan(input));
+  }
+});
+
 test("a prepared schedule request reports infeasible input after one scheduler run", () => {
   const input = demoInput();
   const impossible: FlexibleTask = {
@@ -522,13 +547,37 @@ test("an AI plan that goes against the wishes more than the local plan is turned
       assert.ok(error instanceof PlanRejection);
       assert.equal(error.reason, "wishes");
       assert.match(error.message, /90 minutes .* 0 minutes/);
-      assert.match(error.message, /wishes\[0\] \(not-after\): 90, and 0 in LoadLens's own plan/);
-      assert.match(error.message, /wishes\[1\] \(light-day\): 0, and 0/);
+      assert.match(error.message, /not-after: 90, and 0 in LoadLens's own plan; light-day: 0, and 0/);
       assert.doesNotMatch(error.message, /8 PM|Friday/);
       return true;
     },
   );
   assert.equal(baseline.metrics.scheduledMinutes, 420);
+});
+
+test("a wish that the model lists again weighs no more than once", () => {
+  // Slides leave Friday, which the student wants free. The lab goes into an evening, which they do not want.
+  const whole = { splitting: { allowed: false } } as const;
+  const input = week([
+    task("lab", 120, { ...whole, deadlineAt: at(THURSDAY, "20:00") }),
+    task("essay", 120, { ...whole, deadlineAt: at(THURSDAY, "20:00") }),
+    task("reading", 120, { ...whole, deadlineAt: at(FRIDAY, "20:00") }),
+    task("quiz", 60, { ...whole, deadlineAt: at(FRIDAY, "20:00") }),
+    task("slides", 60, { ...whole, deadlineAt: at(FRIDAY, "20:00") }),
+  ]);
+  const { baseline, validate } = prepared(input, "Keep Friday free. No work after 6 PM.");
+  const start = (id: string) => baseline.blocks.find(({ taskId }) => taskId === id)?.startAt ?? "";
+  assert.equal(localDate(start("slides"), "America/Chicago"), FRIDAY);
+  const { placements } = validSchedule(input, {
+    [start("slides")]: at(WEDNESDAY, "13:00"),
+    [start("lab")]: at(MONDAY, "18:00"),
+  });
+  const free = wishEntry("Keep Friday free", "free-day", { dates: [FRIDAY] });
+  const evening = wishEntry("No work after 6 PM", "not-after", { time: "18:00" });
+  for (const times of [1, 2, 3]) {
+    const wishes = [...Array(times).fill(free), evening];
+    assert.throws(() => validate({ wishes, placements }), { reason: "wishes" }, `${times} times`);
+  }
 });
 
 test("a wish never loosens the reserve or a deadline", () => {

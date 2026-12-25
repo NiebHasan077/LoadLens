@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
+import {
+  blocksAhead,
+  haveSameStart,
+  localPlanFor,
+  planAsOf,
+  planAt,
+  planRest,
+  restOfWeek,
+} from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
 import { localDate, localMinuteOfDay } from "../lib/loadlens/zoned-time.ts";
@@ -11,7 +19,9 @@ import {
   event,
   FRIDAY,
   MONDAY,
+  SATURDAY,
   task,
+  THURSDAY,
   TUESDAY,
   WEDNESDAY,
   week,
@@ -278,6 +288,53 @@ test("the demo week, and a week that has not started, keep the numbers they were
   const { input } = demoWeekMovedTo(WEEK);
   const plan = buildPlan(input);
   assert.equal(planAsOf(input, plan, Date.parse(at(MONDAY, "08:00"))), plan);
+});
+
+test("the local plan of a moment is the one that the student has had, unless it no longer fits the week", () => {
+  const input = week([
+    task("project", 300, { priority: "should", deadlineAt: at(SATURDAY, "20:00") }),
+    task("essay", 240, { deadlineAt: at(THURSDAY, "20:00") }),
+    task("reading", 300, { priority: "should", deadlineAt: at(FRIDAY, "20:00") }),
+  ]);
+  const had = buildPlan(input);
+  const now = Date.parse(at(TUESDAY, "13:05"));
+  const replanned = planAt(input, had, now);
+  assert.notDeepEqual(placements(replanned), placements(had));
+  assert.equal(localPlanFor(input, had, had, now), had);
+  assert.deepEqual(localPlanFor(input, had, undefined, now), replanned);
+
+  // An event now lies where the plan has work.
+  const [last] = had.blocks.slice(-1);
+  const busy = { ...input, fixedEvents: [event("trip", last.startAt, last.endAt)] };
+  assert.deepEqual(localPlanFor(busy, had, had, now), planAt(busy, had, now));
+  // A task has got longer.
+  const longer = { ...input, tasks: input.tasks.map((item) => item.id === "essay" ? { ...item, estimatedMinutes: 300 } : item) };
+  assert.deepEqual(localPlanFor(longer, had, had, now), planAt(longer, had, now));
+});
+
+test("a plan can take another's place as long as the same work has started in both", () => {
+  const input = week([task("essay", 120), task("reading", 120)]);
+  const plan = buildPlan(input);
+  const [first, second] = plan.blocks;
+  assert.deepEqual([first, second].map(({ startAt }) => localDate(startAt, WEEK.timeZone)), [MONDAY, TUESDAY]);
+  // The other plan has the reading of Tuesday on Wednesday, and calls its blocks by other names.
+  const other: Plan = {
+    ...plan,
+    blocks: [
+      { ...first, id: "essay-claude-1", startAt: at(MONDAY, "09:00"), endAt: at(MONDAY, "11:00") },
+      { ...second, id: "reading-claude-2", startAt: at(WEDNESDAY, "09:00"), endAt: at(WEDNESDAY, "11:00") },
+    ],
+  };
+  const onTuesday = Date.parse(at(TUESDAY, "08:30"));
+  assert.ok(haveSameStart(input, plan, other, onTuesday));
+  assert.ok(!haveSameStart(input, plan, other, Date.parse(at(TUESDAY, "09:01"))));
+  const rest = restOfWeek(input, plan, onTuesday);
+  assert.deepEqual(blocksAhead(rest, plan), [second]);
+  assert.deepEqual(blocksAhead(rest, other).map(({ id }) => id), ["reading-claude-2"]);
+
+  // On screen is the other plan. By Tuesday noon its reading has not started, so it must be planned again.
+  const noon = Date.parse(at(TUESDAY, "12:00"));
+  assert.deepEqual(localPlanFor(input, other, plan, noon), planRest(restOfWeek(input, other, noon)));
 });
 
 test("after the week nothing is planned, and work that never started is named", () => {

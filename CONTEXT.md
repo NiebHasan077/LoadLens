@@ -109,7 +109,7 @@ _Avoid_: Export, backup, calendar file
 ## Plan outputs
 
 **Local Plan**:
-The plan that LoadLens's own scheduler makes, without a model. It is on screen from the start, and stays there when an AI plan fails.
+The plan that LoadLens's own scheduler makes, without a model. It is on screen from the start, and stays there when an AI plan fails. An AI Plan that takes its place keeps it, so that the two can be compared and the student can go back.
 _Avoid_: Fallback plan, baseline, draft plan
 
 **Claude Candidate Plan**:
@@ -161,7 +161,7 @@ A concise account of how a Proposed Plan fits the student's week, including feas
 _Avoid_: Why this plan, scheduling decision, approval
 
 **Plan Comparison**:
-What LoadLens finds when it holds an AI Plan against the Local Plan of the same week at the same moment: the numbers of both, how far each meets the student's Wishes, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
+What LoadLens finds when it holds an AI Plan against the Local Plan that it took the place of: the numbers of both, how far each meets the student's Wishes, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
 _Avoid_: AI explanation, rationale, quality score
 
 ## Data and AI

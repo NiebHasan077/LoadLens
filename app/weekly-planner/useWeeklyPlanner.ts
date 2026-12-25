@@ -17,7 +17,7 @@ import {
 } from "@/lib/loadlens/new-week";
 import { comparePlans } from "@/lib/loadlens/plan-comparison";
 import { weekOf } from "@/lib/loadlens/planner-week";
-import { planAsOf, planAt, restOfWeek } from "@/lib/loadlens/replan";
+import { haveSameStart, planAsOf, planAt, restOfWeek } from "@/lib/loadlens/replan";
 import { changeRoutine, isRoutineEvent, missedMeals, type RoutineExceptions } from "@/lib/loadlens/routines";
 import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
 import { withSyllabus, type SyllabusOffer } from "@/lib/loadlens/syllabus";
@@ -31,7 +31,7 @@ import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { usePlannerPersistence } from "../usePlannerPersistence";
-import { BACK_TO_LOCAL_MESSAGE } from "./plan-text";
+import { BACK_TO_LOCAL_MESSAGE, PLANNED_AGAIN_MESSAGE } from "./plan-text";
 import { useAiPlan } from "./useAiPlan";
 import { useNextSlot } from "./useNextSlot";
 import { openGuide } from "./useSetupGuide";
@@ -90,10 +90,10 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const [nextWeek, setNextWeek] = useState<PlannedWeek>();
   // While next week is on screen: the current one, and what the two began with.
   const [ahead, setAhead] = useState<WeekAhead | null>(null);
-  const { planSource, showPlanFrom, ...aiPlan } = useAiPlan({ input, onPlan: setPlan, plan, wishes });
+  const { localPlan, planSource, showPlanFrom, ...aiPlan } = useAiPlan({ input, onPlan: setPlan, plan, wishes });
   const comparison = useMemo(
-    () => planSource === "claude" ? comparePlans(input, plan) : null,
-    [input, plan, planSource],
+    () => planSource === "claude" ? comparePlans(input, plan, localPlan) : null,
+    [input, localPlan, plan, planSource],
   );
 
   function showWeek(shown: PlannedWeek) {
@@ -105,7 +105,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setPlan(shown.plan);
     setAcceptedPlan(shown.acceptedPlan);
     setWishes(shown.wishes ?? "");
-    showPlanFrom(shown.planSource);
+    showPlanFrom(shown);
   }
 
   function showCurrentWeek(saved: WeeklyPlannerSnapshot) {
@@ -136,8 +136,9 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     plan,
     acceptedPlan,
     planSource,
+    localPlan,
     wishes: wishes.trim() ? wishes : undefined,
-  }), [acceptedPlan, coreFixedEvents, plan, planSource, routineExceptions, settings, tasks, wishes]);
+  }), [acceptedPlan, coreFixedEvents, localPlan, plan, planSource, routineExceptions, settings, tasks, wishes]);
   const savedSnapshot = useMemo(
     () => ahead
       ? savedWithNext(ahead, shown, { calendarDecisions, drafts })
@@ -207,13 +208,23 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setSettings(next.settings);
     setTasks(next.tasks);
     setPlan(nextPlan);
-    showPlanFrom("deterministic");
+    showPlanFrom({ planSource: "deterministic" });
   }
 
-  /** Puts the local scheduler's plan of the same week in place of the AI plan. */
+  /**
+   * Puts the local plan back that the AI plan took the place of. Once other
+   * work has started in the AI plan, the scheduler plans the rest again.
+   */
   function returnToLocalPlan() {
-    replan({});
-    showPlanFrom("deterministic", BACK_TO_LOCAL_MESSAGE);
+    if (localPlan && haveSameStart(input, plan, localPlan, Date.now())) {
+      onReplan();
+      setPlan(localPlan);
+      showPlanFrom({ planSource: "deterministic" }, BACK_TO_LOCAL_MESSAGE);
+    } else {
+      replan({});
+      // A week from before LoadLens kept the local plan has none, so nothing can be said of it.
+      showPlanFrom({ planSource: "deterministic" }, localPlan ? PLANNED_AGAIN_MESSAGE : BACK_TO_LOCAL_MESSAGE);
+    }
   }
 
   function commitWeeklyCoachAction(

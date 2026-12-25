@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AiPlanRequestBody } from "../lib/loadlens/ai-plan-request.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
 import { type OpenApp, openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
 import { at, MONDAY, task, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
-import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
+import { answerToPage, planRequests, wishEntry } from "./helpers/schedule-reply.ts";
 
 // A student writes what they would like of a plan, in the built app in
 // Chromium, so run `pnpm build` first. The model is a stub that reads the
@@ -26,12 +25,6 @@ const MOVES = {
   "2026-09-19T12:00:00-05:00": "2026-09-19T15:00:00-05:00",
 };
 const MOVED = "This is the AI plan. 2 of 13 blocks start at another time than in the local plan.";
-
-function planRequests(app: OpenApp) {
-  return app.requests
-    .filter(({ method, path }) => method === "POST" && path === "/api/claude/plan-proposal")
-    .map(({ body }) => JSON.parse(body) as AiPlanRequestBody);
-}
 
 function screen({ page }: OpenApp) {
   const planner = page.getByTestId("weekly-planner");
@@ -65,7 +58,7 @@ test("a student's wishes go with the request, and LoadLens says which of them th
   const { held, release } = holdBack();
   const fetchStub = stubFetch(async () => {
     await held;
-    return claudeReply({ ...validSchedule(planRequests(app!)[0].input, MOVES), wishes: READ });
+    return claudeReply({ ...answerToPage(app, MOVES), wishes: READ });
   });
   try {
     app = await openApp();
@@ -131,10 +124,10 @@ test("asked again with the same wishes the AI makes another plan, and with other
   const restoreEnvironment = withEnvironment(CLAUDE);
   let app: OpenApp | null = null;
   const fetchStub = stubFetch(() => {
-    const { alternativeRequest, input, wishes } = planRequests(app!).at(-1)!;
+    const { alternativeRequest, wishes } = planRequests(app).at(-1)!;
     const another = { "2026-09-14T12:45:00-05:00": "2026-09-14T19:00:00-05:00" };
     const read = wishes.startsWith("No work") ? [wishEntry(wishes, "not-before", { time: "09:00" })] : [];
-    return claudeReply({ ...validSchedule(input, alternativeRequest ? { ...MOVES, ...another } : MOVES), wishes: read });
+    return claudeReply({ ...answerToPage(app, alternativeRequest ? { ...MOVES, ...another } : MOVES), wishes: read });
   });
   try {
     app = await openApp();

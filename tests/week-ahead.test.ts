@@ -3,6 +3,7 @@ import test from "node:test";
 import { waitingMinutes } from "../lib/loadlens/later-work.ts";
 import { newWeekAfter, savedWithNext, weekAhead } from "../lib/loadlens/new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
 import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
 import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
@@ -121,6 +122,20 @@ test("the current week keeps every block, and only the work that next week does 
   assert.equal(asOfThursday.metrics.scheduledMinutes, busy.plan.metrics.scheduledMinutes);
 });
 
+test("the local plan that an AI plan took the place of gives up the same work, and compares as before", () => {
+  // The AI has the lab two hours later than the scheduler.
+  const plan = {
+    ...busy.plan,
+    blocks: busy.plan.blocks.map((block) => block.taskId === "lab"
+      ? { ...block, startAt: at(TUESDAY, "15:00"), endAt: at(TUESDAY, "16:00") }
+      : block),
+  };
+  const { current } = weekAhead({ ...busy, plan, planSource: "claude", localPlan: busy.plan });
+  assert.deepEqual(current.localPlan, weekAhead(busy).current.plan);
+  const { moves } = comparePlans(schedulingInputOf(current), current.plan, current.localPlan);
+  assert.deepEqual(moves.map(({ block }) => block.taskId), ["lab"]);
+});
+
 test("a current week that holds all of its work is left as it is", () => {
   const before = saved(week([task("essay", 300, LATER)], [statistics]));
   assert.equal(weekAhead(before).current, before);
@@ -205,9 +220,12 @@ test("work left over since then joins the planned week, whose started blocks sta
 });
 
 test("a planned week that gets more work has a local plan, and its saved schedule stays to compare with", () => {
-  const ahead = planningAhead(busy, (next) => ({ ...next, acceptedPlan: next.plan, planSource: "claude" }));
+  const ahead = planningAhead(busy, (next) =>
+    ({ ...next, acceptedPlan: next.plan, planSource: "claude", localPlan: next.plan }));
+  assert.equal(newWeekAfter(ahead, NEXT_WEDNESDAY).week.localPlan, ahead.nextWeek.localPlan);
   const { week: opened } = newWeekAfter({ ...ahead, tasks: [...ahead.tasks, task("club budget", 120, LATER)] }, NEXT_WEDNESDAY);
   assert.equal(opened.planSource, "deterministic");
+  assert.equal("localPlan" in opened, false);
   assert.equal(opened.acceptedPlan, ahead.nextWeek.acceptedPlan);
 });
 

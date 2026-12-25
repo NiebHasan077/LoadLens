@@ -3,7 +3,7 @@ import test from "node:test";
 import { aiNoticeId } from "../lib/loadlens/ai-notice.ts";
 import { openApp, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
-import { validSchedule } from "./helpers/schedule-reply.ts";
+import { answerToPage } from "./helpers/schedule-reply.ts";
 
 // These tests use the AI features of the built app in Chromium as a student who
 // has not agreed to the AI Notice, so run `pnpm build` first. The provider is a
@@ -100,7 +100,7 @@ test("every AI feature first shows what it sends, and Not now sends nothing and 
 test("turning AI on goes on with what the student wanted, and asks no more, also after a reload and in another tab", async () => {
   const restoreEnvironment = withEnvironment(CLAUDE);
   let app: OpenApp | undefined;
-  const fetchStub = stubFetch(() => claudeReply(validSchedule(JSON.parse(aiRequests(app!).at(-1)!.body).input)));
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app)));
   try {
     app = await openApp({ agreedToAi: false });
     const { page } = app;

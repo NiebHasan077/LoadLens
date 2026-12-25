@@ -1,8 +1,10 @@
 import {
   CLAUDE_SCHEDULE_SCHEMA,
   prepareClaudeSchedule,
+  type ScheduleRequest,
 } from "@/lib/loadlens/claude-schedule";
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
+import { parsePlanBlock, parseUnscheduled } from "@/lib/loadlens/planner-items";
 import { isWithinAWeek } from "@/lib/loadlens/planner-week";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import { LONGEST_WISHES } from "@/lib/loadlens/wishes";
@@ -18,6 +20,9 @@ import { browserOf, withOwnerCookies } from "@/lib/server/owner";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
+
+/** The quarter hours of a week. No plan can have more blocks. */
+const MOST_BLOCKS = 7 * 24 * 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -92,6 +97,35 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
   return input;
 }
 
+function parseListOf<Item>(value: unknown, parse: (item: unknown) => Item): Item[] {
+  if (!Array.isArray(value) || value.length > MOST_BLOCKS) throw new Error("A part of a plan is invalid");
+  return value.map(parse);
+}
+
+/** What a page says beside the week. One that was opened before a deploy may say less. */
+function parseScheduleRequest(
+  { localPlan, previousPlanBlocks = [], started = [], wishes = "" }: Record<string, unknown>,
+): ScheduleRequest {
+  if (typeof wishes !== "string" || wishes.length > LONGEST_WISHES) throw new Error("Wishes are invalid");
+  if (localPlan !== undefined && !isRecord(localPlan)) throw new Error("Local plan is invalid");
+  return {
+    localPlan: localPlan && {
+      blocks: parseListOf(localPlan.blocks, parsePlanBlock),
+      unscheduled: parseListOf(localPlan.unscheduled, parseUnscheduled),
+    },
+    previousPlanBlocks: parseListOf(previousPlanBlocks, parsePlanBlock),
+    started: parseListOf(started, parsePlanBlock),
+    wishes,
+  };
+}
+
+function parseAlternativeRequest(value: unknown = 0): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 20) {
+    throw new Error("Alternative request is invalid");
+  }
+  return value;
+}
+
 export async function POST(request: Request) {
   const refused = crossSiteRefusal(request);
   if (refused) return refused;
@@ -120,65 +154,21 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
   }
 
   let input: SchedulingInput;
-  let alternativeRequest = 0;
-  let previousPlanBlocks: Array<{
-    taskId: string;
-    startAt: string;
-    endAt: string;
-  }> = [];
-  let wishes = "";
+  let asked: ScheduleRequest;
+  let alternativeRequest: number;
   try {
     input = parseSchedulingInput(body.input);
-    if (body.wishes !== undefined) {
-      if (typeof body.wishes !== "string" || body.wishes.length > LONGEST_WISHES) {
-        throw new Error("Wishes are invalid");
-      }
-      wishes = body.wishes;
-    }
-    if (body.alternativeRequest !== undefined) {
-      if (
-        typeof body.alternativeRequest !== "number" ||
-        !Number.isInteger(body.alternativeRequest) ||
-        body.alternativeRequest < 0 ||
-        body.alternativeRequest > 20
-      ) {
-        throw new Error("Alternative request is invalid");
-      }
-      alternativeRequest = body.alternativeRequest;
-    }
-    if (body.previousPlanBlocks !== undefined) {
-      if (
-        !Array.isArray(body.previousPlanBlocks) ||
-        body.previousPlanBlocks.length > 100 ||
-        !body.previousPlanBlocks.every(
-          (item) =>
-            isRecord(item) &&
-            typeof item.taskId === "string" &&
-            item.taskId.length > 0 &&
-            item.taskId.length <= 120 &&
-            typeof item.startAt === "string" &&
-            Number.isFinite(Date.parse(item.startAt)) &&
-            typeof item.endAt === "string" &&
-            Number.isFinite(Date.parse(item.endAt)),
-        )
-      ) {
-        throw new Error("Previous plan blocks are invalid");
-      }
-      previousPlanBlocks = body.previousPlanBlocks.map((item) => ({
-        taskId: (item as Record<string, unknown>).taskId as string,
-        startAt: (item as Record<string, unknown>).startAt as string,
-        endAt: (item as Record<string, unknown>).endAt as string,
-      }));
-    }
+    asked = parseScheduleRequest(body);
+    alternativeRequest = parseAlternativeRequest(body.alternativeRequest);
   } catch {
     return jsonResponse({ code: "invalid_input", message: "Scheduling input is invalid." }, 400);
   }
 
-  // The scheduler runs once here. The context and every validation below reuse
-  // its baseline plan.
+  // The student's local plan is the baseline, or the scheduler runs once for
+  // one here. The context and every validation below reuse it.
   let prepared;
   try {
-    prepared = prepareClaudeSchedule(input, { previousPlanBlocks, wishes });
+    prepared = prepareClaudeSchedule(input, asked);
   } catch {
     return jsonResponse({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
   }

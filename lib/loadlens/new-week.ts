@@ -11,6 +11,7 @@ import { currentHorizon, hasEnded, schedulingInputOf, startingWeek, startOfNextW
 import type {
   FixedEvent,
   FlexibleTask,
+  Plan,
   PlanningSettings,
   SourceReference,
 } from "./types.ts";
@@ -228,14 +229,20 @@ export function weekAhead(saved: WeeklyPlannerSnapshot): WeekAhead {
     .map(({ estimatedMinutes, id }) => [id, estimatedMinutes]));
   if (moved.size === 0) return { saved, current: saved, next };
   const tasks = saved.tasks.flatMap((task) => withoutMinutes(task, moved.get(task.id) ?? 0));
-  const plan = {
-    ...saved.plan,
-    unscheduled: saved.plan.unscheduled.filter(({ taskId }) => !moved.has(taskId)),
+  const input = schedulingInputOf({ ...saved, tasks });
+  const withoutMoved = (plan: Plan): Plan => {
+    const left = { ...plan, unscheduled: plan.unscheduled.filter(({ taskId }) => !moved.has(taskId)) };
+    return { ...left, ...measurePlan(input, left) };
   };
-  const current = { ...saved, tasks };
+  const { localPlan, plan } = saved;
   return {
     saved,
-    current: { ...current, plan: { ...plan, ...measurePlan(schedulingInputOf(current), plan) } },
+    current: {
+      ...saved,
+      tasks,
+      plan: withoutMoved(plan),
+      ...(localPlan && { localPlan: withoutMoved(localPlan) }),
+    },
     next,
   };
 }

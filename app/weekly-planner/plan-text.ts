@@ -23,8 +23,12 @@ export const NOTHING_TO_PLAN_MESSAGE =
   "No work is left that still fits the week, so there is nothing for AI to plan.";
 export const REQUEST_DROPPED_MESSAGE =
   "You changed what is on screen before the AI plan was ready, so LoadLens dropped that request. Choose Plan with AI to ask again.";
+export const AI_PLAN_TOO_LATE_MESSAGE =
+  "Work in your plan has started since you asked for this AI plan, so LoadLens did not use it. Choose Plan with AI to ask again.";
 export const BACK_TO_LOCAL_MESSAGE =
   "You are back on the local plan. Choose Plan with AI to see an AI plan again.";
+export const PLANNED_AGAIN_MESSAGE =
+  "You have started work in the AI plan, so the local scheduler has planned what is left again. Choose Plan with AI to see an AI plan again.";
 const KINDS_OF_WISHES = "light or free days, hours without work, and a time of day for a task";
 export const WISHES_HINT =
   `LoadLens can plan for ${KINDS_OF_WISHES}, such as “Keep Friday light” or “No work after 8 PM”. Only an AI plan follows your wishes, and it may make your busiest day up to ${formatDuration(BUSIER_DAY_MINUTES)} busier for them. Deadlines and your protected reserve come first.`;

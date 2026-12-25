@@ -8,26 +8,29 @@
  * - Coach: 16 KB for the demo week, 38 KB with the longest chat the Coach
  *   accepts (20 messages of 1,000 characters), 79 KB for the triple week with
  *   that chat. A body this size is already about 25,000 input tokens.
- * - Schedule: 14 KB for the demo week, 49 KB for the quadruple week.
+ * - Schedule: 17 KB for the demo week, 58 KB for the quadruple week, and 115 KB
+ *   when all is full: 100 tasks and the longest wishes and titles in Chinese
+ *   (92 KB in English), with the plan on screen and the one to differ from.
  * - Task draft: at most 1,000 characters of text (4 KB in the widest UTF-8)
  *   and a small planning context.
  * - Syllabus: at most 50,000 characters of text (150 KB in Chinese or Hindi,
  *   whose characters take three bytes, and more for each line break).
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
- *   381 KB when all is full: two weeks of 100 events and tasks, 100 deadlines
- *   without an estimate and 500 decisions about a Canvas calendar, with the
- *   longest ids, titles and wishes, in Chinese (315 KB in English). Saving gets
- *   the most room, because a refused save loses the student's work.
+ *   437 KB when all is full: two weeks of 100 tasks with an AI plan and the
+ *   local plan it took the place of, 100 deadlines without an estimate and 500
+ *   decisions about a Canvas calendar, with the longest ids, titles and wishes,
+ *   in Chinese (345 KB in English). Saving gets the most room, because a
+ *   refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  * - Account: a form with the names of an action and a planner.
  */
 export const REQUEST_BODY_LIMITS = {
   coach: 100_000,
-  schedule: 100_000,
+  schedule: 120_000,
   taskDraft: 8_000,
   syllabus: 200_000,
-  plannerState: 400_000,
+  plannerState: 450_000,
   plannerReset: 1_000,
   canvasFeed: 1_000,
   account: 1_000,

@@ -24,7 +24,8 @@ The server derives a minimized planning context containing:
 - a legal candidate-start list for every required block;
 - daily preferred and absolute flexible-work limits;
 - the selected Work Rhythm and its legal time-of-day candidates;
-- the Local Plan's peak Daily Flexible Load and load-spread bounds;
+- the Local Plan's peak Daily Flexible Load and load-spread bounds, and the minutes
+  of work that have started on each day, which count in them;
 - the maximum reserve use that the Local Plan needs;
 - what the student wrote about the plan they would like, the names and dates of
   the days that are left to plan, and the higher peak that a plan nearer to those

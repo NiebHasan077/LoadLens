@@ -85,6 +85,7 @@ function fullWeek(): WeeklyPlannerSnapshot {
     plan: { ...planAt(schedulingInputOf(week), week.plan, NOW), wishes: wishesFor(tasks[0].id) },
     acceptedPlan: { ...week.plan, status: "accepted" },
     planSource: "claude",
+    localPlan: week.plan,
     wishes: WISHES,
     calendarDecisions: [`${LAB.source.externalTime} lab@school`, `${at(SATURDAY, "12:00")} survey`],
   };
@@ -239,6 +240,8 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["work left over from no task", ({ plan }) => { plan.unscheduled[0].taskId = "nobody"; }],
     ["a plan without its numbers", ({ plan }) => { delete (plan as Partial<typeof plan>).metrics; }],
     ["an accepted plan without blocks", (week) => { delete (week.acceptedPlan as Partial<typeof week.plan>).blocks; }],
+    ["a kept local plan of no task", (week) => { week.localPlan!.blocks[0].taskId = "nobody"; }],
+    ["nothing as the kept local plan", (week) => { week.localPlan = null as never; }],
     ["a plan from nowhere", (week) => { week.planSource = "stars" as never; }],
     ["no tasks at all", (week) => { delete (week as Partial<Week>).tasks; }],
     ["one decision without a list", (week) => { week.calendarDecisions = "all" as never; }],

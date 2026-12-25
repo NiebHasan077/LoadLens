@@ -2,7 +2,7 @@
 // Coach context (T2), so all of them use one slot size and one rule for
 // overlaps and hashes. Local days and times come from zoned-time.ts.
 
-import type { Priority } from "./types.ts";
+import type { Priority, ScheduledTaskBlock } from "./types.ts";
 
 export const SLOT_MINUTES = 15;
 export const SLOT_MS = SLOT_MINUTES * 60 * 1000;
@@ -41,6 +41,11 @@ export function minutesOf(blocks: readonly { startAt: string; endAt: string }[])
     (total, block) => total + (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000,
     0,
   );
+}
+
+/** What a block holds and when, as one text. Two plans that share it have that work at the same time. */
+export function blockKey({ endAt, startAt, taskId }: Pick<ScheduledTaskBlock, "endAt" | "startAt" | "taskId">) {
+  return `${taskId} ${Date.parse(startAt)} ${Date.parse(endAt)}`;
 }
 
 /** FNV-1a, in base 36. Plan and Coach fingerprints depend on its exact output. */

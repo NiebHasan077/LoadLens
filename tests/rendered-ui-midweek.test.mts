@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AiPlanRequestBody } from "../lib/loadlens/ai-plan-request.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
 import type { FixedEvent, FlexibleTask, Plan } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { type OpenApp, openApp, speedUpIntervals } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
-import { validSchedule } from "./helpers/schedule-reply.ts";
+import { answerToPage, planRequests } from "./helpers/schedule-reply.ts";
 
 // These tests open a week in the built app that was planned before it began
 // and is now half over, so run `pnpm build` first.
@@ -28,13 +27,6 @@ function blocks(plan: Plan, from: string | null, to: string | null) {
 async function metric(app: OpenApp, label: string) {
   const card = app.page.getByRole("region", { name: "Planning metrics" }).locator("article").filter({ hasText: label });
   return [await card.locator("strong").innerText(), await card.locator("small").innerText()];
-}
-
-function planRequests(app: OpenApp | null) {
-  assert.ok(app, "the provider was called before the app opened");
-  return app.requests
-    .filter((request) => request.method === "POST" && request.path === "/api/claude/plan-proposal")
-    .map((request) => JSON.parse(request.body) as AiPlanRequestBody);
 }
 
 test("a task added on Wednesday is planned from then on, and the work that has started stays", async () => {
@@ -79,7 +71,7 @@ test("Plan with AI on Wednesday sends only what is left, and the AI plan keeps t
   let app: OpenApp | null = null;
   // The groceries move from noon to 3 PM.
   const moves = { "2026-12-26T12:00:00-06:00": "2026-12-26T15:00:00-06:00" };
-  const fetchStub = stubFetch(() => claudeReply(validSchedule(planRequests(app).at(-1)!.input, moves)));
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app, moves)));
   try {
     app = await openApp({ now: BEFORE });
     const { page } = app;

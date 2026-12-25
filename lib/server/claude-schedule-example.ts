@@ -25,6 +25,7 @@ export const EXAMPLE_CONTEXT: ClaudePlanningContext = {
   workRhythm: "flexible",
   loadBalance: {
     eligibleDates: ["2026-09-14", "2026-09-15"],
+    startedMinutes: [],
     targetAverageMinutes: 120,
     maximumPeakMinutes: 120,
     maximumSpreadMinutes: 0,

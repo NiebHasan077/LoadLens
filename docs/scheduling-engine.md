@@ -51,8 +51,13 @@ This is constraint-aware scheduling, not academic-outcome prediction.
 
 ## How an AI Plan is made
 
+The page sends the week that is left to plan, the work that has started, and the
+Local Plan that the student has. Left to plan is what begins after the longest wait
+for an answer, so work that begins while the AI plans stays where it is.
 `prepareClaudeSchedule` in `lib/loadlens/claude-schedule.ts` turns the Local Plan
-into the request, and checks the answer:
+into the request, and checks the answer. A Local Plan that breaks a rule or does not
+hold all of the work (`isPlanOf` in `lib/loadlens/plan-rules.ts`) is not used, and the
+scheduler makes one instead.
 
 - It keeps the Local Plan's exact task coverage and block durations, without
   showing the model where those blocks were placed.
@@ -60,7 +65,8 @@ into the request, and checks the answer:
   15-minute start times, out of the slots that the scheduler itself uses
   (`buildSlots`), so there is one rule for both plans.
 - It gives the model the Local Plan's peak load and load spread as upper bounds,
-  and the higher peak that a plan may have for the student's Wishes.
+  the higher peak that a plan may have for the student's Wishes, and the minutes
+  that have started on each day, which count in all of them.
 
 The model answers with the Wishes it read and one start for each block. The server
 derives task IDs, durations, and end times from immutable block metadata, then
@@ -85,9 +91,9 @@ what each of them measures:
 | `task-time` | “The essay in the morning” | Work on that task at another time of day |
 | `other` | “Nothing boring” | None. LoadLens says that it cannot plan for it |
 
-A Wish holds for the days it names, or for every day. The morning ends at 12 PM
-and the evening begins at 5 PM. Work that has started counts neither for a Wish
-nor against it.
+A Wish holds for the days it names, or for every day, and counts once when the
+model lists it twice. The morning ends at 12 PM and the evening begins at 5 PM. Work
+that has started counts neither for a Wish nor against it.
 
 A reading is turned down when its passage is not in the student's words, when it
 names a day that is not left to plan, or a task that the week does not have. Then
@@ -105,21 +111,26 @@ begins without it. ADR 0007 has the reasons.
 
 ## Plan Comparison
 
-`comparePlans` in `lib/loadlens/plan-comparison.ts` holds an AI Plan against a Local
-Plan of the same week. The Local Plan is not saved: it is made again as of the
-moment the AI Plan was asked for (`plan.generatedAt`), and the scheduler is
-deterministic, so it is the plan that was on screen then. Both plans have the same
-blocks with the same lengths, so the comparison pairs them and names each one that
-starts at another time, together with the effects that the numbers show:
+`comparePlans` in `lib/loadlens/plan-comparison.ts` holds an AI Plan against the
+Local Plan that it took the place of. That plan is saved with the week, because in
+the middle of one the scheduler would divide what is left in another way than the plan
+that the student has followed (`localPlanFor` in `lib/loadlens/replan.ts`). For a week
+from before LoadLens kept it, the scheduler makes one again as of the moment the AI
+Plan was made for (`plan.generatedAt`). Both plans have the same blocks with the same
+lengths, so the comparison pairs them and names each one that starts at another time,
+together with the effects that the numbers show:
 
 - into or out of the preferred hours,
 - into or out of the hours of the Work Rhythm,
-- off the busiest day, when that day gets lighter,
+- off the busiest day, when the block leaves that day and it gets lighter,
 - nearer to one of the student's Wishes, or further from it,
 - or else only that it comes sooner or later.
 
 Each Wish that has a measure is in it as well, in the student's words and as
 LoadLens read it, with the result of both plans.
+
+**Use the local plan** puts the kept plan back. Once other work has started in the AI
+Plan than in that one, the scheduler plans what is left again, and the page says so.
 
 A model writes none of it. Before P10 it described its own plan, and a list of
 forbidden words kept it from claiming numbers. That list also turned down valid
@@ -200,7 +211,8 @@ plan and causes no issue, but the planner still shows it.
 - The scheduler counts today's started work in today's load, so replanning
   several times a day does not pile the week onto that day.
 - Claude gets only that rest, and its plan is shown together with the started
-  blocks. When nothing is left to plan, no request is sent.
+  blocks. When nothing is left to plan, no request is sent. An answer that comes
+  after other work has started than it was made for is not used.
 - A plan keeps the numbers of the moment it was made. In a week under way,
   `planAsOf` measures it again as of now: feasibility, issues and breathing
   room cover what is still ahead, the load balance covers the days from today
