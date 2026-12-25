@@ -6,7 +6,7 @@ import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
 import { reserveConsumedMinutes } from "@/lib/loadlens/scheduler";
-import type { Plan, WorkRhythm } from "@/lib/loadlens/types";
+import type { Plan, PlanningSettings, WorkRhythm } from "@/lib/loadlens/types";
 import { BUSIER_DAY_MINUTES } from "@/lib/loadlens/wishes";
 import { localDate } from "@/lib/loadlens/zoned-time";
 import { formatDuration } from "./calendar";
@@ -51,10 +51,12 @@ function fitSummary(plan: Plan, work: string) {
   }
   if (plan.feasibility === "at-risk") {
     const reserve = reserveConsumedMinutes(plan);
-    if (reserve > 0) {
-      return `Required work fits, but it uses ${formatDuration(reserve)} of your protected reserve.`;
-    }
-    return "Required work fits, but at least one preference or should-do task needs attention.";
+    const missing = plan.metrics.unscheduledShouldMinutes;
+    const reasons = [
+      ...(reserve > 0 ? [`it uses ${formatDuration(reserve)} of your protected reserve`] : []),
+      ...(missing > 0 ? [`${formatDuration(missing)} of should-do work cannot fit before its deadline`] : []),
+    ];
+    return `Required work fits, but ${reasons.join(", and ")}.`;
   }
   return `All must-do and should-do ${work} fits while preserving your protected capacity.`;
 }
@@ -65,16 +67,28 @@ export function planSummary(plan: Plan) {
   return `${fitSummary(plan, "work that cannot wait")} ${formatDuration(waiting)} can wait until the week after.`;
 }
 
+/** What to say of work outside the preferred hours, which fits all the same. */
+function hoursNote({ metrics: { softPreferenceViolations: count } }: Plan, workRhythm: WorkRhythm) {
+  if (count === 0) return null;
+  return `${count} ${count === 1 ? "block is" : "blocks are"} outside ${PREFERRED_HOURS[workRhythm].label}.`;
+}
+
 const STATUS_LABELS = { "at-risk": "At risk", feasible: "Feasible", infeasible: "Needs a change" } as const;
 
 /**
- * Whether the week fits, in a word and a sentence. The plan leaves out the
- * deadlines without an estimate, so where it holds no work the answer is not
- * known yet, and where it does, a week that fits does so only so far.
+ * Whether the week fits, in a word and a sentence, and a note on its hours. The
+ * plan leaves out the deadlines without an estimate, so where it holds no work the
+ * answer is not known yet, and where it does, a week that fits does so only so far.
  */
 export function verdictOn(
   plan: Plan,
-  { hasWork, isEmpty, isNextWeek, leftOut }: { hasWork: boolean; isEmpty: boolean; isNextWeek: boolean; leftOut: number },
+  { hasWork, isEmpty, isNextWeek, leftOut, workRhythm }: {
+    hasWork: boolean;
+    isEmpty: boolean;
+    isNextWeek: boolean;
+    leftOut: number;
+    workRhythm: WorkRhythm;
+  },
 ) {
   const fits = plan.feasibility === "feasible";
   const isKnown = !fits || (!isEmpty && (hasWork || leftOut === 0));
@@ -86,6 +100,7 @@ export function verdictOn(
       sentence: leftOut === 0
         ? "LoadLens says here whether your week is doable, once it knows what you have to do."
         : `${waiting}. LoadLens can answer once it knows how long ${isOne ? "it takes" : "they take"}.`,
+      note: null,
       state: null,
     };
   }
@@ -94,6 +109,7 @@ export function verdictOn(
     sentence: leftOut === 0
       ? planSummary(plan)
       : `${planSummary(plan)} ${waiting} and ${isOne ? "is" : "are"} not counted yet.`,
+    note: hoursNote(plan, workRhythm),
     state: plan.feasibility,
   };
 }
@@ -145,13 +161,18 @@ function quoted(words: string) {
 }
 
 /** What a moved block gains and loses by its other time. */
-export function moveReasons({ effects, from, wishes }: BlockMove, { busiestDays }: PlanComparison, timeZone: string) {
+export function moveReasons(
+  { effects, from, wishes }: BlockMove,
+  { busiestDays }: PlanComparison,
+  { timezone: timeZone, workRhythm }: Pick<PlanningSettings, "timezone" | "workRhythm">,
+) {
   if (from === null) return "The local plan divides this work differently.";
+  const { label: preferredHours } = PREFERRED_HOURS[workRhythm];
   const reasons: Record<MoveEffect, string> = {
     "off-busiest-day": `Takes work off ${dayName(localDate(from, timeZone))}, ${
       busiestDays.length === 1 ? "the busiest day" : "one of the busiest days"}.`,
-    "into-preferred-hours": `Now within ${PREFERRED_HOURS.label}.`,
-    "out-of-preferred-hours": `Now outside ${PREFERRED_HOURS.label}.`,
+    "into-preferred-hours": `Now within ${preferredHours}.`,
+    "out-of-preferred-hours": `Now outside ${preferredHours}.`,
     "into-work-rhythm": "Now fits your work rhythm.",
     "out-of-work-rhythm": "No longer fits your work rhythm.",
     sooner: "Comes sooner.",
@@ -213,7 +234,7 @@ export function comparisonRows(
   return [
     ...wishes.map(({ localMinutes, minutes, reading, words }) =>
       ({ ai: wishResult(minutes), label: quoted(words), local: wishResult(localMinutes), reading })),
-    row(`Blocks outside ${PREFERRED_HOURS.label}`, ({ metrics }) => metrics.softPreferenceViolations),
+    row(`Blocks outside ${PREFERRED_HOURS[workRhythm].label}`, ({ metrics }) => metrics.softPreferenceViolations),
     ...(workRhythm === "flexible"
       ? []
       : [row("Blocks outside your work rhythm", ({ metrics }) => metrics.workRhythmViolations)]),

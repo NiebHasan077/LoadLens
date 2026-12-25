@@ -1,5 +1,5 @@
 import type { PlanComparison } from "@/lib/loadlens/plan-comparison";
-import type { Plan, WorkRhythm } from "@/lib/loadlens/types";
+import type { Plan, PlanningSettings } from "@/lib/loadlens/types";
 import { formatDuration } from "./calendar";
 import {
   comparisonRows,
@@ -21,17 +21,17 @@ export const COMPARISON_ID = "plan-comparison";
 /** More moves than this, and the rest is folded away. */
 const MOVES_AT_ONCE = 5;
 
-function MoveList({ comparison, moves, timeZone }: {
+function MoveList({ comparison, moves, settings }: {
   comparison: PlanComparison;
   moves: PlanComparison["moves"];
-  timeZone: string;
+  settings: PlanningSettings;
 }) {
   return (
     <ul className="plan-moves">
       {moves.map((move) => (
         <li key={move.block.id}>
-          <strong>{move.title}</strong> ({formatDuration(move.minutes)}): {moveTimes(move, timeZone)}.{" "}
-          {moveReasons(move, comparison, timeZone)}
+          <strong>{move.title}</strong> ({formatDuration(move.minutes)}): {moveTimes(move, settings.timezone)}.{" "}
+          {moveReasons(move, comparison, settings)}
         </li>
       ))}
     </ul>
@@ -43,14 +43,12 @@ function ComparisonWithLocal({
   comparison,
   onUseLocalPlan,
   plan,
-  timeZone,
-  workRhythm,
+  settings,
 }: {
   comparison: PlanComparison;
   onUseLocalPlan: () => void;
   plan: Plan;
-  timeZone: string;
-  workRhythm: WorkRhythm;
+  settings: PlanningSettings;
 }) {
   const { moves } = comparison;
   const more = moves.slice(MOVES_AT_ONCE);
@@ -67,7 +65,7 @@ function ComparisonWithLocal({
           </tr>
         </thead>
         <tbody>
-          {comparisonRows(comparison, plan, workRhythm).map(({ ai, label, local, reading }, index) => (
+          {comparisonRows(comparison, plan, settings.workRhythm).map(({ ai, label, local, reading }, index) => (
             <tr key={index}>
               <th scope="row">{label}{reading && <small>{reading}</small>}</th>
               <td>{ai}</td>
@@ -80,11 +78,11 @@ function ComparisonWithLocal({
         {unplanned && <p className="unplanned-wishes">{unplanned}</p>}
         <h3>What moved</h3>
         <p>{movesSummary(comparison, plan)}</p>
-        <MoveList comparison={comparison} moves={moves.slice(0, MOVES_AT_ONCE)} timeZone={timeZone} />
+        <MoveList comparison={comparison} moves={moves.slice(0, MOVES_AT_ONCE)} settings={settings} />
         {more.length > 0 && (
           <details>
             <summary>{more.length} more</summary>
-            <MoveList comparison={comparison} moves={more} timeZone={timeZone} />
+            <MoveList comparison={comparison} moves={more} settings={settings} />
           </details>
         )}
         {moves.length > 0 && (
@@ -106,16 +104,14 @@ export function PlanReviewCard({
   onUseLocalPlan,
   plan,
   planNow,
-  timeZone,
-  workRhythm,
+  settings,
 }: {
   comparison: PlanComparison | null;
   hasStartedWork: boolean;
   onUseLocalPlan: () => void;
   plan: Plan;
   planNow: Plan;
-  timeZone: string;
-  workRhythm: WorkRhythm;
+  settings: PlanningSettings;
 }) {
   const isInfeasible = planNow.feasibility === "infeasible";
   return (
@@ -128,8 +124,7 @@ export function PlanReviewCard({
           comparison={comparison}
           onUseLocalPlan={onUseLocalPlan}
           plan={plan}
-          timeZone={timeZone}
-          workRhythm={workRhythm}
+          settings={settings}
         />
       ) : (
         <>

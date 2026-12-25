@@ -21,7 +21,7 @@ export function schedulingInputOf(
   return {
     fixedEvents: withRoutines(coreFixedEvents, routineExceptions, week),
     tasks,
-    availability: studyHours(week),
+    availability: studyHours(week, settings.workRhythm),
     settings,
   };
 }

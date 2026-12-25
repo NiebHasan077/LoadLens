@@ -11,6 +11,7 @@ import {
   WEEKDAY_NAMES,
 } from "./course-planner.ts";
 import { planAsOf, planAt } from "./replan.ts";
+import { problemsOf } from "./scheduler.ts";
 
 function metric(
   id: string,
@@ -42,7 +43,7 @@ export function compareWeeklyCoachImpact(
     metric("weekly.unscheduled-must", "Unscheduled Must minutes", beforePlan.metrics.unscheduledMustMinutes, afterPlan.metrics.unscheduledMustMinutes),
     metric("weekly.balance-gap", "Workload balance gap minutes", beforePlan.metrics.dailyFlexibleLoadSpreadMinutes, afterPlan.metrics.dailyFlexibleLoadSpreadMinutes),
     metric("weekly.peak-load", "Peak daily flexible minutes", beforePlan.metrics.peakDailyFlexibleMinutes, afterPlan.metrics.peakDailyFlexibleMinutes),
-    metric("weekly.issue-count", "Planning issues", beforePlan.issues.length, afterPlan.issues.length),
+    metric("weekly.issue-count", "Planning issues", problemsOf(beforePlan).length, problemsOf(afterPlan).length),
   ];
   return {
     beforePlan,

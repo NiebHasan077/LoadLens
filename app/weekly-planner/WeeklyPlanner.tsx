@@ -97,6 +97,7 @@ export function WeeklyPlanner({
     isEmpty: planner.isEmpty,
     isNextWeek: planner.isNextWeek,
     leftOut: deadlinesLeftOut(planner.drafts, settings, planStartAt),
+    workRhythm: settings.workRhythm,
   });
 
   return (
@@ -213,8 +214,7 @@ export function WeeklyPlanner({
             onUseLocalPlan={showLocalPlan}
             plan={plan}
             planNow={planNow}
-            timeZone={week.timeZone}
-            workRhythm={settings.workRhythm}
+            settings={settings}
           />
           <AcceptPlanCard
             acceptedPlan={planner.acceptedPlan}

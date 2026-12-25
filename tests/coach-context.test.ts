@@ -105,6 +105,20 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
   assert.equal(later.stateFingerprint, context.stateFingerprint);
 });
 
+test("the Coach reads what puts a week at risk among its issues, and work at less liked hours not", () => {
+  const early = task("early", 60, { deadlineAt: at(MONDAY, "09:00") });
+  const late = task("late", 120, {
+    deadlineAt: at(MONDAY, "10:00"), earliestStartAt: at(MONDAY, "09:00"), priority: "should",
+  });
+  const facts = (...tasks: Array<typeof early>) => {
+    const input = week(tasks);
+    const context = buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, Date.parse(at(MONDAY, "07:00")));
+    return ["weekly.feasibility", "weekly.issue-codes"].map((id) => context.facts.find((fact) => fact.id === id)?.value);
+  };
+  assert.deepEqual(facts(early), ["feasible", []]);
+  assert.deepEqual(facts(early, late), ["at-risk", ["should-work-unscheduled"]]);
+});
+
 test("the demo week gives the Coach the same context at any time, without a current time", () => {
   const state = weeklyState();
   const context = buildWeeklyCoachContext(state, NOW);

@@ -284,10 +284,19 @@ test("the demo week, and a week that has not started, keep the numbers they were
   const { fixedEvents, tasks, availability, settings } = createDemoScenario();
   const demo = { fixedEvents, tasks, availability, settings };
   const demoPlan = buildPlan(demo);
-  assert.equal(planAsOf(demo, demoPlan, Date.parse(at(WEDNESDAY, "15:07"))), demoPlan);
+  assert.deepEqual(planAsOf(demo, demoPlan, Date.parse(at(WEDNESDAY, "15:07"))), demoPlan);
   const { input } = demoWeekMovedTo(WEEK);
   const plan = buildPlan(input);
-  assert.equal(planAsOf(input, plan, Date.parse(at(MONDAY, "08:00"))), plan);
+  assert.deepEqual(planAsOf(input, plan, Date.parse(at(MONDAY, "08:00"))), plan);
+});
+
+test("a plan that was saved under an earlier rule gets today's verdict, also before its week begins", () => {
+  // Work before 9 AM once put a week at risk. Now it is a note.
+  const input = week([task("lab", 60, { deadlineAt: at(MONDAY, "09:00") })]);
+  const plan = buildPlan(input);
+  const [note] = plan.issues;
+  const saved: Plan = { ...plan, feasibility: "at-risk", issues: [{ ...note, severity: "warning" }] };
+  assert.deepEqual(planAsOf(input, saved, Date.parse(at(MONDAY, "07:00"))), plan);
 });
 
 test("the local plan of a moment is the one that the student has had, unless it no longer fits the week", () => {

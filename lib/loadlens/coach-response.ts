@@ -22,6 +22,7 @@ import {
 } from "./coach-impact.ts";
 import type { CoachRequest } from "./coach-request.ts";
 import { WEEKDAY_NAMES } from "./course-planner.ts";
+import { problemsOf } from "./scheduler.ts";
 
 export type CoachGroundedAnswer = CoachAnswer & {
   facts: CoachFact[];
@@ -134,7 +135,7 @@ function warningsForWeekly(
   if (after.metrics.dailyFlexibleLoadSpreadMinutes > before.metrics.dailyFlexibleLoadSpreadMinutes) {
     warnings.push("This change makes flexible work less evenly distributed.");
   }
-  if (after.issues.length > before.issues.length) {
+  if (problemsOf(after).length > problemsOf(before).length) {
     warnings.push("This change introduces additional planning issues.");
   }
   return warnings;

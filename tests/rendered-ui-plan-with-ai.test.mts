@@ -191,6 +191,40 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
   }
 });
 
+test("an AI plan is held against the hours that the chosen rhythm prefers", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app, {
+    "2026-09-17T08:00:00-05:00": "2026-09-17T20:00:00-05:00",
+  })));
+  try {
+    app = await openApp();
+    const { page } = app;
+    const view = planner(page);
+    await page.getByLabel("Preferred work rhythm").selectOption("early-bird");
+    await view.planWithAi.click();
+    await view.status.getByText("This is the AI plan.").waitFor();
+
+    const comparison = view.review.locator("#plan-comparison");
+    const rows = await comparison.locator("tr").evaluateAll(
+      (found) => found.map((row) => [...row.children].map((cell) => cell.textContent)),
+    );
+    assert.deepEqual(rows.slice(0, 3), [
+      ["", "AI plan", "Local plan"],
+      ["Blocks outside 8 AM to 8 PM", "3", "2"],
+      ["Blocks outside your work rhythm", "9", "8"],
+    ]);
+    assert.deepEqual(await comparison.getByRole("listitem").allInnerTexts(), [
+      "Grade weekly lab submissions (1h): Thu 8:00 PM instead of Thu 8:00 AM. Now outside 8 AM to 8 PM. No longer fits your work rhythm.",
+    ]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("going back to the local plan and to the AI plan again asks the model once", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let app: OpenApp | null = null;

@@ -2360,30 +2360,48 @@ expect more gates.
 
 ### P32. When a week counts as "At risk"
 
-- **Status:** gate. The owner chooses what puts a week at risk.
+- **Status:** done. The owner chose on 2026-12-25: only what may not fit puts a week at
+  risk.
 - **Why:** most ordinary weeks read "At risk" although all of their work fits and the
   reserve is untouched. In 2,000 made-up weeks with three to five classes and three to
   six must-do tasks of one to five hours, planned from Monday morning, it was 59% of the
   weeks with a Flexible rhythm, 72% with Early bird and 76% with Night owl. The only
   cause was a block outside 9 AM to 8 PM or off the chosen rhythm. The sentence beside
-  the verdict does not name the block or the reason.
-- **The choice:** `docs/scheduling-engine.md` makes any violated soft preference a reason
-  for At Risk.
-  - Only what may not fit counts: the reserve is used, or should-do work gets no time.
-    Work at other hours becomes a note beside a Feasible verdict. Recommended.
-  - The rule stays, and the verdict names the blocks that cause it.
-- **Found when measuring:**
-  - The two preferences contradict each other. An Early bird's week is at risk for a
-    block at 8 AM, which the chosen rhythm asks for, and a Night owl's work stops at
-    8 PM and moves into the day instead.
-  - `candidateScore` in `lib/loadlens/scheduler.ts` compares blocks of different lengths
-    by their whole cost. An hour at 8 AM costs as much as two hours within the preferred
-    hours, and wins because it is earlier.
+  the verdict did not name the block or the reason.
 - **Done when:** the verdict follows the choice, the reason for each At Risk is on screen
   in words, and the hours of the chosen rhythm count as preferred ones.
+- **Checks:**
+  - A week is at risk when it uses the reserve or leaves out should-do work, and never for
+    another reason, over 400 made-up weeks. The sentence names each reason that is true,
+    with its minutes.
+  - Work outside the preferred hours is a note under the sentence, with the hours of the
+    chosen rhythm. A week without such work has no note.
+  - The Coach does not count that note as a planning issue and does not warn of it.
+  - A week that was saved under the old rule opens with the verdict of the new one, also
+    before it begins.
+- **Design:** the issue stays in the plan with the severity `info`, which existed and was
+  unused, and `problemsOf` gives the issues that count. `PREFERRED_HOURS` takes in the
+  rhythm's hours: from 8 AM for an Early bird, until 10 PM for a Night owl.
+- **Found when building:** the scheduler places one task after the other and does not go
+  back. With the evening as good as the day, the first tasks of the demo week took the
+  evenings that the exam study needs, and a Night owl's demo week no longer fit. So a week
+  that does not fit with the rhythm is planned without it as well, and the plan that leaves
+  out less counts.
+- **Result:** none of the 2,000 weeks is at risk any more. In 1,600 busier weeks an Early
+  bird's week fits as often as before (1,485) and a Night owl's a little more often (1,508
+  instead of 1,501), while the Night owl's blocks off the rhythm fall from 75% to 37%. Lint
+  0, typecheck 0, 648 unit tests, build, 226 rendered tests, Coach evaluation 30 of 30. All
+  22 deliberate breaks are caught, two of them only after a test got two more cases.
+- **Second reviewer:** no. It changes the local scheduler and words on the screen.
 
 ## Findings not yet scheduled
 
+- **An hour outside the preferred hours can win against two within them.** `candidateScore`
+  in `lib/loadlens/scheduler.ts` compares blocks of different lengths by their whole cost.
+  So an hour at 8 AM costs as much as two hours from 9 AM on, and wins because it is
+  earlier. In 612 of 1,040 ordinary Flexible weeks at least one block is outside 9 AM to
+  8 PM, and the note under the verdict says so. A cost for each hour would change most
+  plans, so it needs its own measurement. Found in P32.
 - **The Coach does not know of deadlines without an estimate.** What it is told about the
   week holds the plan and its numbers, so it can answer that the week is feasible while
   the planner says **Feasible so far**. Telling it means one more field for the model, and

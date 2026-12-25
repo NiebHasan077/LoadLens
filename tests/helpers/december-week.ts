@@ -69,7 +69,7 @@ export function saved(
     plan: buildPlan({
       fixedEvents: withRoutines(fixedEvents, changes.routineExceptions ?? {}, plannerWeek),
       tasks,
-      availability: studyHours(plannerWeek),
+      availability: studyHours(plannerWeek, settings.workRhythm),
       settings,
     }),
     acceptedPlan: null,

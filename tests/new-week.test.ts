@@ -229,7 +229,7 @@ test("the new week keeps the student's settings and is planned from now on", () 
   assert.deepEqual(next.plan, planAt({
     fixedEvents: withRoutines([], {}, plannerWeek),
     tasks: next.tasks,
-    availability: studyHours(plannerWeek),
+    availability: studyHours(plannerWeek, next.settings.workRhythm),
     settings: next.settings,
   }, null, NOW));
   assert.ok(next.plan.blocks.length > 0);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studyHours, weekOf, type PlannerWeek } from "../lib/loadlens/planner-week.ts";
+import { PREFERRED_HOURS, studyHours, weekOf, type PlannerWeek } from "../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import type { FixedEvent } from "../lib/loadlens/types.ts";
 import { localDate, localMinuteOfDay, weekDates } from "../lib/loadlens/zoned-time.ts";
@@ -47,6 +47,17 @@ test("study hours are longer on weekdays than at the weekend", () => {
     { id: "allowed-2026-09-20", startAt: "2026-09-20T09:00:00-05:00", endAt: "2026-09-20T21:00:00-05:00", preference: "allowed" },
     { id: "preferred-2026-09-20", startAt: "2026-09-20T09:00:00-05:00", endAt: "2026-09-20T20:00:00-05:00", preference: "preferred" },
   ]);
+});
+
+test("the preferred hours take in those of the student's rhythm, and the page names them", () => {
+  const week: PlannerWeek = { dates: weekDates("2026-09-14"), timeZone: CHICAGO };
+  const preferred = (workRhythm: "early-bird" | "flexible" | "night-owl") => {
+    const [monday] = studyHours(week, workRhythm).filter(({ preference }) => preference === "preferred");
+    return [monday.startAt, monday.endAt, PREFERRED_HOURS[workRhythm].label];
+  };
+  assert.deepEqual(preferred("early-bird"), ["2026-09-14T08:00:00-05:00", "2026-09-14T20:00:00-05:00", "8 AM to 8 PM"]);
+  assert.deepEqual(preferred("flexible"), ["2026-09-14T09:00:00-05:00", "2026-09-14T20:00:00-05:00", "9 AM to 8 PM"]);
+  assert.deepEqual(preferred("night-owl"), ["2026-09-14T09:00:00-05:00", "2026-09-14T22:00:00-05:00", "9 AM to 10 PM"]);
 });
 
 for (const [name, week, sunday] of [

@@ -7,14 +7,14 @@ import { formatDuration } from "./calendar";
 import { verdictOn } from "./plan-text";
 
 /** Whether the week fits, beside the planner's title. */
-export function PlanStatus({ label, sentence, state }: ReturnType<typeof verdictOn>) {
+export function PlanStatus({ label, note, sentence, state }: ReturnType<typeof verdictOn>) {
   return (
     <div className={`status-panel ${state ?? ""}`}>
       <div>
         <span className="status-kicker">Weekly feasibility</span>
         <strong>{label}</strong>
       </div>
-      <p>{sentence}</p>
+      <p>{sentence}{note && <small>{note}</small>}</p>
     </div>
   );
 }

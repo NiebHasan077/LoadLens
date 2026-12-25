@@ -292,6 +292,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - Feasible, At Risk, or Infeasible state. A week that fits is **Feasible so far**
   while it has deadlines without an estimate, and the sentence beside the state says
   how many of them are not counted yet
+- At Risk says what may not fit: “Required work fits, but it uses 45m of your
+  protected reserve, and 1h of should-do work cannot fit before its deadline.” Work
+  at less liked hours is a note below the sentence, in any state, with the hours that
+  the Work Rhythm prefers: “2 blocks are outside 9 AM to 8 PM.”
 - Scheduled versus available hours
 - Both planner calendars and workload heatmaps use a consistent 6:00 AM to
   midnight timeline. This keeps early-morning and late-evening commitments
@@ -304,7 +308,7 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   distribution, honored preferences, and unavoidable tradeoffs
 - For an AI plan, a table with the student's wishes and the plan's numbers beside
   those of the local plan, and a list of what moved: each block with both times and
-  what that changes, such as “Now in your preferred hours” or “Comes later”. The
+  what that changes, such as “Now within 9 AM to 8 PM” or “Comes later”. The
   first five are open and the rest fold away. LoadLens writes all of it from the
   two plans
 - Each wish in the student's own words, with what LoadLens measured below it, such

@@ -56,8 +56,8 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
   time-of-day preferences
 - Peak daily flexible load and the spread between the heaviest and lightest
   eligible dates are explicit planning metrics
-- Work Rhythm is a soft preference; it never expands availability or overrides
-  a deadline
+- Work Rhythm is a soft preference; it never expands availability, overrides a
+  deadline or costs the student work that fits without it
 - Splittable tasks may be divided into student-approved minimum blocks
 - A fixed 20% capacity reserve is protected when possible
 - Unplaceable work remains visible

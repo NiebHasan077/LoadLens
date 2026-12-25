@@ -37,7 +37,9 @@ This is constraint-aware scheduling, not academic-outcome prediction.
 6. **Place work with reserve protected**
    - Minimize projected Daily Flexible Load first so movable work is not
      concentrated on one or two days.
-   - Prefer preferred windows over merely allowed windows.
+   - Prefer preferred windows over merely allowed windows. They run from 9 AM to 8 PM
+     and take in the hours that the Work Rhythm asks for: from 8 AM for an Early Bird,
+     until 10 PM for a Night Owl (`PREFERRED_HOURS` in `lib/loadlens/planner-week.ts`).
    - Within similarly balanced choices, prefer starts matching the student's
      Work Rhythm.
    - For splittable tasks, create blocks no smaller than the confirmed minimum.
@@ -48,6 +50,12 @@ This is constraint-aware scheduling, not academic-outcome prediction.
    - Never shorten a task to make the plan appear feasible.
 9. **Classify feasibility**
    - Derive the state from issues and metrics using the rules below.
+10. **Try again without the Work Rhythm**
+    - A rhythm is a wish, and the scheduler places one task after the other. In the
+      hours of a rhythm the first tasks can take the room that a later one needs. So a
+      week that is not Feasible with the rhythm is planned without it as well.
+    - That plan counts when it leaves out less Must work or, with the same Must work,
+      less Should work, or else when it needs less of the reserve.
 
 ## How an AI Plan is made
 
@@ -174,16 +182,25 @@ No Infeasible condition exists, but one or more are true:
 
 - Reserve capacity was consumed
 - Any Should-task duration remains unscheduled, unless it can wait
-- A soft preference was violated
+
+The planner names each of the two that is true, with its minutes.
 
 ### Feasible
 
 - All Must and Should work fits before deadlines
 - Hard constraints are respected
 - The 20% reserve remains protected
-- No soft preference is violated
 
 Could work may remain unscheduled without changing Feasible to At Risk, but it must remain visible.
+
+### Notes
+
+Work outside the preferred hours or the Work Rhythm is a note and no reason for a state.
+Its issue, `soft-preference-violated`, has the severity `info`, and `problemsOf` in
+`lib/loadlens/scheduler.ts` gives the issues that count. The planner shows how many blocks
+are outside the preferred hours beside the state, and the Coach does not count them as
+issues. The owner chose this on 2026-12-25 (P32): before, more than half of the ordinary
+weeks read At Risk although all of their work fit.
 
 A deadline without an estimate is not in the plan, so the state says nothing about it.
 The planner counts those of the week (`deadlinesLeftOut` in `lib/loadlens/later-work.ts`)
@@ -217,12 +234,12 @@ plan and causes no issue, but the planner still shows it.
 - Claude gets only that rest, and its plan is shown together with the started
   blocks. When nothing is left to plan, no request is sent. An answer that comes
   after other work has started than it was made for is not used.
-- A plan keeps the numbers of the moment it was made. In a week under way,
-  `planAsOf` measures it again as of now: feasibility, issues and breathing
-  room cover what is still ahead, the load balance covers the days from today
-  on, and the scheduled minutes still count the started work. The numbers are
-  those of a replan that moves nothing, so a Coach preview compares two plans
-  measured at the same moment.
+- A plan keeps the numbers of the moment it was made, and `planAsOf` measures it
+  again as of now. In a week under way, feasibility, issues and breathing room
+  cover what is still ahead, the load balance covers the days from today on, and
+  the scheduled minutes still count the started work. The numbers are those of a
+  replan that moves nothing, so a Coach preview compares two plans measured at the
+  same moment. A saved plan from before a rule changed gets the state of today's rules.
 - Only what is shown is measured again. The plan, its fingerprint and what is
   saved stay the same, so passing time neither saves anything nor makes a
   Coach proposal stale.

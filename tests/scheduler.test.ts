@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildPlan } from "../lib/loadlens/scheduler.ts";
-import type { FlexibleTask, SchedulingInput } from "../lib/loadlens/types.ts";
+import { buildPlan, measurePlan, reserveConsumedMinutes } from "../lib/loadlens/scheduler.ts";
+import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
+import type { FlexibleTask, Plan, SchedulingInput, WorkRhythm } from "../lib/loadlens/types.ts";
+import { localMinuteOfDay } from "../lib/loadlens/zoned-time.ts";
+import { at, event, MONDAY, task, TUESDAY, week } from "./helpers/december-week.ts";
+import { generatedWeek } from "./helpers/generated-week.ts";
 
 function overlaps(startA: string, endA: string, startB: string, endB: string) {
   return Date.parse(startA) < Date.parse(endB) && Date.parse(startB) < Date.parse(endA);
@@ -121,6 +125,111 @@ test("marks unscheduled should-do work at risk rather than infeasible", () => {
   assert.equal(plan.feasibility, "at-risk");
   assert.equal(plan.metrics.unscheduledMustMinutes, 0);
   assert.equal(plan.metrics.unscheduledShouldMinutes, 240);
+});
+
+test("work at less liked hours is a note, and the week still fits", () => {
+  // Monday's study hours begin at 8 AM, and the preferred ones at 9 AM.
+  const input = week([task("lab", 60, { deadlineAt: at(MONDAY, "09:00") })]);
+  const plan = buildPlan(input);
+  assert.equal(plan.feasibility, "feasible");
+  assert.equal(plan.metrics.softPreferenceViolations, 1);
+  assert.deepEqual(plan.issues, [
+    { code: "soft-preference-violated", severity: "info", relatedIds: ["lab-block-1"] },
+  ]);
+});
+
+test("a week is at risk only when it uses the reserve or leaves out should-do work", () => {
+  const seen = { "at-risk": 0, feasible: 0, infeasible: 0 };
+  let notes = 0;
+  for (let seed = 0; seed < 400; seed += 1) {
+    const plan = buildPlan(generatedWeek(seed));
+    const { metrics, issues, feasibility } = plan;
+    const isBroken = metrics.unscheduledMustMinutes > 0 || issues.some(({ code }) => code === "fixed-event-overlap");
+    const mayNotFit = metrics.unscheduledShouldMinutes > 0 || reserveConsumedMinutes(plan) > 0;
+    assert.equal(feasibility, isBroken ? "infeasible" : mayNotFit ? "at-risk" : "feasible", `seed ${seed}`);
+    seen[feasibility] += 1;
+    if (feasibility === "feasible" && metrics.softPreferenceViolations + metrics.workRhythmViolations > 0) notes += 1;
+  }
+  assert.ok(Math.min(...Object.values(seen), notes) >= 10, JSON.stringify({ ...seen, notes }));
+});
+
+test("the hours of the chosen rhythm are as good as any other preferred hour", () => {
+  // Both days leave time from 8 to 11 AM, from 4 to 6 PM, and from 8 to 10 PM.
+  const busy = [MONDAY, TUESDAY].flatMap((date) => [
+    event(`shift-${date}`, at(date, "11:00"), at(date, "16:00")),
+    event(`practice-${date}`, at(date, "18:00"), at(date, "20:00")),
+  ]);
+  const lab = task("lab", 120, { deadlineAt: at(TUESDAY, "22:00"), splitting: { allowed: false } });
+  const planned = (workRhythm: WorkRhythm) => {
+    const { fixedEvents: coreFixedEvents, settings, tasks } = week([lab], busy);
+    const noMeals = Object.fromEntries(
+      [MONDAY, TUESDAY].flatMap((date) => [[`routine-lunch-${date}`, null], [`routine-dinner-${date}`, null]]),
+    );
+    const plan = buildPlan(schedulingInputOf({
+      coreFixedEvents, routineExceptions: noMeals, settings: { ...settings, workRhythm }, tasks,
+    }));
+    const [{ startAt }] = plan.blocks;
+    return [localMinuteOfDay(startAt, settings.timezone) / 60, plan.metrics.softPreferenceViolations];
+  };
+  assert.deepEqual(planned("early-bird"), [8, 0]);
+  assert.deepEqual(planned("flexible"), [9, 0]);
+  assert.deepEqual(planned("night-owl"), [20, 0]);
+});
+
+test("a rhythm never costs the student work that fits without it", () => {
+  // In the evenings alone, a night owl's sample week has no room for all of the exam study.
+  const demo = createDemoScenario();
+  const inRhythm = (workRhythm: WorkRhythm) =>
+    buildPlan(schedulingInputOf({ ...demo, routineExceptions: {}, settings: { ...demo.settings, workRhythm } }));
+  for (const plan of [inRhythm("early-bird"), inRhythm("night-owl")]) {
+    assert.deepEqual([plan.feasibility, plan.unscheduled], ["feasible", []]);
+  }
+
+  const shortfall = (plan: Plan) =>
+    [plan.metrics.unscheduledMustMinutes, plan.metrics.unscheduledShouldMinutes, reserveConsumedMinutes(plan)];
+  // Work in the evening takes the only time for the lab, and work in the morning that for the reading.
+  const input = week([
+    task("essay", 120, { deadlineAt: at(MONDAY, "21:00"), splitting: { allowed: false } }),
+    task("lab", 120, {
+      earliestStartAt: at(MONDAY, "19:00"), deadlineAt: at(MONDAY, "21:15"), splitting: { allowed: false },
+    }),
+    task("reading", 120, {
+      earliestStartAt: at(MONDAY, "09:00"), deadlineAt: at(MONDAY, "11:00"), priority: "should",
+    }),
+  ], [event("shift", at(MONDAY, "11:00"), at(MONDAY, "19:00"))]);
+  const essayFirst = buildPlan({ ...input, settings: { ...input.settings, workRhythm: "night-owl" } });
+  assert.deepEqual(shortfall(essayFirst), [0, 120, 0], "must-do work goes before should-do work");
+
+  let followed = 0;
+  // In week 2980 the rhythm only needs more of the reserve.
+  for (const seed of [...Array(100).keys(), 2980]) {
+    const input = generatedWeek(seed);
+    const flexible = buildPlan({ ...input, settings: { ...input.settings, workRhythm: "flexible" } });
+    for (const workRhythm of ["early-bird", "night-owl"] as const) {
+      const plan = buildPlan({ ...input, settings: { ...input.settings, workRhythm } });
+      const [mine, other] = [shortfall(plan), shortfall(flexible)];
+      const first = mine.findIndex((minutes, index) => minutes !== other[index]);
+      assert.ok(first < 0 || mine[first] < other[first], `seed ${seed}, ${workRhythm}: ${mine} instead of ${other}`);
+      if (plan.metrics.workRhythmViolations < measurePlan(
+        { ...input, settings: { ...input.settings, workRhythm } }, flexible,
+      ).metrics.workRhythmViolations) followed += 1;
+    }
+  }
+  assert.ok(followed >= 50, `only ${followed} plans follow the rhythm more than a flexible one`);
+});
+
+test("a week that does not fit either way still follows the rhythm", () => {
+  const input = week([
+    task("thesis", 1_200, { deadlineAt: at(MONDAY, "22:00") }),
+    task("reading", 60, { earliestStartAt: at(TUESDAY, "08:00"), deadlineAt: at(TUESDAY, "22:00") }),
+  ]);
+  const readingAt = (workRhythm: WorkRhythm) => {
+    const settings = { ...input.settings, workRhythm };
+    const plan = buildPlan({ ...input, settings });
+    assert.equal(plan.feasibility, "infeasible");
+    return localMinuteOfDay(plan.blocks.find(({ taskId }) => taskId === "reading")!.startAt, settings.timezone) / 60;
+  };
+  assert.deepEqual([readingAt("flexible"), readingAt("night-owl")], [9, 17.5]);
 });
 
 test("rejects imported work without a confirmed duration", () => {

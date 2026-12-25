@@ -257,7 +257,7 @@ test("the week's numbers cover what is still ahead and move on with the clock, w
     await card.getByText("Thursday is carrying the rest of the week.").waitFor();
     const status = planner.locator(".status-panel");
     const review = page.getByTestId("plan-review-card");
-    assert.match(await status.innerText(), /At risk/);
+    assert.match(await status.innerText(), /\n2 blocks are outside 9 AM to 8 PM\.$/);
     assert.match(await review.innerText(), /Flexible-work peak 4h; daily spread 2h 30m/);
     const saves = () => app.requests.filter((request) => request.method === "PUT").length;
     const savesOnWednesday = saves();
@@ -270,7 +270,7 @@ test("the week's numbers cover what is still ahead and move on with the clock, w
       await metric(app, "Workload balance gap"),
       ["30m", "Between the heaviest and lightest days from today on · peak 2h"],
     );
-    assert.match(await status.innerText(), /Feasible/);
+    assert.match(await status.innerText(), /Feasible\n\n.*protected capacity\.$/);
     assert.match(await review.innerText(), /Flexible-work peak 2h; daily spread 30m/);
     const { plan } = await lastSavedWeek(app);
     assert.equal(saves(), savesOnWednesday);
@@ -300,11 +300,11 @@ test("what is over no longer counts against the plan: a clash, and work outside 
     await review.getByText("Change or delete one of the events that overlap").waitFor();
 
     await app.setTime(WEDNESDAY);
-    await planner.locator(".status-panel").getByText("At risk").waitFor();
+    await planner.locator(".status-panel").getByText("Feasible", { exact: true }).waitFor();
     await review.getByText("The local scheduler built this plan.").waitFor();
 
     await planner.getByLabel("Preferred work rhythm").selectOption("early-bird");
-    await planner.getByText("5 blocks fall outside this rhythm").waitFor();
+    await planner.getByText("4 blocks fall outside this rhythm").waitFor();
     await app.setTime("2026-12-26T12:00:00-06:00");
     await planner.getByText("1 block falls outside this rhythm").waitFor();
     assert.deepEqual(app.errors, []);

@@ -456,6 +456,11 @@ export function blocksOutsidePreferences(
   };
 }
 
+/** What puts a week at risk, or keeps it from fitting. A plan's other issues are notes. */
+export function problemsOf({ issues }: Pick<Plan, "issues">) {
+  return issues.filter(({ severity }) => severity !== "info");
+}
+
 /** The minutes of the protected reserve that a plan uses. */
 export function reserveConsumedMinutes({ issues }: Pick<Plan, "issues">) {
   return issues.find(({ code }) => code === "capacity-reserve-consumed")?.minutes ?? 0;
@@ -532,7 +537,7 @@ export function measurePlan(
   if (outsidePreferredHours.length > 0 || outsideWorkRhythm.length > 0) {
     issues.push({
       code: "soft-preference-violated",
-      severity: "warning",
+      severity: "info",
       relatedIds: [...new Set(
         [...outsidePreferredHours, ...outsideWorkRhythm].map((block) => block.id),
       )],
@@ -541,7 +546,7 @@ export function measurePlan(
 
   const feasibility: FeasibilityState = issues.some((issue) => issue.severity === "error")
     ? "infeasible"
-    : issues.length > 0 ? "at-risk" : "feasible";
+    : problemsOf({ issues }).length > 0 ? "at-risk" : "feasible";
   return { feasibility, metrics, issues };
 }
 
@@ -571,14 +576,16 @@ export function schedulerRunCount(): number {
   return schedulerRuns;
 }
 
-/**
- * Plans the input's tasks. `started` holds blocks from before the input's
- * horizon, which are not planned again: they only count in the load of their
- * day, so a day that already holds work gets less of what is left.
- */
-export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] = []): Plan {
-  schedulerRuns += 1;
-  assertPlannable(input);
+/** Whether the week has room for more of its work in `plan` than in `other`, or needs less of the reserve for it. */
+function fitsMore(plan: Plan, other: Plan) {
+  const [mine, theirs] = [plan, other].map(({ issues, metrics }) =>
+    [metrics.unscheduledMustMinutes, metrics.unscheduledShouldMinutes, reserveConsumedMinutes({ issues })]);
+  const first = mine.findIndex((minutes, index) => minutes !== theirs[index]);
+  return first >= 0 && mine[first] < theirs[first];
+}
+
+/** Puts one task after the other where it suits the week and the work rhythm best. */
+function placeWork(input: SchedulingInput, started: ScheduledTaskBlock[]) {
   const fixedConflicts = detectFixedConflicts(input.fixedEvents);
   const { slots, days } = buildSlots(input);
   started.forEach((block) => {
@@ -630,5 +637,27 @@ export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] 
   });
 
   const blocks = state.blocks.sort((a, b) => toMs(a.startAt) - toMs(b.startAt));
-  return planWith(input, { blocks, unscheduled }, { slots, days });
+  return { blocks, unscheduled, week: { slots, days } };
+}
+
+/**
+ * Plans the input's tasks. `started` holds blocks from before the input's
+ * horizon, which are not planned again: they only count in the load of their
+ * day, so a day that already holds work gets less of what is left.
+ *
+ * The work rhythm is a wish and may not cost the student work that fits. So a week
+ * that does not fit with it is planned without it too, and the better plan counts.
+ */
+export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] = []): Plan {
+  schedulerRuns += 1;
+  assertPlannable(input);
+  const planFor = (workRhythm: WorkRhythm) => {
+    const { week, ...work } = placeWork({ ...input, settings: { ...input.settings, workRhythm } }, started);
+    return planWith(input, work, week);
+  };
+  const { workRhythm } = input.settings;
+  const plan = planFor(workRhythm);
+  if (plan.feasibility === "feasible" || workRhythm === "flexible") return plan;
+  const withoutRhythm = planFor("flexible");
+  return fitsMore(withoutRhythm, plan) ? withoutRhythm : plan;
 }

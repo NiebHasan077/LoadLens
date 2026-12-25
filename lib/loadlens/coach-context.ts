@@ -15,6 +15,7 @@ import type {
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { waitingMinutes } from "./later-work.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
+import { problemsOf } from "./scheduler.ts";
 import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
 
@@ -275,7 +276,7 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     ...(waiting > 0
       ? [{ id: "weekly.can-wait", label: "Unscheduled minutes that can wait until the week after", value: waiting }]
       : []),
-    { id: "weekly.issue-codes", label: "Plan issue codes", value: issues.map((issue) => issue.code).sort() },
+    { id: "weekly.issue-codes", label: "Plan issue codes", value: problemsOf({ issues }).map((issue) => issue.code).sort() },
   ];
   return {
     planner: "weekly",

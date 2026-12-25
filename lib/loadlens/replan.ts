@@ -122,11 +122,10 @@ export function planAt(input: SchedulingInput, plan: Plan | null, now: number): 
 /**
  * The plan with its status, its numbers and what needs attention as of `now`:
  * those of a replan that moves nothing. A plan itself keeps the ones of the
- * moment it was made.
+ * moment it was made, which can be from before a rule for them changed.
  */
 export function planAsOf(input: SchedulingInput, plan: Plan, now: number): Plan {
   const rest = restOfWeek(input, plan, now);
-  if (rest.input === input) return plan;
   const { unscheduled } = plan;
   const blocks = blocksAhead(rest, plan);
   const ahead = { ...plan, blocks, ...measurePlan(rest.input, { blocks, unscheduled }) };

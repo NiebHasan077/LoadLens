@@ -8,7 +8,7 @@ import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import { applyWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
-import { at, event, MONDAY, week } from "./helpers/december-week.ts";
+import { at, event, MONDAY, task, week } from "./helpers/december-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
 import {
@@ -198,6 +198,32 @@ test("previews a change in the middle of the week as the planner then applies it
   // Some of the week's breathing room has gone by, so both sides are measured now.
   assert.ok(plan.metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
   assert.equal(metric("weekly.breathing-room").before, plan.metrics.reservedMinutes);
+});
+
+test("the Coach counts what puts a week at risk as an issue, and work at less liked hours not", async () => {
+  const input = week([task("lab", 60, {
+    earliestStartAt: at(MONDAY, "09:00"), deadlineAt: at(MONDAY, "10:00"), priority: "should",
+  })]);
+  const state = { ...input, plan: buildPlan(input) };
+  const now = Date.parse(at(MONDAY, "07:00"));
+  const preview = async (start: string, estimatedMinutes: number) => {
+    const { result } = await run(body({ message: "Change the lab.", state }), {
+      type: "change_proposal",
+      message: "Change the lab.",
+      operation: "update",
+      itemKind: "flexible-task",
+      targetId: "lab",
+      changes: { ...emptyCoachChanges(), earliestStartAt: at(MONDAY, start), estimatedMinutes },
+    }, { now });
+    const issues = result.impact.find((metric: { id: string }) => metric.id === "weekly.issue-count");
+    return { after: issues.after, before: issues.before, warnings: result.warnings };
+  };
+  // Two hours from 8 AM on begin before the preferred hours, but they fit.
+  assert.deepEqual(await preview("08:00", 120), { after: 0, before: 0, warnings: ["This change makes flexible work less evenly distributed."] });
+  // Two hours do not fit between 9 and 10 AM.
+  const { after, before, warnings } = await preview("09:00", 120);
+  assert.deepEqual([before, after], [0, 1]);
+  assert.ok(warnings.includes("This change introduces additional planning issues."));
 });
 
 test("a proposal fits its week when names in it end in a space", async () => {

@@ -232,7 +232,8 @@ type PlanningSettings = {
 
 Meals and unavailable periods are represented by absence of availability or
 explicit fixed events. `workRhythm` is a soft time-of-day preference applied
-only after hard constraints, deadlines, and load distribution.
+only after hard constraints, deadlines, and load distribution. Its hours count as
+preferred ones, as `studyHours` in `lib/loadlens/planner-week.ts` gives them.
 
 ## Plan
 
@@ -314,6 +315,10 @@ type PlanIssue = {
   minutes?: number;
 };
 ```
+
+An issue with the severity `info` is a note and has no part in the feasibility. Only
+`soft-preference-violated` has it, and plans that were saved before P32 still hold that
+issue as a warning.
 
 Claude receives confirmed task facts, derived free windows and limits, the work
 cut into the blocks of the Local Plan, and what the student wrote about the plan

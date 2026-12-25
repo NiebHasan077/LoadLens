@@ -149,7 +149,7 @@ Unscheduled Work that can still be done after the week, before its deadline. It 
 _Avoid_: Backlog, overflow, deferred work
 
 **Feasibility State**:
-An explainable classification of a plan as Feasible, At Risk, or Infeasible.
+An explainable classification of a plan as Feasible, At Risk, or Infeasible. It says whether the work fits, and a sacrificed Soft Preference does not count against it.
 _Avoid_: Wellness score, productivity score
 
 **Tradeoff**:
