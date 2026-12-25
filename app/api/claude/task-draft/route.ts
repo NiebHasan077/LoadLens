@@ -1,9 +1,9 @@
 import {
-  parseTaskDraftContext,
   parseTaskDraftOutput,
   TASK_DRAFT_SCHEMA,
   type TaskDraftContext,
 } from "@/lib/loadlens/claude-contracts";
+import { parseHorizon } from "@/lib/loadlens/planner-items";
 import { currentTimeField } from "@/lib/loadlens/starting-week";
 import { knownTimeZone } from "@/lib/loadlens/zoned-time";
 import { admitAiRequest } from "@/lib/server/ai-admission";
@@ -50,7 +50,7 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
 
   let context: TaskDraftContext;
   try {
-    context = parseTaskDraftContext(body?.context);
+    context = parseHorizon(body?.context);
   } catch {
     return jsonResponse({ code: "invalid_input", message: "Planning context is invalid." }, 400);
   }

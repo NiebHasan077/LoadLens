@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  parseTaskDraftContext,
   parseTaskDraftOutput,
   TASK_DRAFT_FIELDS,
   TASK_DRAFT_SCHEMA,
@@ -176,21 +175,5 @@ test("the task draft check names each wrong shape and keeps the range checks", (
   for (const [value, message] of cases) {
     // assert.throws matches a RegExp against the error's name and message together.
     assert.throws(() => parseTaskDraftOutput(value, context), message);
-  }
-});
-
-test("the planning context in a request is checked against its own definition", () => {
-  assert.deepEqual(parseTaskDraftContext({ ...context }), context);
-  assert.equal(parseTaskDraftContext({ ...context, timezone: "x".repeat(100) }).timezone.length, 80);
-  const invalid: unknown[] = [
-    "America/Chicago",
-    { timezone: context.timezone, horizonStartAt: context.horizonStartAt },
-    { ...context, extra: true },
-    { ...context, timezone: 5 },
-    { ...context, horizonStartAt: "soon" },
-    { ...context, horizonEndAt: context.horizonStartAt },
-  ];
-  for (const value of invalid) {
-    assert.throws(() => parseTaskDraftContext(value));
   }
 });

@@ -150,11 +150,11 @@ test("task draft: rejects bad input before any model call", async () => {
     const emptyText = await post("/api/claude/task-draft", { ...taskDraftRequest, text: " " });
     assert.equal(emptyText.status, 400);
 
-    const badContext = await post("/api/claude/task-draft", {
-      ...taskDraftRequest,
-      context: { ...taskDraftRequest.context, horizonEndAt: "2026-09-01T00:00:00-05:00" },
-    });
-    assert.equal(badContext.status, 400);
+    for (const horizonEndAt of ["2026-09-01T00:00:00-05:00", "2026-09-31T21:00:00-05:00", "2027-09-20T21:00:00-05:00"]) {
+      const context = { ...taskDraftRequest.context, horizonEndAt };
+      const refused = await post("/api/claude/task-draft", { ...taskDraftRequest, context });
+      assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], horizonEndAt);
+    }
     assert.equal(fetchStub.calls.length, 0);
   } finally {
     fetchStub.restore();
@@ -751,6 +751,39 @@ test("schedule proposal: a part of a plan that no page sends is refused before a
       assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], name);
     }
     assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: a week with a time that is no time, or that runs backwards, is refused before any model call", async () => {
+  const input = week([task("essay", 120)], [event("lab", at(MONDAY, "10:00"), at(MONDAY, "11:00"))]);
+  const { availability: [window], fixedEvents: [lab], settings, tasks: [essay] } = input;
+  const wrong: Record<string, object> = {
+    "a week that begins with a word": { settings: { ...settings, horizonStartAt: "Monday" } },
+    "a week that begins at no zone's time": { settings: { ...settings, horizonStartAt: "2026-12-21T08:00:00" } },
+    "a week that ends before it begins": { settings: { ...settings, horizonEndAt: at("2026-12-20", "21:00") } },
+    "an event on a day that no month has": { fixedEvents: [{ ...lab, endAt: "2026-12-32T11:00:00-06:00" }] },
+    "an event on a day that this month does not have": { fixedEvents: [{ ...lab, startAt: "2026-11-31T10:00:00-06:00" }] },
+    "an event that ends before it begins": { fixedEvents: [{ ...lab, endAt: at(MONDAY, "09:00") }] },
+    "a task that is due before it can start": { tasks: [{ ...essay, deadlineAt: at(MONDAY, "07:00") }] },
+    "a task that is due some day": { tasks: [{ ...essay, deadlineAt: "soon" }] },
+    "a task that can start some day": { tasks: [{ ...essay, earliestStartAt: "2026" }] },
+    "study hours that end before they begin": { availability: [{ ...window, endAt: at("2026-12-20", "21:00") }] },
+    "study hours at no time": { availability: [{ ...window, startAt: "" }] },
+    "two items with one id": { fixedEvents: [{ ...lab, id: essay.id }] },
+  };
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply(validSchedule(input)));
+  try {
+    for (const [name, parts] of Object.entries(wrong)) {
+      const refused = await post("/api/claude/plan-proposal", { input: { ...input, ...parts } });
+      assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], name);
+      assert.equal(refused.body.message, "Scheduling input is invalid.", name);
+    }
+    assert.equal(fetchStub.calls.length, 0);
+    assert.equal((await post("/api/claude/plan-proposal", { input })).status, 200);
   } finally {
     fetchStub.restore();
     restoreEnvironment();

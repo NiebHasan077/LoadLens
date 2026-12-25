@@ -8,7 +8,7 @@ import {
   string,
   type Infer,
 } from "./contract.ts";
-import type { LocationKind, Priority } from "./types.ts";
+import type { LocationKind, PlanningSettings, Priority } from "./types.ts";
 
 const PRIORITIES = ["must", "should", "could"] as const satisfies readonly Priority[];
 const LOCATIONS = [
@@ -61,29 +61,13 @@ const TASK_DRAFT_CONTRACT = object({
 export const TASK_DRAFT_SCHEMA = TASK_DRAFT_CONTRACT.schema;
 
 // The planning context a task draft request carries, checked by the route.
-const TASK_DRAFT_CONTEXT = object({
-  timezone: string(),
-  horizonStartAt: string(),
-  horizonEndAt: string(),
-});
-
-export type TaskDraftContext = Infer<typeof TASK_DRAFT_CONTEXT>;
+export type TaskDraftContext = Pick<PlanningSettings, "horizonEndAt" | "horizonStartAt" | "timezone">;
 
 export type ParsedTaskDraft = {
   draft: ClaudeTaskDraft;
   explicitFields: TaskDraftField[];
   missingFields: TaskDraftField[];
 };
-
-export function parseTaskDraftContext(value: unknown): TaskDraftContext {
-  const context = TASK_DRAFT_CONTEXT.check(value);
-  const start = Date.parse(context.horizonStartAt);
-  const end = Date.parse(context.horizonEndAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-    throw new Error("Planning horizon is invalid");
-  }
-  return { ...context, timezone: context.timezone.slice(0, 80) };
-}
 
 function nullableString(value: string | null, maximum: number) {
   return value === null || (value.trim().length > 0 && value.length <= maximum);

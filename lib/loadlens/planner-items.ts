@@ -16,13 +16,15 @@ import type {
   PlanMetrics,
   PlanningSettings,
   ScheduledTaskBlock,
+  SchedulingInput,
   SourceReference,
   UnscheduledWork,
 } from "./types.ts";
 import { parsePlanWishes } from "./wishes.ts";
+import { isDate } from "./zoned-time.ts";
 
 // What each item of a planner may hold. The forms keep to these limits, and
-// the parsers check what arrives from outside the page: a Coach request and a
+// the parsers check what arrives from outside the page: an AI request and a
 // Planner Copy. Each returns a copy with only the fields it knows, or throws.
 
 export const LONGEST_TITLE = 120;
@@ -48,12 +50,16 @@ function optionalText(value: unknown, field: string, maximum = 160) {
   return text(value, field, maximum);
 }
 
-/** An instant with its offset. Date.parse alone takes texts that other date code cannot. */
-const INSTANT = /^20\d\d-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+/**
+ * An instant with its offset, on a day that the calendar has. Date.parse alone
+ * takes texts that other date code cannot, and reads February 30 as March 2.
+ */
+const INSTANT = /^(20\d\d-\d\d-\d\d)T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
 
 export function timestamp(value: unknown, field: string) {
   const parsed = text(value, field, 80);
-  if (!INSTANT.test(parsed) || !Number.isFinite(Date.parse(parsed))) {
+  const [, date] = INSTANT.exec(parsed) ?? [];
+  if (!date || !isDate(date) || !Number.isFinite(Date.parse(parsed))) {
     throw new Error(`${field} is invalid`);
   }
   return parsed;
@@ -196,22 +202,44 @@ export function parseAvailability(value: unknown): AvailabilityWindow {
   };
 }
 
-export function parseSettings(value: unknown): PlanningSettings {
-  if (!isRecord(value)) throw new Error("Planning settings are invalid");
+/** The time that is planned: up to seven days, in the student's time zone. */
+export function parseHorizon(value: unknown) {
+  if (!isRecord(value)) throw new Error("Planning horizon is invalid");
   const horizonStartAt = timestamp(value.horizonStartAt, "Horizon start");
   const horizonEndAt = timestamp(value.horizonEndAt, "Horizon end");
   assertTimeRange(horizonStartAt, horizonEndAt, "Planning horizon");
   if (!isWithinAWeek({ horizonStartAt, horizonEndAt })) {
     throw new Error("Planning horizon is longer than a week");
   }
+  return { timezone: text(value.timezone, "Timezone", 80), horizonStartAt, horizonEndAt };
+}
+
+export function parseSettings(value: unknown): PlanningSettings {
+  if (!isRecord(value)) throw new Error("Planning settings are invalid");
   return {
-    timezone: text(value.timezone, "Timezone", 80),
-    horizonStartAt,
-    horizonEndAt,
+    ...parseHorizon(value),
     capacityReservePercent: finiteNumber(value.capacityReservePercent, "Capacity reserve", 0, 80),
     defaultTravelBufferMinutes: integer(value.defaultTravelBufferMinutes, "Travel buffer", 0, 240),
     workRhythm: oneOf(value.workRhythm, ["early-bird", "flexible", "night-owl"] as const, "Work rhythm"),
   };
+}
+
+/** The work of a week and the time for it, as a page sends them. */
+export function parseSchedulingInput(value: unknown): SchedulingInput {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.fixedEvents) ||
+    !Array.isArray(value.tasks) ||
+    !Array.isArray(value.availability)
+  ) {
+    throw new Error("Scheduling input is invalid");
+  }
+  const fixedEvents = value.fixedEvents.map(parseFixedEvent);
+  const tasks = value.tasks.map(parseFlexibleTask);
+  const availability = value.availability.map(parseAvailability);
+  assertUniqueIds([...fixedEvents, ...tasks], "Planner items");
+  assertUniqueIds(availability, "Availability windows");
+  return { fixedEvents, tasks, availability, settings: parseSettings(value.settings) };
 }
 
 function parsePlanMetrics(value: unknown): PlanMetrics {
