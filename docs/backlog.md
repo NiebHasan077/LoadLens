@@ -2360,7 +2360,7 @@ expect more gates.
 
 ### P32. When a week counts as "At risk"
 
-- **Status:** todo, waits for the owner's choice.
+- **Status:** gate. The owner chooses what puts a week at risk.
 - **Why:** most ordinary weeks read "At risk" although all of their work fits and the
   reserve is untouched. In 2,000 made-up weeks with three to five classes and three to
   six must-do tasks of one to five hours, planned from Monday morning, it was 59% of the
@@ -2388,6 +2388,18 @@ expect more gates.
   week holds the plan and its numbers, so it can answer that the week is feasible while
   the planner says **Feasible so far**. Telling it means one more field for the model, and
   the AI Notice has to cover that. Found in P31.
+- **A wrong import is taken back one item at a time.** Neither a calendar import nor a
+  syllabus has an Undo. A student who picked the wrong file deletes each event and removes
+  each draft by hand. Found in P4.
+- **A class that the student renamed can be offered again after a week.** Some calendars
+  give each date of a class an ID of its own. A new week copies the class with last week's
+  ID, so the import knows the copy by its title and time only. Found in P14.
+- **A calendar does not notice the study time for its exam.** A syllabus turns an exam into
+  work that ends the evening before. The note on possible doubles compares the work of one
+  day, so an exam that a calendar brings in later comes without it. Found in P30.
+- **Two functions serve only the tests.** Since P29 nothing in the app calls
+  `validateClaudeSchedule` and `buildClaudePlanningContext`. The tests could use what the
+  route calls. Found in P29.
 - **Google asks for its own logo and font on the sign-in button.** The button keeps
   to Google's colours, sizes and words, but has the older flat logo and the page's
   font. The files to use are in the download on Google's
@@ -2450,10 +2462,6 @@ expect more gates.
 - **A saved week keeps its time zone.** A student who moves, or first opened
   LoadLens while travelling, stays in the old zone from week to week, and only
   Reset changes it. Found in P1c.
-- **An AI plan's numbers have their own measuring code.** The validator in
-  `lib/loadlens/claude-schedule.ts` works them out itself, about 60 lines, and
-  a test keeps them equal to `measurePlan`, which could replace them. Found in
-  P1e. Resolved by P10.
 - **Started work always counts as done.** A student who skipped a block, or
   needed longer, can only raise the task's estimate, which is then planned
   from now on. A way to say "I did not do this" would put the block's minutes
@@ -2482,8 +2490,9 @@ expect more gates.
   each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
   row for each network address, and nothing deletes them, although only the
   current UTC day and minute count. The daily job from T10 could also delete
-  counts from earlier days, with the same batch limit. It deletes data, so
-  it needs the owner's go-ahead. Found in T10.
+  counts from earlier days, with the same batch limit. A script that drops its
+  cookie adds a row to `ai_usage` with every admitted request, but the rows are
+  small. It deletes data, so it needs the owner's go-ahead. Found in H8 and T10.
 - **The keyboard focus is lost with what vanishes when pressed.** It goes to the
   top of the page after an item is deleted in its editor, a draft is removed,
   **See what is new** closes its card, and the Coach's **Apply**, **Cancel** and
@@ -2536,13 +2545,6 @@ expect more gates.
   shows two identical names. Give the card's button a name that says what
   it asks. Found in T5.
 
-- **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
-  and day, and `ai_rate` and `ai_address_day` keep a row per address ever
-  seen, with its latest minute or day. A script that
-  drops its cookie adds an `ai_usage` row for every admitted request. The
-  rows are small, so this is far from the D1 limits, but a cleanup belongs
-  with the deployment work. Found in H8.
-
 - **An IPv6 network can still use up the whole day's AI budget.** H19 caps
   each address at 20 a day, but IPv6 counts by /64, and one /56 or /48 holds
   hundreds or thousands of /64 networks; tunnel brokers give out /48s for
@@ -2567,13 +2569,6 @@ expect more gates.
   `readBodyText` throws when the request stream fails, and those routes call
   it outside any `try`. The browser is gone by then, so only the log sees it.
   Found while fixing the planner route after the second review.
-- **The schedule warning can name a student's tasks.** "AI schedule failed
-  deterministic validation" logs the validator's text, and Workers Logs keeps
-  it since H12. Log a reason code instead. Found in the second review of
-  H10. Resolved by P8.
-- **`db/index.ts` is unused and still points at `.openai/hosting.json`.**
-  Nothing imports `getDb()`. Found in the second review of H12. Resolved by
-  T3, which deleted it.
 - **The build copies `.env.local` into `dist/server/.dev.vars`.** The
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
@@ -2614,9 +2609,6 @@ expect more gates.
 - **OpenRouter's own overload statuses are not fallback triggers.** With
   OpenRouter as the primary, only 429, 529 and a timeout reach Claude. A 502
   or 503 from OpenRouter does not.
-- **The Coach's server timeout is longer than the browser's.** The server
-  allows 30 seconds and the browser gives up after 20, so the last 10 seconds
-  of a slow Coach call are paid for and never shown. H2 settles it.
 - **After a refusal fallback the usage line counts one model only.** The
   top-level token counts cover the model that answered. The declined
   attempt's tokens are in `usage.iterations` and are not added in. Revisit if
@@ -2628,11 +2620,6 @@ expect more gates.
 - **The submission documents still describe the Planning method switch.**
   `docs/submission/` and `docs/demo-handoff.md` are records of the challenge
   entry and were left as written in H1. Archive or update them in T1.
-- **The AI plan request cache in the browser has no size limit.** It lives for
-  one page visit, so it is small in practice.
-- **A failed request for another AI plan replaces the AI plan on screen with
-  the local plan.** Keeping the plan the student already had would be kinder.
-  Decide it with P10.
 - **A brief provider error fails the request at once.** With SDK retries off
   and no fallback configured, one 500 or a dropped connection means the
   student has to ask again. One quick retry inside the time budget would hide
