@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { waitingMinutes } from "../lib/loadlens/later-work.ts";
-import { newWeekAfter, savedWithNext, weekAhead } from "../lib/loadlens/new-week.ts";
+import { newWeekAfter, savedWithNext, weekAhead, withNewRepeats } from "../lib/loadlens/new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
 import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
@@ -18,7 +18,9 @@ import {
   SATURDAY,
   task,
   THURSDAY,
+  SUNDAY,
   TUESDAY,
+  WEDNESDAY,
   week,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
@@ -180,6 +182,103 @@ test("looking at next week saves nothing, and its first change saves both weeks"
   const own = planningAhead(busy);
   const again = weekAhead(own);
   assert.equal(JSON.stringify(savedWithNext(again, onScreen(again.next), own)), JSON.stringify(own));
+});
+
+test("a class or shift that comes into the current week also goes into a next week that is planned already", () => {
+  const { nextWeek } = planningAhead(busy, (next) => ({
+    ...withTask(next, task("club budget", 120, LATER)),
+    planSource: "claude",
+    localPlan: next.plan,
+    wishes: "Keep Friday light",
+  }));
+  const chemistry: FixedEvent = {
+    ...event("Chemistry", at(THURSDAY, "09:00"), at(THURSDAY, "11:00")),
+    category: "class",
+    source: {
+      kind: "calendar",
+      label: "Calendar",
+      externalId: "chem@school",
+      externalTime: `${at(THURSDAY, "09:00")}/${at(THURSDAY, "11:00")}`,
+    },
+  };
+  const shift: FixedEvent = { ...event("Night shift", at(SATURDAY, "22:00"), at(SUNDAY, "02:00")), category: "work" };
+  const birthday = event("Birthday", at(SATURDAY, "12:00"), at(SATURDAY, "15:00"));
+  const before = busy.coreFixedEvents;
+  const after = [...before, chemistry, birthday, shift];
+
+  const now = Date.parse(at(WEDNESDAY, "10:07"));
+  const found = withNewRepeats(nextWeek, { after, before }, now);
+  assert.deepEqual(found?.added, ["Chemistry", "Night shift"]);
+  // They are there as if the student had planned next week after they came.
+  const { coreFixedEvents } = weekAhead({ ...busy, coreFixedEvents: after }).next;
+  assert.deepEqual(coreFixedEvents.map(({ startAt, title }) => [title, startAt]), [
+    ["Statistics", at("2026-12-29", "09:00")],
+    ["Chemistry", at("2026-12-31", "09:00")],
+    ["Night shift", at("2027-01-02", "22:00")],
+  ]);
+  const { localPlan, ...rest } = nextWeek;
+  assert.ok(localPlan);
+  assert.deepEqual(found.week, {
+    ...rest,
+    coreFixedEvents,
+    plan: planAt(schedulingInputOf({ ...nextWeek, coreFixedEvents }), null, now),
+    planSource: "deterministic",
+  });
+});
+
+test("what next week holds already, or what does not repeat, leaves a planned next week as it is", () => {
+  const calendar = { kind: "calendar", label: "Calendar" } as const;
+  const lab: FixedEvent = {
+    ...event("Lab", at(THURSDAY, "13:00"), at(THURSDAY, "15:00")),
+    category: "class",
+    source: { ...calendar, externalId: "lab@school", externalTime: `${at(THURSDAY, "13:00")}/${at(THURSDAY, "15:00")}` },
+  };
+  const [labNextWeek] = weekAhead({ ...busy, coreFixedEvents: [lab] }).next.coreFixedEvents;
+  const typedIn: FixedEvent = { ...event("Seminar", at("2027-01-01", "09:00"), at("2027-01-01", "10:00")), category: "class" };
+  const { nextWeek } = planningAhead(busy, (next) => ({
+    ...next,
+    coreFixedEvents: [
+      ...next.coreFixedEvents,
+      // The student has taken it from their calendar there too, and moved it.
+      { ...labNextWeek, id: "imported-1", startAt: at("2026-12-31", "15:00"), endAt: at("2026-12-31", "17:00") },
+      typedIn,
+    ],
+  }));
+  const before = busy.coreFixedEvents;
+  const others = before.filter(({ id }) => id !== statistics.id);
+  const now = Date.parse(at(WEDNESDAY, "10:07"));
+  const changes: Array<[string, FixedEvent[], FixedEvent[]]> = [
+    ["nothing", before, before],
+    ["an event that happens once", before, [...before, event("Birthday", at(SATURDAY, "12:00"), at(SATURDAY, "15:00"))]],
+    ["a class at another time", before, [...others, { ...statistics, startAt: at(WEDNESDAY, "09:00"), endAt: at(WEDNESDAY, "10:15") }]],
+    ["a class that is gone", before, others],
+    ["a class that comes back", others, before],
+    ["a class that is one again", [...others, { ...statistics, category: "personal" }], before],
+    ["the calendar's class of this week", before, [...before, lab]],
+    ["the same class typed in", before, [...before, { ...typedIn, id: "event-2", startAt: at("2026-12-25", "09:00"), endAt: at("2026-12-25", "10:00") }]],
+  ];
+  for (const [name, earlier, later] of changes) {
+    assert.equal(withNewRepeats(nextWeek, { after: later, before: earlier }, now), null, name);
+  }
+
+  const seminar = { ...typedIn, id: "event-2", startAt: at("2026-12-25", "13:00"), endAt: at("2026-12-25", "14:00") };
+  const asPersonal = [...before, { ...seminar, category: "personal" as const }];
+  const found = withNewRepeats(nextWeek, { after: [...before, seminar], before: asPersonal }, now);
+  assert.deepEqual(found?.week.coreFixedEvents.at(-1), { ...seminar, startAt: at("2027-01-01", "13:00"), endAt: at("2027-01-01", "14:00") });
+});
+
+test("what came along from the week before belongs to the current week alone", () => {
+  const { handover } = newWeekAfter(busy, NEXT_WEDNESDAY);
+  const before = { ...busy, handover };
+  const ahead = weekAhead(before);
+  assert.equal("handover" in ahead.next, false);
+  const shown = onScreen(ahead.next);
+  for (const nextWeek of [shown, { ...shown, tasks: [] }]) {
+    assert.equal(savedWithNext(ahead, nextWeek, before).handover, handover);
+  }
+  for (const over of [before, { ...before, nextWeek: shown }]) {
+    assert.equal("handover" in newWeekAfter(over, NEXT_WEDNESDAY).week, false);
+  }
 });
 
 test("once the current week is over, the week that the student planned takes its place", () => {

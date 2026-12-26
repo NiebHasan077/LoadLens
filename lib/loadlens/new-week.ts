@@ -1,13 +1,21 @@
 import { idLater } from "./calendar-file.ts";
 import { isDemoWeek } from "./fixtures.ts";
-import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
+import type { Handover, PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { LONGEST_TASK_MINUTES } from "./planner-items.ts";
 import { weekOf, type PlannerWeek } from "./planner-week.ts";
 import { restOfWeek, withEstimate, withoutMinutes } from "./replan.ts";
 import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { measurePlan } from "./scheduler.ts";
 import { roundUpToSlot } from "./scheduling-helpers.ts";
-import { currentHorizon, hasEnded, schedulingInputOf, startingWeek, startOfNextWeek } from "./starting-week.ts";
+import {
+  currentHorizon,
+  hasEnded,
+  planWeek,
+  schedulingInputOf,
+  startingWeek,
+  startOfNextWeek,
+  type WeekContents,
+} from "./starting-week.ts";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -20,23 +28,6 @@ import { addDays, daysBetween, localDate, toZonedIso, weekdayIndex, zonedIso } f
 // The week that follows a saved one, or the one that a student plans before it
 // starts. Nothing says yet which events repeat, so classes and work shifts are
 // taken to repeat every week, and all other events to happen once.
-
-/** What came along into a new week and what stayed behind, each by title. */
-export type Handover = {
-  endedWeek: PlannerWeek;
-  /** Whether the student had planned the new week before it started. */
-  isPlanned: boolean;
-  /** Classes and work shifts, on the same weekday at the same time. */
-  repeated: string[];
-  /** Tasks with work left and time before their deadline. */
-  stillToDo: string[];
-  /** Tasks that are still due, but whose planned time has all gone by. */
-  done: string[];
-  /** Tasks and drafts with work left and no time before their deadline. */
-  tooLate: string[];
-  /** Events that happened once. */
-  oneOff: string[];
-};
 
 function titles(items: Array<{ title: string }>) {
   return [...new Set(items.map((item) => item.title))];
@@ -140,18 +131,55 @@ function withMoreWork(tasks: FlexibleTask[], more: FlexibleTask[]): FlexibleTask
   ];
 }
 
+/** A planned week, planned again at `now` with this change. What the student accepted and wished for stays with it. */
+function plannedAgain(planned: PlannedWeek, change: Partial<WeekContents>, now: number): PlannedWeek {
+  return {
+    ...planWeek({ ...planned, ...change }, now, planned.plan),
+    acceptedPlan: planned.acceptedPlan,
+    ...(planned.wishes && { wishes: planned.wishes }),
+  };
+}
+
 /** The week that the student has planned ahead. It is planned again only when there is more work for it. */
 function plannedWeek(
   planned: PlannedWeek,
   { drafts, tasks }: Pick<WeeklyPlannerSnapshot, "drafts" | "tasks">,
   now: number,
 ): WeeklyPlannerSnapshot {
-  if (tasks.length === 0) return { ...planned, drafts };
-  return {
-    ...startingWeek({ ...planned, drafts, tasks: withMoreWork(planned.tasks, tasks) }, now, planned.plan),
-    acceptedPlan: planned.acceptedPlan,
-    ...(planned.wishes && { wishes: planned.wishes }),
-  };
+  const week = tasks.length > 0
+    ? plannedAgain(planned, { tasks: withMoreWork(planned.tasks, tasks) }, now)
+    : planned;
+  return { ...week, drafts };
+}
+
+/** Whether two events are the same one: a copy, what a calendar holds under one id, or one typed in twice. */
+function isSameEvent(one: FixedEvent, other: FixedEvent) {
+  return one.id === other.id
+    || (one.source.externalId !== undefined && one.source.externalId === other.source.externalId)
+    || (one.title === other.title
+      && Date.parse(one.startAt) === Date.parse(other.startAt)
+      && Date.parse(one.endAt) === Date.parse(other.endAt));
+}
+
+/**
+ * A next week that the student has planned already, with the classes and work
+ * shifts that a change brings into the current one, and their titles. Null when
+ * it lacks none of them. `before` and `after` are the current week's events. One
+ * that only moves or goes there is as it was next week.
+ */
+export function withNewRepeats(
+  nextWeek: PlannedWeek,
+  { after, before }: { after: FixedEvent[]; before: FixedEvent[] },
+  now: number,
+): { added: string[]; week: PlannedWeek } | null {
+  const repeatedBefore = new Set(before.filter(repeatsWeekly).map(({ id }) => id));
+  const added = after
+    .filter((event) => repeatsWeekly(event) && !repeatedBefore.has(event.id))
+    .map((event) => onSameWeekday(event, weekOf(nextWeek.settings)))
+    .filter((event) => !nextWeek.coreFixedEvents.some((known) => isSameEvent(event, known)));
+  if (added.length === 0) return null;
+  const coreFixedEvents = [...nextWeek.coreFixedEvents, ...added];
+  return { added: titles(added), week: plannedAgain(nextWeek, { coreFixedEvents }, now) };
 }
 
 /**

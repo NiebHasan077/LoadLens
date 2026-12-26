@@ -6,13 +6,20 @@ import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
 import { selectWeeklyContextualPrompt } from "../lib/loadlens/contextual-prompts.ts";
 import { defaultSelectedCourseIds, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
 import { newWeekAfter, savedWithNext, weekAhead, weekIsOver } from "../lib/loadlens/new-week.ts";
-import type { CoursePlannerSnapshot, PlannedWeek, SaveBasis, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import type {
+  CoursePlannerSnapshot,
+  Handover,
+  PlannedWeek,
+  SaveBasis,
+  WeeklyPlannerSnapshot,
+} from "../lib/loadlens/persistence.ts";
 import { LARGEST_PLANNER_FILE, plannerFile, readPlannerFile } from "../lib/loadlens/planner-file.ts";
 import { weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAsOf, planAt } from "../lib/loadlens/replan.ts";
 import { isRoutineEvent, missedMeals, withRoutines } from "../lib/loadlens/routines.ts";
 import { currentWeek, demoWeek, schedulingInputOf, startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, PlanWishes } from "../lib/loadlens/types.ts";
+import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import {
   at,
@@ -88,6 +95,15 @@ function fullWeek(): WeeklyPlannerSnapshot {
     localPlan: week.plan,
     wishes: WISHES,
     calendarDecisions: [`${LAB.source.externalTime} lab@school`, `${at(SATURDAY, "12:00")} survey`],
+    handover: {
+      endedWeek: { ...DECEMBER_WEEK, dates: weekDates("2026-12-07") },
+      isPlanned: false,
+      repeated: ["Data Structures", "TA office hours"],
+      stillToDo: ["Grant"],
+      done: ["Reading"],
+      tooLate: ["Poster"],
+      oneOff: ["Dentist"],
+    },
   };
 }
 
@@ -248,6 +264,13 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["a decision that is no text", (week) => { week.calendarDecisions = [7 as never]; }],
     ["a decision as long as a page", (week) => { week.calendarDecisions = ["x".repeat(201)]; }],
     ["more decisions than LoadLens keeps", (week) => { week.calendarDecisions = Array(501).fill("x"); }],
+    ["a text as what came along", (week) => { week.handover = "all of it" as never; }],
+    ["what came along from no week", (week) => { delete (week.handover as Partial<Handover>).endedWeek; }],
+    ["what came along from a day that no calendar has", (week) => { week.handover!.endedWeek.dates[0] = "2026-02-30"; }],
+    ["what came along from no known time zone", (week) => { week.handover!.endedWeek.timeZone = "Mars/Olympus_Mons"; }],
+    ["what came along from a week planned perhaps", (week) => { week.handover!.isPlanned = "perhaps" as never; }],
+    ["what came along without what is done", (week) => { delete (week.handover as Partial<Handover>).done; }],
+    ["a title that came along and is no text", (week) => { week.handover!.repeated = [7 as never]; }],
     ["wishes that are no text", (week) => { week.wishes = ["x"] as never; }],
     ["wishes that say nothing", (week) => { week.wishes = " "; }],
     ["wishes longer than the field takes", (week) => { week.wishes = "x".repeat(501); }],

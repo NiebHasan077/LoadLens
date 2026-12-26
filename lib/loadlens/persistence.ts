@@ -1,4 +1,5 @@
 import type { WeeklyCommitment } from "./course-planner.ts";
+import type { PlannerWeek } from "./planner-week.ts";
 import type { RoutineExceptions } from "./routines.ts";
 import type {
   FixedEvent,
@@ -73,6 +74,23 @@ export type PlannedWeek = {
   wishes?: string;
 };
 
+/** What came along into a new week and what stayed behind, each by title. */
+export type Handover = {
+  endedWeek: PlannerWeek;
+  /** Whether the student had planned the new week before it started. */
+  isPlanned: boolean;
+  /** Classes and work shifts, on the same weekday at the same time. */
+  repeated: string[];
+  /** Tasks with work left and time before their deadline. */
+  stillToDo: string[];
+  /** Tasks that are still due, but whose planned time has all gone by. */
+  done: string[];
+  /** Tasks and drafts with work left and no time before their deadline. */
+  tooLate: string[];
+  /** Events that happened once. */
+  oneOff: string[];
+};
+
 /**
  * The current week and, once the student has changed something in it, the week
  * after. A draft has no estimate yet, so it belongs to no week before it has.
@@ -80,6 +98,8 @@ export type PlannedWeek = {
 export type WeeklyPlannerSnapshot = PlannedWeek & {
   drafts: ImportedTaskDraft[];
   nextWeek?: PlannedWeek;
+  /** How the current week took the place of the one before it, until the student has read that. */
+  handover?: Handover;
   /** What the student has decided about items of their Canvas calendar, from `decidedAfter` in calendar-import.ts. */
   calendarDecisions?: string[];
 };
@@ -122,6 +142,7 @@ export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerS
     isRecord(value) &&
     Array.isArray(value.drafts) &&
     (value.nextWeek === undefined || isPlannedWeek(value.nextWeek)) &&
+    (value.handover === undefined || isRecord(value.handover)) &&
     (value.calendarDecisions === undefined || Array.isArray(value.calendarDecisions)) &&
     isPlannedWeek(value)
   );

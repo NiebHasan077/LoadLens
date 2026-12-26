@@ -11,10 +11,7 @@ import type {
   CoachChangeProposal,
   CoachSuccessfulResponse,
 } from "@/lib/loadlens/coach-response";
-import {
-  weeklyCoachItems,
-  type WeeklyCoachState,
-} from "@/lib/loadlens/coach-context";
+import { weeklyCoachItems } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import {
   applyWeeklyCoachProposal as applyValidatedWeeklyCoachProposal,
@@ -25,6 +22,7 @@ import { weekIsOver } from "@/lib/loadlens/new-week";
 import { useAiConsent } from "../AiConsent";
 import { askAi } from "../ask-ai";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
+import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 
 /**
  * The Weekly Planner's side of LoadLens Coach: opening and closing the
@@ -33,14 +31,15 @@ import type { CalendarEditTarget } from "./CalendarItemEditor";
  * caller, which passes the weekly one and a dispatch for it.
  */
 export function useWeeklyCoach({
-  commitWeeklyCoachAction,
-  currentWeeklyCoachState,
   dispatch,
+  planner: { commitWeeklyCoachAction, currentWeeklyCoachState, nextWeek, undoWeeklyCoachAction },
   weeklySession,
 }: {
-  commitWeeklyCoachAction: (nextState: WeeklyCoachState, action: WeeklyCoachAction) => void;
-  currentWeeklyCoachState: () => WeeklyCoachState;
   dispatch: (action: CoachSessionAction) => void;
+  planner: Pick<
+    WeeklyPlannerState,
+    "commitWeeklyCoachAction" | "currentWeeklyCoachState" | "nextWeek" | "undoWeeklyCoachAction"
+  >;
   weeklySession: CoachSession;
 }) {
   const { withConsent } = useAiConsent();
@@ -188,6 +187,7 @@ export function useWeeklyCoach({
       label: `Undo ${proposal.target.displayName}`,
       action: applied.undoAction,
       removedBlocks: applied.removedBlocks,
+      nextWeek,
     };
   }
 
@@ -201,7 +201,7 @@ export function useWeeklyCoach({
       Date.now(),
       undo.removedBlocks,
     );
-    commitWeeklyCoachAction(nextState, undo.action);
+    undoWeeklyCoachAction(nextState, undo.action, undo.nextWeek);
   }
 
   return {

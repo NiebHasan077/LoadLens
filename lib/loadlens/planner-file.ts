@@ -2,6 +2,7 @@ import { MOST_DECISIONS } from "./calendar-import.ts";
 import {
   PLANNER_STATE_SCHEMA_VERSION,
   type CoursePlannerSnapshot,
+  type Handover,
   type PlannedWeek,
   type PlannerStateScope,
   type WeeklyPlannerSnapshot,
@@ -26,7 +27,7 @@ import { isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines
 import { assertPlannable } from "./scheduler.ts";
 import type { FlexibleTask, ImportedTaskDraft, Plan, PlanningSettings } from "./types.ts";
 import { LONGEST_WISHES } from "./wishes.ts";
-import { addDays, browserTimeZone, localDate } from "./zoned-time.ts";
+import { addDays, browserTimeZone, isDate, isTimeZone, localDate, weekDates } from "./zoned-time.ts";
 
 // A Planner Copy: what one planner shows, in a file that belongs to the
 // student. What a file holds is saved and shown again on every visit, so one
@@ -140,11 +141,38 @@ function parseShared(value: Record<string, unknown>): Pick<WeeklyPlannerSnapshot
   };
 }
 
+/** How the current week took the place of the one before it. */
+function parseHandover(value: unknown): Handover {
+  const { done, endedWeek, isPlanned, oneOff, repeated, stillToDo, tooLate } = isRecord(value) ? value : {};
+  if (!isRecord(endedWeek) || !Array.isArray(endedWeek.dates) || typeof isPlanned !== "boolean") {
+    throw new Error("Hand-over is invalid");
+  }
+  const monday = text(endedWeek.dates[0], "Monday");
+  const timeZone = text(endedWeek.timeZone, "Time zone");
+  if (!isDate(monday) || !isTimeZone(timeZone)) throw new Error("Ended week is invalid");
+  const titlesOf = (titles: unknown) => {
+    if (!Array.isArray(titles)) throw new Error("Hand-over is invalid");
+    return titles.map((title) => text(title, "Title", LONGEST_TITLE));
+  };
+  return {
+    endedWeek: { dates: weekDates(monday), timeZone },
+    isPlanned,
+    repeated: titlesOf(repeated),
+    stillToDo: titlesOf(stillToDo),
+    done: titlesOf(done),
+    tooLate: titlesOf(tooLate),
+    oneOff: titlesOf(oneOff),
+  };
+}
+
 /** The current week and, where the student has planned it, the next one. */
 function parseWeeks(value: unknown): WeeklyPlannerSnapshot {
   if (!isRecord(value)) throw new Error("Planner is invalid");
   const shared = parseShared(value);
-  const week = parseWeek(value, shared.drafts);
+  const week = {
+    ...parseWeek(value, shared.drafts),
+    ...(value.handover !== undefined && { handover: parseHandover(value.handover) }),
+  };
   if (value.nextWeek === undefined) return { ...week, ...shared };
   const nextWeek = parseWeek(value.nextWeek, shared.drafts);
   const { dates: [monday], timeZone } = weekOf(week.settings);

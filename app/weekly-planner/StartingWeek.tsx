@@ -1,5 +1,5 @@
 import { weekDatesLabel } from "@/lib/loadlens/calendar-display";
-import type { Handover } from "@/lib/loadlens/new-week";
+import type { Handover } from "@/lib/loadlens/persistence";
 import { ActionCard } from "../ActionCard";
 
 // What the Weekly Planner shows where one week ends and another begins: a
@@ -76,7 +76,7 @@ const HANDOVER_LINES: Array<[Exclude<keyof Handover, "endedWeek" | "isPlanned">,
   ["oneOff", "Left behind, as events that happen once"],
 ];
 
-/** Says what came along from the week before, until the student closes it. */
+/** Says what came along from the week before. It stays, also after a reload, until the student closes it. */
 export function NewWeekCard({ handover, onClose }: { handover: Handover; onClose: () => void }) {
   const lines = HANDOVER_LINES.filter(([part]) => handover[part].length > 0);
   if (lines.length === 0) return null;

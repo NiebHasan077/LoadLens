@@ -30,19 +30,26 @@ export function schedulingInputOf(
  * A week with these events and tasks, planned by the local scheduler from `now`
  * on. What of the plan in `followed` has started by then stays.
  */
-export function startingWeek(
-  { coreFixedEvents, drafts, routineExceptions, settings, tasks }: WeekContents & Pick<WeeklyPlannerSnapshot, "drafts">,
+export function planWeek(
+  { coreFixedEvents, routineExceptions, settings, tasks }: WeekContents,
   now: number,
   followed: Plan | null = null,
-): WeeklyPlannerSnapshot {
+): PlannedWeek {
   const contents = { settings, coreFixedEvents, routineExceptions, tasks };
   return {
     ...contents,
-    drafts,
     plan: planAt(schedulingInputOf(contents), followed, now),
     acceptedPlan: null,
     planSource: "deterministic",
   };
+}
+
+/** A current week with these events and tasks, and the drafts that wait beside it. */
+export function startingWeek(
+  { drafts, ...contents }: WeekContents & Pick<WeeklyPlannerSnapshot, "drafts">,
+  now: number,
+): WeeklyPlannerSnapshot {
+  return { ...planWeek(contents, now), drafts };
 }
 
 /** The study hours of the week that starts on a Monday, from the first to the last. */

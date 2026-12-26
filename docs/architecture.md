@@ -318,10 +318,17 @@ the other cannot be lost or doubled between two saves. `weekAhead` in
 `lib/loadlens/new-week.ts` works out what next week holds, with the same code
 that starts a new week after an old one, and `savedWithNext` what to save while
 it is on screen: the stored snapshot itself until something changes. The two
-weeks have their own tasks and plans, so a change in one never replans the
-other. A task that goes on into next week has one ID in both, each with its part
-of the minutes. Drafts have no estimate and are in no plan, so both weeks show
-one list of them.
+weeks have their own tasks and plans, so a change in one replans the other only
+when it brings a class or work shift into the current week: `withNewRepeats` copies
+that into a next week that is planned already, unless it holds the same one (Q8). A
+task that goes on into next week has one ID in both, each with its part of the
+minutes, and so has a class. Drafts have no estimate and are in no plan, so both
+weeks show one list of them.
+
+When a week takes the place of one that is over, the snapshot also keeps the
+`handover`, the titles of what came along and what stayed behind, until the student
+closes the card that shows them (Q8). The ended week is gone by then, so they could
+not be found again.
 
 A student can keep a Planner Copy (P7): both planners put what they save in a
 file and load it again, in the same browser or another one. The browser writes

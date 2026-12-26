@@ -2518,19 +2518,19 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q8. Next week follows this week
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** a class or shift that comes into this week also reaches a next week that is planned
   already. The card about a new week stays until the student closes it, also after a
   reload.
-- **Findings:**
-  - **A class added to this week stays out of a next week that is planned
-    already.** Next week copies the classes and work shifts when the student first
-    changes something in it. What comes into the current week after that, by hand
-    or from a calendar, has to be added there too. Found in P14.
-  - **The notice about a new week is gone after a reload.** The card that names
-    what came along and what stayed behind shows once, and the new week is saved
-    by then. It could be saved with the week until the student closes it. Found
-    by the second review of P1.
+- **Result:** `withNewRepeats` in `lib/loadlens/new-week.ts` copies a class or shift that comes
+  into this week, by hand, from a calendar or from the Coach, into a next week that is planned
+  already, and plans that week again. It adds nothing that next week holds, by its id, its
+  calendar id, or its title and times. An event that turns into a class counts as one that
+  comes in. A notice at the bottom of the window says so. Its Undo takes the class out of next
+  week again, and after an import out of both weeks. The Coach's Undo covers both weeks too, and
+  brings an AI plan of next week back. The titles of what came along into a new week are saved
+  with it (`handover` in the snapshot and in a Planner Copy) until the student closes the card.
+  The card also goes when its week is over.
 
 ### Q9. Planning takes less time
 
@@ -2616,6 +2616,10 @@ phase 3 is done here too. S9 stays a gate.
 
 ## Findings not yet scheduled
 
+- **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
+  cannot tell a corrected time from a class that moves once, so each week keeps its own, and
+  the student has to change both. A notice could offer the same change for next week. Found
+  in Q8.
 - **Work that was half done counts as all or nothing.** In the editor of a started block a
   student can only say that they did none of it. Whoever did an hour of two has to lower the
   estimate as well. `withBlockEnding` can end a block at any quarter hour, so only the choice

@@ -6,6 +6,7 @@ import {
 import type { CoachFact } from "./coach-context.ts";
 import type { ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
+import type { PlannedWeek } from "./persistence.ts";
 import type { ScheduledTaskBlock } from "./types.ts";
 
 export type CoachSessionResponseType =
@@ -55,6 +56,8 @@ export type CoachUndoOpportunity = {
   action?: ValidatedCoachAction;
   /** Started work that the change took off the week's plan with a deleted task. */
   removedBlocks?: ScheduledTaskBlock[];
+  /** The planned next week from before the change, which can have reached it too. */
+  nextWeek?: PlannedWeek;
 };
 
 /** A question that the Coach is working on. Aborting its controller takes it back. */

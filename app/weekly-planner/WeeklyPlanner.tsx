@@ -134,7 +134,7 @@ export function WeeklyPlanner({
       </div>
 
       <AccountNews planner="weekly" />
-      {planner.handover && !planner.isNextWeek && (
+      {planner.handover && !planner.isNextWeek && !planner.isCurrentWeekOver && (
         <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
       )}
       <div role="status">

@@ -38,6 +38,15 @@ export function notDoneMessage(title: string, minutes: number) {
   return `LoadLens no longer counts ${formatDuration(minutes)} of ${title} as done.`;
 }
 
+/** Says that what came into the current week is in a next week too that was planned already. */
+export function addedNextWeekMessage(titles: string[]) {
+  return `LoadLens added ${new Intl.ListFormat("en-US").format(titles)} to next week too and planned that week again, because classes and work shifts repeat.`;
+}
+
+/** The same for an import, after what it has added to the current week. */
+export const IMPORTED_NEXT_WEEK_MESSAGE =
+  "It added the classes and work shifts to next week too and planned that week again.";
+
 export function engineLabel(isAiPlan: boolean) {
   return `${isAiPlan ? "AI-generated" : "Local scheduler"} · constraints validated`;
 }
