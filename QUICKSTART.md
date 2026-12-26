@@ -202,27 +202,43 @@ Live evaluation sends billable model requests. Fixture evaluation does not.
 
 ## 7. Production configuration
 
-A complete deployment needs:
+LoadLens runs as a Cloudflare Worker with a D1 database, and Workers Free is enough to
+start with. `wrangler.jsonc` holds its Cloudflare settings: the D1 binding `DB`, whose
+tables come from the migrations in `drizzle/`, the compatibility flags, the logs, the
+daily cleanup and the public address. It needs no account id or key, because Wrangler
+takes the account from `wrangler login`, and the keys are Worker secrets.
 
-- A Cloudflare Workers-compatible server runtime
-- A D1 database bound as `DB`, with the migrations in `drizzle/` applied
-  before its first request: `wrangler d1 migrations apply DB --remote`
-- `ANTHROPIC_API_KEY` stored in the host's encrypted server-side secrets, and
-  `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback
-- `CANVAS_LINK_KEY`, if students may connect Canvas calendars, and
-  `GOOGLE_CLIENT_ID` with `GOOGLE_CLIENT_SECRET`, if they may sign in, stored the
-  same way. The Google client needs the deployment's own redirect URI
-- The non-secret model and attribution variables from `.env.example`
-- `pnpm run build` completed successfully
+Once, in your own account:
 
-`wrangler.jsonc` holds the Worker's Cloudflare settings: the D1 binding `DB`,
-whose tables come from the migrations in `drizzle/`, and the compatibility
-flags. Replace its placeholder `database_id` with the id of your D1 database.
-It needs no account id or key: Wrangler takes the account from
-`wrangler login`, and the keys are Worker secrets, set with
-`wrangler secret put <name>`.
+1. Sign in with `pnpm exec wrangler login`. The app's address will hold your account's
+   public name, which Cloudflare makes from your email address. Under **Workers & Pages**
+   in the dashboard you can change it, best before the first deployment.
+2. Create the database with `pnpm exec wrangler d1 create loadlens`, and put the
+   `database_id` that it prints into `wrangler.jsonc`.
+3. Deploy the first version as below.
+4. Store the secrets that the features need, each with
+   `pnpm exec wrangler secret put <name>`, or in the Cloudflare dashboard under the
+   Worker's **Settings**, as type **Secret**:
 
-Do not place the key in GitHub repository files. If a deployment service builds
+| Secret | What it is for |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | The AI features. `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback |
+| `CANVAS_LINK_KEY` | Connecting a Canvas calendar. `openssl rand -base64 32` makes one |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Signing in. The client at Google needs the deployment's own address with `/api/account/callback` behind it as a redirect URI |
+
+The other settings in `.env.example` are no secrets. All of them have a default.
+
+For the first version and every one after it:
+
+```bash
+pnpm build
+pnpm exec wrangler d1 migrations apply DB --remote
+pnpm exec wrangler deploy
+```
+
+The migrations come before the new version, which expects their tables.
+
+Do not place a key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
 not sufficient because it cannot run the server routes or D1 binding.
 

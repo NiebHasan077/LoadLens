@@ -680,7 +680,8 @@ deployment before this phase is done.
 
 ### H14. Accounts, keys and the first deployment
 
-- **Status:** gate. It touches accounts, secrets and a deployment.
+- **Status:** under way, on `loop/phase-7-first-deployment`. The owner approved the steps on
+  December 26, and `wrangler.jsonc` names the database on their account.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied

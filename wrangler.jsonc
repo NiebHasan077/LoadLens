@@ -38,9 +38,10 @@
     {
       "binding": "DB",
       "database_name": "loadlens",
-      // A placeholder until the owner creates the database, which replaces it
-      // with the real id. The id is not a secret.
-      "database_id": "00000000-0000-4000-8000-000000000000",
+      // The database on the owner's account. The id is not a secret, since it
+      // opens nothing without a sign-in there. A deployment to another account
+      // creates its own database and puts that id here.
+      "database_id": "3b26c11b-c02f-429c-ae7b-7ff6ab66efab",
       // The tables come from these migrations, generated from db/schema.ts.
       "migrations_dir": "drizzle"
     }
