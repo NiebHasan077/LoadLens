@@ -169,6 +169,7 @@ test("a student can leave out all that Canvas suggests, and a reset week is offe
     await view.button("Leave these out").click();
     await view.closed();
     assert.equal(await view.drafts.count(), 0);
+    assert.equal(await view.undo.count(), 0, "nothing has changed in the week");
     // The week is as empty as before, but its calendar is here.
     await view.planner.getByText("✓ Step 1 done").waitFor();
 
@@ -190,6 +191,14 @@ test("a student can leave out all that Canvas suggests, and a reset week is offe
     await view.update();
     await view.row("Course survey").waitFor();
     assert.deepEqual(await view.offers("Deadlines"), [[true, survey], labReport]);
+
+    // What the student adds and takes back is no decision about it.
+    await view.add.click();
+    await view.told("LoadLens added 1 deadline.").waitFor();
+    await view.undo.click();
+    await view.update();
+    await view.row("Course survey").waitFor();
+    assert.deepEqual(await view.offers("Deadlines"), [[true, survey], labReport]);
     await view.button("Cancel").click();
 
     // The demo week takes no calendar, so none is read for it.
@@ -197,7 +206,7 @@ test("a student can leave out all that Canvas suggests, and a reset week is offe
     await view.update();
     await view.dialog.getByText("This is the demo week").waitFor();
     await app.idle();
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
     assert.deepEqual(app.errors, []);
   } finally {
     await close();

@@ -156,7 +156,9 @@ semester and **Course planner** for start-of-semester section selection.
   for the week: events by title with their kind and place, deadlines, all-day
   entries, and what has moved since the last import. Only what the student ticks
   enters the week. The dialog says why something is not ticked at first, such as
-  an overlap, and in the demo week or a week that is over it says what to do first
+  an overlap, and in the demo week or a week that is over it says what to do first.
+  Once the student has added something, a notice at the bottom of the window says how
+  much came in and what moved. Its **Undo** takes all of that back until the next change
 - **Read a syllabus** shows only where an AI model is set up. The student chooses
   a PDF or text file, or pastes the text. A file fills the same field, so the
   student sees what the AI will get and can take parts out of it. The AI then
@@ -166,7 +168,8 @@ semester and **Course planner** for start-of-semester section selection.
   work, and a note says which. A time that the syllabus gives in another zone is
   shown in the student's own, and a note says what it was. A date of another year
   shows its year, here and in the planner. What the student adds waits for an
-  estimate. **Change the text** goes back with the text as it was
+  estimate, and can be taken back as after an import. **Change the text** goes back
+  with the text as it was
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
   the rest of the link is private. **Disconnect** deletes it. What the student left

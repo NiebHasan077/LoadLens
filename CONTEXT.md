@@ -209,5 +209,5 @@ One of five bounded outcomes: Answer, Clarification, Coach Change Proposal, Limi
 _Avoid_: Free-form response
 
 **Undo Opportunity**:
-The temporary ability to reverse the most recently confirmed Coach Change Proposal before another modification is applied.
+The temporary ability to reverse the last change before another modification is applied: a confirmed Coach Change Proposal, an import, or work that the student said was not done.
 _Avoid_: Version history, persistent undo

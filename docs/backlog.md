@@ -1603,8 +1603,8 @@ expect more gates.
 
 ### P5. Disclosure and opt-in
 
-- **Status:** done, and the wording waits for the owner's approval. An AI Notice
-  and an AI Consent in the glossary.
+- **Status:** done. The owner approved the wording on December 25, 2026. An AI
+  Notice and an AI Consent in the glossary.
 - **Why:** a student's own week can hold their classes, shifts and Canvas
   deadlines. Until now the first press of an AI button sent them to a model
   without a word about it.
@@ -2460,13 +2460,15 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q4. Take an import back
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** one press after a calendar import or a syllabus takes back everything that it added
   or changed, and nothing else.
-- **Findings:**
-  - **A wrong import is taken back one item at a time.** Neither a calendar import nor a
-    syllabus has an Undo. A student who picked the wrong file deletes each event and removes
-    each draft by hand. Found in P4.
+- **Result:** a calendar import and a syllabus end with the notice of Q3. It says how much came
+  in and what moved, such as "LoadLens added 3 events and 1 deadline, and moved 1 deadline."
+  Undo brings back the events, the tasks, the deadlines that wait for an estimate, what was
+  decided about Canvas, and the plan from before, also an AI plan. An import of deadlines alone
+  is in no plan, so taking it back leaves the plan alone, also one that has come since. Undo
+  lasts until the next change, so it never brings back what the student has removed.
 
 ### Q5. Words about saving are true
 

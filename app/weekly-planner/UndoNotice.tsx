@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 
 /**
  * Says what the last change did, with a button that takes it back. It stays in
- * view, as the change can be anywhere in the week. What the student pressed for it
- * is gone by now, with a dialog or a block, so the keyboard focus goes on from here.
+ * view, as the change can be anywhere in the week. When the change took away what
+ * the student pressed for it, such as a block, the keyboard focus goes on from here.
  */
 export function UndoNotice({
   onClose,
@@ -16,7 +16,9 @@ export function UndoNotice({
   undo: { message: string };
 }) {
   const undoRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => undoRef.current?.focus(), [undo]);
+  useEffect(() => {
+    if (document.activeElement === document.body) undoRef.current?.focus();
+  }, [undo]);
   return (
     <div className="bottom-notice">
       <p>{undo.message}</p>
