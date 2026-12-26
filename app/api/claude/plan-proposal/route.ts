@@ -7,9 +7,11 @@ import { buildPlan } from "@/lib/loadlens/scheduler";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
   callClaudeStructured,
+  ClaudeRefusalError,
   ClaudeServiceError,
+  ClaudeTruncatedError,
   ClaudeUnavailableError,
-} from "@/lib/server/anthropic";
+} from "@/lib/server/ai-gateway";
 import {
   buildClaudeSchedulePayload,
   buildClaudeScheduleSystemPrompt,
@@ -190,6 +192,7 @@ export async function POST(request: Request) {
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const output = await callClaudeStructured({
+        route: "schedule",
         system: buildClaudeScheduleSystemPrompt(promptIteration),
         payload: buildClaudeSchedulePayload(
           context,
@@ -198,7 +201,8 @@ export async function POST(request: Request) {
           repair,
         ),
         schema: buildClaudeScheduleSchema(context),
-        maxTokens: 10_000,
+        openRouterMaxTokens: 10_000,
+        attempt,
       });
       try {
         const validated = validateClaudeSchedule(input, output, context);
@@ -242,6 +246,30 @@ export async function POST(request: Request) {
           retryable: error.retryable,
         },
         503,
+      );
+    }
+    if (error instanceof ClaudeRefusalError) {
+      console.warn("AI schedule request was declined by the provider", {
+        category: error.category,
+      });
+      return json(
+        {
+          code: "claude_refused",
+          message: "The AI provider declined this request. LoadLens kept the deterministic fallback plan.",
+          retryable: false,
+        },
+        502,
+      );
+    }
+    if (error instanceof ClaudeTruncatedError) {
+      console.warn("AI schedule answer was cut off at the output limit", { promptIteration });
+      return json(
+        {
+          code: "claude_truncated",
+          message: "The AI answer was cut off before it finished. LoadLens kept the deterministic fallback plan.",
+          retryable: false,
+        },
+        502,
       );
     }
     console.warn("AI schedule failed deterministic validation", {

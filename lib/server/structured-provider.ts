@@ -1,340 +1,201 @@
-const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_VERSION = "2023-06-01";
-const DEFAULT_MODEL = "claude-sonnet-5";
-const OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_DEFAULT_MODEL = "google/gemini-3.7-flash";
+import { ClaudeServiceError } from "./ai-errors.ts";
+import {
+  type AiProvider,
+  resolveAiProvider,
+  resolveFallbackProvider,
+} from "./ai-provider.ts";
+import {
+  type AiEffortSetting,
+  type AiRoute,
+  CLAUDE_ROUTE_SETTINGS,
+  type ClaudeEffortLevel,
+  DEFAULT_CLAUDE_MODEL,
+  OPENROUTER_COACH_DEFAULT_EFFORT,
+  OPENROUTER_DEFAULT_MODEL,
+} from "./ai-route-settings.ts";
+import { type AiRequestUsage, logAiUsage } from "./ai-usage-log.ts";
+import { callClaudeMessages } from "./claude-adapter.ts";
+import { callOpenRouterChat } from "./openrouter-adapter.ts";
+
+// The one interface the routes call for a structured model answer. It picks
+// the provider, sends the request through that provider's adapter, and turns
+// to the fallback provider only when the primary was rate limited, overloaded
+// or timed out. Everything else the primary says is final: a validation
+// failure, a refusal or a truncated answer never goes to the other provider.
+
+export {
+  ClaudeOutputError,
+  ClaudeRefusalError,
+  ClaudeServiceError,
+  ClaudeTruncatedError,
+  ClaudeUnavailableError,
+} from "./ai-errors.ts";
+
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
 const REQUEST_TIMEOUT_MS = 120_000;
 
+// With less than this left of the caller's time budget, a fallback call
+// could not finish, so it is not started.
+const MIN_FALLBACK_BUDGET_MS = 1_000;
+
 type JsonSchema = Readonly<Record<string, unknown>>;
-export type ClaudeEffort = "disabled" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ClaudeEffort = AiEffortSetting;
 
 export type ClaudeStructuredCallOptions = {
+  /** Which route is calling. It selects each provider's settings for the call. */
+  route: AiRoute;
   system: string;
   payload: unknown;
   schema: JsonSchema;
-  maxTokens: number;
+  /** Output limit on OpenRouter. Claude takes its limit from the route. */
+  openRouterMaxTokens: number;
+  /** A model for the primary provider. The fallback always uses its own. */
   model?: string;
+  /** An effort for the primary provider. The fallback always uses its own. */
   effort?: ClaudeEffort;
+  /** The time budget for the whole call, fallback included. */
   timeoutMs?: number;
+  /**
+   * A shorter limit for the primary provider alone, so that a timeout leaves
+   * part of the budget for the fallback. Defaults to the whole budget.
+   */
+  primaryTimeoutMs?: number;
+  /** The caller's own attempt number, for the usage log. Starts at 1. */
+  attempt?: number;
 };
 
-type ClaudeMessageResponse = {
-  content?: Array<{ type?: string; text?: string }>;
-  stop_reason?: string | null;
-};
-
-type OpenRouterMessageResponse = {
-  choices?: Array<{
-    finish_reason?: string | null;
-    message?: {
-      content?: string | Array<{ type?: string; text?: string }> | null;
-    };
-  }>;
-};
-type OpenRouterContent =
-  | string
-  | Array<{ type?: string; text?: string }>
-  | null
-  | undefined;
-
-type StructuredProvider = "openrouter" | "anthropic";
-
-function usableSecret(value: string | undefined, placeholder: string) {
-  const secret = value?.trim();
-  return secret && secret !== placeholder ? secret : null;
-}
-
-function resolveProvider(): { provider: StructuredProvider; apiKey: string } {
-  const openRouterKey = usableSecret(
-    process.env.OPENROUTER_API_KEY,
-    "replace_with_your_openrouter_key",
-  );
-  if (openRouterKey) return { provider: "openrouter", apiKey: openRouterKey };
-
-  const anthropicKey = usableSecret(
-    process.env.ANTHROPIC_API_KEY,
-    "replace_with_your_key",
-  );
-  if (anthropicKey) return { provider: "anthropic", apiKey: anthropicKey };
-
-  throw new ClaudeUnavailableError("No server-side AI provider is configured");
-}
+const EFFORT_LEVELS = new Set(["disabled", "low", "medium", "high", "xhigh", "max"]);
 
 function validEffort(value: string | undefined): ClaudeEffort {
-  return new Set(["disabled", "low", "medium", "high", "xhigh", "max"]).has(
-    value ?? "",
-  )
-    ? value as ClaudeEffort
-    : "low";
+  return EFFORT_LEVELS.has(value ?? "") ? value as ClaudeEffort : "low";
 }
 
-function structuredText(value: OpenRouterContent) {
-  if (typeof value === "string") return value;
-  if (!Array.isArray(value)) return null;
-  const text = value
-    .filter((part) => part?.type === "text" && typeof part.text === "string")
-    .map((part) => part.text)
-    .join("");
-  return text || null;
+function knownEffort(value: string | undefined): ClaudeEffort | undefined {
+  const level = value?.trim().toLowerCase();
+  return level && EFFORT_LEVELS.has(level) ? level as ClaudeEffort : undefined;
 }
 
-async function providerFailure(response: Response, fallbackMessage: string) {
-  const retryable = response.status === 408 || response.status === 409 ||
-    response.status === 429 || response.status >= 500;
-  let providerCode: string | undefined;
-  let providerMessage = fallbackMessage;
-  try {
-    const body = (await response.json()) as {
-      error?: { code?: unknown; type?: unknown; message?: unknown };
-    };
-    const rawCode = body.error?.code ?? body.error?.type;
-    if (typeof rawCode === "string" || typeof rawCode === "number") {
-      providerCode = String(rawCode);
-    }
-    if (typeof body.error?.message === "string") {
-      providerMessage = body.error.message;
-    }
-  } catch {
-    // Keep the generic message when the provider body is not JSON.
+/**
+ * The effort Claude is asked for: the call's own, else the setting the route
+ * reads (ANTHROPIC_COACH_EFFORT for the Coach, ANTHROPIC_EFFORT for the
+ * schedule), else the route's default. A value that is not a known level is
+ * skipped, so it can never reach the API. Current Claude models cannot turn
+ * thinking off, so the lowest effort stands in for "disabled".
+ */
+function claudeEffortFor(
+  route: AiRoute,
+  override: ClaudeEffort | undefined,
+): ClaudeEffortLevel {
+  const settings = CLAUDE_ROUTE_SETTINGS[route];
+  const configured = route === "coach"
+    ? process.env.ANTHROPIC_COACH_EFFORT
+    : settings.readsEffortSetting
+      ? process.env.ANTHROPIC_EFFORT
+      : undefined;
+  const chosen = knownEffort(override) ?? knownEffort(configured) ?? settings.effort;
+  return chosen === "disabled" ? "low" : chosen;
+}
+
+/** The effort OpenRouter is asked for: the call's own, else the route's setting. */
+function openRouterEffortFor(
+  route: AiRoute,
+  override: ClaudeEffort | undefined,
+): ClaudeEffort {
+  const configured = route === "coach"
+    ? process.env.OPENROUTER_COACH_EFFORT?.trim() || OPENROUTER_COACH_DEFAULT_EFFORT
+    : process.env.OPENROUTER_EFFORT?.trim();
+  return validEffort(override ?? configured);
+}
+
+/** The model a provider uses for a route when the caller names none. */
+function configuredModel(provider: AiProvider, route: AiRoute) {
+  const env = process.env;
+  if (provider === "claude") {
+    const model = route === "coach" ? env.ANTHROPIC_COACH_MODEL : env.ANTHROPIC_MODEL;
+    return model?.trim() || DEFAULT_CLAUDE_MODEL;
   }
-  return new ClaudeServiceError(
-    providerMessage,
-    retryable,
-    response.status,
-    providerCode,
-  );
+  const model = route === "coach" ? env.OPENROUTER_COACH_MODEL : env.OPENROUTER_MODEL;
+  return model?.trim() || OPENROUTER_DEFAULT_MODEL;
 }
 
-async function callOpenRouterStructured(
-  options: ClaudeStructuredCallOptions,
-  apiKey: string,
-  model: string,
-  effort: ClaudeEffort,
-  signal: AbortSignal,
-) {
-  const reasoningEnabled = effort !== "disabled";
-  // OpenRouter counts hidden reasoning inside max_tokens. Reserve modest room
-  // for it without the former 2x expansion, which routinely exceeded the
-  // interactive request timeout on long schedule responses.
-  const providerMaxTokens = reasoningEnabled
-    ? Math.max(Math.ceil(options.maxTokens * 1.6), 2_400)
-    : options.maxTokens;
-  const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-      "content-type": "application/json",
-      "HTTP-Referer": process.env.OPENROUTER_SITE_URL?.trim() || OPENROUTER_DEFAULT_REFERER,
-      "X-OpenRouter-Title": process.env.OPENROUTER_APP_NAME?.trim() || "LoadLens",
-    },
-    body: JSON.stringify({
+type ProviderChoice = { provider: AiProvider; apiKey: string };
+
+/** Sends the call to one provider through its adapter and logs its usage. */
+function callProvider(
+  { provider, apiKey }: ProviderChoice,
+  call: ClaudeStructuredCallOptions,
+  timeoutMs: number,
+  own: { model?: string; effort?: ClaudeEffort },
+): Promise<unknown> {
+  const { route, system, payload, schema, attempt = 1 } = call;
+  const model = own.model?.trim() || configuredModel(provider, route);
+  const usageLogger = (effort: string) => (usage: AiRequestUsage) =>
+    logAiUsage({ event: "ai_call", route, provider, model, effort, attempt, ...usage });
+
+  if (provider === "claude") {
+    const effort = claudeEffortFor(route, own.effort);
+    return callClaudeMessages({
+      apiKey,
       model,
-      messages: [
-        { role: "system", content: options.system },
-        { role: "user", content: JSON.stringify(options.payload) },
-      ],
-      max_tokens: providerMaxTokens,
-      reasoning: reasoningEnabled
-        ? { effort, exclude: true }
-        : { effort: "none", exclude: true },
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "loadlens_response",
-          strict: true,
-          schema: options.schema,
-        },
-      },
-      provider: {
-        require_parameters: true,
-        data_collection: "deny",
-      },
-      stream: false,
-    }),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await providerFailure(response, "OpenRouter request failed");
+      effort,
+      system,
+      payload,
+      schema,
+      maxTokens: CLAUDE_ROUTE_SETTINGS[route].maxTokens,
+      timeoutMs,
+      onUsage: usageLogger(effort),
+    });
   }
 
-  let message: OpenRouterMessageResponse;
-  try {
-    message = (await response.json()) as OpenRouterMessageResponse;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw error;
-    throw new ClaudeOutputError("OpenRouter returned an unreadable response");
-  }
-  const choice = message.choices?.[0];
-  if (choice?.finish_reason !== "stop") {
-    throw new ClaudeOutputError(
-      `OpenRouter did not complete the response (${choice?.finish_reason ?? "unknown stop reason"})`,
-    );
-  }
-  const text = structuredText(choice.message?.content);
-  if (!text) throw new ClaudeOutputError("OpenRouter returned no structured output");
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new ClaudeOutputError("OpenRouter returned invalid structured output");
-  }
-}
-
-async function callAnthropicStructured(
-  options: ClaudeStructuredCallOptions,
-  apiKey: string,
-  model: string,
-  effort: ClaudeEffort,
-  signal: AbortSignal,
-) {
-  const supportsAdaptiveThinking =
-    model === "claude-sonnet-5" || model === "claude-opus-5";
-  const thinkingDisabled = effort === "disabled";
-  const response = await fetch(ANTHROPIC_MESSAGES_URL, {
-    method: "POST",
-    headers: {
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-      "x-api-key": apiKey,
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: options.maxTokens,
-      thinking: supportsAdaptiveThinking
-        ? thinkingDisabled
-          ? { type: "disabled" }
-          : { type: "adaptive", display: "omitted" }
-        : undefined,
-      system: options.system,
-      messages: [
-        {
-          role: "user",
-          content: JSON.stringify(options.payload),
-        },
-      ],
-      output_config: {
-        effort: supportsAdaptiveThinking && !thinkingDisabled ? effort : undefined,
-        format: {
-          type: "json_schema",
-          schema: options.schema,
-        },
-      },
-    }),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw await providerFailure(response, "Claude request failed");
-  }
-
-  let message: ClaudeMessageResponse;
-  try {
-    message = (await response.json()) as ClaudeMessageResponse;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw error;
-    throw new ClaudeOutputError("Claude returned an unreadable response");
-  }
-
-  if (message.stop_reason !== "end_turn") {
-    throw new ClaudeOutputError(
-      `Claude did not complete the response (${message.stop_reason ?? "unknown stop reason"})`,
-    );
-  }
-  const text = message.content?.find((block) => block.type === "text")?.text;
-  if (!text) throw new ClaudeOutputError("Claude returned no structured output");
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new ClaudeOutputError("Claude returned invalid structured output");
-  }
-}
-
-export class ClaudeUnavailableError extends Error {
-  constructor(message = "Claude is not configured") {
-    super(message);
-    this.name = "ClaudeUnavailableError";
-  }
-}
-
-export class ClaudeServiceError extends Error {
-  readonly retryable: boolean;
-  readonly status?: number;
-  readonly providerCode?: string;
-
-  constructor(
-    message: string,
-    retryable = false,
-    status?: number,
-    providerCode?: string,
-  ) {
-    super(message);
-    this.name = "ClaudeServiceError";
-    this.retryable = retryable;
-    this.status = status;
-    this.providerCode = providerCode;
-  }
-}
-
-export class ClaudeOutputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ClaudeOutputError";
-  }
-}
-
-export async function callClaudeStructured({
-  system,
-  payload,
-  schema,
-  maxTokens,
-  model: modelOverride,
-  effort: effortOverride,
-  timeoutMs = REQUEST_TIMEOUT_MS,
-}: ClaudeStructuredCallOptions): Promise<unknown> {
-  const options = {
+  const effort = openRouterEffortFor(route, own.effort);
+  return callOpenRouterChat({
+    apiKey,
+    model,
+    effort,
     system,
     payload,
     schema,
-    maxTokens,
-    model: modelOverride,
-    effort: effortOverride,
+    maxTokens: call.openRouterMaxTokens,
     timeoutMs,
-  };
-  const { provider, apiKey } = resolveProvider();
+    siteUrl: process.env.OPENROUTER_SITE_URL?.trim() || OPENROUTER_DEFAULT_REFERER,
+    appName: process.env.OPENROUTER_APP_NAME?.trim() || "LoadLens",
+    onUsage: usageLogger(effort),
+  });
+}
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  const model = modelOverride?.trim() || (
-    provider === "openrouter"
-      ? process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_DEFAULT_MODEL
-      : process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL
-  );
-  const configuredEffort = effortOverride ?? (
-    provider === "openrouter"
-      ? process.env.OPENROUTER_EFFORT?.trim()
-      : process.env.ANTHROPIC_EFFORT?.trim()
-  );
-  const effort = validEffort(configuredEffort);
+/** Rate limited, overloaded or timed out: the provider was too busy to answer. */
+function isFallbackTrigger(error: unknown) {
+  return error instanceof ClaudeServiceError &&
+    (error.timedOut || error.status === 429 || error.status === 529);
+}
 
+export async function callClaudeStructured(
+  call: ClaudeStructuredCallOptions,
+): Promise<unknown> {
+  const timeoutMs = call.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const primary = resolveAiProvider(process.env);
+  const fallback = resolveFallbackProvider(process.env, primary.provider);
+  const startedAt = Date.now();
   try {
-    return provider === "openrouter"
-      ? await callOpenRouterStructured(options, apiKey, model, effort, controller.signal)
-      : await callAnthropicStructured(options, apiKey, model, effort, controller.signal);
-  } catch (error) {
-    if (
-      error instanceof ClaudeServiceError ||
-      error instanceof ClaudeOutputError
-    ) {
-      throw error;
+    return await callProvider(
+      primary,
+      call,
+      Math.min(call.primaryTimeoutMs ?? timeoutMs, timeoutMs),
+      { model: call.model, effort: call.effort },
+    );
+  } catch (primaryError) {
+    if (!fallback || !isFallbackTrigger(primaryError)) throw primaryError;
+    // Both providers share the caller's one time budget.
+    const remainingMs = timeoutMs - (Date.now() - startedAt);
+    if (remainingMs < MIN_FALLBACK_BUDGET_MS) throw primaryError;
+    try {
+      return await callProvider(fallback, call, remainingMs, {});
+    } catch (fallbackError) {
+      // When the fallback could not be reached either, the primary's failure
+      // is the one worth reporting. What the fallback said about the answer
+      // itself, such as a refusal, stands.
+      throw fallbackError instanceof ClaudeServiceError ? primaryError : fallbackError;
     }
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new ClaudeServiceError("AI provider request timed out", true);
-    }
-    throw new ClaudeServiceError("AI provider could not be reached", true);
-  } finally {
-    clearTimeout(timeout);
   }
 }

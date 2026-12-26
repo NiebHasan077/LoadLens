@@ -16,14 +16,22 @@ import {
   buildCoachPayload,
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
+import { selectedAiProvider } from "./ai-provider.ts";
+import {
+  CLAUDE_ROUTE_SETTINGS,
+  DEFAULT_CLAUDE_MODEL,
+  OPENROUTER_COACH_DEFAULT_EFFORT,
+  OPENROUTER_DEFAULT_MODEL,
+} from "./ai-route-settings.ts";
 import type {
   ClaudeEffort,
   ClaudeStructuredCallOptions,
-} from "./anthropic.ts";
+} from "./structured-provider.ts";
 
-export const COACH_DEFAULT_MODEL = "google/gemini-3.7-flash";
-export const ANTHROPIC_COACH_DEFAULT_MODEL = "claude-sonnet-5";
-export const COACH_DEFAULT_EFFORT: ClaudeEffort = "medium";
+export const COACH_DEFAULT_MODEL = OPENROUTER_DEFAULT_MODEL;
+export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;
+export const COACH_DEFAULT_EFFORT: ClaudeEffort = OPENROUTER_COACH_DEFAULT_EFFORT;
+// OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
 export const COACH_MAX_OUTPUT_TOKENS = 400;
 export const COACH_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -67,21 +75,16 @@ function errorName(error: unknown) {
 }
 
 export function resolveCoachClaudeConfig(env: CoachEnvironment) {
-  const openRouterConfigured = Boolean(
-    env.OPENROUTER_API_KEY?.trim() &&
-    env.OPENROUTER_API_KEY.trim() !== "replace_with_your_openrouter_key",
-  );
-  const model = openRouterConfigured
+  const openRouterSelected = selectedAiProvider(env) === "openrouter";
+  const model = openRouterSelected
     ? env.OPENROUTER_COACH_MODEL?.trim() || COACH_DEFAULT_MODEL
     : env.ANTHROPIC_COACH_MODEL?.trim() || ANTHROPIC_COACH_DEFAULT_MODEL;
   if (!/^~?[a-z0-9][a-z0-9._/-]*(?::[a-z0-9._-]+)?$/i.test(model) || model.length > 160) {
     throw new Error("Coach model configuration is invalid");
   }
-  const requestedEffort = (
-    openRouterConfigured
-      ? env.OPENROUTER_COACH_EFFORT
-      : env.ANTHROPIC_COACH_EFFORT
-  )?.trim() || COACH_DEFAULT_EFFORT;
+  const requestedEffort = openRouterSelected
+    ? env.OPENROUTER_COACH_EFFORT?.trim() || COACH_DEFAULT_EFFORT
+    : env.ANTHROPIC_COACH_EFFORT?.trim() || CLAUDE_ROUTE_SETTINGS.coach.effort;
   const allowedEfforts = new Set<ClaudeEffort>([
     "disabled",
     "low",
@@ -153,10 +156,11 @@ export async function handleCoachRequest(
 
   try {
     const rawOutput = await dependencies.callClaude({
+      route: "coach",
       system: COACH_SYSTEM_PROMPT,
       payload: buildCoachPayload(parsedRequest, context),
       schema: COACH_MODEL_OUTPUT_SCHEMA,
-      maxTokens: COACH_MAX_OUTPUT_TOKENS,
+      openRouterMaxTokens: COACH_MAX_OUTPUT_TOKENS,
       model: config.model,
       effort: config.effort,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
@@ -186,6 +190,24 @@ export async function handleCoachRequest(
         "LoadLens Coach is temporarily unavailable. No calendar changes were made.",
         503,
         record.retryable === true,
+      );
+    }
+    if (errorName(error) === "ClaudeRefusalError") {
+      // The provider declined the request. The student gets a plain reply
+      // instead of an error, and the category goes to the log only.
+      dependencies.warn?.("LoadLens Coach request was declined by the AI provider", {
+        category: record.category ?? null,
+      });
+      return json({
+        type: "limitation",
+        message: "LoadLens Coach can't help with that request. No calendar changes were made.",
+      });
+    }
+    if (errorName(error) === "ClaudeTruncatedError") {
+      return errorResponse(
+        "model_output_truncated",
+        "LoadLens Coach's answer was cut off before it finished. No calendar changes were made.",
+        502,
       );
     }
     dependencies.warn?.("LoadLens Coach output failed validation", {

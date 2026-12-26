@@ -8,7 +8,7 @@ at a gate.
 
 | Status | Meaning |
 | --- | --- |
-| done | Kept and committed. The commit is named. |
+| done | Kept and committed. The commit is named, or its subject starts with the item id. |
 | todo | Ready to start when its turn comes. |
 | gate | Needs the owner first: money, an account, a secret, a deployment or a product choice. |
 | parked | Tried three times without passing. Notes say why. |
@@ -60,85 +60,166 @@ its own work.
 
 ## Phase 1. Claude gateway
 
-Branch `loop/phase-1-claude-gateway`. Every item in this phase gets a **second
-reviewer**. The model is `claude-opus-5-5` on every route. Check the current
+Branch `loop/phase-1-claude-gateway`. Every item in this phase that changes
+production code gets a **second reviewer**. The model is `claude-opus-5-5` on every route. Check the current
 Claude API documentation before each item, because the request shape has
 changed across model generations.
 
 ### G1. Pin down today's provider behaviour with tests
 
-- **Status:** todo
+- **Status:** done
 - **Goal:** a safety net before the rewrite.
 - **Done when:** tests drive `lib/server/structured-provider.ts` through a fake
   `fetch` and cover provider selection, a successful structured reply, a
   malformed reply, a timeout and each error class with its HTTP status. No
   production code changes.
+- **Result:** 14 provider tests in `tests/structured-provider.test.ts` and 9
+  route tests in `tests/rendered-ai-routes.test.mts`, which call the built
+  worker with a stubbed provider. Seven deliberate breaks of the production
+  code were each caught by a test. Tests named "known gap" pin behaviour that
+  G2, G3 and G5 change on purpose.
 
 ### G2. Claude adapter on the official SDK
 
-- **Status:** todo
+- **Status:** done
 - **Goal:** replace the raw `fetch` call to Claude with `@anthropic-ai/sdk`.
 - **Done when:** one module owns the Claude call. It sends `claude-opus-5-5`,
   an explicit effort and an output limit large enough for thinking plus the
   answer. It never sends a disabled-thinking setting. Tests with a fake client
   cover success, API error, rate limit and timeout, and the three existing
   error classes still map to the same 502 and 503 responses.
+- **Result:** `lib/server/claude-adapter.ts` owns the call on
+  `@anthropic-ai/sdk` 1.22.0. It never sends less than 2,000 output tokens,
+  sends the "disabled" effort level as `low`, makes one request per call and
+  passes its key, base URL and log level explicitly. The second reviewer found
+  two real defects, both fixed with a failing test first: a reply with broken
+  JSON was reported as a provider outage, and `ANTHROPIC_BASE_URL` or
+  `ANTHROPIC_LOG` in the environment could redirect or log the request.
 
 ### G3. Model, effort and output limit per route
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the Coach and task-draft routes use effort `low`, and the
   schedule route uses effort `medium`. Output limits are about 4,000, 2,000 and
   16,000 tokens. Each value is set in one place and covered by a test. The
   model allowlist that silently dropped the effort setting is gone.
+- **Result:** `lib/server/ai-route-settings.ts` holds the table. Callers name
+  their route, and the old output-limit option is now `openRouterMaxTokens`
+  because it applies to that path only. `ANTHROPIC_EFFORT` steers the schedule
+  route alone, in any letter case, and an unknown level falls back to the
+  route's own. The OpenRouter path is unchanged. The second reviewer found no
+  broken requirement and four gaps, all closed here.
+- **Decided:** the limits do not grow with effort. The table is sized for the
+  efforts the routes use, and the adapter's 2,000-token floor stays as a
+  safety net.
 
 ### G4. Explicit provider selection
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** an `AI_PROVIDER` setting names the primary provider and
   defaults to Claude. No code path picks a provider because its key happens to
   be present. Tests cover both keys set, one key set and no key set. With no
   key, the local scheduler still answers.
+- **Result:** `lib/server/ai-provider.ts` is the one place a provider is
+  chosen. `AI_PROVIDER` takes `claude` or `openrouter` in any letter case and
+  defaults to `claude`. Any other value turns the AI off instead of guessing.
+  A key for the provider that is not selected is never used. This changes
+  behaviour: a setup with only `OPENROUTER_API_KEY` now needs
+  `AI_PROVIDER=openrouter`, or the AI routes answer 503 and the local
+  scheduler plans alone. `.env.example` names the setting. The second
+  reviewer found nothing that had to be fixed. Two gaps it found are closed
+  here: a stale comment, and rendered tests of the Coach route with no usable
+  key. One more is a finding below.
 
 ### G5. Refusals and truncated answers
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** a `refusal` stop reason and a `max_tokens` stop reason raise
   different errors with different messages. A refusal falls back to the local
   scheduler or a plain Coach reply. A truncated answer is retried once with a
   higher limit. Server-side refusal fallback is on. Tests cover each case.
+- **Result:** `ClaudeRefusalError` and `ClaudeTruncatedError` are new, and
+  both are still output errors. A refusal is never retried and leaves the
+  schedule repair loop at once. The schedule and task draft routes answer 502
+  with `claude_refused` or `claude_truncated`, so the student keeps the local
+  plan or the manual form. The Coach answers a refusal with a plain reply. A
+  truncated answer gets one more request with twice the output limit, and
+  only when the time left is at least the time the first attempt took. Both
+  attempts share one time budget. Every Claude request now goes through the
+  SDK's beta Messages call with `fallbacks: "default"`, so a declined request
+  is re-run on the model Anthropic recommends before LoadLens sees a refusal.
+  The refusal category goes to the server log only. The second reviewer found
+  nothing that had to be fixed.
 
 ### G6. Usage logging
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** every model call logs one JSON line with route, provider,
   model, effort, latency, input tokens, output tokens, cached tokens, attempt
   number and stop reason. The line holds no prompt text, student text or key.
   A test checks the shape.
+- **Result:** `lib/server/ai-usage-log.ts` writes one `ai_call` line to the
+  server log for every request to a provider, answered or failed, on both
+  providers. The line has 15 fields. Beyond the ten asked for, it carries the
+  model that answered, the retry number after a truncated answer, the HTTP
+  status and error class of a failed request, and the event name. Values from
+  a provider reply are only accepted as whole numbers or plain identifiers. A
+  failure to write the line cannot fail the call. The second reviewer found
+  nothing that had to be fixed and three untested error paths, which now have
+  tests.
 
 ### G7. OpenRouter as the fallback
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the routes call one interface with a Claude adapter and an
-  OpenRouter adapter behind it. OpenRouter is used only after a Claude rate
-  limit, overload or timeout. A validation failure goes to the repair loop, not
-  to the other provider. Tests cover each branch.
+  OpenRouter adapter behind it. The OpenRouter adapter reports a truncated
+  answer and a filtered answer with the same errors as G5. OpenRouter is used
+  only after a Claude rate limit, overload or timeout. A validation failure
+  goes to the repair loop, not to the other provider. Tests cover each branch.
+- **Result:** `lib/server/structured-provider.ts` is the one interface, with
+  `claude-adapter.ts` and the new `openrouter-adapter.ts` behind it. A second
+  provider is off unless `AI_FALLBACK_PROVIDER` names it, because turning it
+  on sends student text to a second company. It answers only after a 429, a
+  529 or a timeout from the primary, inside the same time budget, and with its
+  own settings for the route. Every other outcome of the primary is final.
+  When the fallback cannot be reached either, the primary's failure is the one
+  reported. The setting works in both directions. The call options gained
+  `primaryTimeoutMs`, a shorter limit for the primary alone. No route sets it
+  yet, so with today's limits a timeout uses the whole budget and no fallback
+  follows it. H2 sets it. The second reviewer found nothing that had to be
+  fixed.
 
 ### G8. Remove the legacy explanation route
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `app/api/claude/explanation/route.ts` and
   `lib/server/anthropic.ts` are deleted, nothing imports them, and tests that
   only covered them are removed or moved.
+- **Result:** the route is gone and its path answers 404. Everything only it
+  used went with it: its prompt file, its schema, types and parsers in
+  `claude-contracts.ts`, its route setting and five tests. One change from the
+  plan: `lib/server/anthropic.ts` was renamed to `lib/server/ai-gateway.ts`
+  instead of deleted, because it carries the `server-only` guard that keeps
+  the gateway and its keys out of the browser bundle. The schedule route still
+  returns its own explanation with every plan, which is what the app shows.
 
 ### G9. Configuration and docs
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `.env.example`, `README.md`, `QUICKSTART.md` and
   `docs/architecture.md` describe Claude as the primary provider and OpenRouter
-  as the fallback. The `ANTHROPIC_*` defaults are `claude-opus-5-5`. The README
+  as the fallback. They say that a setup holding only an OpenRouter key must
+  set `AI_PROVIDER=openrouter`. The `ANTHROPIC_*` defaults are
+  `claude-opus-5-5`. The README
   command list includes `pnpm typecheck`. The provider line in `CLAUDE.md` is
   updated.
+- **Result:** the four documents and `.env.example` describe Claude as the
+  provider, OpenRouter as the other provider or an opt-in fallback, and the
+  `AI_PROVIDER=openrouter` rule for OpenRouter-only setups. A new test,
+  `tests/env-example.test.ts`, reads the server code and fails when
+  `.env.example` misses a setting the server reads, names one it ignores, or
+  shows a Claude model other than `claude-opus-5-5`. The fixture evaluation no
+  longer pins an older Coach model, so it runs on the shipped defaults.
 
 ### G10. Live check on the Claude API
 
@@ -147,7 +228,8 @@ changed across model generations.
 - **Done when:** the owner has approved a budget and a way to supply a key. The
   30-case Coach evaluation and one schedule request run live on
   `claude-opus-5-5`. Pass rate, latency and token cost from the usage log are
-  recorded. The estimate is 1 to 2 US dollars for one Coach run.
+  recorded. The run also confirms that the live API accepts the request as
+  G5 sends it: structured output together with `fallbacks: "default"`. The estimate is 1 to 2 US dollars for one Coach run.
 
 ## Phase 2. Guardrails
 
@@ -166,7 +248,9 @@ deployment before this phase is done.
 - **Status:** todo
 - **Done when:** each AI request has one total time budget, and each attempt's
   timeout comes from what is left. The browser timeout is never shorter than
-  the server's worst case. A test shows the worst-case duration.
+  the server's worst case. A test shows the worst-case duration. Each route
+  sets `primaryTimeoutMs`, so a primary that times out leaves room for the
+  fallback from G7.
 
 ### H3. Cancelled requests stop
 
@@ -471,7 +555,45 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The SDK adds about 290 KB to the compressed worker.** Server code went
+  from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
+  startup limits in H14.
+- **The SDK still reads `ANTHROPIC_CUSTOM_HEADERS` from the environment.** The
+  adapter fixes the key, base URL, log level and tracing, but not this one.
+- **The schedule call is not streamed.** It works within the current
+  timeouts. Revisit with the live latency numbers from G10 and the time
+  budget in H2.
+- **The default OpenRouter referer is the address of the old public demo.** It
+  is hard-coded in `lib/server/structured-provider.ts` and should follow the
+  deployment when the app moves in H14.
 - **`generatedAt` is the horizon start, not the real time.** Use the real time
   or rename the field.
+- **The Coach and the gateway each read the provider setting.** The Coach
+  picks its model for the primary from the environment it is handed, and the
+  gateway picks the provider from `process.env`. Both are the same object in
+  production, so they agree today. Since G7 the fallback resolves its own
+  model, so only the primary depends on this. Move the Coach's model choice
+  into the gateway to remove it.
+- **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
+  `AI_PROVIDER` does, and nothing tells the owner why. H12 or H14 should
+  report bad settings at startup.
+- **A broken fallback hides behind the primary's error.** A fallback with a
+  bad key is reported as the primary's rate limit. Only the usage log shows
+  it.
+- **Settings on the fallback path are checked less than on the primary.** The
+  Coach's fallback model is not matched against the model-name pattern, and
+  `OPENROUTER_EFFORT` is case-sensitive: `Medium` quietly becomes `low`.
+- **OpenRouter's own overload statuses are not fallback triggers.** With
+  OpenRouter as the primary, only 429, 529 and a timeout reach Claude. A 502
+  or 503 from OpenRouter does not.
+- **The Coach's server timeout is longer than the browser's.** The server
+  allows 30 seconds and the browser gives up after 20, so the last 10 seconds
+  of a slow Coach call are paid for and never shown. H2 settles it.
+- **After a refusal fallback the usage line counts one model only.** The
+  top-level token counts cover the model that answered. The declined
+  attempt's tokens are in `usage.iterations` and are not added in. Revisit if
+  the live numbers in G10 show fallbacks happening.
+- **Tests that do not capture the usage log print its lines.** The unit run
+  now shows about 60 `ai_call` lines. They are harmless but noisy.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.

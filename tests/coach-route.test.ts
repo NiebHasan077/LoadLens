@@ -8,6 +8,7 @@ import {
   demoCourseSections,
   demoWeeklyCommitments,
 } from "../lib/loadlens/course-planner.ts";
+import { ClaudeRefusalError, ClaudeTruncatedError } from "../lib/server/ai-errors.ts";
 import {
   COACH_DEFAULT_EFFORT,
   COACH_DEFAULT_MODEL,
@@ -79,6 +80,7 @@ async function run(
   options: {
     env?: Record<string, string | undefined>;
     inspectCall?: (call: Parameters<CoachClaudeCall>[0]) => void;
+    warn?: (message: string, details: Record<string, unknown>) => void;
   } = {},
 ) {
   let calls = 0;
@@ -92,6 +94,7 @@ async function run(
     callClaude,
     env: options.env ?? {},
     createId: (prefix) => `${prefix}-test-id`,
+    warn: options.warn,
   });
   return { response, result: await response.json(), calls };
 }
@@ -258,7 +261,7 @@ test("allows an explicit end-only fixed-event resize", async () => {
   assert.equal(result.result.type, "change_proposal");
 });
 
-test("uses independent OpenRouter GLM and high-effort Coach defaults for exactly one call", async () => {
+test("uses the Coach's own OpenRouter defaults for exactly one call when OpenRouter is selected", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   const result = await run(body(), {
     type: "answer",
@@ -266,6 +269,7 @@ test("uses independent OpenRouter GLM and high-effort Coach defaults for exactly
     citedFactIds: ["weekly.busiest-day"],
   }, {
     env: {
+      AI_PROVIDER: "openrouter",
       OPENROUTER_API_KEY: "test-openrouter-key",
       ANTHROPIC_MODEL: "claude-opus-5",
       ANTHROPIC_EFFORT: "max",
@@ -275,12 +279,51 @@ test("uses independent OpenRouter GLM and high-effort Coach defaults for exactly
   assert.equal(result.calls, 1);
   assert.equal(captured?.model, COACH_DEFAULT_MODEL);
   assert.equal(captured?.effort, COACH_DEFAULT_EFFORT);
-  assert.equal(captured?.maxTokens, COACH_MAX_OUTPUT_TOKENS);
+  assert.equal(captured?.openRouterMaxTokens, COACH_MAX_OUTPUT_TOKENS);
   assert.equal(captured?.model, "google/gemini-3.7-flash");
   assert.equal(captured?.effort, "medium");
 });
 
-test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {
+test("uses claude-opus-5-5 at low effort for the Coach when Claude is the provider", async () => {
+  let captured: Parameters<CoachClaudeCall>[0] | undefined;
+  await run(body(), {
+    type: "answer",
+    message: "Monday is the busiest flexible-work day.",
+    citedFactIds: ["weekly.busiest-day"],
+  }, {
+    env: { ANTHROPIC_MODEL: "claude-sonnet-5-5", ANTHROPIC_EFFORT: "max" },
+    inspectCall: (call) => { captured = call; },
+  });
+  assert.equal(captured?.route, "coach");
+  assert.equal(captured?.model, "claude-opus-5-5");
+  assert.equal(captured?.effort, "low");
+});
+
+test("an OpenRouter key does not move the Coach off Claude", async () => {
+  const environments: Array<Record<string, string>> = [
+    { OPENROUTER_API_KEY: "test-openrouter-key" },
+    { OPENROUTER_API_KEY: "test-openrouter-key", ANTHROPIC_API_KEY: "test-claude-key" },
+    {
+      AI_PROVIDER: "claude",
+      OPENROUTER_API_KEY: "test-openrouter-key",
+      OPENROUTER_COACH_MODEL: "z-ai/glm-5",
+      OPENROUTER_COACH_EFFORT: "high",
+    },
+  ];
+  for (const env of environments) {
+    const captured: Array<Parameters<CoachClaudeCall>[0]> = [];
+    await run(body(), {
+      type: "answer",
+      message: "Monday is the busiest flexible-work day.",
+      citedFactIds: ["weekly.busiest-day"],
+    }, { env, inspectCall: (call) => { captured.push(call); } });
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].model, "claude-opus-5-5");
+    assert.equal(captured[0].effort, "low");
+  }
+});
+
+test("the Coach takes OpenRouter settings only when AI_PROVIDER selects OpenRouter", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   await run(body(), {
     type: "answer",
@@ -288,13 +331,50 @@ test("keeps direct Anthropic Coach settings as a legacy fallback", async () => {
     citedFactIds: ["weekly.busiest-day"],
   }, {
     env: {
-      ANTHROPIC_COACH_MODEL: "claude-sonnet-5",
-      ANTHROPIC_COACH_EFFORT: "low",
+      AI_PROVIDER: " OpenRouter ",
+      ANTHROPIC_API_KEY: "test-claude-key",
+      ANTHROPIC_COACH_MODEL: "claude-sonnet-5-5",
+      OPENROUTER_COACH_MODEL: "z-ai/glm-5",
+      OPENROUTER_COACH_EFFORT: "high",
     },
     inspectCall: (call) => { captured = call; },
   });
-  assert.equal(captured?.model, "claude-sonnet-5");
-  assert.equal(captured?.effort, "low");
+  assert.equal(captured?.model, "z-ai/glm-5");
+  assert.equal(captured?.effort, "high");
+});
+
+test("answers 503 without calling a model when AI_PROVIDER is not a known provider", async () => {
+  const result = await run(body(), {
+    type: "answer",
+    message: "Monday is the busiest flexible-work day.",
+    citedFactIds: ["weekly.busiest-day"],
+  }, {
+    env: {
+      AI_PROVIDER: "gemini",
+      ANTHROPIC_API_KEY: "test-claude-key",
+      OPENROUTER_API_KEY: "test-openrouter-key",
+    },
+  });
+  assert.equal(result.calls, 0);
+  assert.equal(result.response.status, 503);
+  assert.equal(result.result.code, "coach_misconfigured");
+});
+
+test("lets the Coach's own Claude settings override its defaults", async () => {
+  let captured: Parameters<CoachClaudeCall>[0] | undefined;
+  await run(body(), {
+    type: "answer",
+    message: "Monday is the busiest flexible-work day.",
+    citedFactIds: ["weekly.busiest-day"],
+  }, {
+    env: {
+      ANTHROPIC_COACH_MODEL: "claude-sonnet-5-5",
+      ANTHROPIC_COACH_EFFORT: "medium",
+    },
+    inspectCall: (call) => { captured = call; },
+  });
+  assert.equal(captured?.model, "claude-sonnet-5-5");
+  assert.equal(captured?.effort, "medium");
 });
 
 test("rejects malformed, oversized, wrong-planner, and mixed-state requests before Claude", async () => {
@@ -320,6 +400,30 @@ test("rejects malformed, oversized, wrong-planner, and mixed-state requests befo
     assert.equal(result.calls, 0);
     assert.equal(result.response.headers.get("cache-control"), "no-store");
   }
+});
+
+test("answers a refusal with a plain Coach reply and changes nothing", async () => {
+  const warnings: Array<Record<string, unknown>> = [];
+  const refused = await run(body(), new ClaudeRefusalError("cyber"), {
+    warn: (_message, details) => { warnings.push(details); },
+  });
+  assert.equal(refused.response.status, 200);
+  assert.deepEqual(Object.keys(refused.result).sort(), ["message", "type"]);
+  assert.equal(refused.result.type, "limitation");
+  assert.match(refused.result.message, /can't help with that request/);
+  assert.match(refused.result.message, /No calendar changes were made/);
+  assert.equal(refused.calls, 1);
+  assert.deepEqual(warnings, [{ category: "cyber" }]);
+});
+
+test("reports a truncated Coach answer as its own error, without another call", async () => {
+  const truncated = await run(body(), new ClaudeTruncatedError());
+  assert.equal(truncated.response.status, 502);
+  assert.equal(truncated.result.type, "error");
+  assert.equal(truncated.result.code, "model_output_truncated");
+  assert.match(truncated.result.message, /cut off/);
+  assert.equal(truncated.result.retryable, false);
+  assert.equal(truncated.calls, 1);
 });
 
 test("fails closed for unavailable service and invalid model output without retrying Opus", async () => {

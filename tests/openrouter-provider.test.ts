@@ -5,30 +5,7 @@ import {
   ClaudeServiceError,
   ClaudeUnavailableError,
 } from "../lib/server/structured-provider.ts";
-
-const ENV_KEYS = [
-  "OPENROUTER_API_KEY",
-  "OPENROUTER_MODEL",
-  "OPENROUTER_EFFORT",
-  "OPENROUTER_SITE_URL",
-  "OPENROUTER_APP_NAME",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_MODEL",
-  "ANTHROPIC_EFFORT",
-] as const;
-
-function withEnvironment(values: Partial<Record<(typeof ENV_KEYS)[number], string>>) {
-  const previous = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
-  for (const key of ENV_KEYS) delete process.env[key];
-  Object.assign(process.env, values);
-  return () => {
-    for (const key of ENV_KEYS) {
-      const value = previous[key];
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  };
-}
+import { withEnvironment } from "./helpers/provider-harness.ts";
 
 const callOptions = {
   system: "Return the requested fixture.",
@@ -39,11 +16,13 @@ const callOptions = {
     required: ["ok"],
     additionalProperties: false,
   },
-  maxTokens: 400,
+  openRouterMaxTokens: 400,
+  route: "schedule",
 } as const;
 
-test("prefers OpenRouter and sends a strict structured-output request", async () => {
+test("sends OpenRouter a strict structured-output request when it is the selected provider", async () => {
   const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
     OPENROUTER_API_KEY: "sk-or-test",
     OPENROUTER_MODEL: "~anthropic/claude-sonnet-latest",
     OPENROUTER_EFFORT: "medium",
@@ -89,10 +68,11 @@ test("prefers OpenRouter and sends a strict structured-output request", async ()
   }
 });
 
-test("uses direct Anthropic only when OpenRouter is not configured", async () => {
+test("calls Claude by default, even when an OpenRouter key is also present", async () => {
   const restoreEnvironment = withEnvironment({
+    OPENROUTER_API_KEY: "sk-or-test",
     ANTHROPIC_API_KEY: "sk-ant-test",
-    ANTHROPIC_MODEL: "claude-sonnet-5",
+    ANTHROPIC_MODEL: "claude-opus-5-5",
     ANTHROPIC_EFFORT: "medium",
   });
   const originalFetch = globalThis.fetch;
@@ -102,8 +82,14 @@ test("uses direct Anthropic only when OpenRouter is not configured", async () =>
     capturedUrl = String(input);
     capturedInit = init;
     return Response.json({
+      id: "msg_test",
+      type: "message",
+      role: "assistant",
+      model: "claude-opus-5-5",
       stop_reason: "end_turn",
+      stop_sequence: null,
       content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      usage: { input_tokens: 10, output_tokens: 5 },
     });
   };
 
@@ -111,8 +97,7 @@ test("uses direct Anthropic only when OpenRouter is not configured", async () =>
     assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
     assert.equal(capturedUrl, "https://api.anthropic.com/v1/messages");
     const headers = new Headers(capturedInit?.headers);
-    assert.equal(headers.get("x-api-key"), "sk-ant-test");
-    assert.equal(headers.get("authorization"), null);
+    assert.equal(headers.get("authorization"), "Bearer sk-ant-test");
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnvironment();
@@ -121,6 +106,7 @@ test("uses direct Anthropic only when OpenRouter is not configured", async () =>
 
 test("maps OpenRouter provider errors without exposing or applying output", async () => {
   const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
     OPENROUTER_API_KEY: "sk-or-test",
   });
   const originalFetch = globalThis.fetch;

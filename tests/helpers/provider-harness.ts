@@ -1,0 +1,147 @@
+// Shared test doubles for the AI provider. Tests observe what LoadLens puts on
+// the wire and decide what comes back, so they hold whether the provider code
+// calls `fetch` itself or goes through an SDK.
+
+const PROVIDER_ENV_KEYS = [
+  "AI_PROVIDER",
+  "AI_FALLBACK_PROVIDER",
+  "OPENROUTER_API_KEY",
+  "OPENROUTER_MODEL",
+  "OPENROUTER_EFFORT",
+  "OPENROUTER_COACH_MODEL",
+  "OPENROUTER_COACH_EFFORT",
+  "OPENROUTER_SITE_URL",
+  "OPENROUTER_APP_NAME",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_EFFORT",
+  "ANTHROPIC_COACH_MODEL",
+  "ANTHROPIC_COACH_EFFORT",
+] as const;
+
+type ProviderEnvKey = (typeof PROVIDER_ENV_KEYS)[number];
+
+/** Clears every provider setting, applies `values`, and returns an undo. */
+export function withEnvironment(values: Partial<Record<ProviderEnvKey, string>>) {
+  const previous = PROVIDER_ENV_KEYS.map((key) => [key, process.env[key]] as const);
+  for (const key of PROVIDER_ENV_KEYS) delete process.env[key];
+  Object.assign(process.env, values);
+  return () => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
+export type CapturedCall = {
+  url: string;
+  headers: Headers;
+  body: Record<string, unknown>;
+  signal: AbortSignal | null;
+};
+
+type Responder = (call: CapturedCall, index: number) => Response | Promise<Response>;
+
+/** Replaces global `fetch`, records each call, and returns an undo. */
+export function stubFetch(responder: Responder) {
+  const original = globalThis.fetch;
+  const calls: CapturedCall[] = [];
+  globalThis.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : null;
+    const rawBody = typeof init?.body === "string"
+      ? init.body
+      : request
+        ? await request.clone().text()
+        : "";
+    const call: CapturedCall = {
+      url: request ? request.url : String(input),
+      headers: new Headers(init?.headers ?? request?.headers),
+      body: rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {},
+      signal: init?.signal ?? request?.signal ?? null,
+    };
+    calls.push(call);
+    return responder(call, calls.length - 1);
+  };
+  return {
+    calls,
+    restore() {
+      globalThis.fetch = original;
+    },
+  };
+}
+
+/** A complete Messages API reply whose single text block is `output` as JSON. */
+export function claudeReply(
+  output: unknown,
+  overrides: Record<string, unknown> = {},
+) {
+  return Response.json({
+    id: "msg_test",
+    type: "message",
+    role: "assistant",
+    model: "claude-test",
+    content: [{
+      type: "text",
+      text: typeof output === "string" ? output : JSON.stringify(output),
+    }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 10, output_tokens: 5 },
+    ...overrides,
+  }, { headers: { "request-id": "req_test" } });
+}
+
+/** A complete OpenRouter chat completion whose message is `output` as JSON. */
+export function openRouterReply(
+  output: unknown,
+  overrides: Record<string, unknown> = {},
+) {
+  return Response.json({
+    model: "openrouter-test",
+    choices: [{
+      finish_reason: "stop",
+      message: { content: typeof output === "string" ? output : JSON.stringify(output) },
+    }],
+    usage: { prompt_tokens: 10, completion_tokens: 5 },
+    ...overrides,
+  });
+}
+
+/** A Messages API error reply in the documented error envelope. */
+export function claudeError(status: number, type: string, message: string) {
+  return Response.json(
+    { type: "error", error: { type, message }, request_id: "req_test" },
+    { status, headers: { "request-id": "req_test" } },
+  );
+}
+
+/** A `fetch` responder that never answers and rejects when the call is aborted. */
+export function neverAnswers(call: CapturedCall) {
+  return new Promise<Response>((_resolve, reject) => {
+    const abort = () => reject(new DOMException("The operation was aborted.", "AbortError"));
+    if (call.signal?.aborted) abort();
+    else call.signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/** Collects the AI usage lines written to `console.log`, and returns an undo. */
+export function captureUsageLog() {
+  const original = console.log;
+  const lines: string[] = [];
+  console.log = (...values: unknown[]) => {
+    const [first] = values;
+    if (typeof first === "string" && first.startsWith("{") && first.includes('"ai_call"')) {
+      lines.push(first);
+    } else {
+      original(...values);
+    }
+  };
+  return {
+    lines,
+    records: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>),
+    restore() {
+      console.log = original;
+    },
+  };
+}
