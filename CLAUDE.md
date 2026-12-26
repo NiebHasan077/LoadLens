@@ -92,9 +92,13 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
   fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
   Check the current API documentation before changing provider code.
+- `lib/server/ai-provider.ts` alone reads the settings of the providers, and
+  `lib/server/ai-settings-report.ts` names in the server's log each AI setting that
+  cannot be used, never its value. A new setting needs its check there.
 - Every route reads its body with `readBodyText` and a limit from
-  `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
-  and the Canvas calendar route call `crossSiteRefusal` before anything else.
+  `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and answers with the
+  refusal that it may return. The AI routes and the Canvas calendar route call
+  `crossSiteRefusal` before anything else.
 - The link to a student's Canvas calendar is a secret. The database holds it only
   as `lib/server/canvas-link-key.ts` has encrypted it. Never put it in a URL, a
   snapshot, a log line or an answer of the server.

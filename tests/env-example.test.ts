@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { ClaudeUnavailableError } from "../lib/server/ai-errors.ts";
-import { resolveAiProvider, selectedAiProvider } from "../lib/server/ai-provider.ts";
+import { aiProvidersFor, aiReceivers } from "../lib/server/ai-provider.ts";
 import { DEFAULT_CLAUDE_MODEL } from "../lib/server/ai-route-settings.ts";
 
 // `.env.example` is the only place a new owner learns the settings from, so
@@ -48,13 +47,11 @@ test("a copy of .env.example selects Claude and runs with no AI until a real key
   const active = Object.fromEntries(
     [...example.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map((match) => [match[1], match[2]]),
   );
-  assert.equal(selectedAiProvider(active), "claude");
-  assert.equal(active.AI_FALLBACK_PROVIDER, undefined, "the fallback is off until the owner turns it on");
-  assert.throws(() => resolveAiProvider(active), ClaudeUnavailableError);
-  assert.throws(
-    () => resolveAiProvider({ ...active, AI_PROVIDER: "openrouter" }),
-    ClaudeUnavailableError,
-  );
+  assert.deepEqual(aiReceivers(active), []);
+  assert.deepEqual(aiReceivers({ ...active, AI_PROVIDER: "openrouter" }), []);
+  const withKeys = { ...active, ANTHROPIC_API_KEY: "sk-ant-test", OPENROUTER_API_KEY: "sk-or-test" };
+  assert.deepEqual(aiReceivers(withKeys), ["claude"], "the fallback is off until the owner turns it on");
+  assert.equal(aiProvidersFor("schedule", withKeys)[0].model, DEFAULT_CLAUDE_MODEL);
 });
 
 test(".env.example shows the current default Claude model and no older one", () => {

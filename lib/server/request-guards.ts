@@ -1,3 +1,5 @@
+import { jsonResponse } from "./json-response.ts";
+
 // Checks a route makes on a request before it does any work (H9).
 
 /**
@@ -46,40 +48,55 @@ export const REQUEST_BODY_LIMITS = {
 export function crossSiteRefusal(request: Request): Response | null {
   const origin = request.headers.get("origin");
   if (origin === null || origin === new URL(request.url).origin) return null;
-  return Response.json(
-    {
-      type: "error",
-      code: "cross_site_request",
-      message: "This request did not come from LoadLens, so it was refused.",
-      retryable: false,
-    },
-    { status: 403, headers: { "cache-control": "no-store" } },
-  );
+  return refusal(403, {
+    code: "cross_site_request",
+    message: "This request did not come from LoadLens, so it was refused.",
+    retryable: false,
+  });
+}
+
+function refusal(status: number, body: { code: string; message: string; retryable: boolean }) {
+  return jsonResponse({ type: "error", ...body }, status);
 }
 
 /**
- * The request body as text, or null when it is larger than `maxBytes`. It
- * stops reading at the limit, whatever Content-Length says, so an oversized
- * body costs no more than the limit to refuse.
+ * The request body as text, or the refusal to answer with. It refuses a body
+ * larger than `maxBytes`, in the words of `tooLarge`, and one that breaks off on
+ * its way. It stops reading at the limit, whatever Content-Length says, so an
+ * oversized body costs no more than the limit to refuse.
  */
-export async function readBodyText(request: Request, maxBytes: number): Promise<string | null> {
+export async function readBodyText(
+  request: Request,
+  maxBytes: number,
+  tooLarge: string,
+): Promise<string | Response> {
+  const refuseSize = () =>
+    refusal(413, { code: "request_too_large", message: tooLarge, retryable: false });
   const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (Number.isFinite(declared) && declared > maxBytes) return refuseSize();
   if (!request.body) return "";
 
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   let size = 0;
   let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return refuseSize();
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
+  } catch {
+    // Mostly the browser has gone away, and nobody reads this answer.
+    return refusal(400, {
+      code: "request_incomplete",
+      message: "The request did not arrive in full. Try again.",
+      retryable: true,
+    });
   }
-  return text + decoder.decode();
 }

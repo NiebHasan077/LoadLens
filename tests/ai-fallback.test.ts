@@ -5,9 +5,7 @@ import {
   ClaudeRefusalError,
   ClaudeServiceError,
   ClaudeTruncatedError,
-  ClaudeUnavailableError,
 } from "../lib/server/ai-errors.ts";
-import { resolveFallbackProvider } from "../lib/server/ai-provider.ts";
 import { callClaudeStructured } from "../lib/server/structured-provider.ts";
 import {
   captureUsageLog,
@@ -22,7 +20,8 @@ import {
 
 // The fallback provider answers only after the primary provider was rate
 // limited, overloaded or timed out. These tests pin down each branch at the
-// level of the requests that leave the server.
+// level of the requests that leave the server. Which settings make a provider the
+// fallback is in ai-provider.test.ts.
 
 const schema = {
   type: "object",
@@ -58,52 +57,9 @@ async function rejection(run: () => Promise<unknown>) {
   throw new Error("Expected the call to reject");
 }
 
-test("the fallback provider is named by AI_FALLBACK_PROVIDER and nothing else", () => {
-  const keys = { ANTHROPIC_API_KEY: "sk-ant-test", OPENROUTER_API_KEY: "sk-or-test" };
-  // Both keys present, no setting: no fallback.
-  assert.equal(resolveFallbackProvider(keys, "claude"), null);
-  assert.equal(resolveFallbackProvider({ ...keys, AI_FALLBACK_PROVIDER: "  " }, "claude"), null);
-  assert.deepEqual(
-    resolveFallbackProvider({ ...keys, AI_FALLBACK_PROVIDER: " OpenRouter " }, "claude"),
-    { provider: "openrouter", apiKey: "sk-or-test" },
-  );
-  assert.deepEqual(
-    resolveFallbackProvider({ ...keys, AI_FALLBACK_PROVIDER: "claude" }, "openrouter"),
-    { provider: "claude", apiKey: "sk-ant-test" },
-  );
-  // Naming the primary again, or a provider with no usable key, means no fallback.
-  assert.equal(resolveFallbackProvider({ ...keys, AI_FALLBACK_PROVIDER: "claude" }, "claude"), null);
-  assert.equal(
-    resolveFallbackProvider(
-      { ANTHROPIC_API_KEY: "sk-ant-test", AI_FALLBACK_PROVIDER: "openrouter" },
-      "claude",
-    ),
-    null,
-  );
-  assert.equal(
-    resolveFallbackProvider(
-      {
-        ...keys,
-        OPENROUTER_API_KEY: "replace_with_your_openrouter_key",
-        AI_FALLBACK_PROVIDER: "openrouter",
-      },
-      "claude",
-    ),
-    null,
-  );
-  // A name that is not a provider is refused, as for AI_PROVIDER.
-  assert.throws(
-    () => resolveFallbackProvider({ ...keys, AI_FALLBACK_PROVIDER: "gemini" }, "claude"),
-    (error: unknown) => {
-      assert.ok(error instanceof ClaudeUnavailableError);
-      assert.match(error.message, /AI_FALLBACK_PROVIDER/);
-      return true;
-    },
-  );
-});
-
-test("a rate-limited or overloaded Claude request is answered by OpenRouter", async () => {
-  for (const [status, type] of [[429, "rate_limit_error"], [529, "overloaded_error"]] as const) {
+test("a Claude request that meets a rate limit, an overload or Claude's own time limit is answered by OpenRouter", async () => {
+  const busy = [[429, "rate_limit_error"], [529, "overloaded_error"], [504, "timeout_error"]] as const;
+  for (const [status, type] of busy) {
     const restoreEnvironment = withEnvironment({
       ...claudeWithFallback,
       OPENROUTER_MODEL: "vendor/fallback-model",
@@ -220,6 +176,7 @@ test("no other Claude outcome reaches the fallback provider", async () => {
     ["bad request", () => claudeError(400, "invalid_request_error", "bad"), 1],
     ["bad key", () => claudeError(401, "authentication_error", "bad"), 1],
     ["server error", () => claudeError(500, "api_error", "bad"), 1],
+    ["not reachable", () => new Response("Bad gateway", { status: 502 }), 1],
     ["network failure", () => Promise.reject(new TypeError("fetch failed")), 1],
     ["refusal", () => claudeReply({}, { stop_reason: "refusal", stop_details: null, content: [] }), 1],
     ["truncated", () => claudeReply("{", { stop_reason: "max_tokens" }), 2],
@@ -247,10 +204,12 @@ test("no other Claude outcome reaches the fallback provider", async () => {
   }
 });
 
-test("an OpenRouter key alone does not make OpenRouter the fallback", async () => {
+test("without a fallback that can be used, Claude answers on its own", async () => {
   const environments = [
     { ANTHROPIC_API_KEY: "sk-ant-test", OPENROUTER_API_KEY: "sk-or-test" },
     { ...claudeWithFallback, AI_FALLBACK_PROVIDER: "claude" },
+    { ...claudeWithFallback, AI_FALLBACK_PROVIDER: "openruter" },
+    { ...claudeWithFallback, OPENROUTER_MODEL: "no model" },
     { ANTHROPIC_API_KEY: "sk-ant-test", AI_FALLBACK_PROVIDER: "openrouter" },
   ];
   for (const environment of environments) {
@@ -270,20 +229,8 @@ test("an OpenRouter key alone does not make OpenRouter the fallback", async () =
   }
 });
 
-test("an unknown AI_FALLBACK_PROVIDER makes no call at all", async () => {
-  const restoreEnvironment = withEnvironment({ ...claudeWithFallback, AI_FALLBACK_PROVIDER: "gemini" });
-  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
-  try {
-    const error = await rejection(() => callClaudeStructured(callOptions));
-    assert.ok(error instanceof ClaudeUnavailableError);
-    assert.equal(fetchStub.calls.length, 0);
-  } finally {
-    fetchStub.restore();
-    restoreEnvironment();
-  }
-});
-
-test("when the fallback fails too, a service failure reports the primary and an output failure reports itself", async () => {
+test("when the fallback fails too, a service failure reports the primary and an output failure reports itself", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
   const restoreEnvironment = withEnvironment(claudeWithFallback);
   try {
     const bothDown = stubFetch((call) =>
@@ -297,6 +244,11 @@ test("when the fallback fails too, a service failure reports the primary and an 
       assert.equal(error.status, 429);
       assert.equal(error.retryable, true);
       assert.deepEqual(providersCalled(bothDown.calls), ["claude", "openrouter"]);
+      // The caller hears of Claude's rate limit only, so the log names the fallback that is broken.
+      assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [[
+        "The AI fallback did not answer either",
+        { provider: "openrouter", status: 401, providerCode: "401", timedOut: false },
+      ]]);
     } finally {
       bothDown.restore();
     }
@@ -308,6 +260,7 @@ test("when the fallback fails too, a service failure reports the primary and an 
       const error = await rejection(() => callClaudeStructured(callOptions));
       assert.ok(error instanceof ClaudeOutputError);
       assert.match(error.message, /OpenRouter/);
+      assert.equal(warn.mock.callCount(), 1, "a fallback that answered is not reported as one that did not");
     } finally {
       fallbackUnusable.restore();
     }
@@ -316,9 +269,13 @@ test("when the fallback fails too, a service failure reports the primary and an 
   }
 });
 
-test("the caller's model and effort go to the primary only, and the fallback uses its own settings", async () => {
+test("each provider is asked with its own model and effort for the route", async () => {
   const restoreEnvironment = withEnvironment({
     ...claudeWithFallback,
+    ANTHROPIC_MODEL: "claude-sonnet-5-5",
+    ANTHROPIC_EFFORT: "xhigh",
+    ANTHROPIC_COACH_MODEL: "claude-haiku-5-5",
+    ANTHROPIC_COACH_EFFORT: "medium",
     OPENROUTER_MODEL: "vendor/schedule-model",
     OPENROUTER_EFFORT: "high",
     OPENROUTER_COACH_MODEL: "vendor/coach-model",
@@ -326,47 +283,26 @@ test("the caller's model and effort go to the primary only, and the fallback use
   });
   try {
     for (
-      const [route, model, effort] of [
-        ["schedule", "vendor/schedule-model", "high"],
-        ["coach", "vendor/coach-model", "low"],
+      const [route, claude, openRouter] of [
+        ["schedule", ["claude-sonnet-5-5", "xhigh"], ["vendor/schedule-model", "high"]],
+        ["coach", ["claude-haiku-5-5", "medium"], ["vendor/coach-model", "low"]],
       ] as const
     ) {
       const fetchStub = stubFetch((call) =>
         isOpenRouter(call) ? openRouterReply({ ok: true }) : claudeError(529, "overloaded_error", "busy")
       );
       try {
-        await callClaudeStructured({
-          ...callOptions,
-          route,
-          model: "claude-sonnet-5-5",
-          effort: "xhigh",
-        });
+        await callClaudeStructured({ ...callOptions, route });
         const [claudeCall, openRouterCall] = fetchStub.calls;
-        assert.equal(claudeCall.body.model, "claude-sonnet-5-5", route);
-        assert.equal((claudeCall.body.output_config as { effort: string }).effort, "xhigh", route);
-        assert.equal(openRouterCall.body.model, model, route);
-        assert.deepEqual(openRouterCall.body.reasoning, { effort, exclude: true }, route);
+        const { effort } = claudeCall.body.output_config as { effort: string };
+        assert.deepEqual([claudeCall.body.model, effort], claude, route);
+        const reasoning = openRouterCall.body.reasoning as { effort: string };
+        assert.deepEqual([openRouterCall.body.model, reasoning.effort], openRouter, route);
       } finally {
         fetchStub.restore();
       }
     }
   } finally {
-    restoreEnvironment();
-  }
-});
-
-test("the Coach's fallback effort is medium on OpenRouter when nothing is configured", async () => {
-  const restoreEnvironment = withEnvironment(claudeWithFallback);
-  const fetchStub = stubFetch((call) =>
-    isOpenRouter(call) ? openRouterReply({ ok: true }) : claudeError(529, "overloaded_error", "busy")
-  );
-  try {
-    await callClaudeStructured({ ...callOptions, route: "coach", model: "claude-opus-5-5", effort: "low" });
-    const openRouterCall = fetchStub.calls[1];
-    assert.equal(openRouterCall.body.model, "google/gemini-3.7-flash");
-    assert.deepEqual(openRouterCall.body.reasoning, { effort: "medium", exclude: true });
-  } finally {
-    fetchStub.restore();
     restoreEnvironment();
   }
 });
@@ -387,7 +323,7 @@ test("Claude can be the fallback when OpenRouter is the primary", async () => {
   );
   try {
     assert.deepEqual(
-      await callClaudeStructured({ ...callOptions, route: "coach", model: "vendor/coach-model" }),
+      await callClaudeStructured({ ...callOptions, route: "coach" }),
       { ok: true },
     );
     assert.deepEqual(providersCalled(fetchStub.calls), ["openrouter", "claude"]);
@@ -401,15 +337,31 @@ test("Claude can be the fallback when OpenRouter is the primary", async () => {
   }
 });
 
-test("with OpenRouter as the primary, only its rate limit reaches the Claude fallback", async () => {
-  const outcomes: Array<[string, () => Response]> = [
-    ["server error", () => Response.json({ error: { code: 500, message: "bad" } }, { status: 500 })],
-    ["bad key", () => Response.json({ error: { code: 401, message: "bad" } }, { status: 401 })],
+test("with OpenRouter as the primary, a request goes on to Claude only when OpenRouter is too busy for it", async () => {
+  const failed = (code: number) => () => Response.json({ error: { code, message: "no" } }, { status: code });
+  // OpenRouter had begun to answer when the model failed.
+  const failedLate = (code: number) => () => Response.json({ error: { code, message: "no" } });
+  const failedInChoice = (code: number) => () =>
+    openRouterReply("", { choices: [{ finish_reason: "error", error: { code, message: "no" } }] });
+  const toClaude = ["openrouter", "claude"];
+  const stays = ["openrouter"];
+  const outcomes: Array<[string, () => Response, string[]]> = [
+    ["OpenRouter's own time limit", failed(408), toClaude],
+    ["rate limit", failed(429), toClaude],
+    ["overload", failed(503), toClaude],
+    ["the model's time limit", failed(504), toClaude],
+    ["late overload", failedLate(503), toClaude],
+    ["late rate limit", failedInChoice(429), toClaude],
+    ["server error", failed(500), stays],
+    // The AI Notice speaks of a service that is too busy, not of one that is down.
+    ["model down", failed(502), stays],
+    ["late model down", failedLate(502), stays],
+    ["bad key", failed(401), stays],
     ["filtered", () =>
-      openRouterReply("{", { choices: [{ finish_reason: "content_filter", message: { content: "" } }] })],
+      openRouterReply("{", { choices: [{ finish_reason: "content_filter", message: { content: "" } }] }), stays],
     ["truncated", () =>
-      openRouterReply("{", { choices: [{ finish_reason: "length", message: { content: "{" } }] })],
-    ["not JSON", () => openRouterReply("no structured output")],
+      openRouterReply("{", { choices: [{ finish_reason: "length", message: { content: "{" } }] }), stays],
+    ["not JSON", () => openRouterReply("no structured output"), stays],
   ];
   const restoreEnvironment = withEnvironment({
     AI_PROVIDER: "openrouter",
@@ -418,13 +370,14 @@ test("with OpenRouter as the primary, only its rate limit reaches the Claude fal
     OPENROUTER_API_KEY: "sk-or-test",
   });
   try {
-    for (const [label, reply] of outcomes) {
+    for (const [label, reply, expected] of outcomes) {
       const fetchStub = stubFetch((call) =>
         isOpenRouter(call) ? reply() : claudeReply({ ok: true })
       );
       try {
-        await rejection(() => callClaudeStructured(callOptions));
-        assert.deepEqual(providersCalled(fetchStub.calls), ["openrouter"], label);
+        const answered = await callClaudeStructured(callOptions).then(() => true, () => false);
+        assert.equal(answered, expected === toClaude, label);
+        assert.deepEqual(providersCalled(fetchStub.calls), expected, label);
       } finally {
         fetchStub.restore();
       }

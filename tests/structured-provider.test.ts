@@ -113,41 +113,6 @@ test("two requests share an identical cacheable prefix and differ only after it"
   }
 });
 
-test("lets the call's model and effort override the configured ones", async () => {
-  const restoreEnvironment = withEnvironment(claudeEnvironment);
-  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
-  try {
-    await callClaudeStructured({ ...callOptions, model: "claude-sonnet-5-5", effort: "high" });
-    const [call] = fetchStub.calls;
-    assert.equal(call.body.model, "claude-sonnet-5-5");
-    assert.deepEqual(call.body.output_config, {
-      effort: "high",
-      format: { type: "json_schema", schema },
-    });
-  } finally {
-    fetchStub.restore();
-    restoreEnvironment();
-  }
-});
-
-test("falls back to the route's own effort when the configured effort is not a known level", async () => {
-  const restoreEnvironment = withEnvironment({
-    ...claudeEnvironment,
-    ANTHROPIC_EFFORT: "turbo",
-  });
-  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
-  try {
-    await callClaudeStructured(callOptions);
-    assert.deepEqual(fetchStub.calls[0].body.output_config, {
-      effort: "medium",
-      format: { type: "json_schema", schema },
-    });
-  } finally {
-    fetchStub.restore();
-    restoreEnvironment();
-  }
-});
-
 test("uses claude-opus-5-5 when no model is configured", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
@@ -189,15 +154,14 @@ test("each route sends Claude its own effort and output limit", async () => {
 test("the route settings table holds the agreed effort and output limit", () => {
   // Asserted directly, because the adapter's 2,000-token floor would hide a
   // task-draft limit that was set too low.
-  assert.deepEqual(CLAUDE_ROUTE_SETTINGS.coach, {
-    effort: "low", maxTokens: 4_000, readsEffortSetting: false,
-  });
-  assert.deepEqual(CLAUDE_ROUTE_SETTINGS.taskDraft, {
-    effort: "low", maxTokens: 2_000, readsEffortSetting: false,
-  });
-  assert.deepEqual(CLAUDE_ROUTE_SETTINGS.schedule, {
-    effort: "medium", maxTokens: 16_000, readsEffortSetting: true,
-  });
+  const agreed = Object.entries(CLAUDE_ROUTE_SETTINGS)
+    .map(([route, { effort, maxTokens }]) => [route, effort, maxTokens]);
+  assert.deepEqual(agreed, [
+    ["coach", "low", 4_000],
+    ["taskDraft", "low", 2_000],
+    ["syllabus", "medium", 16_000],
+    ["schedule", "medium", 16_000],
+  ]);
 });
 
 test("accepts ANTHROPIC_EFFORT in any letter case and never forwards an unknown or disabled level", async () => {
@@ -225,22 +189,6 @@ test("accepts ANTHROPIC_EFFORT in any letter case and never forwards an unknown 
     }
   } finally {
     fetchStub.restore();
-  }
-});
-
-test("replaces an effort the caller passed that is not a known level with the route's own", async () => {
-  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
-  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
-  try {
-    const untyped = { ...callOptions, effort: "none" } as unknown as Parameters<
-      typeof callClaudeStructured
-    >[0];
-    await callClaudeStructured(untyped);
-    const config = fetchStub.calls[0].body.output_config as { effort: string };
-    assert.equal(config.effort, "medium");
-  } finally {
-    fetchStub.restore();
-    restoreEnvironment();
   }
 });
 
@@ -290,10 +238,10 @@ test("sends an explicit effort and adaptive thinking whatever the model", async 
 });
 
 test("never asks Claude to turn thinking off: the disabled level is sent as low effort", async () => {
-  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const restoreEnvironment = withEnvironment({ ...claudeEnvironment, ANTHROPIC_EFFORT: "disabled" });
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
   try {
-    await callClaudeStructured({ ...callOptions, effort: "disabled" });
+    await callClaudeStructured(callOptions);
     const [call] = fetchStub.calls;
     assert.deepEqual(call.body.thinking, { type: "adaptive" });
     assert.deepEqual(call.body.output_config, {
@@ -767,6 +715,58 @@ test("rejects an OpenRouter reply that stopped early and joins text parts", asyn
       parts.restore();
     }
   } finally {
+    restoreEnvironment();
+  }
+});
+
+test("reports an error that OpenRouter sends with the status 200 as a failure of the service", async () => {
+  const restoreEnvironment = withEnvironment({ AI_PROVIDER: "openrouter", OPENROUTER_API_KEY: "sk-or-test" });
+  const log = captureUsageLog();
+  const cases = [
+    [{ error: { code: 502, message: "The model is down" } }, 502, true, "502"],
+    [{ choices: [{ finish_reason: "error", error: { code: 400, message: "Bad input" } }] }, 400, false, "400"],
+    // Without a status in it, trying again is all that can be said.
+    [{ error: { code: "server_error", message: "Something broke" } }, undefined, true, "server_error"],
+  ] as const;
+  try {
+    for (const [reply, status, retryable, providerCode] of cases) {
+      const fetchStub = stubFetch(() => Response.json(reply));
+      try {
+        const error = await rejection(() => callClaudeStructured(callOptions));
+        assert.ok(error instanceof ClaudeServiceError);
+        assert.deepEqual(
+          [error.status, error.retryable, error.providerCode],
+          [status, retryable, providerCode],
+        );
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    assert.deepEqual(
+      log.records().map(({ error, status }) => [error, status]),
+      [["ClaudeServiceError", 502], ["ClaudeServiceError", 400], ["ClaudeServiceError", null]],
+    );
+  } finally {
+    log.restore();
+    restoreEnvironment();
+  }
+});
+
+test("names LoadLens to OpenRouter in characters that a header can hold", async () => {
+  const restoreEnvironment = withEnvironment({
+    AI_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+    OPENROUTER_APP_NAME: "LoadLens 学习 planner",
+    OPENROUTER_SITE_URL: "https://planner.example/“home”",
+  });
+  const fetchStub = stubFetch(openRouterReply);
+  try {
+    await callClaudeStructured(callOptions);
+    const { headers } = fetchStub.calls[0];
+    assert.equal(headers.get("x-openrouter-title"), "LoadLens  planner");
+    assert.equal(headers.get("http-referer"), "https://planner.example/home");
+  } finally {
+    fetchStub.restore();
     restoreEnvironment();
   }
 });

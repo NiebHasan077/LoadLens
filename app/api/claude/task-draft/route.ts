@@ -30,10 +30,8 @@ export async function POST(request: Request) {
 }
 
 async function draftTask(request: Request, ownerId: string): Promise<Response> {
-  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.taskDraft);
-  if (raw === null) {
-    return jsonResponse({ code: "request_too_large", message: "This task request is too large." }, 413);
-  }
+  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.taskDraft, "This task request is too large.");
+  if (typeof raw !== "string") return raw;
   let body: { text?: unknown; context?: unknown } | null;
   try {
     body = JSON.parse(raw);
@@ -56,7 +54,7 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
     return jsonResponse({ code: "invalid_input", message: "Planning context is invalid." }, 400);
   }
 
-  const refusal = await admitAiRequest(request, ownerId);
+  const refusal = await admitAiRequest(request, ownerId, "taskDraft");
   if (refusal) return refusal;
 
   // Words like "tomorrow" count from now, not from the start of the week.

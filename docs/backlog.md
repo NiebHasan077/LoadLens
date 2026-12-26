@@ -2552,37 +2552,25 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q10. Wrong AI settings say so
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** a setting that LoadLens cannot use is named in the log, by name and without its
   value, and a wrong fallback does not turn the primary off. The two providers are
   checked in the same way. A broken fallback is reported as such.
-- **Findings:**
-  - **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
-    `AI_PROVIDER` does, and nothing tells the owner why. H14 should report bad
-    settings at startup. Since H7 each such request also uses a
-    place in the daily allowance, because only the primary provider is checked
-    before counting.
-  - **A broken fallback hides behind the primary's error.** A fallback with a
-    bad key is reported as the primary's rate limit. Only the usage log shows
-    it.
-  - **Settings on the fallback path are checked less than on the primary.** The
-    Coach's fallback model is not matched against the model-name pattern, and
-    `OPENROUTER_EFFORT` is case-sensitive: `Medium` quietly becomes `low`.
-  - **OpenRouter's own overload statuses are not fallback triggers.** With
-    OpenRouter as the primary, only 429, 529 and a timeout reach Claude. A 502
-    or 503 from OpenRouter does not.
-  - **The SDK still reads `ANTHROPIC_CUSTOM_HEADERS` from the environment.** The
-    adapter fixes the key, base URL, log level and tracing, but not this one.
-  - **The Coach and the gateway each read the provider setting.** The Coach
-    picks its model for the primary from the environment it is handed, and the
-    gateway picks the provider from `process.env`. Both are the same object in
-    production, so they agree today. Since G7 the fallback resolves its own
-    model, so only the primary depends on this. Move the Coach's model choice
-    into the gateway to remove it.
-  - **The AI routes answer a broken-off upload with vinext's generic 500.**
-    `readBodyText` throws when the request stream fails, and those routes call
-    it outside any `try`. The browser is gone by then, so only the log sees it.
-    Found while fixing the planner route after the second review.
+- **Result:** with the first request after a start, the server's log names each AI setting that
+  LoadLens cannot use and what follows from it, such as "AI_FALLBACK_PROVIDER names no provider,
+  so there is no fallback", and never the value. That covers the names of the providers, the
+  keys, the models, the efforts and the four limits. One module, `lib/server/ai-provider.ts`,
+  reads the settings of both providers, and the gateway, the AI Notice and the report ask it. So
+  the Coach's model is no longer chosen apart from the others, and both are checked alike.
+  A wrong fallback leaves the first provider as it is. A model name that cannot be one turns off
+  only what would use it, and those requests are not counted. The default model does not step in,
+  because it could cost many times what the owner meant to pay. When a fallback fails too, the
+  log has a line of its own with its provider and status. OpenRouter's overload and time limits
+  (408, 503 and 504) and Claude's 504 now go on to the fallback, also when OpenRouter reports
+  them in an answer with the status 200, which passed for an invalid answer before. An upload
+  that breaks off gets a 400 from every route. One finding stays as it is: the Claude SDK has no
+  option to leave out `ANTHROPIC_CUSTOM_HEADERS`. They go to the Claude API only, and the adapter
+  says so.
 
 ### Q11. Tidy up
 
@@ -2616,6 +2604,13 @@ phase 3 is done here too. S9 stays a gate.
 
 ## Findings not yet scheduled
 
+- **The fallback does not step in for a provider that is down.** OpenRouter's 502 and Claude's
+  500 stay with the first provider, because the AI Notice says that data goes to the second one
+  when the first "is too busy". Stepping in there too needs other words in the notice, which are
+  the owner's to approve, and every student is then asked again. Found in Q10.
+- **A daily limit of 0 is no way to turn the AI off.** `AI_DAILY_REQUESTS_TOTAL=0` keeps the
+  default of 50, and since Q10 the log says so. An owner who means "none" has to take the key
+  out. Found in Q10.
 - **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
   cannot tell a corrected time from a class that moves once, so each week keeps its own, and
   the student has to change both. A notice could offer the same change for next week. Found

@@ -55,10 +55,14 @@ export function resolveLimitOptions(options: LimitOptions): ResolvedLimitOptions
   };
 }
 
+export function isWholeNumberAboveZero(value: string): boolean {
+  return /^[1-9][0-9]*$/.test(value);
+}
+
 /** A positive whole number from `raw`, or `fallback`. */
 export function positiveWholeNumber(raw: string | undefined, fallback: number): number {
   const value = raw?.trim();
-  return value && /^[1-9][0-9]*$/.test(value) ? Number(value) : fallback;
+  return value && isWholeNumberAboveZero(value) ? Number(value) : fallback;
 }
 
 /** The JSON error a limit answers with. It is never cached. */

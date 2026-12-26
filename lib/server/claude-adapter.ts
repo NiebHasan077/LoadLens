@@ -108,6 +108,8 @@ async function sendOnce(
     // Every setting is passed explicitly. Left alone, the SDK would take its
     // key, base URL, log level and tracing from ANTHROPIC_* environment
     // variables, which could redirect the request or log the student's data.
+    // It has no option to leave out the headers in ANTHROPIC_CUSTOM_HEADERS,
+    // which go with the request, and so to the Claude API only.
     const client = new Anthropic({
       apiKey: request.apiKey,
       baseURL: CLAUDE_API_URL,

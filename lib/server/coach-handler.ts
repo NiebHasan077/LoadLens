@@ -14,23 +14,10 @@ import {
   buildCoachPayload,
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
-import { selectedAiProvider } from "./ai-provider.ts";
 import { readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
 import { incomingRequestSignal } from "./request-signal.ts";
-import {
-  CLAUDE_ROUTE_SETTINGS,
-  DEFAULT_CLAUDE_MODEL,
-  OPENROUTER_COACH_DEFAULT_EFFORT,
-  OPENROUTER_DEFAULT_MODEL,
-} from "./ai-route-settings.ts";
-import type {
-  ClaudeEffort,
-  ClaudeStructuredCallOptions,
-} from "./structured-provider.ts";
+import type { ClaudeStructuredCallOptions } from "./structured-provider.ts";
 
-export const COACH_DEFAULT_MODEL = OPENROUTER_DEFAULT_MODEL;
-export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;
-export const COACH_DEFAULT_EFFORT: ClaudeEffort = OPENROUTER_COACH_DEFAULT_EFFORT;
 // OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
 export const COACH_MAX_OUTPUT_TOKENS = 400;
 export const COACH_REQUEST_TIMEOUT_MS = AI_REQUEST_BUDGET_MS.coach;
@@ -39,11 +26,8 @@ export type CoachClaudeCall = (
   options: ClaudeStructuredCallOptions,
 ) => Promise<unknown>;
 
-type CoachEnvironment = Record<string, string | undefined>;
-
 type CoachHandlerDependencies = {
   callClaude: CoachClaudeCall;
-  env: CoachEnvironment;
   /** Checks the AI request limits (see ai-admission.ts); a response means refused. */
   admitAiRequest: () => Promise<Response | null>;
   createId?: (prefix: string) => string;
@@ -77,31 +61,6 @@ function errorName(error: unknown) {
   return error instanceof Error ? error.name : "UnknownError";
 }
 
-export function resolveCoachClaudeConfig(env: CoachEnvironment) {
-  const openRouterSelected = selectedAiProvider(env) === "openrouter";
-  const model = openRouterSelected
-    ? env.OPENROUTER_COACH_MODEL?.trim() || COACH_DEFAULT_MODEL
-    : env.ANTHROPIC_COACH_MODEL?.trim() || ANTHROPIC_COACH_DEFAULT_MODEL;
-  if (!/^~?[a-z0-9][a-z0-9._/-]*(?::[a-z0-9._-]+)?$/i.test(model) || model.length > 160) {
-    throw new Error("Coach model configuration is invalid");
-  }
-  const requestedEffort = openRouterSelected
-    ? env.OPENROUTER_COACH_EFFORT?.trim() || COACH_DEFAULT_EFFORT
-    : env.ANTHROPIC_COACH_EFFORT?.trim() || CLAUDE_ROUTE_SETTINGS.coach.effort;
-  const allowedEfforts = new Set<ClaudeEffort>([
-    "disabled",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-  ]);
-  if (!allowedEfforts.has(requestedEffort as ClaudeEffort)) {
-    throw new Error("Coach effort configuration is invalid");
-  }
-  return { model, effort: requestedEffort as ClaudeEffort };
-}
-
 function validateSelectedTarget(context: CoachContext, selectedTarget: {
   id: string;
   kind: string;
@@ -113,21 +72,16 @@ function validateSelectedTarget(context: CoachContext, selectedTarget: {
   if (matching.length !== 1) throw new Error("Selected target is not in the active planner");
 }
 
-
 export async function handleCoachRequest(
   request: Request,
   dependencies: CoachHandlerDependencies,
 ) {
-  const raw = request.method === "POST"
-    ? await readBodyText(request, REQUEST_BODY_LIMITS.coach)
-    : "";
-  if (raw === null) {
-    return errorResponse(
-      "request_too_large",
-      "This Coach request is too large. Shorten the conversation or the week, then try again.",
-      413,
-    );
-  }
+  const raw = await readBodyText(
+    request,
+    REQUEST_BODY_LIMITS.coach,
+    "This Coach request is too large. Shorten the conversation or the week, then try again.",
+  );
+  if (typeof raw !== "string") return raw;
 
   const now = (dependencies.now ?? Date.now)();
   let parsedRequest;
@@ -147,17 +101,6 @@ export async function handleCoachRequest(
     );
   }
 
-  let config;
-  try {
-    config = resolveCoachClaudeConfig(dependencies.env);
-  } catch {
-    return errorResponse(
-      "coach_misconfigured",
-      "LoadLens Coach's AI provider is not configured correctly.",
-      503,
-    );
-  }
-
   const refusal = await dependencies.admitAiRequest();
   if (refusal) return refusal;
 
@@ -168,8 +111,6 @@ export async function handleCoachRequest(
       payload: buildCoachPayload(parsedRequest, context),
       schema: COACH_MODEL_OUTPUT_SCHEMA,
       openRouterMaxTokens: COACH_MAX_OUTPUT_TOKENS,
-      model: config.model,
-      effort: config.effort,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
       signal: incomingRequestSignal(request),
     });

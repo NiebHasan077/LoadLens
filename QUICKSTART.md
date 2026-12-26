@@ -238,6 +238,9 @@ pnpm dev -- --port 3001
 
 ### AI generation or Coach says unavailable
 
+- Read the server's log. With the first request after a start it names each AI
+  setting that LoadLens cannot use and what follows from it, such as
+  `ANTHROPIC_API_KEY is not set, so the AI features are off`.
 - Confirm `.env.local` exists in the repository root.
 - Confirm `AI_PROVIDER` names the provider whose key you set. An OpenRouter
   key with no `AI_PROVIDER=openrouter` leaves the AI features off.
@@ -246,6 +249,8 @@ pnpm dev -- --port 3001
   page that is older than a change of provider gets the answer that LoadLens
   first has to show what it sends.
 - Confirm the configured model supports structured JSON output.
+- `The AI fallback did not answer either` in the log comes with the status that
+  the fallback's provider gave. A 401 there means a key that it does not accept.
 - Keep planning with the local scheduler while the provider is unavailable.
   Every edit replans locally, and **Plan with AI** tries the provider again.
 

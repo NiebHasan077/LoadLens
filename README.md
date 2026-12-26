@@ -106,6 +106,9 @@ stay off and the local scheduler plans alone. Turning on
 LoadLens then asks every student again. An OpenRouter model must support
 structured JSON output.
 
+After each start, the server's log names every AI setting that LoadLens cannot
+use, such as a mistyped one, and says what it does instead.
+
 ## Using the prototype
 
 ### Weekly Planner

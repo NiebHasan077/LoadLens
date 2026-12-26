@@ -1,87 +1,177 @@
 import type { AiProvider } from "../loadlens/ai-notice.ts";
-import { ClaudeUnavailableError } from "./ai-errors.ts";
+import {
+  type AiEffortSetting,
+  type AiRoute,
+  type AiRouteSettings,
+  CLAUDE_ROUTE_SETTINGS,
+  DEFAULT_CLAUDE_MODEL,
+  OPENROUTER_DEFAULT_MODEL,
+  OPENROUTER_ROUTE_SETTINGS,
+} from "./ai-route-settings.ts";
+
+// Reads the settings that say who answers the AI requests, and with which model
+// and effort. The gateway, the AI Notice and the report in the server's log
+// (ai-settings-report.ts) all ask here, so that they cannot disagree.
 
 export type { AiProvider };
 
-export const DEFAULT_AI_PROVIDER: AiProvider = "claude";
-
 type Environment = Readonly<Record<string, string | undefined>>;
 
-/** Where each provider's key lives, and the placeholder `.env.example` ships. */
-const PROVIDER_KEYS: Record<AiProvider, { setting: string; placeholder: string }> = {
-  claude: { setting: "ANTHROPIC_API_KEY", placeholder: "replace_with_your_key" },
+/** A provider as one route asks it. */
+export type AiProviderChoice = {
+  provider: AiProvider;
+  apiKey: string;
+  model: string;
+  effort: AiEffortSetting;
+};
+
+/** A setting that LoadLens cannot use, in words for the log. The value stays out of them: it could be a key. */
+export type SettingProblem = { message: string; expected?: string };
+
+const DEFAULT_PROVIDER: AiProvider = "claude";
+
+const PROVIDERS: Record<AiProvider, {
+  keySetting: string;
+  /** What `.env.example` ships in place of the key. */
+  placeholder: string;
+  defaultModel: string;
+  routes: Record<AiRoute, AiRouteSettings>;
+}> = {
+  claude: {
+    keySetting: "ANTHROPIC_API_KEY",
+    placeholder: "replace_with_your_key",
+    defaultModel: DEFAULT_CLAUDE_MODEL,
+    routes: CLAUDE_ROUTE_SETTINGS,
+  },
   openrouter: {
-    setting: "OPENROUTER_API_KEY",
+    keySetting: "OPENROUTER_API_KEY",
     placeholder: "replace_with_your_openrouter_key",
+    defaultModel: OPENROUTER_DEFAULT_MODEL,
+    routes: OPENROUTER_ROUTE_SETTINGS,
   },
 };
 
-function isAiProvider(name: string): name is AiProvider {
-  return Object.hasOwn(PROVIDER_KEYS, name);
+const ROUTES = Object.keys(CLAUDE_ROUTE_SETTINGS) as AiRoute[];
+const PROVIDER_NAMES = Object.keys(PROVIDERS).join(" or ");
+const EFFORTS: readonly string[] = ["disabled", "low", "medium", "high", "xhigh", "max"] satisfies AiEffortSetting[];
+const MODEL_NAME = /^(?=.{1,160}$)~?[a-z0-9][a-z0-9._/-]*(?::[a-z0-9._-]+)?$/i;
+/** What a key is made of. One that was pasted with curly quotes around it would fail every request. */
+const KEY = /^[\x21-\x7e]+$/;
+
+const AI_IS_OFF = "the AI features are off";
+const NO_FALLBACK = "there is no fallback";
+
+/** The settings as they are read, one after another. */
+type Settings = {
+  valueOf: (setting: string) => string;
+  /** Notes a setting that is of no use, with the reason and what follows from it. Returns null in its place. */
+  cannotUse: (setting: string, reason: string, effect: string, expected?: string) => null;
+};
+
+type KeyedProvider = { provider: AiProvider; apiKey: string };
+
+function isEffort(value: string): value is AiEffortSetting {
+  return EFFORTS.includes(value);
+}
+
+function providerNamed(name: string): AiProvider | null {
+  const known = name.toLowerCase();
+  return Object.hasOwn(PROVIDERS, known) ? known as AiProvider : null;
+}
+
+function withKey(settings: Settings, provider: AiProvider, effect: string): KeyedProvider | null {
+  const { keySetting, placeholder } = PROVIDERS[provider];
+  const apiKey = settings.valueOf(keySetting);
+  if (!apiKey || apiKey === placeholder) return settings.cannotUse(keySetting, "is not set", effect);
+  return KEY.test(apiKey) ? { provider, apiKey } : settings.cannotUse(keySetting, "is no key", effect);
 }
 
 /**
- * The provider the AI_PROVIDER setting names, or Claude when it is not set.
- * This is the only place a provider is chosen, and it never looks at which
- * keys are present: a key for the other provider changes nothing.
+ * The provider that is asked first: the one that AI_PROVIDER names, or Claude.
+ * Which keys are there decides nothing, so a key for the other provider never
+ * takes the place of a missing one.
  */
-export function selectedAiProvider(env: Environment): AiProvider {
-  const name = env.AI_PROVIDER?.trim().toLowerCase();
-  if (!name) return DEFAULT_AI_PROVIDER;
-  if (isAiProvider(name)) return name;
-  throw new ClaudeUnavailableError("AI_PROVIDER must be claude or openrouter");
-}
-
-function usableKey(env: Environment, provider: AiProvider) {
-  const { setting, placeholder } = PROVIDER_KEYS[provider];
-  const apiKey = env[setting]?.trim();
-  return apiKey && apiKey !== placeholder ? apiKey : null;
-}
-
-/** The selected provider and its key, or an error when that key is missing. */
-export function resolveAiProvider(env: Environment): { provider: AiProvider; apiKey: string } {
-  const provider = selectedAiProvider(env);
-  const apiKey = usableKey(env, provider);
-  if (!apiKey) {
-    throw new ClaudeUnavailableError(
-      `${PROVIDER_KEYS[provider].setting} is not set for the selected AI provider`,
-    );
-  }
-  return { provider, apiKey };
+function primaryOf(settings: Settings): KeyedProvider | null {
+  const provider = providerNamed(settings.valueOf("AI_PROVIDER") || DEFAULT_PROVIDER);
+  return provider
+    ? withKey(settings, provider, AI_IS_OFF)
+    : settings.cannotUse("AI_PROVIDER", "names no provider", AI_IS_OFF, PROVIDER_NAMES);
 }
 
 /**
- * The provider that may answer when the primary is too busy, or null. Only
- * the AI_FALLBACK_PROVIDER setting turns a fallback on: a key that happens to
- * be present does not. There is no fallback when the setting names the
- * primary again or a provider without a usable key.
+ * The provider that answers when the first one is too busy. Only
+ * AI_FALLBACK_PROVIDER turns it on, because with it a student's text can reach a
+ * second provider.
  */
-export function resolveFallbackProvider(
-  env: Environment,
-  primary: AiProvider,
-): { provider: AiProvider; apiKey: string } | null {
-  const name = env.AI_FALLBACK_PROVIDER?.trim().toLowerCase();
+function fallbackOf(settings: Settings, first: AiProvider): KeyedProvider | null {
+  const setting = "AI_FALLBACK_PROVIDER";
+  const name = settings.valueOf(setting);
   if (!name) return null;
-  if (!isAiProvider(name)) {
-    throw new ClaudeUnavailableError("AI_FALLBACK_PROVIDER must be claude or openrouter");
+  const provider = providerNamed(name);
+  if (!provider) return settings.cannotUse(setting, "names no provider", NO_FALLBACK, PROVIDER_NAMES);
+  if (provider === first) return settings.cannotUse(setting, "names the provider that is asked first", NO_FALLBACK);
+  return withKey(settings, provider, NO_FALLBACK);
+}
+
+/** How a route asks this provider, or null when the name of its model cannot be one. */
+function choiceFor(
+  route: AiRoute,
+  settings: Settings,
+  { apiKey, provider }: KeyedProvider,
+  without: string,
+): AiProviderChoice | null {
+  const { defaultModel, routes } = PROVIDERS[provider];
+  const { effort, effortSetting, modelSetting } = routes[route];
+  const level = effortSetting ? settings.valueOf(effortSetting).toLowerCase() : "";
+  if (effortSetting && level && !isEffort(level)) {
+    settings.cannotUse(effortSetting, "is no effort", `${effort} is used`, "low, medium, high, xhigh or max");
   }
-  if (name === primary) return null;
-  const apiKey = usableKey(env, name);
-  return apiKey ? { provider: name, apiKey } : null;
+  const model = settings.valueOf(modelSetting) || defaultModel;
+  if (!MODEL_NAME.test(model)) {
+    // The default model does not step in: it could cost many times what the owner meant to pay.
+    const features = route === "coach" ? "the Coach" : "every AI feature but the Coach";
+    return settings.cannotUse(modelSetting, "is no model name", `${features} ${without}`, `a name such as ${defaultModel}`);
+  }
+  return { provider, apiKey, model, effort: isEffort(level) ? level : effort };
+}
+
+function readAiSettings(env: Environment) {
+  // By setting, because three routes share one model, and each finds it wrong.
+  const problems = new Map<string, SettingProblem>();
+  const settings: Settings = {
+    valueOf: (setting) => env[setting]?.trim() ?? "",
+    cannotUse(setting, reason, effect, expected) {
+      problems.set(setting, { message: `${setting} ${reason}, so ${effect}`, ...(expected && { expected }) });
+      return null;
+    },
+  };
+  const primary = primaryOf(settings);
+  const fallback = primary && fallbackOf(settings, primary.provider);
+  const answering = new Map(ROUTES.map((route) => {
+    const first = primary && choiceFor(route, settings, primary, "is off");
+    const second = fallback && choiceFor(route, settings, fallback, "has no fallback");
+    // The fallback stands in for a busy provider, never for one with a wrong setting.
+    return [route, first ? [first, second].filter((choice) => choice !== null) : []];
+  }));
+  return { answering, problems: [...problems.values()] };
+}
+
+/** Who answers a route: the provider that is asked first, then its fallback. Nobody when the route has no AI. */
+export function aiProvidersFor(route: AiRoute, env: Environment): AiProviderChoice[] {
+  return readAiSettings(env).answering.get(route) ?? [];
 }
 
 /**
- * The providers that can receive what a student sends to the AI: the one that
- * answers, then its fallback. There are none while the settings let no model
- * call go out.
+ * The providers that can receive what a student sends to the AI, first the one
+ * that answers and then its fallback. There are none while the settings let no
+ * model call go out.
  */
 export function aiReceivers(env: Environment): AiProvider[] {
-  try {
-    const { provider } = resolveAiProvider(env);
-    const fallback = resolveFallbackProvider(env, provider);
-    return fallback ? [provider, fallback.provider] : [provider];
-  } catch (error) {
-    if (error instanceof ClaudeUnavailableError) return [];
-    throw error;
-  }
+  const choices = [...readAiSettings(env).answering.values()].flat();
+  return [...new Set(choices.map(({ provider }) => provider))];
+}
+
+/** What is wrong with the settings that choose a provider, its model and its effort. */
+export function aiProviderProblems(env: Environment): SettingProblem[] {
+  return readAiSettings(env).problems;
 }

@@ -73,9 +73,16 @@ flowchart LR
   the official SDK, with `claude-opus-5-5`. A key that is present never
   selects a provider by itself.
 - Can use a second provider, named by `AI_FALLBACK_PROVIDER`, only after the
-  first was rate limited, overloaded or timed out. It is off by default. A
-  validation failure, a refusal or a truncated answer never goes to the other
-  provider.
+  first was rate limited, overloaded or timed out (status 408, 429, 503, 504 or
+  529). It is off by default. A provider that is down is not too busy, and the AI
+  Notice speaks of no other case. A validation failure, a refusal or a truncated
+  answer never goes to the other provider. When the fallback fails too, the log
+  names it, and the route reports the first provider's failure.
+- Reads all of these settings in one place, `lib/server/ai-provider.ts`. A wrong
+  fallback leaves the first provider as it is, a wrong model name turns off what
+  would use it, and a wrong effort or limit leaves the default. After each start
+  the server's log names every such setting, without its value
+  (`lib/server/ai-settings-report.ts`).
 - Sets effort and output limit per route in `lib/server/ai-route-settings.ts`.
   On Claude the Coach and the task draft run at low effort, and a syllabus and
   schedule generation at medium.
@@ -159,11 +166,11 @@ The AI routes refuse, with status 403, a request whose `Origin` is not the
 app's own, so another site cannot make its visitors' browsers spend the AI
 budget. Every route that takes a body reads at most a measured number of bytes
 of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
-413 past that, without reading the rest. The Coach and schedule routes answer
-400 to a planning horizon of more than seven days (`isWithinAWeek` in
-`lib/loadlens/planner-week.ts`): they go through each quarter hour of it before
-they check any limit below, so a tiny request for five years of planning would
-cost seconds of CPU time.
+413 past that, without reading the rest, or 400 when the upload breaks off. The
+Coach and schedule routes answer 400 to a planning horizon of more than seven
+days (`isWithinAWeek` in `lib/loadlens/planner-week.ts`): they go through each
+quarter hour of it before they check any limit below, so a tiny request for five
+years of planning would cost seconds of CPU time.
 
 An AI request names, in the header `x-loadlens-ai-notice`, the AI Notice that
 the student agreed to. The text and its version are in

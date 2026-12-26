@@ -69,16 +69,12 @@ export async function POST(request: Request) {
 }
 
 async function proposePlan(request: Request, ownerId: string): Promise<Response> {
-  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.schedule);
-  if (raw === null) {
-    return jsonResponse(
-      {
-        code: "request_too_large",
-        message: "This week is too large to plan with AI. The local plan still works.",
-      },
-      413,
-    );
-  }
+  const raw = await readBodyText(
+    request,
+    REQUEST_BODY_LIMITS.schedule,
+    "This week is too large to plan with AI. The local plan still works.",
+  );
+  if (typeof raw !== "string") return raw;
   let body: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -118,7 +114,7 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
   }
   const { context } = prepared;
 
-  const refusal = await admitAiRequest(request, ownerId);
+  const refusal = await admitAiRequest(request, ownerId, "schedule");
   if (refusal) return refusal;
 
   try {

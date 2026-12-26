@@ -15,6 +15,7 @@ import { canvasLinkKey, openLink, sealLink } from "../lib/server/canvas-link-key
 import { googleClient } from "../lib/server/google.ts";
 import { ownerOf } from "../lib/server/owner.ts";
 import { hashOf } from "../lib/server/sign-in.ts";
+import { brokenUpload } from "./helpers/broken-upload.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { createGoogle, GOOGLE_SETTINGS, SAM, ZOE } from "./helpers/google.ts";
 import { setFetchResponder } from "./helpers/network-guard.ts";
@@ -494,12 +495,11 @@ test("a form of another site does nothing, and neither does one that LoadLens do
     "action=become-admin",
     "action=use-browser-plan",
     "action=delete-browser-plan&planner=everything",
-    `action=delete-account&padding=${"x".repeat(1_000)}`,
   ]) {
-    assert.equal((await send(body)).status, 400, body.slice(0, 60));
+    assert.equal((await send(body)).status, 400, body);
   }
-  const brokenOff = new ReadableStream({ pull: (stream) => stream.error(new Error("The browser went away")) });
-  const upload = { body: brokenOff, duplex: "half", headers: { origin: ORIGIN }, method: "POST" } as RequestInit;
+  assert.equal((await send(`action=delete-account&padding=${"x".repeat(1_000)}`)).status, 413);
+  const upload = { ...brokenUpload("action=delete-account"), headers: { origin: ORIGIN }, method: "POST" };
   assert.equal((await handleAccountAction(browser.request("/api/account", upload), SETTINGS)).status, 400);
   assert.equal(await saved(await browser.ownerId(), "weekly"), "laptop week");
 

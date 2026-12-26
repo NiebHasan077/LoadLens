@@ -51,7 +51,6 @@ const REFUSALS = {
   not_disconnected: [503, "LoadLens could not delete the link just now. Try again in a minute."],
   not_kept: [503, "LoadLens could not keep the link, so your calendar is not connected. Try again in a minute."],
   request_cancelled: [499, "The request was cancelled."],
-  request_too_large: [413, "This link is too long to be one of Canvas."],
   storage_unavailable: [503, "LoadLens could not look up your Canvas link just now. Try again in a minute."],
 } as const;
 type RefusalCode = keyof typeof REFUSALS;
@@ -211,8 +210,12 @@ export async function handleCanvasState(request: Request, { env = process.env }:
 export async function handleCanvasFeedRequest(request: Request, options: Options = {}): Promise<Response> {
   const crossSite = crossSiteRefusal(request);
   if (crossSite) return crossSite;
-  const body = await readBodyText(request, REQUEST_BODY_LIMITS.canvasFeed);
-  if (body === null) return refuse("request_too_large");
+  const body = await readBodyText(
+    request,
+    REQUEST_BODY_LIMITS.canvasFeed,
+    "This link is too long to be one of Canvas.",
+  );
+  if (typeof body !== "string") return body;
   const key = await canvasLinkKey(options.env ?? process.env);
   if (!key) return refuse("cannot_connect");
 

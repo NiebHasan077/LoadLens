@@ -23,6 +23,7 @@ import { aiReceivers } from "../lib/server/ai-provider.ts";
 import { EXAMPLE_ANSWER, EXAMPLE_CONTEXT } from "../lib/server/claude-schedule-example.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { hashOf } from "../lib/server/sign-in.ts";
+import { brokenUpload } from "./helpers/broken-upload.ts";
 import { at, event, FRIDAY, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
@@ -1082,11 +1083,38 @@ test("coach: answers 503 and calls no model when AI_PROVIDER is not a known prov
   try {
     const result = await post("/api/claude/coach", coachRequest());
     assert.equal(result.status, 503);
-    assert.equal(result.body.code, "coach_misconfigured");
+    assert.equal(result.body.code, "claude_unavailable");
     assert.equal(fetchStub.calls.length, 0);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
+  }
+});
+
+test("settings: a model name that cannot be one turns off what would use it, and those requests are not counted", async () => {
+  const wrong = [
+    ["ANTHROPIC_COACH_MODEL", (path: string) => path === "/api/claude/coach"],
+    ["ANTHROPIC_MODEL", (path: string) => path !== "/api/claude/coach"],
+  ] as const;
+  for (const [setting, isOff] of wrong) {
+    const restoreEnvironment = withEnvironment({ ...claudeKey, [setting]: "claude opus" });
+    try {
+      for (const [path, body, reply] of aiRouteCalls()) {
+        const database = createFakeD1();
+        const fetchStub = stubFetch(reply);
+        try {
+          const { body: { code }, status } = await post(path, body, { database });
+          const label = `${setting}: ${path}`;
+          assert.deepEqual([status, code], isOff(path) ? [503, "claude_unavailable"] : [200, undefined], label);
+          assert.equal(fetchStub.calls.length, isOff(path) ? 0 : 1, label);
+          assert.equal(storedRateCount(database, DEFAULT_ADDRESS), isOff(path) ? 0 : 1, label);
+        } finally {
+          fetchStub.restore();
+        }
+      }
+    } finally {
+      restoreEnvironment();
+    }
   }
 });
 
@@ -1900,6 +1928,43 @@ test("origin: each AI route refuses a request from another site before any model
         fetchStub.restore();
       }
     }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("an upload that breaks off is refused by each AI route before any model call or count, and is no error of the server", async (t) => {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const logged = [t.mock.method(console, "warn", () => {}), t.mock.method(console, "error", () => {})];
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const response: Response = await worker.fetch(
+          new Request(`http://localhost${path}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "cf-connecting-ip": DEFAULT_ADDRESS,
+              [AI_CONSENT_HEADER]: aiNoticeId(["claude"]) ?? "",
+            },
+            ...brokenUpload(JSON.stringify(body)),
+          }),
+          workerEnv(database),
+          { waitUntil() {}, passThroughOnException() {} },
+        );
+        assert.equal(response.status, 400, path);
+        assert.equal(((await response.json()) as Json).code, "request_incomplete", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    assert.deepEqual(logged.flatMap(({ mock }) => mock.calls.map((call) => call.arguments)), []);
   } finally {
     restoreEnvironment();
   }
