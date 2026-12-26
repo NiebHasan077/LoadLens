@@ -39,9 +39,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
 2. **Never read out, print, commit or use the values in `.env.local`.** View it
    only with values hidden. Keys stay on the server. `.env.example` holds names
    and placeholders only.
-3. **Live model calls cost money.** `pnpm eval:coach -- --mode=live` and
-   `scripts/evaluate-claude-schedule-prompts.ts` run only with the owner's
-   approval and a budget.
+3. **Live model calls cost money.** `pnpm eval:coach -- --mode=live`,
+   `scripts/live-check.ts` and `scripts/evaluate-claude-schedule-prompts.ts`
+   run only with the owner's approval and a budget.
 4. **No deploys, account changes or data deletion** without the owner's
    go-ahead.
 5. **Do not silence a check.** No `any`, `@ts-ignore`, lint suppression or
@@ -140,6 +140,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   run `pnpm db:generate` again so drizzle/meta records the new schema.
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
+- Every answer carries the security headers of `lib/server/security-headers.ts`.
+  Cloudflare serves the built files without the worker, so `public/_headers` holds the
+  same ones. Change both together.
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
   It holds no account id, token or key; the provider keys, `CANVAS_LINK_KEY` and
   the settings of the Google client are Worker secrets.

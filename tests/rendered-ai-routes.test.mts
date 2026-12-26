@@ -37,15 +37,13 @@ import { scheduleRequest, validSchedule, wishEntry } from "./helpers/schedule-re
 type Json = Record<string, unknown>;
 type FakeD1 = ReturnType<typeof createFakeD1>;
 
-const assets = { fetch: async () => new Response("Not found", { status: 404 }) };
-
 /**
  * The worker's bindings. Each call gets a fresh in-memory D1, so the daily AI
  * allowance starts full, unless the test passes its own database or null for
  * none at all.
  */
 function workerEnv(database: FakeD1 | null = createFakeD1()) {
-  return database ? { ASSETS: assets, DB: database } : { ASSETS: assets };
+  return database ? { DB: database } : {};
 }
 
 const DEFAULT_ADDRESS = "192.0.2.10";

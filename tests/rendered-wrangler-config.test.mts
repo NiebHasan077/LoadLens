@@ -17,6 +17,9 @@ type DeployConfig = {
   account_id?: string;
   vars?: Record<string, unknown>;
   triggers?: { crons?: string[] };
+  observability?: { logs?: { invocation_logs?: boolean }; traces?: { enabled?: boolean } };
+  workers_dev?: boolean;
+  preview_urls?: boolean;
 };
 
 async function deployConfig(): Promise<DeployConfig> {
@@ -56,4 +59,11 @@ test("deploy config: the daily cleanup of unused plans is scheduled", async () =
   const crons = (await deployConfig()).triggers?.crons ?? [];
   assert.equal(crons.length, 1);
   assert.match(crons[0], /^\d{1,2} \d{1,2} \* \* \*$/);
+});
+
+test("deploy config: no log of requests or fetches, and one public address", async () => {
+  const { observability, workers_dev, preview_urls } = await deployConfig();
+  assert.equal(observability?.logs?.invocation_logs, false);
+  assert.equal(observability?.traces?.enabled, false);
+  assert.deepEqual({ workers_dev, preview_urls }, { workers_dev: true, preview_urls: false });
 });

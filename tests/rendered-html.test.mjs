@@ -10,11 +10,7 @@ async function request(path = "/", init) {
     new Request(`http://localhost${path}`, init ?? {
       headers: { accept: "text/html" },
     }),
-    {
-      ASSETS: {
-        fetch: async () => new Response("Not found", { status: 404 }),
-      },
-    },
+    {},
     {
       waitUntil() {},
       passThroughOnException() {},

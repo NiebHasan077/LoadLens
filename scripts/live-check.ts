@@ -1,0 +1,383 @@
+// Live check of the AI routes against the real Claude API. IT SPENDS MONEY.
+// Run it only with the owner's approval and a budget they set:
+//
+//   pnpm build
+//   node --env-file=.env.local --experimental-strip-types \
+//     scripts/live-check.ts --budget-usd=4 --out=live-check-report.json
+//
+// It sends one task draft, one syllabus, two AI plans, one of them with a wish,
+// and the Coach evaluation through the built worker, with the shipped defaults.
+// It starts no request that could take the total past the budget, so with less
+// than about 3.5 dollars it leaves out the AI plans. Every week and syllabus that
+// it sends is made up, and no key goes into its report.
+//
+//   --dry-run     answers the provider's part locally and spends nothing.
+//   --coach=ID,…  sends only these cases of the Coach evaluation, or "none".
+
+import { writeFile } from "node:fs/promises";
+import { coachEvaluationCases } from "../evaluations/coach/v1/cases.ts";
+import {
+  evaluateCoachCase,
+  summarizeCoachEvaluation,
+  type CoachEvaluationResult,
+} from "../evaluations/coach/v1/harness.ts";
+import { evaluationConsent } from "../evaluations/consent.ts";
+import type { AiRouteName } from "../lib/loadlens/ai-time-budgets.ts";
+import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import type { Plan } from "../lib/loadlens/types.ts";
+import { weighWishes } from "../lib/loadlens/wishes.ts";
+import { addDays, localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
+import type { AiUsageRecord } from "../lib/server/ai-usage-log.ts";
+import { createFakeD1 } from "../tests/helpers/fake-d1.ts";
+import { validSchedule, wishEntry } from "../tests/helpers/schedule-reply.ts";
+
+type Json = Record<string, unknown>;
+
+function argument(name: string) {
+  const prefix = `--${name}=`;
+  return process.argv.find((value) => value.startsWith(prefix))?.slice(prefix.length);
+}
+
+const dryRun = process.argv.includes("--dry-run");
+const budgetUsd = Number(argument("budget-usd"));
+if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+  throw new Error("Give the owner's budget, for example --budget-usd=4");
+}
+const outputPath = argument("out");
+const wantedCases = argument("coach")?.split(",");
+const coachCases = coachEvaluationCases.filter(({ id }) => !wantedCases || wantedCases.includes(id));
+
+// The check is of the shipped defaults, so settings that would change the
+// provider, the model or the effort are taken out of this process.
+for (const name of [
+  "AI_FALLBACK_PROVIDER",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_EFFORT",
+  "ANTHROPIC_COACH_MODEL",
+  "ANTHROPIC_COACH_EFFORT",
+  "ANTHROPIC_CUSTOM_HEADERS",
+]) {
+  delete process.env[name];
+}
+process.env.AI_PROVIDER = "claude";
+// The budget limits this check, and not the limits for students.
+for (const name of [
+  "AI_REQUESTS_PER_MINUTE_PER_ADDRESS",
+  "AI_DAILY_REQUESTS_PER_OWNER",
+  "AI_DAILY_REQUESTS_PER_ADDRESS",
+  "AI_DAILY_REQUESTS_TOTAL",
+]) {
+  process.env[name] = "1000";
+}
+if (dryRun) process.env.ANTHROPIC_API_KEY = "sk-ant-dry-run";
+const apiKey = process.env.ANTHROPIC_API_KEY?.trim() ?? "";
+if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set in this process");
+
+/** Removes the key from anything that is about to be shown or saved. */
+function redact(text: string) {
+  return text.split(apiKey).join("[key]");
+}
+
+// US dollars per million tokens. An answer that another model gave, which
+// happens after a refusal, is counted at the higher rate.
+const RATES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+};
+const OTHER_MODEL_RATE = { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 };
+
+// The most that one request to a route could cost: its longest prompt, and the
+// longest answer of each attempt with the larger one after a cut-off.
+const WORST_CASE_USD: Record<AiRouteName, number> = { taskDraft: 0.15, coach: 0.3, syllabus: 1, schedule: 3 };
+
+// --- what the server writes to its log --------------------------------------
+
+const usage: AiUsageRecord[] = [];
+const warnings: string[] = [];
+const originalLog = console.log;
+console.log = (...values: unknown[]) => {
+  const [first] = values;
+  if (typeof first === "string" && first.startsWith("{") && first.includes('"ai_call"')) {
+    usage.push(JSON.parse(first) as AiUsageRecord);
+  }
+};
+console.warn = (...values: unknown[]) => {
+  const text = values.map((value) => (typeof value === "string" ? value : JSON.stringify(value))).join(" ");
+  if (warnings.length < 40) warnings.push(redact(text).slice(0, 400));
+};
+
+function costUsd(record: AiUsageRecord) {
+  const rate = RATES[record.servedModel ?? record.model] ?? OTHER_MODEL_RATE;
+  return (
+    (record.inputTokens ?? 0) * rate.input +
+    (record.outputTokens ?? 0) * rate.output +
+    (record.cachedInputTokens ?? 0) * rate.cacheRead +
+    (record.cacheWriteInputTokens ?? 0) * rate.cacheWrite
+  ) / 1_000_000;
+}
+
+function sum(values: number[]) {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+let reservedUsd = 0;
+const running = new Set<Promise<void>>();
+
+/**
+ * Runs `work` only when its worst case still fits into the budget. Work that runs
+ * holds its own worst case until it ends, and most of it costs far less, so this
+ * waits for it before it gives up.
+ */
+async function withinBudget<T>(route: AiRouteName, work: () => Promise<T>): Promise<T | "skipped"> {
+  const worstCase = WORST_CASE_USD[route];
+  while (sum(usage.map(costUsd)) + reservedUsd + worstCase > budgetUsd) {
+    if (running.size === 0) return "skipped";
+    await Promise.race(running);
+  }
+  let end = () => {};
+  const ended = new Promise<void>((resolve) => { end = resolve; });
+  running.add(ended);
+  reservedUsd += worstCase;
+  try {
+    return await work();
+  } finally {
+    reservedUsd -= worstCase;
+    running.delete(ended);
+    end();
+  }
+}
+
+// --- the built worker, reached without a network port -------------------------
+
+const LOCAL_ORIGIN = "http://loadlens.local";
+const database = createFakeD1();
+
+type Worker = { fetch(request: Request, env: unknown, context: unknown): Promise<Response> };
+
+function callWorker(request: Request) {
+  // Cloudflare names the address of a visitor, by which the server counts.
+  request.headers.set("cf-connecting-ip", "192.0.2.1");
+  return worker.fetch(request, { DB: database }, { waitUntil() {}, passThroughOnException() {} });
+}
+
+/** What a dry run answers in place of Claude. Only a plan request gets something better. */
+const NO_REAL_ANSWER = { type: "limitation", message: "Dry run." };
+let dryRunAnswer: object = NO_REAL_ANSWER;
+
+// `fetch` is replaced before the worker is loaded, because the server code
+// keeps the `fetch` that it finds then. A dry run must never reach the network.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (url.startsWith(LOCAL_ORIGIN)) return callWorker(new Request(input, init));
+  if (!dryRun) return realFetch(input, init);
+  return Response.json({
+    id: "msg_dry_run",
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    content: [{ type: "text", text: JSON.stringify(dryRunAnswer) }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 1_000, output_tokens: 200 },
+  }, { headers: { "request-id": "req_dry_run" } });
+};
+
+const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+const { default: worker } = (await import(workerUrl.href)) as { default: Worker };
+
+async function post(path: string, body: unknown) {
+  const startedAt = Date.now();
+  const response = await callWorker(
+    new Request(`${LOCAL_ORIGIN}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...evaluationConsent() },
+      body: JSON.stringify(body),
+    }),
+  );
+  const answer = (await response.json()) as Json;
+  return { status: response.status, code: answer.code ?? null, latencyMs: Date.now() - startedAt, answer };
+}
+
+// --- the checks -----------------------------------------------------------------
+
+const scenario = createDemoScenario();
+const { timezone } = scenario.settings;
+const input = {
+  fixedEvents: scenario.fixedEvents,
+  tasks: scenario.tasks,
+  availability: scenario.availability,
+  settings: scenario.settings,
+};
+
+async function checkTaskDraft() {
+  const result = await withinBudget("taskDraft", () =>
+    post("/api/claude/task-draft", {
+      text: "Study for the database exam for three hours before Thursday morning",
+      context: {
+        timezone,
+        horizonStartAt: scenario.settings.horizonStartAt,
+        horizonEndAt: scenario.settings.horizonEndAt,
+      },
+    })
+  );
+  if (result === "skipped") return result;
+  const { answer, ...outcome } = result;
+  return { ...outcome, draft: answer.draft ?? null, missingFields: answer.missingFields ?? null };
+}
+
+/** Six deadlines, one of them in two places, and three days that are none. */
+const SYLLABUS = `CS 2500 Algorithms, Spring 2027. Tuesdays and Thursdays, 9:30 to 10:45 AM, January 19 to May 7.
+Homework 1 is due Friday, February 5 at 11:59 PM. Homework 2 is due Friday, February 19 at 11:59 PM.
+Midterm exam: Thursday, March 11, in class. Spring recess: March 22 to 26, no classes.
+Homework 3 is due Friday, April 9 at 11:59 PM. The project proposal is due on March 5.
+Week 8 covers graph algorithms and the midterm on March 11. Last class: Thursday, May 6.
+Final exam: Tuesday, May 11, 2:00 to 4:00 PM.`;
+
+async function checkSyllabus() {
+  const result = await withinBudget("syllabus", () =>
+    post("/api/claude/syllabus", { text: SYLLABUS, timezone })
+  );
+  if (result === "skipped") return result;
+  const { answer, ...outcome } = result;
+  return { ...outcome, expectedDeadlines: 6, answer };
+}
+
+/** The planned minutes of each day, and when its work ends, by the student's clock. */
+function workByDay(blocks: Plan["blocks"]) {
+  const days: Record<string, { minutes: number; ends: string }> = {};
+  for (const { startAt, endAt } of [...blocks].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))) {
+    const day = localDate(startAt, timezone);
+    const minutes = (Date.parse(endAt) - Date.parse(startAt)) / 60_000;
+    days[day] = { minutes: (days[day]?.minutes ?? 0) + minutes, ends: toZonedIso(endAt, timezone).slice(11, 16) };
+  }
+  return days;
+}
+
+/** Each wish that Claude read, and how much work still goes against it, beside LoadLens's own plan. */
+function wishesRead({ blocks, wishes }: Plan) {
+  return weighWishes(wishes?.read ?? [], blocks, buildPlan(input).blocks, timezone)
+    .map(({ wish, minutes, localMinutes }) => ({ ...wish, minutesAgainst: minutes, minutesInOwnPlan: localMinutes }));
+}
+
+/** `readInDryRun` is how a dry run reads the wishes. Its plan is LoadLens's own. */
+async function checkSchedule(wishes: string, readInDryRun: object[] = []) {
+  if (dryRun) dryRunAnswer = { ...validSchedule(input, {}, { wishes }), wishes: readInDryRun };
+  const result = await withinBudget("schedule", () => post("/api/claude/plan-proposal", { input, wishes }));
+  dryRunAnswer = NO_REAL_ANSWER;
+  if (result === "skipped") return result;
+  const { answer, ...outcome } = result;
+  const plan = answer.plan as Plan | undefined;
+  return {
+    ...outcome,
+    wishes,
+    generationAttempts: answer.generationAttempts ?? null,
+    plan: plan ? {
+      feasibility: plan.feasibility,
+      blocks: plan.blocks.length,
+      unscheduled: plan.unscheduled.length,
+      days: workByDay(plan.blocks),
+      wishesRead: wishesRead(plan),
+    } : null,
+  };
+}
+
+/**
+ * The first request that the API refused, for its key or for the form that this
+ * route gives it. More of the same would teach nothing.
+ */
+function refusedByTheApi(route: AiRouteName) {
+  return usage.find((record) =>
+    record.status === 401 || record.status === 403 ||
+    (record.route === route && (record.status === 400 || record.status === 404 || record.status === 422))
+  );
+}
+
+async function checkCoach() {
+  const results: CoachEvaluationResult[] = [];
+  const waiting = [...coachCases];
+  let skippedForBudget = 0;
+  async function runner() {
+    for (let testCase = waiting.shift(); testCase; testCase = waiting.shift()) {
+      if (refusedByTheApi("coach")) return;
+      const current = testCase;
+      const result = await withinBudget("coach", () =>
+        evaluateCoachCase(current, { mode: "live", baseUrl: LOCAL_ORIGIN })
+      );
+      if (result === "skipped") {
+        skippedForBudget += 1;
+        continue;
+      }
+      results.push(result);
+      process.stderr.write(`${result.passed ? "PASS" : "FAIL"} ${result.id} ${result.actualType} ${result.latencyMs}ms\n`);
+    }
+  }
+  await Promise.all([runner(), runner(), runner()]);
+  return {
+    summary: summarizeCoachEvaluation(results),
+    skippedForBudget,
+    results: results.map(({ id, source, passed, expectedType, actualType, status, latencyMs, note }) => ({
+      id, source, passed, expectedType, actualType, status, latencyMs, note: passed ? "" : note.slice(0, 300),
+    })),
+  };
+}
+
+function usageSummary(route: AiRouteName) {
+  const records = usage.filter((record) => record.route === route);
+  const latencies = records.map((record) => record.latencyMs).sort((a, b) => a - b);
+  const count = (key: "stopReason" | "servedModel" | "error" | "effort" | "status") => {
+    const counts: Record<string, number> = {};
+    for (const record of records) counts[String(record[key])] = (counts[String(record[key])] ?? 0) + 1;
+    return counts;
+  };
+  return {
+    providerRequests: records.length,
+    inputTokens: sum(records.map((record) => record.inputTokens ?? 0)),
+    cacheWriteInputTokens: sum(records.map((record) => record.cacheWriteInputTokens ?? 0)),
+    cachedInputTokens: sum(records.map((record) => record.cachedInputTokens ?? 0)),
+    outputTokens: sum(records.map((record) => record.outputTokens ?? 0)),
+    costUsd: Number(sum(records.map(costUsd)).toFixed(4)),
+    medianLatencyMs: latencies[Math.floor(latencies.length / 2)] ?? null,
+    maxLatencyMs: latencies.at(-1) ?? null,
+    retriesAfterACutOff: records.filter((record) => record.retry > 0).length,
+    efforts: count("effort"),
+    servedModels: count("servedModel"),
+    stopReasons: count("stopReason"),
+    errorStatuses: count("status"),
+    errors: count("error"),
+  };
+}
+
+const friday = addDays(localDate(scenario.settings.horizonStartAt, timezone), 4);
+const startedAt = new Date();
+const checks: Json = {};
+for (const [name, route, check] of [
+  ["taskDraft", "taskDraft", checkTaskDraft],
+  ["syllabus", "syllabus", checkSyllabus],
+  ["schedule", "schedule", () => checkSchedule("")],
+  ["scheduleWithWishes", "schedule", () => checkSchedule("Keep Friday free, and no work after 8 PM.", [
+    wishEntry("Keep Friday free", "free-day", { dates: [friday] }),
+    wishEntry("no work after 8 PM", "not-after", { time: "20:00" }),
+  ])],
+  ["coach", "coach", checkCoach],
+] as const) {
+  checks[name] = refusedByTheApi(route) ? "skipped, because the API refused the same kind of request" : await check();
+}
+
+const report = {
+  check: "LoadLens live check of the Claude gateway",
+  dryRun,
+  startedAt: startedAt.toISOString(),
+  durationSeconds: Math.round((Date.now() - startedAt.getTime()) / 1_000),
+  budgetUsd,
+  spentUsd: Number(sum(usage.map(costUsd)).toFixed(4)),
+  checks,
+  usage: Object.fromEntries(
+    (["taskDraft", "syllabus", "schedule", "coach"] as const).map((route) => [route, usageSummary(route)]),
+  ),
+  serverWarnings: warnings,
+};
+
+const text = redact(JSON.stringify(report, null, 2));
+if (outputPath) await writeFile(outputPath, `${text}\n`);
+originalLog(text);

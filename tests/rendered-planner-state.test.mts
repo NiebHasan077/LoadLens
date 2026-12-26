@@ -32,10 +32,7 @@ async function call(
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-    {
-      ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
-      DB: database,
-    },
+    { DB: database },
     { waitUntil() {}, passThroughOnException() {} },
   );
   return {
@@ -246,7 +243,7 @@ test("planner state: an upload that breaks off changes nothing, and is not logge
           headers: { "content-type": "application/json", cookie },
           ...brokenUpload(start),
         }),
-        { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) }, DB: database },
+        { DB: database },
         { waitUntil() {}, passThroughOnException() {} },
       );
       assert.equal(response.status, 400, method);
@@ -452,10 +449,7 @@ async function runCleanup(database: { prepare(sql: string): unknown }, scheduled
   const { default: worker } = await import(workerUrl.href);
   await worker.scheduled(
     { scheduledTime, cron: "30 9 * * *", noRetry() {} },
-    {
-      ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
-      DB: database,
-    },
+    { DB: database },
     { waitUntil() {}, passThroughOnException() {} },
   );
 }

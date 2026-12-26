@@ -417,10 +417,19 @@ loads itself again.
 - Never place a real key in fixtures, screenshots, logs, or client bundles.
 - Treat a Canvas Calendar Link as a secret, because whoever has it can read the
   student's calendar. It arrives in the body of a POST, since the address of a
-  request is logged, and no answer or log line repeats it. The server follows it
-  only over https to a Canvas calendar on a public host, also after a redirect,
-  so the route reaches nothing else. `wrangler.jsonc` keeps traces off, because a
-  trace holds the address of every fetch.
+  request can end up in a log, and no answer or log line repeats it. The server
+  follows it only over https to a Canvas calendar on a public host, also after a
+  redirect, so the route reaches nothing else. `wrangler.jsonc` keeps traces off,
+  because a trace holds the address of every fetch.
+- Keep in Cloudflare's logs only what LoadLens writes there itself. The log of an
+  invocation would add the headers of every request, the visitor's IP address among
+  them, so `wrangler.jsonc` turns it off.
+- Send the security headers with every answer: no other site can show LoadLens in a
+  frame, a browser guesses no content type and comes back over HTTPS only, and other
+  sites do not learn where their visitor comes from. The worker adds them to its own
+  answers (`lib/server/security-headers.ts`), and `public/_headers` gives them to the
+  files that Cloudflare serves without it. No rule says yet which scripts may run,
+  because vinext writes the page's data into inline scripts.
 - Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
   AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
   additional data. A copy of the database alone opens no calendar, and a row

@@ -223,13 +223,19 @@ changed across model generations.
 
 ### G10. Live check on the Claude API
 
-- **Status:** gate. It spends money and needs a key.
+- **Status:** done. It passed on December 26, on this phase's code.
 - **Goal:** confirm the gateway against the real API before the phase closes.
 - **Done when:** the owner has approved a budget and a way to supply a key. The
   30-case Coach evaluation and one schedule request run live on
   `claude-opus-5-5`. Pass rate, latency and token cost from the usage log are
   recorded. The run also confirms that the live API accepts the request as
   G5 sends it: structured output together with `fallbacks: "default"`. The estimate is 1 to 2 US dollars for one Coach run.
+- **Result:** the task draft, the schedule and 30 of 30 Coach cases passed in one run, so the API
+  accepts structured output together with `fallbacks: "default"`. A second run on phase 7's code
+  passed too, with a syllabus and a plan with wishes: an AI plan takes about 20 seconds instead
+  of 38, and a Coach message costs 2.5 cents instead of 4. Both runs cost 2.46 US dollars.
+  `docs/evals/live-check-2026-12-26.md` has the times, the tokens and the costs. The script is
+  `scripts/live-check.ts`, and a test runs it without the API.
 
 ## Phase 2. Guardrails
 
@@ -680,7 +686,21 @@ deployment before this phase is done.
 
 ### H14. Accounts, keys and the first deployment
 
-- **Status:** gate. It touches accounts, secrets and a deployment.
+- **Status:** online since December 26, on the owner's account, from
+  `loop/phase-7-first-deployment`. What still waits for the owner is below.
+- **Result:** the database has every migration, `CANVAS_LINK_KEY` is set, and the daily job is
+  on. In Chromium the live site opened, saved a week and showed it again after a reload, with
+  the security headers on every answer. Cloudflare's own numbers for the CPU time, against the
+  limit of 10 ms: 4.5 ms for half of the requests in normal use and 57 ms for the slowest in a
+  hundred, 12 ms for half of them when 15 pages loaded at once, and about 16 ms for an AI plan
+  up to the question to the model. The limit has slack: none of about 180 requests was stopped.
+- **With the owner's keys:** the same afternoon the owner entered the Claude key and the settings of
+  the Google client. All six AI requests from the live pages worked
+  ([results](evals/live-check-2026-12-26.md#the-live-site)). Google takes the client and its return
+  address, and refuses the same client with another address.
+- **Waiting:** one real sign-in with Google, which shows whether the client's secret is right. The
+  CPU time of AI requests with real answers, and requests from two networks that count under two
+  addresses, are read with the owner's next sign-in to Cloudflare.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
@@ -801,8 +821,8 @@ stay todo.
 
 ### S4. Prompt caching
 
-- **Status:** code done; the live confirmation is a gate, and the second
-  review is batched with the next items.
+- **Status:** done. In G10's second live run nearly a third of what the Coach sent
+  came from the cache, and so did the fixed part of the second AI plan.
 - **Result (code):** the Claude adapter sends each route's fixed system prompt
   as one text block with an ephemeral cache marker, and the student's data
   stays in the user message after it. A test sends two requests with different
@@ -861,7 +881,9 @@ stay todo.
 
 ### S9. Re-run the evaluations
 
-- **Status:** gate. It spends money.
+- **Status:** half done. G10's second run covers Claude, the primary model
+  (`docs/evals/live-check-2026-12-26.md`). The fallback through OpenRouter is still a
+  gate, because it spends money.
 - **Done when:** the Coach and schedule evaluations run live on the new schemas
   and prompts for both the primary and the fallback model, and the results are
   recorded next to the earlier runs in `docs/evals/`.
@@ -2608,8 +2630,55 @@ phase 3 is done here too. S9 stays a gate.
   five breaks that no test had noticed are caught now. A request that a page gives up when it loads
   again is no failure of the server in the browser tests any more. That had failed one run in 40.
 
+## Phase 7. First deployment
+
+Branch `loop/phase-7-first-deployment`. LoadLens goes online on the owner's Cloudflare
+account (H14), after what the public address needs first.
+
+### L1. Ready for a public address
+
+- **Status:** done, on `loop/phase-7-first-deployment`.
+- **Done when:** Cloudflare's logs hold no address of a visitor. Every answer carries the usual
+  security headers, also a file that Cloudflare serves without the worker. The starter template's
+  image service, which no page uses and which answered with a 500 in the packaged worker, is out.
+  The app has one public address.
+- **Result:** `wrangler.jsonc` turns off the invocation logs, which hold the headers of every
+  request with the visitor's IP address, and the preview addresses. `withSecurityHeaders`
+  (`lib/server/security-headers.ts`) puts five headers on each answer of the worker, and
+  `public/_headers` puts the same five on the built files. No other site can show LoadLens in a
+  frame. `/_vinext/image` now leads to vinext's own answer, a redirect to a file of LoadLens.
+
 ## Findings not yet scheduled
 
+- **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
+  a script that got into the page. vinext writes the page's data into inline scripts, so the rule
+  needs a nonce in each of them. Found in L1.
+- **The first request of a fresh worker takes up to 90 ms of CPU time.** The page takes 5 ms after
+  that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. It
+  stopped none of about 180 requests on the day of H14. A page that the build writes as a file
+  would take none.
+- **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
+  from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
+  Found in H14.
+- **The Coach cannot say how busy one day is.** A student who asks "How busy is my Thursday?" reads
+  that there is no figure for Thursday. The facts about a week name the busiest day and the sums of
+  the week, while those about courses have every day (`courses.daily-load`). One more fact needs a
+  look at the AI Notice. Found in H14.
+- **The Coach's change card shows times as the computer keeps them.** A deadline reads
+  `2026-09-19T18:00:00-05:00`, the times of a course `Monday 540-615`, and an effect without a
+  change `feasible → feasible`. `lib/loadlens/coach-response.ts` writes them. Found in H14.
+- **A wish that no plan can meet looks like one that the AI missed.** With "Keep Friday free, and no
+  work after 8 PM" the demo week has no other place for 2 hours. The page says "1 of your 2 wishes
+  is met" and "2h against it". LoadLens could plan the week without the unwanted hours, and then
+  say what has no other place. Found in H14.
+- **A deadline in words does not reach the form.** A student who writes "before Thursday morning"
+  gets a task draft without a deadline, because the prompt takes over only what is said outright.
+  The form could take the day, and ask only for the hour. Found in G10.
+- **Claude Opus 5.6 is out, at the price of Opus 5.5.** Opus 5.5 stays until September 22, 2027 at
+  least. The newer model can end an answer with the stop reason `schema_enforcement_failed`,
+  which `claude-adapter.ts` takes for an unfinished answer, and it needs an account that lets
+  Anthropic keep the data for 30 days. The owner chose Opus 5.5 before the newer one was there,
+  so the change is theirs to choose, and G10's check would run again. Found in G10.
 - **After a reset that failed, the page says "Storage unavailable" for too long.** The label and
   the sentences about saving stay until the next change, although everything is stored. Found in
   the review for Q12.

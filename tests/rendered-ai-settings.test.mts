@@ -23,7 +23,7 @@ test("the server's log names each AI setting that is of no use, once and without
     const send = (path: string, init?: RequestInit): Promise<Response> =>
       worker.fetch(
         new Request(`http://localhost${path}`, init),
-        { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) }, DB: createFakeD1() },
+        { DB: createFakeD1() },
         { waitUntil() {}, passThroughOnException() {} },
       );
     assert.equal((await send("/")).status, 200);

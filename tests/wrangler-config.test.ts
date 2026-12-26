@@ -15,7 +15,9 @@ type SourceConfig = {
   account_id?: unknown;
   vars?: Record<string, unknown>;
   d1_databases?: Array<{ binding: string; migrations_dir?: string }>;
-  observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
+  observability?: unknown;
+  workers_dev?: boolean;
+  preview_urls?: boolean;
   triggers?: { crons?: string[] };
 };
 
@@ -42,10 +44,22 @@ test("wrangler.jsonc: no account id and no secret", () => {
   assert.deepEqual(secretNames, []);
 });
 
-test("wrangler.jsonc: no trace records the addresses that the server fetches", () => {
-  // A student's Canvas calendar link is one of them, and it is a secret.
-  // Cloudflare turns traces on by default from a later compatibility date.
-  assert.deepEqual(sourceConfig().observability, { enabled: true, traces: { enabled: false } });
+test("wrangler.jsonc: Cloudflare keeps the server's own log lines and nothing else", () => {
+  // The log of an invocation holds the headers of the request, the visitor's IP
+  // address among them. A trace holds the addresses that the server fetches, and a
+  // student's Canvas calendar link is one of them, which is a secret. Cloudflare
+  // turns traces on by default from a later compatibility date.
+  assert.deepEqual(sourceConfig().observability, {
+    enabled: true,
+    logs: { enabled: true, invocation_logs: false },
+    traces: { enabled: false },
+  });
+});
+
+test("wrangler.jsonc: the app has one public address", () => {
+  // A preview address would show an old or unfinished version with the same database.
+  const { workers_dev, preview_urls } = sourceConfig();
+  assert.deepEqual({ workers_dev, preview_urls }, { workers_dev: true, preview_urls: false });
 });
 
 test("wrangler.jsonc: one Cron Trigger runs the cleanup of unused plans once a day", () => {
