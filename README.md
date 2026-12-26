@@ -129,7 +129,9 @@ pnpm test:rendered
 pnpm eval:coach -- --mode=fixture
 ```
 
-`pnpm test:rendered` tests the built worker, so run `pnpm build` first. For a
+`pnpm test:rendered` tests the built worker, so run `pnpm build` first. Some of
+these tests click through the screens in Chromium; install it once with
+`pnpm exec playwright install chromium`. For a
 live Coach evaluation, which sends billable requests, start the app with a
 provider key and run:
 

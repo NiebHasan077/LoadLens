@@ -36,6 +36,20 @@
       "when": 1797639876333,
       "tag": "0004_naive_hitman",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797786468894,
+      "tag": "0005_planner_owner_columns",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797786518647,
+      "tag": "0006_planner_owner_columns_schema",
+      "breakpoints": true
     }
   ]
 }

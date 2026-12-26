@@ -1,8 +1,10 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, ScheduledController } from "@cloudflare/workers-types";
+import { CLEANUP_BATCH_SIZE, deleteUnusedPlannerStates } from "../db/planner-state";
 import { setLoadLensRuntimeEnv } from "../db/runtime-env";
+import { storageFailure } from "../db/storage-error";
 import { runWithIncomingRequest } from "../lib/server/request-signal";
 
 interface Env {
@@ -47,6 +49,27 @@ const worker = {
     // Routes read the cancel signal from this request, not from the copy
     // vinext passes them. See lib/server/request-signal.ts.
     return runWithIncomingRequest(request, () => handler.fetch(request, env, ctx));
+  },
+
+  /**
+   * The daily Cron Trigger in wrangler.jsonc: deletes saved plans nobody has
+   * opened for a year (db/planner-state.ts). The log gets the count only. A
+   * failure is logged like a request's and fails the run, which Cloudflare
+   * then shows as failed.
+   */
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    setLoadLensRuntimeEnv(env);
+    let deleted: number;
+    try {
+      deleted = await deleteUnusedPlannerStates(controller.scheduledTime);
+    } catch (error) {
+      const failure = storageFailure("Planner cleanup failed", error);
+      console.warn(failure.message, failure.details);
+      throw error;
+    }
+    const plans = deleted === 1 ? "1 saved plan" : `${deleted} saved plans`;
+    const more = deleted >= CLEANUP_BATCH_SIZE ? " More remain for the next run." : "";
+    console.log(`Planner cleanup deleted ${plans} that nobody had opened for a year.${more}`);
   },
 };
 

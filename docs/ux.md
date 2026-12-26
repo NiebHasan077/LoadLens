@@ -117,7 +117,9 @@ semester and **Course planner** for start-of-semester section selection.
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
-- A compact saved/saving/error indicator and explicit reset-to-sample-data action
+- A compact saved/saving/error indicator and explicit reset-to-sample-data
+  action; when the saved plan does not load, the indicator says so, the planner
+  shows the sample data, and nothing is saved until a later load succeeds
 
 Short events use a compact one-line label with the exact time retained in the
 accessible name and schedule list.

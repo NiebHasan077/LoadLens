@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Locator, Page } from "playwright";
+import { openApp } from "./helpers/browser-app.ts";
+import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+
+// These tests click through the LoadLens Coach of the built app in Chromium,
+// so run `pnpm build` first. The model is a stub: a request that asks to
+// rename Groceries gets a change proposal, and any other request gets a long
+// clarifying question that fills the transcript. (An answer would have to
+// cite a validated fact.)
+
+const RENAME = "Rename Groceries to Weekly groceries.";
+
+// Just under the 1,000 characters a Coach message may have.
+const longAnswer = Array.from(
+  { length: 12 },
+  (_, index) => `Point ${index + 1}: Thursday holds two classes and a lab, so keep that evening light.`,
+).join(" ");
+
+function stubCoach() {
+  return stubFetch((call) =>
+    claudeReply(
+      JSON.stringify(call.body).includes(RENAME)
+        ? {
+            type: "change_proposal",
+            message: "Rename the selected task.",
+            citedFactIds: [],
+            operation: "update",
+            itemKind: "flexible-task",
+            targetId: "groceries",
+            changes: [{ field: "title", value: "Weekly groceries" }],
+          }
+        : {
+            type: "clarification",
+            message: longAnswer,
+            citedFactIds: [],
+            operation: "none",
+            itemKind: "none",
+            targetId: "none",
+            changes: [],
+          },
+    ),
+  );
+}
+
+function coach(page: Page) {
+  const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
+  return {
+    drawer,
+    log: drawer.getByRole("log", { name: "LoadLens Coach messages" }),
+    composer: drawer.getByRole("textbox", { name: "Message LoadLens Coach" }),
+    actions: page.getByRole("group", { name: "Proposal actions" }),
+    async open() {
+      // The planner's own button, marked ✦; the contextual card has another
+      // "Ask LoadLens" that sends its suggested question.
+      await page
+        .getByTestId("weekly-planner")
+        .getByRole("button", { name: "Ask LoadLens", exact: true })
+        .filter({ hasText: "✦" })
+        .click();
+      await this.composer.waitFor();
+    },
+    async send(message: string) {
+      await this.composer.fill(message);
+      await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    },
+  };
+}
+
+/** True when a click at the middle of `locator` would land on it. */
+function canBeClicked(locator: Locator) {
+  return locator.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return hit !== null && element.contains(hit);
+  });
+}
+
+function blocksOf(page: Page, title: string) {
+  return page.getByRole("button", { name: new RegExp(`^${title}, .* task$`) });
+}
+
+test("a Coach proposal opens in view and its Apply, Edit and Cancel stay usable outside the transcript", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubCoach();
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+
+    // Long replies until the transcript scrolls, as it does in a real chat.
+    for (let answers = 1; ; answers += 1) {
+      await panel.send("How busy is my Thursday?");
+      await panel.log.getByText(longAnswer).nth(answers - 1).waitFor();
+      const scrolls = await panel.log.evaluate((element) => element.scrollHeight > element.clientHeight);
+      if (scrolls) break;
+      assert.ok(answers < 4, "the transcript should scroll after a few long replies");
+    }
+
+    await panel.send(RENAME);
+    await panel.actions.waitFor();
+    const card = panel.log.getByRole("article", { name: "Proposed change for Groceries" });
+
+    // The proposal is scrolled into view: it starts at the top of the
+    // transcript, below its scroll padding, or all of it shows when it is too
+    // short to get there. Two frames let the scroll land.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const placement = await card.evaluate((element, log) => {
+      const port = log.getBoundingClientRect();
+      const top = port.top + log.clientTop + (Number.parseFloat(getComputedStyle(log).scrollPaddingTop) || 0);
+      const bottom = port.top + log.clientTop + log.clientHeight;
+      const box = element.getBoundingClientRect();
+      return {
+        startsAtTop: Math.abs(box.top - top) <= 2,
+        fullyShown: box.top >= top - 1 && box.bottom <= bottom + 1,
+        proposal: [box.top, box.bottom],
+        transcript: [top, bottom],
+      };
+    }, await panel.log.elementHandle());
+    assert.ok(placement.startsAtTop || placement.fullyShown, JSON.stringify(placement));
+
+    // The decisions sit outside the scrolling transcript, so they stay
+    // clickable wherever the student scrolls it.
+    assert.equal(await panel.log.getByRole("group", { name: "Proposal actions" }).count(), 0);
+    const buttons = ["Apply", "Edit", "Cancel"].map((name) => panel.actions.getByRole("button", { name, exact: true }));
+    for (const button of buttons) assert.ok(await canBeClicked(button));
+    await panel.log.evaluate((element) => element.scrollTo({ top: 0, behavior: "instant" }));
+    for (const button of buttons) assert.ok(await canBeClicked(button), "after scrolling the transcript to the top");
+
+    // Nothing changes until the student applies the proposal.
+    assert.ok((await blocksOf(page, "Groceries").count()) > 0);
+    assert.equal(await blocksOf(page, "Weekly groceries").count(), 0);
+    await buttons[0].click();
+    await panel.actions.waitFor({ state: "detached" });
+    await blocksOf(page, "Weekly groceries").first().waitFor({ state: "attached" });
+    assert.equal(await blocksOf(page, "Groceries").count(), 0);
+
+    // The change can be undone until the week is planned again for any
+    // other reason; after that, an undo would restore a stale week.
+    const undo = panel.drawer.getByRole("button", { name: "↶ Undo last change" });
+    await undo.waitFor();
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await panel.drawer.waitFor({ state: "detached" });
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await panel.open();
+    assert.equal(await undo.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("Cancel and Edit set a Coach proposal aside without changing the week", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubCoach();
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+
+    await panel.send(RENAME);
+    await panel.actions.getByRole("button", { name: "Cancel", exact: true }).click();
+    await panel.actions.waitFor({ state: "detached" });
+    await panel.log.getByText("Proposal canceled. No calendar change was made.").waitFor();
+
+    // Edit hands the request back to the student to reword.
+    await panel.send(RENAME);
+    await panel.actions.getByRole("button", { name: "Edit", exact: true }).click();
+    await panel.actions.waitFor({ state: "detached" });
+    assert.equal(await panel.composer.inputValue(), RENAME);
+    assert.ok(await panel.composer.evaluate((element) => element === document.activeElement));
+
+    assert.equal(fetchStub.calls.length, 2);
+    assert.ok((await blocksOf(page, "Groceries").count()) > 0);
+    assert.equal(await blocksOf(page, "Weekly groceries").count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("Ask LoadLens about this closes an item's editor and opens the Coach on that item", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await page.getByRole("button", { name: /^Groceries, .* task$/ }).first().click();
+    const editor = page.getByRole("dialog").filter({
+      has: page.getByRole("button", { name: "Save task and replan" }),
+    });
+    await editor.getByRole("button", { name: "Ask LoadLens about this" }).click();
+    await editor.waitFor({ state: "detached" });
+    await panel.composer.waitFor();
+    await panel.drawer.getByLabel("Discussing Groceries", { exact: true }).waitFor();
+
+    // The editor that opened the Coach is gone, so closing the Coach puts
+    // focus on the planner's own Coach button.
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await panel.drawer.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.activeElement?.classList.contains("coach-open-button"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

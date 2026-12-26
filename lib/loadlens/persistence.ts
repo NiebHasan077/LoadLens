@@ -11,7 +11,11 @@ import type {
 
 export const PLANNER_STATE_SCHEMA_VERSION = 1;
 
-export type PersistenceStatus = "loading" | "saving" | "saved" | "error";
+/**
+ * "load-failed": the saved state did not load, so the planner shows its
+ * sample and saves nothing until a later load succeeds.
+ */
+export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed";
 
 export type WeeklyPlannerSnapshot = {
   settings: PlanningSettings;

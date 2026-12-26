@@ -16,6 +16,7 @@ import {
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
+import { validSchedule } from "./helpers/schedule-reply.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
 // first. The model provider is replaced by a stub, and no request leaves the
@@ -110,37 +111,6 @@ function demoInput(): SchedulingInput {
     tasks: scenario.tasks,
     availability: scenario.availability,
     settings: scenario.settings,
-  };
-}
-
-/** The local scheduler's own plan, written in the shape the model must return. */
-function validSchedule(input: SchedulingInput) {
-  const baseline = buildPlan(input);
-  const context = buildClaudePlanningContext(input);
-  const unusedBlocks = [...baseline.blocks];
-  const placements = context.tasks.flatMap((task) =>
-    task.requiredBlocks.map((requiredBlock) => {
-      const matchingIndex = unusedBlocks.findIndex(
-        (block) =>
-          block.taskId === task.id &&
-          (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
-            requiredBlock.durationMinutes,
-      );
-      assert.notEqual(matchingIndex, -1);
-      const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
-      return { blockId: requiredBlock.id, startAt: matchingBlock.startAt };
-    }),
-  );
-  return {
-    placements,
-    headline: "Required work fits while capacity stays protected",
-    summary: "The generated schedule places required work before its deadlines and preserves the available capacity reserve.",
-    whyThisPlan: [
-      "Required priorities are placed before their deadlines.",
-      "Preferred work windows protect capacity and reduce avoidable pressure.",
-    ],
-    tradeoffs: ["Some optional work remains later in the planning horizon."],
-    nextStep: "Review the proposed blocks before accepting this schedule.",
   };
 }
 

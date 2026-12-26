@@ -101,7 +101,7 @@ test("two requests share an identical cacheable prefix and differ only after it"
     // the messages is the prefix the cache can serve. The fixed system prompt
     // carries the cache marker, and the student's data comes after it.
     const prefix = (body: Record<string, unknown>) =>
-      JSON.stringify([body.model, body.thinking, body.output_config, body.system]);
+      JSON.stringify(Object.entries(body).filter(([key]) => key !== "messages"));
     assert.equal(prefix(first), prefix(second));
     assert.deepEqual(first.system, [
       { type: "text", text: callOptions.system, cache_control: { type: "ephemeral" } },
@@ -871,6 +871,7 @@ test("an unknown AI_PROVIDER makes no call, even with both keys set", async () =
 
 const USAGE_LINE_KEYS = [
   "attempt",
+  "cacheWriteInputTokens",
   "cachedInputTokens",
   "effort",
   "error",
@@ -896,7 +897,7 @@ test("logs one usage line for a Claude call, with the agreed fields", async () =
         input_tokens: 120,
         output_tokens: 45,
         cache_read_input_tokens: 80,
-        cache_creation_input_tokens: 0,
+        cache_creation_input_tokens: 30,
       },
     })
   );
@@ -921,6 +922,7 @@ test("logs one usage line for a Claude call, with the agreed fields", async () =
       inputTokens: 120,
       outputTokens: 45,
       cachedInputTokens: 80,
+      cacheWriteInputTokens: 30,
       stopReason: "end_turn",
       status: null,
       error: null,
@@ -1011,6 +1013,7 @@ test("a failed Claude request still logs a usage line, with the status and no to
         assert.equal(record.inputTokens, null);
         assert.equal(record.outputTokens, null);
         assert.equal(record.cachedInputTokens, null);
+    assert.equal(record.cacheWriteInputTokens, null);
       } finally {
         log.restore();
         fetchStub.restore();
@@ -1117,6 +1120,7 @@ test("logs one usage line for an OpenRouter call, answered or failed", async () 
       inputTokens: 200,
       outputTokens: 30,
       cachedInputTokens: 150,
+      cacheWriteInputTokens: null,
       stopReason: "stop",
       status: null,
       error: null,
@@ -1233,7 +1237,7 @@ test("only plain names and whole token counts from a reply reach the usage line"
   const fetchStub = stubFetch(() =>
     claudeReply({ ok: true }, {
       model: "a model name with STUDENT-MARKER text in it",
-      usage: { input_tokens: "12", output_tokens: 4.5, cache_read_input_tokens: -1 },
+      usage: { input_tokens: "12", output_tokens: 4.5, cache_read_input_tokens: -1, cache_creation_input_tokens: 2.5 },
     })
   );
   const log = captureUsageLog();

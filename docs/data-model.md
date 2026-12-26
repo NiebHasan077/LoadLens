@@ -190,17 +190,20 @@ lowest Daily Flexible Load across eligible dates, including zero-load dates.
 
 ```ts
 type PlannerStateRecord = {
-  scope: `${anonymousOwnerId}:weekly` | `${anonymousOwnerId}:courses`;
+  ownerId: string; // the anonymous owner ID; with scope, the primary key
+  scope: "weekly" | "courses";
   schemaVersion: 1;
   payload: string; // serialized WeeklyPlannerSnapshot or CoursePlannerSnapshot
   updatedAt: string;
+  openedAt: string; // last opened or saved, refreshed at most once a day
 };
 ```
 
 The weekly snapshot includes student-editable planning inputs, the current
 validated proposal, and the Accepted Plan. The course snapshot includes selected
 section IDs and student-added weekly commitments. The anonymous owner ID is held
-in an HTTP-only cookie, and reset deletes only that owner's selected scope.
+in an HTTP-only cookie, and reset deletes only that owner's selected scope. A
+daily job deletes a snapshot nobody has opened for a year (`db/planner-state.ts`).
 
 ## LoadLens Coach data boundary
 

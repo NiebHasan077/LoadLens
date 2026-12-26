@@ -812,6 +812,12 @@ stay todo.
   test that read the system prompt with `String()` now uses `JSON.stringify`,
   so it still checks the text. Checks: two tests failed first; all six pass;
   two deliberate breaks caught.
+- **Second review (with T3):** no bugs. Fixed: the usage line now has
+  `cacheWriteInputTokens`, and says what `inputTokens` counts for each
+  provider, so the live run can show what caching saves; the prefix test now
+  compares every field before the messages. Open: a rendered test per route
+  that two requests with different data send the same system prompt, format
+  and thinking settings.
 - **Done when:** static system prompts are marked cacheable, and everything
   that changes per request sits after them. A test checks that two requests
   share an identical prefix. A live run shows cached tokens in the usage log.
@@ -855,73 +861,470 @@ Branch `loop/phase-4-structure-tests`. This phase can run alongside phase 3.
 
 ### T1. Delete unused files
 
-- **Status:** todo
+- **Status:** done.
+- **Result:** `app/chatgpt-auth.ts` and `examples/d1/` are deleted. Nothing
+  imported or configured them: only this backlog named them, and lint,
+  typecheck, the tests and the build pass without them. No new test, since the
+  checks themselves prove nothing used the files.
 - **Done when:** `app/chatgpt-auth.ts` and `examples/d1/` are gone and nothing
   referenced them.
 
 ### T2. Shared scheduling helpers
 
-- **Status:** todo
+- **Status:** done.
+- **Result:** `lib/loadlens/scheduling-helpers.ts` holds the slot size, the
+  longest split block, rounding up to a slot, the overlap rule, the local day
+  key and the hash. The scheduler and the AI planning context import them, and
+  so does the Coach context, which had a third identical copy of the hash. A
+  test pins the hash's output, because plan and Coach fingerprints depend on
+  it, and a source check fails if a copy comes back. The shared slot-building
+  rule itself is S7. Checks: tests failed first; all six pass; two deliberate
+  breaks caught.
 - **Done when:** slot size, local day key, hashing and overlap logic exist once
   and are imported by both `lib/loadlens/scheduler.ts` and
   `lib/loadlens/claude-schedule.ts`.
 
 ### T3. One way to reach the database
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done; its second review is batched with S4's.
+- **Choice:** prepared statements written in SQL everywhere, and the unused
+  Drizzle client (`db/index.ts`, imported by nothing) is deleted. Reasons: the
+  two modules that use D1 already work this way; the limit counts rely on
+  single conditional upserts with `RETURNING`, which read most plainly as SQL;
+  and the Worker carries less code under the 10 ms CPU limit. Drizzle stays as
+  the tool that writes migrations from `db/schema.ts`, which is why
+  `drizzle-orm` stays a dependency. A test fails if runtime code imports
+  Drizzle again. Checks: the test failed first; all six pass.
+- **Second review (with S4):** no bugs. Fixed: the test now also catches
+  single quotes, bare and dynamic imports, and a value import of the schema.
+  Left as is: `drizzle-orm` could move to devDependencies, with no effect at
+  runtime.
 - **Done when:** the routes either use Drizzle everywhere or the unused Drizzle
   runtime code is removed. The choice and its reason are recorded.
 
 ### T4. Scheduler property tests
 
-- **Status:** todo
+- **Status:** done.
+- **Result:** `tests/scheduler-properties.test.ts` builds 100 seeded weeks
+  with random classes, availability, tasks, windows, splitting rules, reserves
+  and rhythms, and checks every plan: no block overlaps another block or a
+  fixed event, every block sits inside its task's window and the available
+  time, each task's placed and unplaced minutes add up to its estimate, a task
+  that may not be split gets at most one block, and the scheduled-minutes
+  metric matches the blocks. A failure names its seed. It adds about two
+  seconds. No dependency: the generator is ten lines. Checks: all six pass;
+  three deliberate breaks of the scheduler were caught (ignoring fixed events,
+  inventing minutes, stretching a deadline).
 - **Done when:** generated inputs never produce overlapping blocks, a block
   outside its window, or lost or invented minutes.
 
 ### T5. Tests that exercise the UI
 
-- **Status:** todo. One pass per area.
+- **Status:** done, in three passes.
 - **Done when:** the task editor, the Coach panel and the planning method
   switch each have a rendered test that fails when the behaviour breaks. The
   matching test that only searched source text is deleted.
+- **Pass 1, task editor:** `tests/rendered-ui-task-editor.test.mts` opens the
+  built app in Chromium through `tests/helpers/browser-app.ts`: a local server
+  in front of the built worker with a fresh in-memory D1, where the page may
+  reach nothing else. It shows that a task imported from Canvas offers no
+  Delete, that a task the student entered can be deleted, and that the week
+  is replanned without it. Three deliberate breaks each failed it: Delete
+  offered for imported tasks, a Delete that skips the replan, and a Delete
+  button that does nothing. The second one passed at first, because the grid
+  hides the blocks of a deleted task even in a stale plan, so the test also
+  checks the plan's own "Flexible work placed" total.
+  `tests/weekly-task-editor-ui.test.ts`, which only searched source text, is
+  deleted. Chromium comes from Playwright 1.63.0, a new dev dependency pinned
+  to the browser build of the development container, and CI installs the
+  browser before the rendered tests.
+- **Pass 2, Coach panel:** `tests/rendered-ui-coach.test.mts` stubs the model
+  and fills the transcript until it scrolls. It shows that a change proposal
+  is scrolled into view, below the transcript's scroll padding; that Apply,
+  Edit and Cancel sit outside the transcript and stay clickable after it is
+  scrolled to the top; that the week changes only on Apply; that Cancel
+  leaves the week as it was; and that Edit hands the request back in the
+  composer with focus. Four deliberate breaks each failed it: no scroll to
+  the proposal, the decisions moved into the transcript, an Apply that
+  cancels, and an Edit that drops the request. `tests/coach-ui.test.ts`,
+  which only searched source and CSS text, is deleted.
+- **Pass 3, Plan with AI:** the planning method switch became the Plan with
+  AI button in phase 1, so `tests/rendered-ui-plan-with-ai.test.mts` tests
+  the button. With a stubbed model it shows that the week starts on the
+  local scheduler with no AI request and no switch on screen, that one click
+  sends exactly one plan request and names the AI as the engine, that an
+  edit replans locally and that reloading the saved week asks for nothing,
+  and that while another AI plan is prepared the current AI plan and its
+  review score stay on screen. Four deliberate breaks each failed it: an AI
+  request when saved data loads, a replan that keeps the AI label, an AI
+  request on page load, and a new request that clears the review score.
+  The page's own network-idle signal never settles, because a save leaves
+  its response body unread, so the browser helper waits for its server to
+  go quiet instead. `validSchedule` moved to `tests/helpers/schedule-reply.ts`
+  for both rendered suites. `tests/plan-engine-ui.test.ts`, which only
+  searched source text, is deleted.
 
 ### T6. Split `app/LoadLensApp.tsx`
 
-- **Status:** todo. Several passes, one extraction each.
+- **Status:** done, in eight passes. The second review of the saving and
+  state hooks (passes 5 to 7), batched with T7, found no bugs and two gaps
+  in the tests, which the commit after T7 closes.
 - **Done when:** state lives in a hook or reducer, persistence in its own hook,
   and the week grid, task editor, plan summary and rhythm settings are separate
   components. No file is over about 400 lines. Behaviour is unchanged.
+- **How each pass is checked:** all six checks, including the browser tests
+  from T5, and the server-rendered planner page compared with the T5 build:
+  it must match byte for byte once asset hashes and the per-build deployment
+  id are masked.
+- **Pass 1, week views:** `WeekGrid`, `WorkloadHeatmap` and `ScheduleList`
+  moved to `app/weekly-planner/`, with the layout constants and the time and
+  duration formatting they share in `app/weekly-planner/calendar.ts`.
+  `app/LoadLensApp.tsx` went from 2,307 to 1,826 lines. The page matched.
+- **Pass 2, task editors:** the new-task form (`TaskComposer.tsx`), the
+  calendar item editor (`CalendarItemEditor.tsx`) and the estimate card for
+  imported tasks (`EstimateCard.tsx`) moved to `app/weekly-planner/`, with
+  the date input conversions in `date-inputs.ts`. `app/LoadLensApp.tsx` is
+  down to 1,146 lines. `tests/ai-time-budgets.test.ts`, which checks that
+  every AI request from the browser takes its waiting time from the shared
+  budgets, now reads every Weekly Planner file, because the task draft
+  request moved with the form. The page matched.
+- **Pass 3, plan summary and review:** the feasibility panel and the
+  planning metrics became `PlanStatus` and `PlanMetrics`
+  (`PlanSummary.tsx`), the plan review card moved to
+  `ClaudeScheduleCard.tsx` with its `AiPlanState` type, and the sentences
+  that describe a plan moved to `plan-text.ts`. `app/LoadLensApp.tsx` is
+  down to 1,014 lines. The page matched.
+- **Pass 4, work rhythm and review rail:** the toolbar's work rhythm control
+  and the rail's preference card became `WorkRhythmSelect` and
+  `WorkRhythmCard` (`WorkRhythm.tsx`). The save card, the estimates card
+  and the tradeoffs card became `AcceptPlanCard`, `TaskEstimatesCard` and
+  `TradeoffsCard` (`ReviewRail.tsx`), each working out what only it shows.
+  `app/LoadLensApp.tsx` is down to 903 lines. The page matched.
+- **Pass 5, saving:** loading, saving and resetting the saved week moved to
+  `usePlannerPersistence` (`app/usePlannerPersistence.ts`), written so the
+  Course Planner can use it in T7. The planner builds the saved snapshot
+  with `useMemo` over the same values the save used to watch, so it saves
+  exactly when it did before, and applies a loaded snapshot in
+  `restoreSavedPlanner`. A new browser test,
+  `tests/rendered-ui-saved-planner.test.mts`, checks that a change is
+  saved, comes back after a reload, and is cleared by Reset weekly data.
+  It passed on the code before the move, and it caught four deliberate
+  breaks after it: no restore, no save, a reset that keeps the data, and a
+  snapshot that misses the work rhythm change. `app/LoadLensApp.tsx` is
+  down to 868 lines. The page matched.
+- **Pass 6, the week's state:** the week's commitments, tasks, plan, AI plan
+  request and saving moved to `useWeeklyPlanner`
+  (`app/weekly-planner/useWeeklyPlanner.ts`), which uses
+  `usePlannerPersistence`. Every change still replans with the local
+  scheduler; the hook calls `onReplan` first, which the screen uses to drop
+  the Coach's undo. The screen keeps what only it shows: the open dialogs,
+  the calendar view and the Coach. Two browser checks were added: Save
+  schedule keeps the plan after a reload and a replan offers a
+  replacement, and a replan removes the Coach's undo. With them, the tests
+  caught four deliberate breaks: no `onReplan`, a Save schedule that does
+  nothing, a snapshot without the saved plan, and no replacement offer.
+  `app/LoadLensApp.tsx` is down to 593 lines. The page matched.
+- **Pass 7, the Coach:** opening and closing the Coach drawer, sending a
+  message about the week, and applying or undoing a confirmed change moved
+  to `useWeeklyCoach` (`app/weekly-planner/useWeeklyCoach.ts`). The
+  sessions of both planners stay in the screen, which passes the weekly
+  one in. A new browser test checks that Ask LoadLens about this closes
+  the item's editor, opens the Coach on that item, and returns focus to
+  the planner's Coach button on close. It caught three deliberate breaks:
+  the editor left open, the wrong item selected, and no focus return.
+  `app/LoadLensApp.tsx` is down to 457 lines. The page matched.
+- **Pass 8, top bar and calendar card:** the top bar became `AppHeader`
+  (`app/AppHeader.tsx`) and the calendar card with its toolbar became
+  `CalendarCard` (`app/weekly-planner/CalendarCard.tsx`). The calendar
+  view stays in the screen's state, so it still survives a trip to the
+  Course Planner and back. `app/LoadLensApp.tsx` is down to 323 lines, and
+  no file from the split is over 375. The page matched.
+- **Left for later:** `app/LoadLensCoach.tsx` (531 lines) was never part
+  of `app/LoadLensApp.tsx`, so T6 does not cover it; see the finding.
 
 ### T7. Split `app/CoursePlanner.tsx`
 
-- **Status:** todo
-- **Done when:** it follows the same pattern as T6.
+- **Status:** done, in seven passes (0 to 6). The second review, batched
+  with T6's saving and state hooks, found no bugs and two gaps in the
+  tests, now closed.
+- **Done when:** it follows the same pattern as T6, and its saving uses
+  `usePlannerPersistence` from T6 pass 5.
+- **How each pass is checked:** all six checks, and the Course Planner's
+  markup in the browser compared with the code before T7 in ten states
+  (loaded, heatmap, more courses, the add, template, course, commitment and
+  slot dialogs, a new weekly task, the Coach open). The server does not
+  render the Course Planner, so the T6 page comparison does not cover it.
+- **Pass 0, tests first:** `tests/rendered-ui-course-planner.test.mts`
+  clicks through the Course Planner: the draft is saved, comes back after
+  a reload and goes on Reset course draft; a sample commitment can be
+  renamed and a student task removed; Ask LoadLens about this on a course
+  opens the Coach on it; and a Coach change applies only on Apply and
+  comes back out on Undo. On the code before T7 the tests passed and
+  caught eight deliberate breaks, one per behaviour.
+- **Pass 1, week views:** `CourseWeek` and `CourseWorkloadHeatmap` moved to
+  `app/course-planner/`, with the layout constants and time formatting
+  they share in `app/course-planner/calendar.ts`. `app/CoursePlanner.tsx`
+  went from 1,190 to 908 lines. The markup matched in all ten states.
+- **Pass 2, task dialog:** `CourseCalendarDialog` moved to
+  `app/course-planner/CourseCalendarDialog.tsx`, the task draft and its
+  conversions to `task-draft.ts`, the quick-start list to
+  `task-templates.ts`, and the course meeting summary to `calendar.ts`.
+  `app/CoursePlanner.tsx` is down to 627 lines. The markup matched in all
+  ten states.
+- **Pass 3, saving:** the Course Planner's own load and save effects gave
+  way to `usePlannerPersistence`. The saved draft is built with `useMemo`,
+  so the save timer restarts only when the chosen courses or the tasks
+  change, and Reset course draft still clears the Coach's undo first.
+  `app/CoursePlanner.tsx` is down to 596 lines. The markup matched in all
+  ten states and the server page was unchanged. The tests caught three
+  deliberate breaks: a restore that dropped the tasks, a saved draft that
+  went stale when only the tasks changed, and saving under the weekly
+  scope. The pass also spaced out the React import that T6 pass 6 left
+  squeezed in `app/weekly-planner/useWeeklyPlanner.ts`.
+- **Pass 4, Coach:** the Course Planner's side of the Coach moved to
+  `app/course-planner/useCourseCoach.ts`, shaped like T6's
+  `useWeeklyCoach`. It opens and closes the drawer, sends a message about
+  the draft, and applies or undoes a confirmed change through
+  `commitCourseCoachChange`, which the screen supplies. The screen now
+  closes a course's or task's details before the Coach opens, as the
+  Weekly Planner does. `app/CoursePlanner.tsx` is down to 467 lines. The
+  markup matched in all ten states and the server page was unchanged.
+  The waiting-time test in `tests/ai-time-budgets.test.ts` now also reads
+  `app/course-planner/`, as it reads `app/weekly-planner/` since T6 pass
+  2, and it fails when the new hook uses a fixed wait. The browser tests
+  caught five deliberate breaks: details that stayed open, a Coach that
+  opened without the course, an Apply that changed nothing, an Undo that
+  changed nothing, and focus that did not come back to Ask LoadLens.
+- **Pass 5, draft:** the chosen sections, the weekly tasks, what they add
+  up to and their saving moved to `app/course-planner/useCourseDraft.ts`,
+  shaped like T6's `useWeeklyPlanner`. Every change calls `onChange`
+  first, which the screen uses to drop the Coach's undo. The screen keeps
+  the view, the open dialog and the wiring, and is down to 375 lines. The
+  Coach test now also checks that a change to the draft after Apply takes
+  the undo away: it passed on the code before this pass and failed when a
+  course toggle kept the undo. The markup matched in all ten states and
+  the server page was unchanged. The tests caught five deliberate breaks:
+  a toggle that kept the undo, a toggle that did nothing, an edit that
+  added a new task instead, a delete that did nothing, and a reset that
+  kept the draft.
+- **Pass 6, page parts:** the course picker, the schedule card and the
+  insights card moved to `CoursePicker`, `CourseScheduleCard` and
+  `CourseInsightsCard` in `app/course-planner/`, each working out what it
+  shows from the draft it is given. `app/CoursePlanner.tsx` is down to
+  222 lines, and none of its parts in `app/course-planner/` is over 200.
+  The markup matched in all ten states and the server page was
+  unchanged. Three deliberate breaks were caught: a task chip that
+  removed nothing and a quick-start task that opened nothing, by the
+  browser tests, and a heatmap button that showed the schedule, by the
+  markup comparison.
+- **Second review (T6 passes 5 to 7 and T7 passes 3 to 5):** no bugs.
+  It found two gaps in the tests: no browser test checked that the saved
+  plan itself came back after a reload, and none checked that a render
+  that changes nothing saves nothing. The saving tests of both planners
+  now compare the save that follows a reload with the save before it, and
+  the weekly one confirms a Canvas estimate as well as changing the rhythm
+  before it reloads. Both check that switching to the heatmap and back
+  sends no save. The new checks caught five deliberate breaks: a weekly
+  restore that dropped the plan, the tasks or the drafts, and a saved
+  snapshot rebuilt on every render in each planner.
 
 ### T8. Split the stylesheet
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `app/globals.css` holds only global rules and each feature has
   its own stylesheet. Tailwind is either used or its import is removed. The
   rendered pages look the same.
+- **Result:** `app/globals.css` went from 3,451 lines to 612. It keeps the
+  design tokens, the element defaults and the components that more than one
+  feature uses. The header, the Weekly Planner, the Course Planner and the
+  Coach each have their own stylesheet: `app/app-header.css`,
+  `app/weekly-planner/weekly-planner.css`,
+  `app/course-planner/course-planner.css` and `app/coach.css`, which
+  `app/layout.tsx` imports in that order after `globals.css`. Every rule kept
+  its text and its order within its file. A media rule whose selectors
+  belonged to different features was split, so that each file's media rules
+  come after the rules they override. Tailwind is now imported only for its
+  reset (Preflight) and the theme values the reset reads, such as the font
+  stack. The app writes no Tailwind classes, but Tailwind used to generate 17
+  utilities from ordinary words in the source, `fixed` and `hidden` among
+  them; those are gone. `tests/contextual-prompts.test.ts` now reads its CSS
+  checks from `app/coach.css`.
+- **Checks:** every rule of the old stylesheet is in exactly one new file, and
+  the built CSS held the same 2,521 declarations, vendor prefixes included,
+  until the Tailwind change. That change removed only the utilities, their
+  `--tw-*` fallbacks and two theme values they used. No two rules that changed
+  order set different values for one property on an element they both match,
+  in any captured screen. The computed style and box of every element and
+  pseudo-element matched in 20 screens at 5 widths, one on each side of every
+  breakpoint, four of them new Coach screens (thinking, reply, proposal and
+  applied); after the Tailwind change they matched apart from the removed
+  custom properties. The server-rendered page and the Course Planner markup
+  did not change. Two deliberate breaks showed up in that comparison: a
+  narrow-screen rule left in `globals.css`, ahead of the rule it overrides,
+  changed 11 screens at 700 pixels, and leaving out `app/coach.css` changed
+  all 20 at 1280.
 
 ### T9. Browser flows
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** two or three end-to-end flows run in CI: load the week, add a
   task, apply a Coach change.
+- **Result:** each of the three flows has a browser test that CI runs with
+  `pnpm test:rendered`. Loading the week is in
+  `tests/rendered-ui-plan-with-ai.test.mts` and
+  `tests/rendered-ui-saved-planner.test.mts`, and applying a Coach change in
+  `tests/rendered-ui-coach.test.mts`, both from T5 and T6. Adding a task had
+  no test, so `tests/rendered-ui-task-editor.test.mts` gained one: it adds a
+  task through the Weekly Planner's task form, checks that a minimum block
+  longer than the task stops the form, and that the task is planned in one
+  90-minute block, saved as entered and back after a reload. It passed three
+  runs in a row and caught four deliberate breaks: a form that added nothing,
+  one that ignored "Can be split?", one without the minimum-block rule, and a
+  reload that dropped the tasks the student entered. Writing it turned up a
+  bug, now T12.
 
 ### T10. Planner-state storage shape
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer.**
 - **Done when:** owner and scope are separate columns with an index, old rows
   are migrated, and stale rows have a cleanup rule.
+- **Result:** `planner_states` has `owner_id` and `scope` columns, whose
+  primary key is the index, plus `opened_at`. Opening a plan sets
+  `opened_at` at most once a day, and saving sets it every time. The owner
+  chose the cleanup rule on a decision card: a plan nobody opens for a year
+  is deleted. A daily Cron Trigger at 09:30 UTC, one of the five Workers
+  Free allows, runs a new scheduled handler in `worker/index.ts`. It deletes
+  up to 2,000 such plans a run and logs only the count. It waits a day past
+  the year, because the open mark can lag by up to a day, so it never
+  deletes a plan opened within the last year. Old rows keep their data: the owner id is the part of the key before the first colon,
+  and a key with no owner part gets an empty owner id, which no browser has,
+  so the cleanup removes it after a year. drizzle-kit 0.31.10 wrote SQL for
+  this change that copies `owner_id` and `opened_at` from the old table,
+  which has neither. SQLite in the tests refused it, and D1, which reads an
+  unknown double-quoted name as text, would have stored the words
+  `owner_id` and `opened_at` in every row. Migration 0005 is therefore
+  hand-written in a `pnpm db:generate --custom` file, the only hand-written
+  SQL in `drizzle/`. Migration 0006, generated after it, copies the finished
+  table once more so that drizzle/meta records the new shape. The new
+  `tests/migrations.test.ts` compares the tables the migrations build with
+  that record, and it failed with 0006 removed. CLAUDE.md now says how to
+  make such a change. On a database that already holds plans, 0005 and 0006
+  each write about two D1 rows per plan, so past about 20,000 plans the pair
+  passes the free 100,000 writes a day: check the count before migrating
+  such a database.
+- **Checks:** 14 new tests failed first: 5 on the migration of old rows, 7
+  through the built worker, and the Cron Trigger in both Wrangler configs.
+  Wrangler's local D1 applied 0005 and 0006 to a database with four old rows
+  and split them as the tests expect, accepted the `PRAGMA` lines in 0006,
+  and ran the open and cleanup statements. Lint 0, typecheck 0, 291 unit
+  tests, build, 82 rendered tests, Coach evaluation 30/30. The tests caught
+  14 deliberate breaks: opening that never marked a plan, opening that wrote
+  every time, a save that did not mark it, a cleanup without the extra day,
+  one without the batch limit, reads that ignored the owner, a worker
+  without the scheduled handler, a failed run that ended as a success, a
+  split that kept the colon, one that gave ":courses" an owner, a key of
+  scope alone, no Cron Trigger, an hourly one, and a missing 0006.
+- **Second review:** found no bugs. It showed that drizzle-kit's SQL would
+  have run on D1 and stored wrong values rather than fail, which the notes
+  now say, and that the year holds for each plan on its own, since the
+  course draft loads only with the Course Planner. Following its points,
+  opening a plan now reads first and writes the mark only when it is due,
+  a failed mark no longer fails the load, and a reset with two browsers and
+  both planners is tested. The two new tests caught three more breaks: a
+  failed mark that failed the load, and a reset by planner alone or by
+  browser alone. After the changes: lint 0, typecheck 0, 291 unit tests,
+  build, 84 rendered tests. It also found a bug older than T10, now T13.
 
 ### T11. Accessibility and small-screen audit
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** keyboard use in the week grid, colour contrast, screen reader
   labels and phone layout have been checked in a browser, and each problem is a
   new backlog item.
+- **Result:** scripted checks in Chromium at 1280 and 390 pixels wide, of both
+  planners, their dialogs and the Coach drawer; no screen reader session.
+  Enter opens an item's editor from the grid and Escape closes every dialog.
+  Every button, link and field checked has a name; the one clash is the known
+  pair of "Ask LoadLens" buttons. Contrast was measured for 571 of the Weekly
+  Planner's 643 pieces of text, all but those over patterned backgrounds, and
+  202 of the Course Planner's 239. Four problems are new findings under
+  "Findings not yet scheduled", marked "Found in T11": dialogs that leave
+  keyboard focus behind them, grids that take hundreds of Tab presses, hour
+  labels below the contrast minimum, and very small text on phones. The
+  sideways scrolling of the Course Planner on phones, found in T8, now names
+  its cause.
+
+### T12. Give every added task its own id
+
+- **Status:** done. Taken before T10, because the bug lost a student's task.
+- **Done when:** a task added in the Weekly Planner never takes the id of a
+  task already in the week, and a browser test shows that deleting one added
+  task leaves another in place.
+- **Found in T9:** the task form names a new task `manual-` plus one more than
+  the number of tasks in the week. After a student adds a task and then
+  deletes another, the next task gets the same id as the first one. In the
+  built app, adding Task A, deleting Groceries and adding Task B saved two
+  tasks named `manual-6`, and deleting Task B then removed Task A as well.
+- **Result:** a new task is named `manual-` and the time it was added, moved
+  on past any id the week already uses (`lib/loadlens/task-ids.ts`), the way
+  the Course Planner names its tasks. The task form gets the week's ids
+  instead of the task count. A new browser test adds a task, deletes
+  Groceries, adds a second task and deletes it, then checks that the first
+  one is still on the grid and saved; it failed on the old code and passes
+  now, and unit tests cover the naming. Counting tasks again, as a deliberate
+  break, failed the browser test. A week saved before the fix, for example
+  in the public demo, may already hold two tasks with one id; nothing
+  repairs it, and deleting one of the pair there still removes both.
+
+### T13. Do not save over a plan that failed to load
+
+- **Status:** done. Found by T10's second review; the bug is older than T10.
+- **Why:** `app/usePlannerPersistence.ts` starts saving after the first load
+  even when that load failed. The planner then shows the sample week and,
+  350 ms later, saves it over the student's saved plan, so one failed request
+  can replace a saved week or course draft. It also makes T10's migration
+  risky to deploy: whichever goes first, the worker or the migration, a page
+  loaded in between can save the sample over a migrated plan.
+- **Done when:** after a failed load the planner saves nothing until a load
+  succeeds, tells the student that their saved plan did not load, and a
+  browser test shows that no save follows a failed load. Until then, migrate
+  a database that holds plans right after deploying the worker, at a quiet
+  hour.
+- **Result:** `usePlannerPersistence` saves only after a load succeeds. After
+  a failed load the new status `load-failed` keeps the sample on screen, and
+  the top bar or the Course Planner's storage bar says "Saved week did not
+  load. Changes are not saved; reload to try again." (or "Saved draft").
+  The next load tries again: a reload, or for the course draft, opening the
+  Course Planner again. `ready` still turns true, because the Weekly Planner
+  waits on it before it asks for an AI plan. Reset still deletes the saved
+  plan, as the way out of a load that keeps failing (Claude's choice); if
+  that delete fails too, the status keeps saying that nothing is saved. The
+  course bar's "kept after refresh" note hides while nothing is saved. Four
+  browser tests fail a plan's load in a fake D1 (`withFailingPlanReads`):
+  each planner shows the message, saves nothing after a change that differs
+  from the saved plan, and shows the saved plan again once a load works;
+  Plan with AI still answers; and a failed Reset keeps the message. The
+  first three failed on the old code at the message, and a probe on the old
+  code saw the sample saved over the week. On screens up to 640 pixels wide
+  the week's status and Reset now take their own row under the planner
+  switch: the longer message covered the LoadLens name, and so did "Changes
+  saved" before (66 pixels at 390). The top bar is 43 pixels taller there.
+  With T13, a page whose load fails while the worker and the migration are
+  out of step saves nothing, which was the risk behind the advice above.
+- **Checks:** lint 0, typecheck 0, 291 unit tests, build, 88 rendered tests,
+  Coach evaluation 30 of 30. Deliberate breaks: saving after a failed load
+  failed the three save checks; the old `error` status failed all three at
+  the message; turning `ready` true only after a successful load failed the
+  Plan with AI test; reporting `error` after a failed Reset failed the new
+  Reset test. In Chromium from 320 to 1280 pixels wide, the top bar's
+  status, Reset and the LoadLens name never overlap, in either state.
+- **Second review:** no logic bugs. Fixed from it: the message overlapped the
+  name on phones; the status dot shrank beside a wrapped message; the wrap
+  rule moved from `globals.css` to `app-header.css`, so the Course Planner's
+  bar no longer wraps; the course test's change matched the saved draft;
+  the fake D1 failed the read after a save as well; a failed Reset said
+  "Storage unavailable"; the labels gained a next step; `docs/ux.md` lists
+  the state. Two new findings below.
 
 ## Phase 5. Product
 
@@ -1005,6 +1408,82 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **The AI limit tables keep their rows forever.** `ai_usage` gains a row for
+  each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
+  row for each network address, and nothing deletes them, although only the
+  current UTC day and minute count. The daily job from T10 could also delete
+  counts from earlier days, with the same batch limit. It deletes data, so
+  it needs the owner's go-ahead. Found in T10.
+- **Planner dialogs leave keyboard focus behind them.** None of the editor
+  dialogs keeps Tab inside it while open, and the task editor, the event
+  editor, the add-task dialog, the empty-slot dialog and the course details
+  dialog do not move focus into themselves, so a keyboard or screen reader
+  user stays on the page behind the dialog. The course add and slot dialogs do
+  move focus in. The Coach drawer does both, so its handling can be reused:
+  focus into the dialog on open, Tab kept inside, focus back to the opener on
+  close. Found in T11.
+- **The week grids take hundreds of Tab presses.** Every empty half hour is a
+  button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
+  its first task block is the 44th stop; the Course Planner has 221, 180 of
+  them slots. One tab stop per grid, with arrow keys moving between days and
+  hours, or a link that skips the grid, would fix it. The slots are also 23
+  pixels tall on a phone, one under the 24-pixel minimum target size of
+  WCAG 2.2. Found in T11.
+- **The hour labels are below the contrast minimum.** `.time-label` is
+  rgb(138, 145, 139) on white, 3.2:1 at 9 pixels, in both planners; WCAG AA
+  asks for 4.5:1. The muted text colour, `#626d66`, gives about 5.4:1. Found
+  in T11.
+- **Much of the text is very small on a phone.** At 390 pixels, 581 pieces of
+  text in the Weekly Planner are under 12 pixels: block details at 8, hour
+  labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
+  this is a readability call for the owner. Found in T11.
+- **The browser suite failed once without a trace.** During T12 one run of
+  `pnpm test:rendered` had one failure among its 74 tests, and seven full
+  reruns passed. That run's output was not kept, so the test is unknown. If
+  CI fails the same way, its log names the test. Found in T12.
+- **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
+  pixels wide, every captured Course Planner screen is about 875 pixels wide,
+  so the whole page scrolls sideways; the Weekly Planner fits. T11 found the
+  cause: `.course-plan-main` sizes its one column to the schedule card's
+  content, and the card's row of controls (Ask LoadLens, + Add weekly task,
+  the view toggle and the legend) does not wrap, so the column is 853 pixels
+  wide in a 390-pixel window. Letting that row wrap and giving the column
+  `minmax(0, 1fr)` should keep the grid scrolling inside its own box, as in
+  the Weekly Planner. Found in T8. T13's checks saw it at 1280 pixels too:
+  the schedule and insights cards end 10 pixels past the window.
+- **Three rule sets in the stylesheet style nothing.** `.weekly-task-form`,
+  `.weekly-task-form-heading` and `.weekly-task-submit` match no component;
+  they are left from an older task form. T8 moved them unchanged into
+  `app/course-planner/course-planner.css`, where they were. Delete them with
+  a check that the screens still match. Found in T8.
+- **The weekly saving test leaves the events and the Claude fields as
+  they are.** It changes the rhythm and confirms an estimate before its
+  reload, but changes no fixed event and no Claude review field, so a
+  restore that dropped those would still pass it. Changing an event
+  before the reload would cover the events; the Claude fields need the
+  AI stub. Found by the second review of T6 and T7.
+- **`app/LoadLensCoach.tsx` is 531 lines.** The Coach drawer is over the
+  400-line size that T6 and T7 hold the planners to. Its transcript, its
+  proposal card and its composer could be components of their own, in the
+  same way, with the browser tests from T5 as the check. Found in T6.
+
+- **Reset can lose to a pending save.** Both planners save 350 ms after
+  the last change, and once after they load. Reset deletes the saved state
+  and reloads the page, but it does not cancel a save that is still waiting.
+  When Reset is pressed just before that save fires, the save can reach the
+  server after the delete, and the reload brings the old week back. The new
+  saving test showed it in about half of its runs when it pressed Reset
+  300 ms after a load, with the same rate before and after T6 pass 5, so
+  that pass did not cause it. The test now waits for the save first. Fix
+  in `usePlannerPersistence`: once a reset starts, cancel the pending save
+  and send no more. Found in T6.
+
+- **Two Weekly Planner buttons share the name "Ask LoadLens".** The
+  planner's own button opens the Coach, and the contextual card's button
+  sends the card's suggested question. A screen reader that lists buttons
+  shows two identical names. Give the card's button a name that says what
+  it asks. Found in T5.
+
 - **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
   and day, and `ai_rate` and `ai_address_day` keep a row per address ever
   seen, with its latest minute or day. A script that
@@ -1041,7 +1520,8 @@ expect more gates.
   it since H12. Log a reason code instead. Found in the second review of
   H10.
 - **`db/index.ts` is unused and still points at `.openai/hosting.json`.**
-  Nothing imports `getDb()`. Found in the second review of H12.
+  Nothing imports `getDb()`. Found in the second review of H12. Resolved by
+  T3, which deleted it.
 - **The build copies `.env.local` into `dist/server/.dev.vars`.** The
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
@@ -1116,4 +1596,17 @@ expect more gates.
 - **A schedule request costs several times a Coach message, but both count
   as one AI request.** Found in H7. If the daily allowance turns out to be
   too loose or too tight, count a schedule request as more than one.
-
+- **Some messages say a change was saved when saving is off or failing.**
+  The plan review says "Current schedule saved" and "✓ Saved"
+  (`app/weekly-planner/ReviewRail.tsx`), the Coach says it "saved the
+  confirmed commitment change" (`app/LoadLensCoach.tsx`), and the Course
+  Planner's note says changes are "kept after refresh" when the status is
+  `error`. After a failed load (T13) or a failed save nothing was saved.
+  Found in T13's second review.
+- **A saved plan the app cannot read counts as empty and is saved over.**
+  `loadPlannerState` returns nothing for a saved state with another schema
+  version, and the hook skips one that `isSnapshot` rejects, so the planner
+  saves its sample over it 350 ms later. It cannot happen today, since the
+  server accepts only version 1, but it could after a version change or a
+  rollback. Treat an unreadable plan like a failed load. Found in T13's
+  second review.

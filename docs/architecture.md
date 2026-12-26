@@ -193,11 +193,29 @@ reset. This is intentionally a snapshot store rather than a full relational
 calendar model for the single-user MVP. Account-backed ownership and cross-device
 sync remain post-MVP work.
 
+Each snapshot is one row of `planner_states`, keyed by the owner ID and the
+planner (`owner_id`, `scope`). Opening or saving it sets `opened_at`, at most
+once a day for opening. A snapshot nobody opens for a year is deleted, as the
+owner chose (T10): once a day a Cron Trigger (`wrangler.jsonc`) runs the
+scheduled handler in `worker/index.ts`, which deletes up to 2,000 such rows a
+run and logs how many. It waits a day past the year, because the open mark
+can lag by up to a day, so it never deletes a snapshot opened within the last
+year. The weekly snapshot loads on every visit, the course snapshot only when
+the Course Planner is shown, so each has its own year. `opened_at` has no
+index: the job reads the table once a day, while an index would add a D1 row
+write to every save.
+
 Every table, the planner snapshots and the AI limit counts alike, comes from
 the migrations in `drizzle/`, which `pnpm db:generate` writes from
 `db/schema.ts`. The app never creates a table. When one is missing, the request
 fails with the usual plain error and the server log names the table and the
 command that applies the migrations (`db/storage-error.ts`).
+
+The app reaches D1 one way: prepared statements written in SQL, in
+`db/planner-state.ts` and `lib/server/ai-limits.ts`. Drizzle is only the tool
+that writes the migrations from `db/schema.ts`; no runtime code uses its
+client (T3). The limit counts depend on single conditional upserts with
+`RETURNING`, which read most plainly as SQL, and the Worker stays smaller.
 
 ## Security boundaries
 

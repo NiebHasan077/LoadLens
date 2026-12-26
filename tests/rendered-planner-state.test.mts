@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CLEANUP_BATCH_SIZE, UNUSED_PLAN_RETENTION_DAYS } from "../db/planner-state.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 
@@ -44,14 +45,18 @@ function ownerIn(setCookie: string | null) {
 
 const saved = { schemaVersion: 1, state: { note: "saved week" } };
 
-/** Collects console.warn lines, as the server log would show them. */
-function captureWarnings() {
-  const original = console.warn;
+/** Collects console lines of one kind, as the server log would show them. */
+function captureConsole(method: "warn" | "log") {
+  const original = console[method];
   const lines: string[] = [];
-  console.warn = (...parts: unknown[]) => {
+  console[method] = (...parts: unknown[]) => {
     lines.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
   };
-  return { lines, restore: () => { console.warn = original; } };
+  return { lines, restore: () => { console[method] = original; } };
+}
+
+function captureWarnings() {
+  return captureConsole("warn");
 }
 
 test("owner cookie: a first visit with no cookie is given one", async () => {
@@ -242,4 +247,200 @@ test("planner state: an upload that breaks off is refused, not logged as a stora
   assert.equal(response.status, 400);
   assert.equal(((await response.json()) as Record<string, unknown>).message, "Planner state did not arrive in full.");
   assert.deepEqual(warnings.lines.filter((line) => /storage failed/.test(line)), []);
+});
+
+// Saved plans are stored per browser (owner) and planner (scope), and a daily
+// job deletes the ones nobody opens for a year (T10).
+
+const OWNER = "0123456789abcdef-valid";
+const DAY = 24 * 60 * 60 * 1000;
+
+type FakeD1 = ReturnType<typeof createFakeD1>;
+
+/** Runs the daily job of the built worker, as its Cron Trigger would. */
+async function runCleanup(database: { prepare(sql: string): unknown }, scheduledTime: number) {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  await worker.scheduled(
+    { scheduledTime, cron: "30 9 * * *", noRetry() {} },
+    {
+      ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+      DB: database,
+    },
+    { waitUntil() {}, passThroughOnException() {} },
+  );
+}
+
+/** A time in the format SQLite's CURRENT_TIMESTAMP writes. */
+function sqliteTime(time: number) {
+  return new Date(time).toISOString().replace("T", " ").slice(0, 19);
+}
+
+/** SQLite's own clock, moved by a modifier such as "-1 minute". */
+function sqliteNow(database: FakeD1, modifier: string) {
+  return String(database.sqlite.prepare("SELECT datetime('now', ?) AS time").get(modifier)?.time);
+}
+
+function openedAt(database: FakeD1) {
+  return String(database.sqlite.prepare("SELECT opened_at FROM planner_states").get()?.opened_at);
+}
+
+function ownersLeft(database: FakeD1) {
+  return database.sqlite
+    .prepare("SELECT owner_id FROM planner_states ORDER BY owner_id")
+    .all()
+    .map((row) => String(row.owner_id));
+}
+
+test("planner state: a save is stored under its browser's owner id and its planner, each in its own column", async () => {
+  const database = createFakeD1();
+  assert.equal((await call(database, "PUT", { cookie: `loadlens_owner=${OWNER}`, body: saved })).status, 200);
+  const stored = database.sqlite
+    .prepare("SELECT owner_id, scope FROM planner_states")
+    .all()
+    .map((row) => ({ ...row }));
+  assert.deepEqual(stored, [{ owner_id: OWNER, scope: "weekly" }]);
+});
+
+test("planner state: a week saved before the storage change still opens for its browser, and for no other", async () => {
+  const database = createFakeD1({ migratedBefore: "0005" });
+  database.sqlite
+    .prepare("INSERT INTO planner_states (scope, schema_version, payload) VALUES (?, 1, ?)")
+    .run(`${OWNER}:weekly`, JSON.stringify(saved.state));
+  database.migrateFrom("0005");
+
+  const read = await call(database, "GET", { cookie: `loadlens_owner=${OWNER}` });
+  assert.deepEqual(read.body?.state, saved.state);
+  const stranger = await call(database, "GET", { cookie: "loadlens_owner=fedcba9876543210-other" });
+  assert.equal(stranger.body?.state, null);
+});
+
+test("planner state: opening a saved plan marks it opened, writing at most once a day", async () => {
+  const database = createFakeD1();
+  const cookie = `loadlens_owner=${OWNER}`;
+  await call(database, "PUT", { cookie, body: saved });
+
+  database.sqlite.exec("UPDATE planner_states SET opened_at = '2026-01-01 00:00:00'");
+  await call(database, "GET", { cookie });
+  assert.ok(openedAt(database) >= sqliteNow(database, "-1 minute"), "a plan opened after a long time away is marked opened now");
+
+  const recent = sqliteNow(database, "-2 hours");
+  database.sqlite.prepare("UPDATE planner_states SET opened_at = ?").run(recent);
+  await call(database, "GET", { cookie });
+  assert.equal(openedAt(database), recent, "a plan opened again within a day is not written again");
+});
+
+test("planner state: a plan still opens when marking it opened fails, and the failure is logged", async () => {
+  const database = createFakeD1();
+  const cookie = `loadlens_owner=${OWNER}`;
+  await call(database, "PUT", { cookie, body: saved });
+  database.sqlite.exec("UPDATE planner_states SET opened_at = '2026-01-01 00:00:00'");
+  const marksFail = {
+    prepare(sql: string) {
+      if (/^UPDATE planner_states SET opened_at/.test(sql.trim())) {
+        throw new Error("D1_ERROR: too many writes");
+      }
+      return database.prepare(sql);
+    },
+  };
+
+  const warnings = captureWarnings();
+  let read;
+  try {
+    read = await call(marksFail, "GET", { cookie });
+  } finally {
+    warnings.restore();
+  }
+  assert.equal(read.status, 200);
+  assert.deepEqual(read.body?.state, saved.state);
+  assert.equal(warnings.lines.filter((line) => /^Marking a saved plan opened failed \{.*too many writes/.test(line)).length, 1);
+});
+
+test("planner state: a reset deletes only its own browser's plan for that planner", async () => {
+  const database = createFakeD1();
+  const insert = database.sqlite.prepare(
+    "INSERT INTO planner_states (owner_id, scope, schema_version, payload) VALUES (?, ?, 1, '{}')",
+  );
+  insert.run(OWNER, "weekly");
+  insert.run(OWNER, "courses");
+  insert.run("fedcba9876543210-other", "weekly");
+
+  assert.equal((await call(database, "DELETE", { cookie: `loadlens_owner=${OWNER}` })).status, 204);
+  const left = database.sqlite
+    .prepare("SELECT owner_id, scope FROM planner_states ORDER BY owner_id, scope")
+    .all()
+    .map((row) => ({ ...row }));
+  assert.deepEqual(left, [
+    { owner_id: OWNER, scope: "courses" },
+    { owner_id: "fedcba9876543210-other", scope: "weekly" },
+  ]);
+});
+
+test("planner state: saving a plan also marks it opened", async () => {
+  const database = createFakeD1();
+  const cookie = `loadlens_owner=${OWNER}`;
+  await call(database, "PUT", { cookie, body: saved });
+  database.sqlite.exec("UPDATE planner_states SET opened_at = '2026-01-01 00:00:00'");
+  await call(database, "PUT", { cookie, body: saved });
+  assert.ok(openedAt(database) >= sqliteNow(database, "-1 minute"));
+});
+
+test("cleanup: the daily job deletes plans nobody opened for over a year, keeps the rest, and logs only the count", async () => {
+  const database = createFakeD1();
+  const now = Date.parse("2027-06-01T09:30:00Z");
+  const insert = database.sqlite.prepare(
+    "INSERT INTO planner_states (owner_id, scope, schema_version, payload, opened_at) VALUES (?, ?, 1, '{}', ?)",
+  );
+  // The job waits one day past the year, because opening a plan marks it at
+  // most once a day: it never deletes a plan opened within the last year.
+  insert.run("owner-a-unopened-a-year-and-a-day", "weekly", sqliteTime(now - (UNUSED_PLAN_RETENTION_DAYS + 1) * DAY - 60_000));
+  insert.run("owner-b-unopened-a-year-and-hours", "weekly", sqliteTime(now - UNUSED_PLAN_RETENTION_DAYS * DAY - 12 * 60 * 60 * 1000));
+  insert.run("owner-c-opened-last-month", "courses", sqliteTime(now - 30 * DAY));
+
+  const logs = captureConsole("log");
+  try {
+    await runCleanup(database, now);
+  } finally {
+    logs.restore();
+  }
+  assert.deepEqual(ownersLeft(database), ["owner-b-unopened-a-year-and-hours", "owner-c-opened-last-month"]);
+  assert.deepEqual(logs.lines, ["Planner cleanup deleted 1 saved plan that nobody had opened for a year."]);
+});
+
+test("cleanup: one run deletes a bounded number of plans, and the next run deletes the rest", async () => {
+  const database = createFakeD1();
+  const now = Date.parse("2027-06-01T09:30:00Z");
+  const insert = database.sqlite.prepare(
+    "INSERT INTO planner_states (owner_id, scope, schema_version, payload, opened_at) VALUES (?, 'weekly', 1, '{}', ?)",
+  );
+  for (let index = 0; index <= CLEANUP_BATCH_SIZE; index += 1) {
+    insert.run(`owner-${String(index).padStart(16, "0")}`, sqliteTime(now - 400 * DAY));
+  }
+
+  const logs = captureConsole("log");
+  try {
+    await runCleanup(database, now);
+    assert.equal(ownersLeft(database).length, 1);
+    await runCleanup(database, now + DAY);
+    assert.equal(ownersLeft(database).length, 0);
+  } finally {
+    logs.restore();
+  }
+  assert.deepEqual(logs.lines, [
+    `Planner cleanup deleted ${CLEANUP_BATCH_SIZE} saved plans that nobody had opened for a year. More remain for the next run.`,
+    "Planner cleanup deleted 1 saved plan that nobody had opened for a year.",
+  ]);
+});
+
+test("cleanup: a database without the migrations fails the run and logs how to apply them", async () => {
+  const database = createFakeD1({ migrated: false });
+  const warnings = captureWarnings();
+  try {
+    await assert.rejects(runCleanup(database, Date.now()), /no such table: planner_states/);
+  } finally {
+    warnings.restore();
+  }
+  const hints = warnings.lines.filter((line) =>
+    /^Planner cleanup failed: the database has no planner_states table\. Apply the migrations in drizzle\//.test(line));
+  assert.equal(hints.length, 1);
 });

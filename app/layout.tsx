@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+// Shared styles first, then each feature's own, so a feature's rules win
+// over shared rules of the same weight.
 import "./globals.css";
+import "./app-header.css";
+import "./weekly-planner/weekly-planner.css";
+import "./course-planner/course-planner.css";
+import "./coach.css";
 
 const title = "LoadLens — Student capacity planner";
 const description =

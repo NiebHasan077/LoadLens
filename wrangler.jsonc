@@ -17,6 +17,10 @@
   // Keeps the server log lines, which hold the detail that error responses
   // leave out.
   "observability": { "enabled": true },
+  // Once a day (UTC) the scheduled handler in worker/index.ts deletes saved
+  // plans nobody has opened for a year. Workers Free allows five Cron
+  // Triggers per account; this is one.
+  "triggers": { "crons": ["30 9 * * *"] },
   "d1_databases": [
     {
       "binding": "DB",

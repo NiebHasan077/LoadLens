@@ -1,12 +1,24 @@
 import { sql } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const plannerStates = sqliteTable("planner_states", {
-  scope: text("scope").primaryKey(),
-  schemaVersion: integer("schema_version").notNull(),
-  payload: text("payload").notNull(),
-  updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+// One saved plan per browser and planner: owner_id is the owner cookie's id
+// (lib/server/owner.ts) and scope is "weekly" or "courses". opened_at is when
+// its browser last opened or saved it; the daily job deletes a plan nobody
+// opens for a year (db/planner-state.ts). opened_at has no index on purpose:
+// the job reads the whole table once a day, while an index would add a D1
+// row write to every save.
+export const plannerStates = sqliteTable(
+  "planner_states",
+  {
+    ownerId: text("owner_id").notNull(),
+    scope: text("scope").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    payload: text("payload").notNull(),
+    updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+    openedAt: text("opened_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [primaryKey({ columns: [table.ownerId, table.scope] })],
+);
 
 // AI requests per owner and UTC day (YYYY-MM-DD), for the daily allowance in
 // lib/server/ai-allowance.ts.

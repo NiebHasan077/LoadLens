@@ -1,0 +1,168 @@
+import type { RefObject } from "react";
+import type {
+  FixedEvent,
+  FlexibleTask,
+  Plan,
+  WorkRhythm,
+} from "@/lib/loadlens/types";
+import type { AiPlanState } from "./ClaudeScheduleCard";
+import { ScheduleList } from "./ScheduleList";
+import { WeekGrid } from "./WeekGrid";
+import { WorkloadHeatmap } from "./WorkloadHeatmap";
+import { WorkRhythmSelect } from "./WorkRhythm";
+
+export type CalendarView = "schedule" | "heatmap";
+
+/**
+ * The week on a calendar or as a workload heatmap, with the planner's
+ * actions above it: work rhythm, Plan with AI, the Coach, and a new task.
+ */
+export function CalendarCard({
+  aiPlanState,
+  calendarView,
+  canCreateAt,
+  coachButtonRef,
+  events,
+  onAddTask,
+  onAskCoach,
+  onCalendarViewChange,
+  onCreateAt,
+  onEditEvent,
+  onEditTask,
+  onPlanWithAi,
+  onWorkRhythmChange,
+  plan,
+  planSource,
+  tasks,
+  workRhythm,
+}: {
+  aiPlanState: AiPlanState;
+  calendarView: CalendarView;
+  canCreateAt: (date: string, startMinute: number) => boolean;
+  coachButtonRef: RefObject<HTMLButtonElement | null>;
+  events: FixedEvent[];
+  onAddTask: () => void;
+  onAskCoach: (trigger: HTMLButtonElement) => void;
+  onCalendarViewChange: (view: CalendarView) => void;
+  onCreateAt: (date: string, startMinute: number) => void;
+  onEditEvent: (event: FixedEvent) => void;
+  onEditTask: (task: FlexibleTask) => void;
+  onPlanWithAi: () => void;
+  onWorkRhythmChange: (workRhythm: WorkRhythm) => void;
+  plan: Plan;
+  planSource: "deterministic" | "claude";
+  tasks: FlexibleTask[];
+  workRhythm: WorkRhythm;
+}) {
+  return (
+    <section className="calendar-card">
+      <div className="section-heading">
+        <div>
+          <span className="section-kicker">
+            {calendarView === "heatmap"
+              ? "30-minute effort signal"
+              : planSource === "claude"
+                ? "AI-generated · constraints validated"
+                : "Local scheduler · constraints validated"}
+          </span>
+          <h2>{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
+          {calendarView === "heatmap" ? (
+            <p className="section-description">
+              Weekdays remain in columns and time runs vertically. Darker half-hour cells indicate greater workload intensity.
+            </p>
+          ) : (
+            <p className="section-description">
+              Click an open half-hour space to add a flexible task. LoadLens replans after you confirm it.
+            </p>
+          )}
+        </div>
+        <div className="calendar-controls">
+          <div className="calendar-toolbar">
+            <div className="calendar-action-row">
+              <WorkRhythmSelect onChange={onWorkRhythmChange} value={workRhythm} />
+              <button
+                aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
+                className="ghost-button"
+                disabled={aiPlanState === "loading"}
+                onClick={onPlanWithAi}
+                type="button"
+              >
+                {aiPlanState === "loading"
+                  ? "Planning…"
+                  : planSource === "claude"
+                    ? "↻ Try another AI plan"
+                    : "✦ Plan with AI"}
+              </button>
+              <button
+                className="coach-open-button"
+                onClick={(event) => onAskCoach(event.currentTarget)}
+                ref={coachButtonRef}
+                type="button"
+              >
+                <span aria-hidden="true">✦</span> Ask LoadLens
+              </button>
+              <button className="primary-button" onClick={onAddTask} type="button">
+                + Add task
+              </button>
+            </div>
+            <div className="view-toggle" aria-label="Calendar display">
+              <button
+                aria-pressed={calendarView === "schedule"}
+                className={calendarView === "schedule" ? "active" : ""}
+                onClick={() => onCalendarViewChange("schedule")}
+                type="button"
+              >
+                Schedule
+              </button>
+              <button
+                aria-pressed={calendarView === "heatmap"}
+                className={calendarView === "heatmap" ? "active" : ""}
+                data-testid="heatmap-toggle"
+                onClick={() => onCalendarViewChange("heatmap")}
+                type="button"
+              >
+                Workload heatmap
+              </button>
+            </div>
+          </div>
+          {calendarView === "schedule" ? (
+            <div className="legend" aria-label="Calendar legend">
+              <span><i className="legend-fixed" /> Fixed</span>
+              <span><i className="legend-must" /> Must</span>
+              <span><i className="legend-should" /> Should</span>
+              <span><i className="legend-could" /> Could</span>
+            </div>
+          ) : (
+            <div className="heat-scale" role="img" aria-label="Continuous workload intensity scale from 0 rest to 255 peak effort">
+              <div className="heat-scale-bar" aria-hidden="true" />
+              <div className="heat-scale-labels">
+                <span><b>0</b> Rest</span>
+                <span><b>128</b> Focus</span>
+                <span><b>255</b> Peak</span>
+              </div>
+              <small>Duration × effort</small>
+            </div>
+          )}
+        </div>
+      </div>
+      {calendarView === "heatmap" ? (
+        <WorkloadHeatmap
+          events={events}
+          plan={plan}
+          tasks={tasks}
+        />
+      ) : (
+        <WeekGrid
+          canCreateAt={canCreateAt}
+          events={events}
+          onCreateAt={onCreateAt}
+          onEditEvent={onEditEvent}
+          onEditTask={onEditTask}
+          plan={plan}
+          tasks={tasks}
+        />
+      )}
+      <ScheduleList events={events} tasks={tasks} plan={plan} />
+    </section>
+  );
+}
