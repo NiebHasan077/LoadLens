@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { asCoachEnvelope } from "./helpers/coach-envelope.ts";
+import { formatDuration } from "../lib/loadlens/calendar-display.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
@@ -168,7 +169,37 @@ test("returns grounded Answer, Clarification, Limitation, and validated Proposal
   assert.equal(proposal.result.requestedSummary, "Rename Groceries to Weekly groceries.");
   assert.equal(proposal.result.action.after.title, "Weekly groceries");
   assert.equal(proposal.result.baseStateFingerprint.length > 0, true);
-  assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
+  // The card has what the student reads: the name that changes, and that the week still fits.
+  assert.deepEqual(proposal.result.before, [{ label: "Name", value: "Groceries" }]);
+  assert.deepEqual(proposal.result.after, [
+    { label: "Name", value: "Weekly groceries" },
+    { label: "Everything else", value: "Stays as it is" },
+  ]);
+  assert.deepEqual(proposal.result.impact, [
+    { id: "weekly.feasibility", label: "Weekly feasibility", before: "Feasible", after: "Feasible" },
+  ]);
+});
+
+test("asks what to change when the Coach proposes what the item already is", async () => {
+  const rename = {
+    type: "change_proposal",
+    message: "Rename it.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: { ...emptyCoachChanges(), title: "Groceries" },
+  };
+  const weekly = await run(body({ message: "Call it Groceries." }), rename);
+  const courses = await run(courseBody({ message: "Make every TA office hours moderate." }), {
+    ...rename,
+    itemKind: "weekly-commitment",
+    targetId: "ta-hours",
+    changes: { ...emptyCoachChanges(), effort: "moderate" },
+  });
+  assert.deepEqual([weekly.result, courses.result], [
+    { type: "clarification", message: "Groceries is already like that. What should I change about it?" },
+    { type: "clarification", message: "TA office hours is already like that. What should I change about it?" },
+  ]);
 });
 
 test("previews a change in the middle of the week as the planner then applies it", async () => {
@@ -184,16 +215,13 @@ test("previews a change in the middle of the week as the planner then applies it
     changes: { ...emptyCoachChanges(), estimatedMinutes: 120 },
   }, { now });
   assert.equal(result.type, "change_proposal", JSON.stringify(result));
-  const metric = (id: string) =>
-    result.impact.find((candidate: { id: string }) => candidate.id === id) as { before: unknown; after: unknown };
-  const after = (id: string) => metric(id).after;
   const { plan } = applyWeeklyCoachProposal(state, result, now).nextState;
-  assert.equal(after("weekly.scheduled-minutes"), plan.metrics.scheduledMinutes);
-  assert.equal(after("weekly.breathing-room"), plan.metrics.reservedMinutes);
-  assert.equal(after("weekly.peak-load"), plan.metrics.peakDailyFlexibleMinutes);
-  // Some of the week's breathing room has gone by, so both sides are measured now.
+  const effects = new Map<string, string>(result.impact.map(({ after, id }: { after: string; id: string }) => [id, after]));
+  assert.equal(effects.get("weekly.scheduled-minutes"), formatDuration(plan.metrics.scheduledMinutes));
+  assert.equal(effects.get("weekly.balance-gap"), formatDuration(plan.metrics.dailyFlexibleLoadSpreadMinutes));
+  // Some of the week's breathing room has gone by, but not because of the change, as both sides are measured now.
   assert.ok(plan.metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
-  assert.equal(metric("weekly.breathing-room").before, plan.metrics.reservedMinutes);
+  assert.ok(!effects.has("weekly.breathing-room"));
 });
 
 test("the Coach counts what puts a week at risk as an issue, and work at less liked hours not", async () => {
@@ -211,14 +239,19 @@ test("the Coach counts what puts a week at risk as an issue, and work at less li
       targetId: "lab",
       changes: { ...emptyCoachChanges(), earliestStartAt: at(MONDAY, start), estimatedMinutes },
     }, { now });
-    const issues = result.impact.find((metric: { id: string }) => metric.id === "weekly.issue-count");
-    return { after: issues.after, before: issues.before, warnings: result.warnings };
+    const [verdict, ...others] = result.impact;
+    const issues = others.find(({ id }: { id: string }) => id === "weekly.issue-count");
+    return { issues: issues && [issues.before, issues.after], verdict: verdict.after, warnings: result.warnings };
   };
   // Two hours from 8 AM on begin before the preferred hours, but they fit.
-  assert.deepEqual(await preview("08:00", 120), { after: 0, before: 0, warnings: ["This change makes flexible work less evenly distributed."] });
+  assert.deepEqual(await preview("08:00", 120), {
+    issues: undefined,
+    verdict: "Feasible",
+    warnings: ["This change makes flexible work less evenly distributed."],
+  });
   // Two hours do not fit between 9 and 10 AM.
-  const { after, before, warnings } = await preview("09:00", 120);
-  assert.deepEqual([before, after], [0, 1]);
+  const { issues, verdict, warnings } = await preview("09:00", 120);
+  assert.deepEqual([verdict, issues], ["At risk", ["0", "1"]]);
   assert.ok(warnings.includes("This change introduces additional planning issues."));
 });
 
@@ -291,7 +324,7 @@ test("answers about an empty week and proposes its first task", async () => {
     citedFactIds: ["weekly.scheduled-minutes"],
   }, { now });
   assert.equal(answer.response.status, 200);
-  assert.equal(answer.result.facts[0].value, 0);
+  assert.deepEqual(answer.result.facts, [{ id: "weekly.scheduled-minutes", label: "Flexible work placed", value: "0m" }]);
 
   const task = {
     title: "Read chapter 4",
@@ -683,12 +716,10 @@ test("validates Course commitment changes but keeps official sections and one-of
   assert.equal(commitment.response.status, 200);
   assert.equal(commitment.result.type, "change_proposal");
   assert.equal(commitment.result.action.after.meetings.length, 2);
-  assert.ok(commitment.result.impact.some(
-    (item: { id: string }) => item.id === "courses.conflict-count",
-  ));
-  assert.ok(commitment.result.impact.some(
-    (item: { id: string }) => item.id === "courses.daily-load",
-  ));
+  assert.deepEqual(commitment.result.after[0], { label: "Weekly times", value: "Mon/Wed · 3:00 PM–5:00 PM" });
+  assert.deepEqual(commitment.result.impact, [
+    { id: "courses.conflict-count", label: "Schedule conflicts", before: "0", after: "0" },
+  ]);
 
   const officialCourse = await run(courseBody({
     message: "Move Data Structures later.",

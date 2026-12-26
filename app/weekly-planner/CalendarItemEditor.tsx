@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { dayAndTimes } from "@/lib/loadlens/calendar-display";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
+import { LOCATION_LABELS, PRIORITY_LABELS } from "@/lib/loadlens/labels";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
 import { problemWithTask } from "@/lib/loadlens/task-form";
@@ -13,6 +14,7 @@ import type {
   ScheduledTaskBlock,
 } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
+import { Options } from "../Options";
 import { isSample } from "./calendar";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
@@ -171,9 +173,7 @@ export function CalendarItemEditor({
             <label>
               Priority
               <select onChange={(event) => setPriority(event.target.value as Priority)} value={priority}>
-                <option value="must">Must do</option>
-                <option value="should">Should do</option>
-                <option value="could">Could do</option>
+                <Options labels={PRIORITY_LABELS} />
               </select>
             </label>
             <label>
@@ -192,10 +192,7 @@ export function CalendarItemEditor({
             <label>
               Preferred location
               <select onChange={(event) => setLocation(event.target.value as NonNullable<FixedEvent["location"]>)} value={location}>
-                <option value="campus">Campus</option>
-                <option value="home">Home</option>
-                <option value="off-campus">Off campus</option>
-                <option value="online">Online</option>
+                <Options labels={LOCATION_LABELS} />
               </select>
             </label>
           </>

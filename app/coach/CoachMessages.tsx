@@ -3,10 +3,6 @@ import type { CoachRequest, CoachSession, CoachSessionMessage } from "@/lib/load
 import { CoachProposalCard } from "./CoachProposalCard";
 import { CoachWaiting } from "./CoachWaiting";
 
-function displayFactValue(value: string | number | string[] | number[]) {
-  return Array.isArray(value) ? value.join(", ") || "None" : String(value);
-}
-
 function Message({ message, onRetry }: {
   message: CoachSessionMessage;
   /** Null when asking again is no use, or not possible now. */
@@ -24,7 +20,7 @@ function Message({ message, onRetry }: {
           {message.facts.map((fact) => (
             <div key={fact.id}>
               <dt>{fact.label}</dt>
-              <dd>{displayFactValue(fact.value)}</dd>
+              <dd>{fact.value}</dd>
             </div>
           ))}
         </dl>

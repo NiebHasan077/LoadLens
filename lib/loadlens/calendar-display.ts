@@ -68,6 +68,14 @@ export function formatCalendarHour(hour: number) {
   return formatCalendarMinute(hour * 60).replace(":00", "");
 }
 
+/** A length of time, such as "1h 30m". */
+export function formatDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return `${remainder}m`;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+}
+
 /** An instant's time of day in the zone, such as "9:00 AM". */
 export function formatTime(value: string, timeZone: string) {
   return formatCalendarMinute(localMinuteOfDay(value, timeZone));
@@ -90,6 +98,11 @@ export function formatDay(value: string, timeZone: string, now = Date.now()) {
   }).format(new Date(value));
 }
 
+/** An instant's date and time of day in the zone, such as "Wed, Dec 23, 9:00 AM". */
+export function formatDayAndTime(value: string, timeZone: string, now = Date.now()) {
+  return `${formatDay(value, timeZone, now)}, ${formatTime(value, timeZone)}`;
+}
+
 /** When something takes place on one day, such as "Wednesday, 3:00 PM to 4:00 PM". */
 export function dayAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
   return `${dayName(localDate(startAt, timeZone))}, ${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;
@@ -103,6 +116,14 @@ export function timesLabel(events: ReadonlyArray<{ startAt: string; endAt: strin
     const days = new Set(group.map(({ startAt }) => formatWeekday(startAt, timeZone)));
     return `${[...days].join(", ")} ${time}`;
   }).join("; ");
+}
+
+/** When weekly meetings take place, with the days that share a time together: "Mon/Wed · 9:00 AM–10:15 AM". */
+export function meetingTimes(meetings: ReadonlyArray<MinuteRange & { day: number }>) {
+  const byTime = groupBy(meetings, ({ startMinute, endMinute }) =>
+    `${formatCalendarMinute(startMinute)}–${formatCalendarMinute(endMinute)}`);
+  return [...byTime].map(([time, group]) =>
+    `${group.map(({ day }) => DAY_NAMES[day].slice(0, 3)).join("/")} · ${time}`).join("; ");
 }
 
 /** Where an item ends on its own day: at its end time, or at midnight when it runs into the next day. */

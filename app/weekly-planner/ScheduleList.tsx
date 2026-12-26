@@ -4,6 +4,7 @@ import type {
   Plan,
 } from "@/lib/loadlens/types";
 import { formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { PRIORITY_LABELS } from "@/lib/loadlens/labels";
 import { sourceLabels } from "./calendar";
 
 export function ScheduleList({
@@ -40,7 +41,7 @@ export function ScheduleList({
               startAt: block.startAt,
               endAt: block.endAt,
               kind: [
-                `${task.priority[0].toUpperCase()}${task.priority.slice(1)}`,
+                PRIORITY_LABELS[task.priority],
                 Date.parse(block.startAt) < startedBefore ? "Counts as done" : "Planned",
                 ...(moved.has(block.id) ? [moved.get(block.id)] : []),
               ].join(" · "),

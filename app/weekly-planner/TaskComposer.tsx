@@ -12,12 +12,14 @@ import type {
 } from "@/lib/loadlens/types";
 import { newManualTaskId } from "@/lib/loadlens/new-ids";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
+import { LOCATION_LABELS, PRIORITY_LABELS } from "@/lib/loadlens/labels";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { weekOf } from "@/lib/loadlens/planner-week";
 import { problemWithTask } from "@/lib/loadlens/task-form";
 import { useAiConsent } from "../AiConsent";
 import { askAi } from "../ask-ai";
 import { Dialog } from "../Dialog";
+import { Options } from "../Options";
 import { useRequestSignal } from "../useRequestSignal";
 
 export type EditableTask = {
@@ -240,9 +242,7 @@ function TaskComposer({
             value={editable.priority}
           >
             <option value="">Choose</option>
-            <option value="must">Must do</option>
-            <option value="should">Should do</option>
-            <option value="could">Could do</option>
+            <Options labels={PRIORITY_LABELS} />
           </select>
         </label>
         <label>
@@ -277,10 +277,7 @@ function TaskComposer({
             value={editable.preferredLocation}
           >
             <option value="">No preference</option>
-            <option value="campus">Campus</option>
-            <option value="home">Home</option>
-            <option value="off-campus">Off campus</option>
-            <option value="online">Online</option>
+            <Options labels={LOCATION_LABELS} />
           </select>
         </label>
         <div className="task-submit">

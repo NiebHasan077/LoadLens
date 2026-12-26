@@ -11,15 +11,16 @@ import type {
   FlexibleTask,
   Plan,
   PlanningSettings,
+  SchedulingInput,
 } from "./types.ts";
-import { DAY_NAMES } from "./calendar-display.ts";
+import { DAY_NAMES, formatDayAndTime, formatDuration } from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { waitingMinutes } from "./later-work.ts";
 import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent } from "./routines.ts";
-import { problemsOf } from "./scheduler.ts";
-import { minutesOf, stableHash } from "./scheduling-helpers.ts";
+import { buildSlots, problemsOf } from "./scheduler.ts";
+import { minutesOf, SLOT_MINUTES, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
 import { localDate } from "./zoned-time.ts";
 
@@ -146,20 +147,70 @@ export function assertCoachStateFingerprint(expected: string, current: string) {
   }
 }
 
-/**
- * The days with the most planned time after `from`, and how long that is. A
- * tie names them all. Meals take up every day, so they do not count, and a
- * week that holds nothing else has no busiest day.
- */
-function weeklyBusiestDays({ fixedEvents, plan, settings }: WeeklyCoachState, from: number) {
+/** What a day of the week holds, in minutes. */
+type DayLoad = { date: string; name: string; events: number; work: number };
+
+/** What each day of the week holds after `from`. Meals take up every day, so they do not count. */
+function dayLoads({ fixedEvents, plan, settings }: WeeklyCoachState, from: number): DayLoad[] {
   const { dates, timeZone } = weekOf(settings);
-  const events = fixedEvents.filter((event) => !isRoutineEvent(event) || isCommute(event));
-  const minutes = dates.map((date) => [...events, ...plan.blocks]
-    .filter(({ startAt }) => localDate(startAt, timeZone) === date)
-    .reduce((sum, { endAt, startAt }) =>
-      sum + Math.max(0, Date.parse(endAt) - Math.max(Date.parse(startAt), from)) / 60_000, 0));
-  const most = Math.max(...minutes);
-  return { days: DAY_NAMES.filter((_, day) => most > 0 && minutes[day] === most), minutes: most };
+  const minutesByDate = (items: ReadonlyArray<{ startAt: string; endAt: string }>) => {
+    const minutes = new Map<string, number>();
+    for (const { endAt, startAt } of items) {
+      const date = localDate(startAt, timeZone);
+      const ahead = Math.max(0, Date.parse(endAt) - Math.max(Date.parse(startAt), from)) / 60_000;
+      minutes.set(date, (minutes.get(date) ?? 0) + ahead);
+    }
+    return minutes;
+  };
+  const events = minutesByDate(fixedEvents.filter((event) => !isRoutineEvent(event) || isCommute(event)));
+  const work = minutesByDate(plan.blocks);
+  return dates.map((date, day) =>
+    ({ date, name: DAY_NAMES[day], events: events.get(date) ?? 0, work: work.get(date) ?? 0 }));
+}
+
+/**
+ * The days that hold the most, and how long that is. A tie names them all, and
+ * a week that holds nothing has no busiest day.
+ */
+function busiestDays(loads: DayLoad[]) {
+  const most = Math.max(...loads.map(({ events, work }) => events + work));
+  return {
+    days: loads.filter(({ events, work }) => most > 0 && events + work === most).map(({ name }) => name),
+    minutes: most,
+  };
+}
+
+/** What a day holds and how much of it is still free for work, in words. */
+function dayInWords({ events, work }: DayLoad, freeMinutes: number) {
+  const parts = [
+    ...(events > 0 ? [`${formatDuration(events)} of events and commutes`] : []),
+    ...(work > 0 ? [`${formatDuration(work)} of work`] : []),
+  ];
+  const planned = parts.length === 2
+    ? `${formatDuration(events + work)} planned: ${parts.join(", ")}`
+    : parts[0] ?? "Nothing planned";
+  const left = freeMinutes > 0 ? `${formatDuration(freeMinutes)} still free` : "No time left";
+  return `${planned}. ${left} for work.`;
+}
+
+/** One fact for each day of `rest`, which is what is still ahead of the week, or all of it. */
+function weekdayFacts(loads: DayLoad[], rest: SchedulingInput, isUnderWay: boolean): CoachFact[] {
+  const { horizonStartAt, timezone } = rest.settings;
+  const today = localDate(horizonStartAt, timezone);
+  const { days } = buildSlots(rest);
+  return loads.filter(({ date }) => date >= today).map((load) => ({
+    id: `weekly.${load.name.toLowerCase()}`,
+    label: isUnderWay && load.date === today ? `${load.name}, from now on` : load.name,
+    value: dayInWords(load, (days.get(load.date)?.freeSlots ?? 0) * SLOT_MINUTES - load.work),
+  }));
+}
+
+/** The work that is due first after `from`, with its deadline. */
+function nextDeadline({ settings: { timezone }, tasks }: SchedulingInput, from: number, now: number) {
+  const ahead = tasks.filter(({ deadlineAt }) => Date.parse(deadlineAt) > from);
+  const first = Math.min(...ahead.map(({ deadlineAt }) => Date.parse(deadlineAt)));
+  return ahead.filter(({ deadlineAt }) => Date.parse(deadlineAt) === first)
+    .map(({ deadlineAt, title }) => `${title}: ${formatDayAndTime(deadlineAt, timezone, now)}`);
 }
 
 export function weeklyFixedEventEditable(event: FixedEvent) {
@@ -243,10 +294,8 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
   const isUnderWay = rest.input !== state;
   const { feasibility, issues, metrics, unscheduled } = planAsOf(state, state.plan, now);
   const waiting = waitingMinutes({ metrics, unscheduled });
-  const busiest = weeklyBusiestDays(
-    state,
-    isUnderWay ? Date.parse(rest.input.settings.horizonStartAt) : -Infinity,
-  );
+  const loads = dayLoads(state, isUnderWay ? Date.parse(rest.input.settings.horizonStartAt) : -Infinity);
+  const busiest = busiestDays(loads);
   const conflictCount = issues.filter(
     (issue) => issue.code === "fixed-event-overlap",
   ).length;
@@ -257,6 +306,8 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
     { id: "weekly.busiest-day", label: "Busiest planned day", value: busiest.days },
     { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiest.minutes },
+    ...weekdayFacts(loads, rest.input, isUnderWay),
+    { id: "weekly.next-deadline", label: "Next deadline", value: nextDeadline(rest.input, isUnderWay ? now : -Infinity, now) },
     { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
     { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: metrics.scheduledMinutes },
     ...(isUnderWay
@@ -291,7 +342,11 @@ function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
     { id: "courses.busiest-day-minutes", label: "Busiest day occupied minutes", value: analysis.busiestDayMinutes },
     { id: "courses.lunch-pressure-days", label: "Lunch pressure days", value: analysis.lunchPressureDays.map((day) => WEEKDAY_NAMES[day]) },
     { id: "courses.tight-transitions", label: "Tight transitions", value: analysis.tightTransitions },
-    { id: "courses.daily-load", label: "Daily occupied minutes", value: analysis.dailyLoad.map((day) => day.occupiedMinutes) },
+    ...analysis.dailyLoad.map(({ day, occupiedMinutes }) => ({
+      id: `courses.${WEEKDAY_NAMES[day].toLowerCase()}`,
+      label: WEEKDAY_NAMES[day],
+      value: occupiedMinutes > 0 ? `${formatDuration(occupiedMinutes)} of classes and commitments` : "Nothing planned",
+    })),
   ];
 }
 

@@ -26,6 +26,8 @@ const MOVES = {
   "2026-09-20T09:00:00-05:00": "2026-09-20T10:15:00-05:00",
 };
 const MOVED = "This is the AI plan. 3 of 12 blocks start at another time than in the local plan.";
+const FOUND_NONE =
+  "LoadLens finds no plan that comes closer to your wishes: the work that goes against them has no better time before its deadline. A shorter estimate, a later deadline or one event less can make room.";
 
 function screen({ page }: OpenApp) {
   const planner = page.getByTestId("weekly-planner");
@@ -91,6 +93,8 @@ test("a student's wishes go with the request, and LoadLens says which of them th
     await view.comparison.getByText(
       "LoadLens cannot plan for “surprise me”. It can plan for light or free days, hours without work, and a time of day for a task.",
     ).waitFor();
+    // The groceries could still go to a morning, so this plan is not the closest one.
+    assert.equal(await view.comparison.getByText(FOUND_NONE).count(), 0);
     assert.deepEqual(await view.comparison.getByRole("listitem").allInnerTexts(), [
       "Grade weekly lab submissions (1h): Fri 12:45 PM instead of Fri 9:00 AM. Helps with “No work before 10 AM”.",
       "Groceries (1h 30m): Sat 3:00 PM instead of Sat 12:00 PM. Comes later.",
@@ -116,6 +120,46 @@ test("a student's wishes go with the request, and LoadLens says which of them th
     assert.deepEqual(app.errors, []);
   } finally {
     release();
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("when an AI plan misses a wish and LoadLens finds none that comes closer, the page says so", async () => {
+  const restoreEnvironment = withEnvironment(CLAUDE);
+  let app: OpenApp | null = null;
+  const wishes = "Keep Friday free, and no work after 8 PM.";
+  // What Claude made of the demo week. Two hours for the exam stay after 8 PM, since they fit nowhere else.
+  const moves = {
+    "2026-09-18T09:00:00-05:00": "2026-09-17T16:45:00-05:00",
+    "2026-09-18T16:00:00-05:00": "2026-09-17T19:00:00-05:00",
+    "2026-09-20T19:00:00-05:00": "2026-09-19T14:00:00-05:00",
+  };
+  const fetchStub = stubFetch(() => claudeReply({
+    ...answerToPage(app, moves),
+    wishes: [
+      wishEntry("Keep Friday free", "free-day", { dates: ["2026-09-18"] }),
+      wishEntry("no work after 8 PM", "not-after", { time: "20:00" }),
+    ],
+  }));
+  try {
+    app = await openApp();
+    const view = screen(app);
+    await view.fold.click();
+    await view.field.fill(wishes);
+    await view.plan.click();
+    await view.marker.getByText(MOVED).waitFor();
+    assert.deepEqual(await view.lines(), [
+      `${MOVED} 1 of your 2 wishes is met, and LoadLens finds no plan that comes closer.`,
+    ]);
+    assert.deepEqual(await view.rows(2), [
+      ["“Keep Friday free”\nNo work on Friday", "Met", "2h against it"],
+      ["“no work after 8 PM”\nNo work after 8:00 PM", "2h against it", "2h against it"],
+    ]);
+    await view.comparison.getByText(FOUND_NONE, { exact: true }).waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
     await app?.close();
     fetchStub.restore();
     restoreEnvironment();

@@ -22,4 +22,5 @@ The student writes what they would like of a plan. The model reads the wishes ou
 - The model decides what a wish means, and code cannot tell whether that is right. It can only refuse a passage that is not in the text, a day that is not left to plan and a task that does not exist. That is why the reading is on screen.
 - A model that reads a wish into words that hold none could make a day busier than the local plan does, by 2 hours at most.
 - The local scheduler does not know the wishes, so without a model there is no field for them.
+- A week can be too full for a wish. LoadLens then looks for a plan that comes nearer itself, and says when it finds none (R3).
 - A new kind of wish needs a measure, a sentence for the student, and a line in the prompt.

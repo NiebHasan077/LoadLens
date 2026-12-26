@@ -30,10 +30,10 @@ export function CoachProposalCard({ proposal, ref }: {
         <div className="wide">
           <dt>Validated workload effects</dt>
           <dd className="coach-impact-list">
-            {proposal.impact.map((metric) => (
-              <span key={metric.id}>
-                <b>{metric.label}</b>
-                {String(metric.before)} → {String(metric.after)}
+            {proposal.impact.map(({ after, before, id, label }) => (
+              <span key={id}>
+                <b>{label}</b>
+                {before === after ? `${after}, as before` : `${before} → ${after}`}
               </span>
             ))}
           </dd>

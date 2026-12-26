@@ -1,0 +1,152 @@
+import { formatDayAndTime, formatDuration, meetingTimes } from "./calendar-display.ts";
+import type { CourseCoachAction, WeeklyCoachAction } from "./coach-actions.ts";
+import type { CoachFact } from "./coach-context.ts";
+import type { CoachImpactMetric } from "./coach-contracts.ts";
+import {
+  EFFORT_LABELS,
+  EVENT_TYPE_LABELS,
+  FEASIBILITY_LABELS,
+  LOCATION_LABELS,
+  PRIORITY_LABELS,
+} from "./labels.ts";
+import type { FeasibilityState, PlanIssueCode } from "./types.ts";
+
+// What a student reads in the Coach's drawer: the facts under an answer and the
+// card of a change. The model reads the facts as `coach-context.ts` names them.
+
+type Value = CoachFact["value"];
+
+type Field = { label: string; value: string };
+
+export type FactInWords = Field & { id: string };
+
+export type EffectInWords = { id: string; label: string; before: string; after: string };
+
+/** The fields of an item before and after a change. */
+export type ChangeInWords = { before: Field[]; after: Field[] };
+
+const listed = new Intl.ListFormat("en-US");
+
+function inWords(value: Value) {
+  if (!Array.isArray(value)) return String(value);
+  return value.length > 0 ? listed.format(value.map(String)) : "None";
+}
+
+function lengthInWords(value: Value) {
+  return typeof value === "number" ? formatDuration(value) : inWords(value);
+}
+
+const ISSUE_WORDS: Record<PlanIssueCode, string> = {
+  "fixed-event-overlap": "events overlap",
+  "must-work-unscheduled": "must-do work is unscheduled",
+  "should-work-unscheduled": "should-do work is unscheduled",
+  "capacity-reserve-consumed": "the protected reserve is in use",
+  "soft-preference-violated": "work is outside the preferred hours",
+};
+
+/** Each kind of issue once, however many events overlap. */
+function issuesInWords(value: Value) {
+  const words = inWords([...new Set(value as PlanIssueCode[])].map((code) => ISSUE_WORDS[code]));
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+/** The planner's name for a fact or an effect, and how to write its value, where they are not good as they are. */
+const WORDS: Record<string, { label: string; write?: (value: Value) => string }> = {
+  "weekly.feasibility": {
+    label: "Weekly feasibility",
+    write: (value) => FEASIBILITY_LABELS[value as FeasibilityState],
+  },
+  "weekly.breathing-room": { label: "Weekly breathing room", write: lengthInWords },
+  "weekly.balance-gap": { label: "Workload balance gap", write: lengthInWords },
+  "weekly.peak-load": { label: "Most flexible work on one day", write: lengthInWords },
+  "weekly.busiest-day": { label: "Busiest day" },
+  "weekly.busiest-day-minutes": { label: "Planned on the busiest day", write: lengthInWords },
+  "weekly.conflict-count": { label: "Overlaps between events" },
+  "weekly.scheduled-minutes": { label: "Flexible work placed", write: lengthInWords },
+  "weekly.work-ahead": { label: "Flexible work still ahead", write: lengthInWords },
+  "weekly.unscheduled-must": { label: "Must-do unscheduled", write: lengthInWords },
+  "weekly.unscheduled-should": { label: "Should-do unscheduled", write: lengthInWords },
+  "weekly.unscheduled-could": { label: "Could-do unscheduled", write: lengthInWords },
+  "weekly.can-wait": { label: "Can wait until the week after", write: lengthInWords },
+  "weekly.issue-codes": { label: "Planning issues", write: issuesInWords },
+  "courses.busiest-day-minutes": { label: "Planned on the busiest day", write: lengthInWords },
+};
+
+export function factInWords({ id, label, value }: CoachFact): FactInWords {
+  const words = WORDS[id];
+  return { id, label: words?.label ?? label, value: (words?.write ?? inWords)(value) };
+}
+
+/** The effects of a change that a card names: the first, which is the verdict, and those that differ. */
+export function effectsInWords(metrics: readonly CoachImpactMetric[]): EffectInWords[] {
+  return metrics
+    .map(({ after, before, id, label: name }) => {
+      const { label, value } = factInWords({ id, label: name, value: before });
+      return { id, label, before: value, after: factInWords({ id, label: name, value: after }).value };
+    })
+    .filter(({ after, before }, index) => index === 0 || after !== before);
+}
+
+/**
+ * Both sides of a change. Of an item that is there before and after it, they hold
+ * the fields that differ, and when none does there is nothing to show.
+ */
+function sides<Item>(
+  before: Item | null,
+  after: Item | null,
+  fieldsOf: (item: Item) => Field[],
+): ChangeInWords | null {
+  if (!before || !after) {
+    return {
+      before: before ? fieldsOf(before) : [{ label: "Status", value: "Not on the calendar" }],
+      after: after ? fieldsOf(after) : [{ label: "Status", value: "Deleted" }],
+    };
+  }
+  const [old, changed] = [fieldsOf(before), fieldsOf(after)];
+  const differs = (_: Field, index: number) => old[index].value !== changed[index].value;
+  if (!old.some(differs)) return null;
+  return {
+    before: old.filter(differs),
+    after: [...changed.filter(differs), { label: "Everything else", value: "Stays as it is" }],
+  };
+}
+
+/** What a change does to an event or a task, or null when it does nothing. Times are in the week's zone. */
+export function weeklyChangeInWords(action: WeeklyCoachAction, timeZone: string, now: number) {
+  const when = (instant: string) => formatDayAndTime(instant, timeZone, now);
+  if (action.itemKind === "fixed-event") {
+    return sides(action.before, action.after, ({ category, endAt, location, startAt, title }) => [
+      { label: "Name", value: title },
+      { label: "Starts", value: when(startAt) },
+      { label: "Ends", value: when(endAt) },
+      { label: "Event type", value: EVENT_TYPE_LABELS[category] },
+      { label: "Location", value: location ? LOCATION_LABELS[location] : "Not set" },
+    ]);
+  }
+  return sides(action.before, action.after, (task) => [
+    { label: "Name", value: task.title },
+    { label: "Earliest start", value: when(task.earliestStartAt) },
+    { label: "Deadline", value: when(task.deadlineAt) },
+    { label: "Duration", value: formatDuration(task.estimatedMinutes) },
+    { label: "Priority", value: PRIORITY_LABELS[task.priority] },
+    {
+      label: "Can be split",
+      value: task.splitting.allowed
+        ? `Yes, into blocks of at least ${formatDuration(task.splitting.minimumBlockMinutes)}`
+        : "No",
+    },
+    {
+      label: "Preferred location",
+      value: task.preferredLocation ? LOCATION_LABELS[task.preferredLocation] : "No preference",
+    },
+  ]);
+}
+
+/** What a change does to a weekly commitment, or null when it does nothing. */
+export function courseChangeInWords({ after, before }: CourseCoachAction) {
+  return sides(before, after, ({ effort, meetings, title }) => [
+    { label: "Name", value: title },
+    { label: "Weekly times", value: meetingTimes(meetings) },
+    { label: "Workload", value: EFFORT_LABELS[effort] },
+  ]);
+}

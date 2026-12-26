@@ -3,9 +3,9 @@ import {
   type CoachItemKind,
   type CoachPlanner,
 } from "./coach-contracts.ts";
-import type { CoachFact } from "./coach-context.ts";
 import type { ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
+import type { FactInWords } from "./coach-words.ts";
 import type { PlannedWeek } from "./persistence.ts";
 import type { ScheduledTaskBlock } from "./types.ts";
 
@@ -23,7 +23,7 @@ export type CoachSessionMessage = {
   role: "student" | "coach";
   responseType: CoachSessionResponseType | null;
   text: string;
-  facts?: CoachFact[];
+  facts?: FactInWords[];
   /** Whether asking the question again can bring what this message does not. */
   canRetry?: boolean;
 };

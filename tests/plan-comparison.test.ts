@@ -286,6 +286,38 @@ test("a plan made midweek is held against the local plan of that moment, without
   ]);
 });
 
+test("a plan that misses a wish says when LoadLens finds none that comes closer, for what was left of the week", () => {
+  const input = week(
+    [task("lab", 120, { deadlineAt: at(WEDNESDAY, "22:00") })],
+    [event("shift", at(WEDNESDAY, "08:00"), at(WEDNESDAY, "20:00"))],
+  );
+  const late = withBlocks(input, buildPlan(input), { lab: [hour(WEDNESDAY, "20:00", "22:00")] });
+  const wish: Wish = { words: "nothing after 8", kind: "not-after", dates: null, time: "20:00" };
+  const isNearest = (generatedAt: string, ...read: Wish[]) =>
+    comparePlans(input, { ...late, generatedAt, wishes: { inWords: "…", read } }).isNearest;
+  // On Monday the lab still had two free days before it. On Wednesday it had this evening.
+  assert.equal(isNearest(at(MONDAY, "08:00"), wish), false);
+  assert.equal(isNearest(at(WEDNESDAY, "12:00"), wish), true);
+  assert.equal(isNearest(at(WEDNESDAY, "12:00"), { ...wish, time: "22:00" }), false);
+  assert.equal(isNearest(at(WEDNESDAY, "12:00"), { words: "be kind", kind: "other" }), false);
+  assert.equal(comparePlans(input, { ...late, generatedAt: at(WEDNESDAY, "12:00") }).isNearest, false);
+
+  // Half of the lab was done by then, and the essay can make room for the other half.
+  const divided = week(
+    [task("lab", 240, { deadlineAt: at(WEDNESDAY, "22:00") }), task("essay", 120)],
+    [event("shift", at(WEDNESDAY, "08:00"), at(WEDNESDAY, "18:00"))],
+  );
+  const plan = withBlocks(divided, buildPlan(divided), {
+    lab: [hour(MONDAY, "09:00", "11:00"), hour(WEDNESDAY, "20:00", "22:00")],
+    essay: [hour(WEDNESDAY, "18:00", "20:00")],
+  });
+  assert.equal(comparePlans(divided, {
+    ...plan,
+    generatedAt: at(WEDNESDAY, "12:00"),
+    wishes: { inWords: "…", read: [wish] },
+  }).isNearest, false);
+});
+
 test("an AI plan is held against the plan that it took the place of, also where the scheduler would now make another", () => {
   const input = week([
     task("project", 300, { priority: "should", deadlineAt: at(SATURDAY, "20:00") }),

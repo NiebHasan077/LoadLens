@@ -140,6 +140,23 @@ together with the effects that the numbers show:
 Each Wish that has a measure is in it as well, in the student's words and as
 LoadLens read it, with the result of both plans.
 
+When the AI Plan misses a Wish, `lib/loadlens/nearest-plan.ts` looks for a plan of
+the same work that comes nearer to all of them. It counts the quarter hours that go
+against a Wish, each once, and tries to get below that in two ways:
+
+1. The scheduler plans the work again, only where the Wishes want it and with one
+   hour on a light day. The task with the least room goes first, and what finds no
+   place has to go against a Wish.
+2. Each block tries every other start that is free and takes no more of the
+   reserve. This helps work that fits the wanted hours only in part.
+
+When neither way gets below it, the page says that LoadLens finds no plan that comes
+closer. That is an attempt and no proof. For 1,000 made-up student weeks it said so of
+281 plans, and three searches of 60,000 steps each found a nearer plan for 8 of them.
+When LoadLens does find one, the page does not say that the AI could have done better:
+the AI may not divide the work in another way or make the busiest day more than 2 hours
+busier.
+
 **Use the local plan** puts the kept plan back. Once other work has started in the AI
 Plan than in that one, the scheduler plans what is left again, and the page says so.
 

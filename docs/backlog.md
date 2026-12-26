@@ -698,9 +698,10 @@ deployment before this phase is done.
   the Google client. All six AI requests from the live pages worked
   ([results](evals/live-check-2026-12-26.md#the-live-site)). Google takes the client and its return
   address, and refuses the same client with another address.
-- **Waiting:** one real sign-in with Google, which shows whether the client's secret is right. The
-  CPU time of AI requests with real answers, and requests from two networks that count under two
-  addresses, are read with the owner's next sign-in to Cloudflare.
+- **Signed in:** the owner then signed in with Google on the live site, so the client's secret is
+  right too, and set a monthly spend limit for the organization in the Claude Console.
+- **Waiting:** the CPU time of AI requests with real answers, and requests from two networks that
+  count under two addresses, are read with the owner's next sign-in to Cloudflare.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
@@ -2648,8 +2649,80 @@ account (H14), after what the public address needs first.
   `public/_headers` puts the same five on the built files. No other site can show LoadLens in a
   frame. `/_vinext/image` now leads to vinext's own answer, a redirect to a file of LoadLens.
 
+## Phase 8. What the live test found
+
+Branch `loop/phase-8-live-findings`. The AI test on the live site (H14) showed three places where
+LoadLens knows more than it says. None of the three changes what a model is told to do, so no paid
+evaluation is needed.
+
+### R1. The Coach knows each day
+
+- **Status:** done, on `loop/phase-8-live-findings`.
+- **Why:** asked "How busy is my Thursday, and what is the most urgent thing this week?", the Coach
+  answered that it has no figure for Thursday and cannot say what is urgent. It may quote only
+  LoadLens's own facts, and those name the busiest day and the sums of the week. The planner's own
+  card suggests "Where is my breathing room smallest?", which has no answer either.
+- **Done when:** the facts about a week have each of its days by name, and from today on in a week
+  under way: what is planned, how much of it is events and how much is work, and how much more work
+  the day has room for. They count as the busiest day does. One more fact names the next deadline.
+  The facts about courses have each day by name instead of a row of five numbers. The system prompt
+  and the AI Notice stay as they are.
+- **Result:** to "How busy is my Thursday?" the Coach can now quote "6h 30m planned: 4h 30m of events
+  and commutes, 2h of work. 6h 30m still free for work." The free time is what the week's hours for
+  work still hold beside events, meals and planned work, so it includes the reserve. In a week under
+  way the first day is called "Wednesday, from now on", and the days before it are left out. The next
+  deadline is that of work that is left, and a tie names all of it. A fact that is a sentence stands
+  under its name in the Coach's drawer, where the old layout left no room for the name.
+
+### R2. The Coach writes as the planner does
+
+- **Status:** done, on `loop/phase-8-live-findings`.
+- **Why:** the card of a change showed a deadline as `2026-09-19T18:00:00-05:00`, the times of a
+  weekly commitment as `Monday 540-615`, every field of a task of which only the name changes, and
+  effects such as `feasible → feasible`. A fact under an answer read "Weekly breathing room minutes
+  312".
+- **Done when:** the Coach shows every date, time, length, priority, place, type, status and issue in
+  the planner's words, in the week's time zone. The card of a changed item lists the fields that
+  change. Of the effects it shows the verdict and those that change. The forms and the Coach take
+  their words from one list. The model reads the facts as before.
+- **Result:** the card of a longer, earlier errand reads "Deadline: Sat, Sep 19, 6:00 PM" and
+  "Duration: 1h 30m" on one side, "Sat, Sep 19, 2:00 PM", "2h 30m" and "Everything else: Stays as it
+  is" on the other, and "Weekly feasibility: Feasible, as before" below. It is less than half as long
+  as before, so on a phone the change fits above the buttons. When the model proposes what the item
+  already is, the Coach asks what to change instead of showing an empty card. The course card names
+  the days whose load changes, where it had a row of five numbers. `lib/loadlens/coach-words.ts`
+  holds the Coach's words, and `lib/loadlens/labels.ts` those that it shares with the forms.
+
+### R3. A wish that cannot be met says so
+
+- **Status:** done, on `loop/phase-8-live-findings`.
+- **Why:** with "Keep Friday free, and no work after 8 PM" the demo week has no other place for 2
+  hours. The page said "1 of your 2 wishes is met" and "2h against it", as if the AI had missed
+  them.
+- **Done when:** LoadLens looks for a plan of the same work that comes nearer to the wishes than the
+  AI plan. When it finds none, the page says so above the calendar, and beside the wishes with what
+  can make room. When it finds one, it says nothing of the kind. The same holds for the rest of a
+  week under way.
+- **Result:** of the plan that the live site made, the page now says "1 of your 2 wishes is met, and
+  LoadLens finds no plan that comes closer." My first design planned the week without the hours that
+  a wish rules out and counted what was left over. I tried it on 1,000 made-up student weeks. A far
+  longer search found a nearer plan for 59 of the 334 plans that it called the nearest. Now the task
+  with the least room goes first, and each block also tries every other start: 8 of 281. It runs in
+  the browser. In Node it took about 7 ms for a plan, and 74 ms at most. 24 deliberate breaks of it
+  each fail a test.
+
 ## Findings not yet scheduled
 
+- **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
+  that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
+  that it finds no nearer plan. Found in R3.
+- **The Coach calls an empty week feasible.** The planner says "Not known yet" while a week holds no
+  work, or only deadlines that wait for an estimate. The Coach does not get the number of those
+  deadlines. Found in R2.
+- **The Coach cannot say when something takes place.** To "When do I study for the exam?" it can name
+  a day, but no time, because an answer may quote only facts and no item of the calendar is one.
+  An answer could cite items too, and LoadLens would show their times. That needs new words in the
+  system prompt, and so a paid evaluation. Found in R1.
 - **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
   a script that got into the page. vinext writes the page's data into inline scripts, so the rule
   needs a nonce in each of them. Found in L1.
@@ -2660,17 +2733,6 @@ account (H14), after what the public address needs first.
 - **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
   from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
   Found in H14.
-- **The Coach cannot say how busy one day is.** A student who asks "How busy is my Thursday?" reads
-  that there is no figure for Thursday. The facts about a week name the busiest day and the sums of
-  the week, while those about courses have every day (`courses.daily-load`). One more fact needs a
-  look at the AI Notice. Found in H14.
-- **The Coach's change card shows times as the computer keeps them.** A deadline reads
-  `2026-09-19T18:00:00-05:00`, the times of a course `Monday 540-615`, and an effect without a
-  change `feasible → feasible`. `lib/loadlens/coach-response.ts` writes them. Found in H14.
-- **A wish that no plan can meet looks like one that the AI missed.** With "Keep Friday free, and no
-  work after 8 PM" the demo week has no other place for 2 hours. The page says "1 of your 2 wishes
-  is met" and "2h against it". LoadLens could plan the week without the unwanted hours, and then
-  say what has no other place. Found in H14.
 - **A deadline in words does not reach the form.** A student who writes "before Thursday morning"
   gets a task draft without a deadline, because the prompt takes over only what is said outright.
   The form could take the day, and ask only for the hour. Found in G10.

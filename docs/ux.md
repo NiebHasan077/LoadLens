@@ -196,7 +196,8 @@ semester and **Course planner** for start-of-semester section selection.
   written in it. Each week has its own wishes
 - A marker above the calendar for an AI plan: that it is on its way, then how many
   blocks start at another time than in the local plan and how many of the
-  student's wishes are met, with **See what moved** and **Use the local plan**
+  student's wishes are met, with **See what moved** and **Use the local plan**.
+  When a wish is not met and LoadLens finds no plan that comes closer, it says so
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
@@ -284,12 +285,21 @@ confirmed item.
 - Open a right-side overlay drawer on desktop and a bottom sheet on mobile
 - Keep separate in-memory conversations of at most twenty messages per planner
 - Use typed text and contextual prompt chips; do not add voice, files, or web search
+- Under an answer, show LoadLens's own facts that it rests on. For a week they are its
+  sums, each day from today on with its events, its work and the time still free for
+  work, and the next deadline; for a course draft, its sums and each day
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no
   longer contains the selected item; a later pronoun request must ask for
   clarification rather than expose an internal context error
 - Render Answer, Clarification, Coach Change Proposal, Limitation, and Error as
   distinct states
+- On the card of a change, list the fields that change, with both values, and say that
+  the rest stays as it is; of a new or deleted item, list them all. Below them, say whether
+  the week still fits and which of its numbers change. When nothing would change, ask
+  what to change instead
+- Write dates, times, lengths, priorities, places and states as the planner does, such as
+  “Sat, Sep 19, 6:00 PM”, “1h 30m”, “Must do” and “At risk”
 - Require Apply, Edit, or Cancel on every change proposal and offer one-step Undo
 - Add no more than one lightweight deterministic campus-notebook message card per
   page, outside calendar cells and hidden when space is constrained
@@ -327,7 +337,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   two plans
 - Each wish in the student's own words, with what LoadLens measured below it, such
   as “At most 1h of work on Friday”, and “Met” or the time that goes against it. A
-  sentence names what LoadLens cannot plan for
+  sentence names what LoadLens cannot plan for. Another says when LoadLens finds no
+  plan that comes closer to the wishes, and what can make room
 - Accept Plan button
 - When an accepted plan exists, show a change summary before replacement
 

@@ -1,7 +1,8 @@
 // Sentences that describe a plan, shared by the planner's calendar, summary,
 // review and save cards.
 
-import { dayName, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { dayName, formatDuration, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { FEASIBILITY_LABELS } from "@/lib/loadlens/labels";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
@@ -9,7 +10,6 @@ import { reserveConsumedMinutes } from "@/lib/loadlens/scheduler";
 import type { Plan, PlanningSettings, WorkRhythm } from "@/lib/loadlens/types";
 import { BUSIER_DAY_MINUTES } from "@/lib/loadlens/wishes";
 import { localDate } from "@/lib/loadlens/zoned-time";
-import { formatDuration } from "./calendar";
 
 export const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
@@ -32,6 +32,9 @@ export const PLANNED_AGAIN_MESSAGE =
 const KINDS_OF_WISHES = "light or free days, hours without work, and a time of day for a task";
 export const WISHES_HINT =
   `LoadLens can plan for ${KINDS_OF_WISHES}, such as “Keep Friday light” or “No work after 8 PM”. Only an AI plan follows your wishes, and it may make your busiest day up to ${formatDuration(BUSIER_DAY_MINUTES)} busier for them. Deadlines and your protected reserve come first.`;
+
+export const FOUND_NO_CLOSER_PLAN_MESSAGE =
+  "LoadLens finds no plan that comes closer to your wishes: the work that goes against them has no better time before its deadline. A shorter estimate, a later deadline or one event less can make room.";
 
 /** Says that work which has started does not count as done, or no longer all of it. */
 export function notDoneMessage(title: string, minutes: number) {
@@ -87,8 +90,6 @@ function hoursNote({ metrics: { softPreferenceViolations: count } }: Plan, workR
   return `${count} ${count === 1 ? "block is" : "blocks are"} outside ${PREFERRED_HOURS[workRhythm].label}.`;
 }
 
-const STATUS_LABELS = { "at-risk": "At risk", feasible: "Feasible", infeasible: "Needs a change" } as const;
-
 /**
  * Whether the week fits, in a word and a sentence, and a note on its hours. The
  * plan leaves out the deadlines without an estimate, so where it holds no work the
@@ -119,7 +120,7 @@ export function verdictOn(
     };
   }
   return {
-    label: fits && leftOut > 0 ? "Feasible so far" : STATUS_LABELS[plan.feasibility],
+    label: fits && leftOut > 0 ? "Feasible so far" : FEASIBILITY_LABELS[plan.feasibility],
     sentence: leftOut === 0
       ? planSummary(plan)
       : `${planSummary(plan)} ${waiting} and ${isOne ? "is" : "are"} not counted yet.`,
@@ -203,17 +204,18 @@ export function moveReasons(
  * How far an AI plan does what the student has wished for. `written` is what
  * they have written by now, and the plan may be older than that.
  */
-export function wishesSummary({ wishes }: PlanComparison, plan: Plan, written: string) {
+export function wishesSummary({ isNearest, wishes }: PlanComparison, plan: Plan, written: string) {
   if ((plan.wishes?.inWords ?? "") !== written.trim()) return "You have changed your wishes since it was made.";
   if (!plan.wishes) return "";
   const count = plan.wishes.read.length;
   if (count === 0) return "The AI found no wish in what you wrote.";
   if (wishes.length === 0) return `LoadLens cannot plan for ${count === 1 ? "your wish" : "any of your wishes"}.`;
   const met = wishes.filter(({ minutes }) => minutes === 0).length;
-  if (count === 1) return `Your wish is ${met === 1 ? "met" : "not fully met"}.`;
-  if (met === 0) return `None of your ${count} wishes is fully met.`;
+  const end = isNearest ? ", and LoadLens finds no plan that comes closer." : ".";
+  if (count === 1) return `Your wish is ${met === 1 ? "met" : "not fully met"}${end}`;
+  if (met === 0) return `None of your ${count} wishes is fully met${end}`;
   if (met === count) return `Your ${count} wishes are met.`;
-  return `${met} of your ${count} wishes ${met === 1 ? "is" : "are"} met.`;
+  return `${met} of your ${count} wishes ${met === 1 ? "is" : "are"} met${end}`;
 }
 
 /** The wishes of an AI plan that LoadLens has no measure for, or nothing when there are none. */

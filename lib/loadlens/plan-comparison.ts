@@ -1,3 +1,4 @@
+import { isNearestFound } from "./nearest-plan.ts";
 import { blocksAhead, planAsOf, planRest, restOfWeek } from "./replan.ts";
 import { blocksOutsidePreferences, calculateLoadBalance, datesWithFreeTime } from "./scheduler.ts";
 import { blockKey, minutesOf } from "./scheduling-helpers.ts";
@@ -42,6 +43,8 @@ export type PlanComparison = {
    * reads them, with the minutes of either plan that go against each.
    */
   wishes: Array<{ words: string; reading: string; minutes: number; localMinutes: number }>;
+  /** Whether the AI plan misses one of them and LoadLens finds no plan that comes nearer. */
+  isNearest: boolean;
 };
 
 /**
@@ -84,7 +87,8 @@ export function comparePlans(input: SchedulingInput, plan: Plan, had?: Plan): Pl
 
   // Work that had started by then was no longer the AI's to plan.
   const plannable = (plan.wishes?.read ?? []).filter((wish) => wish.kind !== "other");
-  const weighed = weighWishes(plannable, blocksAhead(rest, plan), blocksAhead(rest, localPlan), timezone);
+  const ahead = blocksAhead(rest, plan);
+  const weighed = weighWishes(plannable, ahead, blocksAhead(rest, localPlan), timezone);
 
   function wishesOf(block: ScheduledTaskBlock, before: ScheduledTaskBlock): BlockMove["wishes"] {
     if (weighed.length === 0) return [];
@@ -133,5 +137,6 @@ export function comparePlans(input: SchedulingInput, plan: Plan, had?: Plan): Pl
     moves: moves.sort((left, right) => Date.parse(left.block.startAt) - Date.parse(right.block.startAt)),
     wishes: weighed.map(({ wish, ...minutes }) =>
       ({ words: wish.words, reading: wishReading(wish, input.tasks), ...minutes })),
+    isNearest: isNearestFound(rest, ahead, plannable),
   };
 }

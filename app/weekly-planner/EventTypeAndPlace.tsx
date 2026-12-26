@@ -1,4 +1,6 @@
+import { EVENT_TYPE_LABELS, LOCATION_LABELS } from "@/lib/loadlens/labels";
 import type { FixedEvent, LocationKind } from "@/lib/loadlens/types";
+import { Options } from "../Options";
 
 /** The two fields that say what kind of event it is and where it takes place. */
 export function EventTypeAndPlace({
@@ -17,21 +19,13 @@ export function EventTypeAndPlace({
       <label>
         Event type
         <select onChange={(event) => onCategoryChange(event.target.value as FixedEvent["category"])} value={category}>
-          <option value="class">Class</option>
-          <option value="work">Work</option>
-          <option value="exam">Exam</option>
-          <option value="meeting">Meeting</option>
-          <option value="personal">Personal</option>
-          <option value="travel">Travel</option>
+          <Options labels={EVENT_TYPE_LABELS} />
         </select>
       </label>
       <label>
         Location
         <select onChange={(event) => onLocationChange(event.target.value as LocationKind)} value={location}>
-          <option value="campus">Campus</option>
-          <option value="home">Home</option>
-          <option value="off-campus">Off campus</option>
-          <option value="online">Online</option>
+          <Options labels={LOCATION_LABELS} />
         </select>
       </label>
     </>

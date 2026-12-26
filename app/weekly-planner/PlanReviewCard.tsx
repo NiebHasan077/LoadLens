@@ -1,9 +1,10 @@
+import { formatDuration } from "@/lib/loadlens/calendar-display";
 import type { PlanComparison } from "@/lib/loadlens/plan-comparison";
 import type { Plan, PlanningSettings } from "@/lib/loadlens/types";
-import { formatDuration } from "./calendar";
 import {
   comparisonRows,
   engineLabel,
+  FOUND_NO_CLOSER_PLAN_MESSAGE,
   infeasiblePlanMessage,
   loadBalanceSummary,
   LOCAL_PLAN_MESSAGE,
@@ -75,7 +76,8 @@ function ComparisonWithLocal({
         </tbody>
       </table>
       <div>
-        {unplanned && <p className="unplanned-wishes">{unplanned}</p>}
+        {comparison.isNearest && <p className="wish-note">{FOUND_NO_CLOSER_PLAN_MESSAGE}</p>}
+        {unplanned && <p className="wish-note">{unplanned}</p>}
         <h3>What moved</h3>
         <p>{movesSummary(comparison, plan)}</p>
         <MoveList comparison={comparison} moves={moves.slice(0, MOVES_AT_ONCE)} settings={settings} />
