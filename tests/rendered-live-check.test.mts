@@ -47,7 +47,8 @@ test("the live check sends each AI feature's requests and adds up what they cost
   const folder = await mkdtemp(path.join(tmpdir(), "loadlens-live-check-"));
   try {
     const file = path.join(folder, "report.json");
-    const run = await runLiveCheck("--dry-run", "--budget-usd=5", `--out=${file}`);
+    // The budget that QUICKSTART.md names has to be enough for all of them.
+    const run = await runLiveCheck("--dry-run", "--budget-usd=4", `--out=${file}`);
     assert.equal(run.code, 0, run.stderr);
     const report = JSON.parse(await readFile(file, "utf8")) as Report;
     assert.deepEqual(JSON.parse(run.stdout), report);

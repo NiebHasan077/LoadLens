@@ -3,12 +3,13 @@
 //
 //   pnpm build
 //   node --env-file=.env.local --experimental-strip-types \
-//     scripts/live-check.ts --budget-usd=2 --out=live-check-report.json
+//     scripts/live-check.ts --budget-usd=4 --out=live-check-report.json
 //
 // It sends one task draft, one syllabus, two AI plans, one of them with a wish,
 // and the Coach evaluation through the built worker, with the shipped defaults.
-// It starts no request that could take the total past the budget. Every week and
-// syllabus that it sends is made up, and no key goes into its report.
+// It starts no request that could take the total past the budget, so with less
+// than about 3.5 dollars it leaves out the AI plans. Every week and syllabus that
+// it sends is made up, and no key goes into its report.
 //
 //   --dry-run     answers the provider's part locally and spends nothing.
 //   --coach=ID,…  sends only these cases of the Coach evaluation, or "none".
@@ -37,7 +38,7 @@ function argument(name: string) {
 const dryRun = process.argv.includes("--dry-run");
 const budgetUsd = Number(argument("budget-usd"));
 if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
-  throw new Error("Give the owner's budget, for example --budget-usd=2");
+  throw new Error("Give the owner's budget, for example --budget-usd=4");
 }
 const outputPath = argument("out");
 const wantedCases = argument("coach")?.split(",");

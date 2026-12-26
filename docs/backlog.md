@@ -684,8 +684,17 @@ deployment before this phase is done.
 
 ### H14. Accounts, keys and the first deployment
 
-- **Status:** under way, on `loop/phase-7-first-deployment`. The owner approved the steps on
-  December 26, and `wrangler.jsonc` names the database on their account.
+- **Status:** online since December 26, on the owner's account, from
+  `loop/phase-7-first-deployment`. What still waits for the owner is below.
+- **Result:** the database has every migration, `CANVAS_LINK_KEY` is set, and the daily job is
+  on. In Chromium the live site opened, saved a week and showed it again after a reload, with
+  the security headers on every answer. Cloudflare's own numbers for the CPU time, against the
+  limit of 10 ms: 4.5 ms for half of the requests in normal use and 57 ms for the slowest in a
+  hundred, 12 ms for half of them when 15 pages loaded at once, and about 16 ms for an AI plan
+  up to the question to the model. The limit has slack: none of about 180 requests was stopped.
+- **Waiting:** the owner enters the provider key and the settings of the Google client. Then the
+  AI routes are measured with real answers, the sign-in with Google is tried, and requests from
+  two networks must count under two addresses.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
@@ -2636,10 +2645,18 @@ account (H14), after what the public address needs first.
 - **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
   a script that got into the page. vinext writes the page's data into inline scripts, so the rule
   needs a nonce in each of them. Found in L1.
-- **The first request of a fresh worker takes about 45 ms of CPU time.** The page takes 5 ms after
-  that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. A page
-  that the build writes as a file would take none. Measured before H14, in the Workers runtime on
-  a slower machine than Cloudflare's.
+- **The first request of a fresh worker takes up to 90 ms of CPU time.** The page takes 5 ms after
+  that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. It
+  stopped none of about 180 requests on the day of H14. A page that the build writes as a file
+  would take none.
+- **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
+  from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
+  Found in H14.
+- **Claude Opus 5.6 is out, at the price of Opus 5.5.** Opus 5.5 stays until September 22, 2027 at
+  least. The newer model can end an answer with the stop reason `schema_enforcement_failed`,
+  which `claude-adapter.ts` takes for an unfinished answer, and it needs an account that lets
+  Anthropic keep the data for 30 days. The owner chose Opus 5.5 before the newer one was there,
+  so the change is theirs to choose, and G10's check would run again. Found in G10.
 - **After a reset that failed, the page says "Storage unavailable" for too long.** The label and
   the sentences about saving stay until the next change, although everything is stored. Found in
   the review for Q12.
