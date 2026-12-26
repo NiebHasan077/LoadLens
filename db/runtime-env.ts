@@ -1,3 +1,5 @@
+import type { D1Database } from "@cloudflare/workers-types";
+
 type LoadLensRuntimeEnv = {
   DB?: D1Database;
 };

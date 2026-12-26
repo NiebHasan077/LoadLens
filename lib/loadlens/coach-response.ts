@@ -104,16 +104,21 @@ function commitmentFields(item: NonNullable<CourseCoachAction["before"]>) {
 }
 
 function actionFields(action: ValidatedCoachAction, side: "before" | "after") {
-  const item = action[side];
-  if (!item) {
-    return [{
-      label: "Status",
-      value: side === "before" ? "Not on the calendar" : "Deleted",
-    }];
+  const missing = [{
+    label: "Status",
+    value: side === "before" ? "Not on the calendar" : "Deleted",
+  }];
+  // Read the item after checking the kind, so each branch gets its own type.
+  if (action.itemKind === "fixed-event") {
+    const item = action[side];
+    return item ? fixedEventFields(item) : missing;
   }
-  if (action.itemKind === "fixed-event") return fixedEventFields(item);
-  if (action.itemKind === "flexible-task") return flexibleTaskFields(item);
-  return commitmentFields(item);
+  if (action.itemKind === "flexible-task") {
+    const item = action[side];
+    return item ? flexibleTaskFields(item) : missing;
+  }
+  const item = action[side];
+  return item ? commitmentFields(item) : missing;
 }
 
 function warningsForWeekly(

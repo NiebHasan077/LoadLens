@@ -4,6 +4,7 @@ import type {
   FlexibleTask,
   ImportedTaskDraft,
   PlanningSettings,
+  SourceReference,
 } from "./types.ts";
 
 export const DEMO_DATES = [
@@ -49,7 +50,7 @@ function event(
   start: string,
   end: string,
   category: FixedEvent["category"],
-  source = UNIVERSITY_SOURCE,
+  source: SourceReference = UNIVERSITY_SOURCE,
   location?: FixedEvent["location"],
 ): FixedEvent {
   return {
