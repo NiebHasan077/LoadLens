@@ -1,0 +1,31 @@
+// Wrangler configuration for LoadLens on the owner's Cloudflare account
+// (Workers Free with D1). `pnpm build` turns it into dist/server/wrangler.json,
+// which `wrangler deploy` uses. Keep account ids, tokens and keys out of this
+// file: Wrangler reads the account from the login, and the provider keys are
+// Worker secrets (`wrangler secret put`).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "loadlens",
+  "main": "./worker/index.ts",
+  // The newest date the installed Workers runtime supports. From 2026-11-17
+  // Cloudflare aborts request.signal when the browser disconnects by default;
+  // before that date the enable_request_signal flag turns it on. The routes
+  // rely on it to cancel an AI call nobody is waiting for. nodejs_compat
+  // provides AsyncLocalStorage (lib/server/request-signal.ts).
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
+  // Keeps the server log lines, which hold the detail that error responses
+  // leave out.
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "loadlens",
+      // A placeholder until the owner creates the database, which replaces it
+      // with the real id. The id is not a secret.
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      // The tables come from these migrations, generated from db/schema.ts.
+      "migrations_dir": "drizzle"
+    }
+  ]
+}

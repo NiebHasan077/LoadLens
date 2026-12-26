@@ -74,62 +74,42 @@ import {
   formatCalendarMinute,
 } from "@/lib/loadlens/calendar-display";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-
-type ClaudeProposalResponse = {
-  plan: Plan;
-  explanation: ClaudeScheduleNarrative;
-  quality: { score: number; valid: true };
-  promptIteration: number;
-  alternativeRequest: number;
-  generationAttempts: number;
-};
+import {
+  AiPlanRequestError,
+  aiPlanFailureMessage,
+  createAiPlanRequester,
+  type AiPlanResponse,
+} from "@/lib/loadlens/ai-plan-request";
+import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 
 type CalendarEditTarget =
   | { kind: "event"; event: FixedEvent }
   | { kind: "task"; task: FlexibleTask };
 
-type PlanningMethod = "claude" | "deterministic";
+type AiPlanState = "idle" | "loading" | "ready" | "failed";
 
-const claudeProposalRequests = new Map<string, Promise<ClaudeProposalResponse>>();
+const LOCAL_PLAN_MESSAGE =
+  "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
+const INFEASIBLE_PLAN_MESSAGE =
+  "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
 
-function requestClaudeProposal(
-  input: SchedulingInput,
-  fingerprint: string,
-  alternativeRequest = 0,
-  previousPlanBlocks: Array<{
-    taskId: string;
-    startAt: string;
-    endAt: string;
-  }> = [],
-) {
-  const previousSignature = previousPlanBlocks
-    .map((block) => `${block.taskId}:${block.startAt}:${block.endAt}`)
-    .join("|");
-  const cacheKey = `${fingerprint}:${alternativeRequest}:${previousSignature}`;
-  const cached = claudeProposalRequests.get(cacheKey);
-  if (cached) return cached;
-
-  const request = fetchWithTimeout("/api/claude/plan-proposal", {
+const requestAiPlanForWeek = createAiPlanRequester(async (body) => {
+  // The browser waits a little longer than the server's whole time budget
+  // for this route, so it never gives up on a request the server still runs.
+  const response = await fetchWithTimeout("/api/claude/plan-proposal", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ input, alternativeRequest, previousPlanBlocks }),
-  // Routed full-week generation can take about a minute. Keep this below the
-  // server's 120-second provider ceiling while allowing a normal response to
-  // reach deterministic validation and the UI.
-  }, 90_000)
-    .then(async (response) => {
-      const result = await response.json() as ClaudeProposalResponse & { message?: string };
-      if (!response.ok) throw new Error(result.message ?? "Claude could not prepare a schedule.");
-      return result;
-    })
-    .catch((error) => {
-      claudeProposalRequests.delete(cacheKey);
-      throw error;
-    });
-
-  claudeProposalRequests.set(cacheKey, request);
-  return request;
-}
+    body: JSON.stringify(body),
+  }, browserWaitMs("schedule"));
+  const result = await response.json() as AiPlanResponse & { message?: string; code?: string };
+  if (!response.ok) {
+    throw new AiPlanRequestError(
+      result.message ?? "Claude could not prepare a schedule.",
+      result.code ?? null,
+    );
+  }
+  return result;
+});
 
 const DISPLAY_START_MINUTES = CALENDAR_START_MINUTE;
 const DISPLAY_END_MINUTES = CALENDAR_END_MINUTE;
@@ -836,11 +816,11 @@ function TaskComposer({
     setParseState("loading");
     setParseMessage("");
     try {
-      const response = await fetch("/api/claude/task-draft", {
+      const response = await fetchWithTimeout("/api/claude/task-draft", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: studentText, context }),
-      });
+      }, browserWaitMs("taskDraft"));
       const result = (await response.json()) as ParsedTaskDraft & { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The AI service could not parse this task.");
       setEditable(editableFromClaude(result.draft));
@@ -854,9 +834,11 @@ function TaskComposer({
     } catch (error) {
       setParseState("error");
       setParseMessage(
-        error instanceof Error
-          ? error.message
-          : "The AI service is unavailable. Use the manual fields below.",
+        error instanceof Error && error.name === "AbortError"
+          ? "The AI service took too long to answer. Use the manual fields below."
+          : error instanceof Error
+            ? error.message
+            : "The AI service is unavailable. Use the manual fields below.",
       );
     }
   }
@@ -1344,15 +1326,13 @@ function ClaudeScheduleCard({
   message,
   qualityScore,
   state,
-  planningMethod,
 }: {
   generationAttempts: number | null;
   plan: Plan;
   explanation: ClaudeScheduleNarrative | null;
   message: string;
   qualityScore: number | null;
-  state: "loading" | "ready" | "fallback";
-  planningMethod: PlanningMethod;
+  state: AiPlanState;
 }) {
   return (
     <section className="rail-card explanation-card" data-testid="claude-schedule-card">
@@ -1369,7 +1349,7 @@ function ClaudeScheduleCard({
       <h2>How does this plan fit your week?</h2>
       <p className="deterministic-summary">{planSummary(plan)}</p>
       <p className="deterministic-summary"><b>Load balance:</b> {loadBalanceSummary(plan)}</p>
-      {explanation ? (
+      {explanation && state !== "loading" ? (
         <div className="claude-explanation">
           <span className={`explanation-verdict ${plan.feasibility}`}>
             {statusLabel(plan)}
@@ -1392,14 +1372,14 @@ function ClaudeScheduleCard({
           <p>The AI service is generating the schedule and its plan review. LoadLens will show it only after every block passes validation.</p>
         </div>
       ) : (
-        <p className={`inline-message ${planningMethod === "deterministic" ? "local" : "error"}`} role="status">{message}</p>
+        <p className={`inline-message ${state === "failed" || plan.feasibility === "infeasible" ? "error" : "local"}`} role="status">{message}</p>
       )}
       <small>
         {state === "ready" && generationAttempts
           ? `The AI generated every placement. LoadLens validated the complete result${generationAttempts > 1 ? " after one guided repair" : " on the first pass"}.`
-          : planningMethod === "deterministic"
-            ? "The local scheduler works without an AI call and validates deadlines, availability, non-overlap, daily limits, and workload balance."
-            : "The AI service receives confirmed tasks and derived free windows. LoadLens validates every returned placement before display."}
+          : state === "loading"
+            ? "The AI service receives confirmed tasks and derived free windows. LoadLens validates every returned placement before display."
+            : "The local scheduler works without an AI call and validates deadlines, availability, non-overlap, daily limits, and workload balance."}
       </small>
     </section>
   );
@@ -1425,14 +1405,13 @@ export function LoadLensApp() {
     }),
   );
   const [acceptedPlan, setAcceptedPlan] = useState<Plan | null>(null);
-  const [claudeState, setClaudeState] = useState<"loading" | "ready" | "fallback">("loading");
+  const [claudeState, setClaudeState] = useState<AiPlanState>("idle");
   const [claudeExplanation, setClaudeExplanation] = useState<ClaudeScheduleNarrative | null>(null);
-  const [claudeMessage, setClaudeMessage] = useState("");
+  const [claudeMessage, setClaudeMessage] = useState(LOCAL_PLAN_MESSAGE);
   const [claudeQualityScore, setClaudeQualityScore] = useState<number | null>(null);
   const [claudeGenerationAttempts, setClaudeGenerationAttempts] = useState<number | null>(null);
   const [alternativeReferenceBlocks, setAlternativeReferenceBlocks] = useState<Plan["blocks"]>([]);
   const [planSource, setPlanSource] = useState<"deterministic" | "claude">("deterministic");
-  const [planningMethod, setPlanningMethod] = useState<PlanningMethod>("claude");
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskFormSeed, setTaskFormSeed] = useState<EditableTask | null>(null);
   const [taskFormVersion, setTaskFormVersion] = useState(0);
@@ -1442,7 +1421,7 @@ export function LoadLensApp() {
   const [proposalAttempt, setProposalAttempt] = useState(0);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceStatus>("loading");
-  const [claudeRequestEnabled, setClaudeRequestEnabled] = useState(false);
+  const [aiPlanRequested, setAiPlanRequested] = useState(false);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
   const [coachOpen, setCoachOpen] = useState(false);
   const coachOriginRef = useRef<HTMLButtonElement | null>(null);
@@ -1559,7 +1538,7 @@ export function LoadLensApp() {
             : null,
           state,
         }),
-      }, 20_000);
+      }, browserWaitMs("coach"));
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||
@@ -1594,30 +1573,25 @@ export function LoadLensApp() {
           setPlan(saved.plan);
           setAcceptedPlan(saved.acceptedPlan);
           setPlanSource(savedPlanNeedsAChange ? "deterministic" : saved.planSource);
-          setPlanningMethod("claude");
           setClaudeExplanation(savedPlanNeedsAChange ? null : saved.claudeExplanation);
           setClaudeQualityScore(savedPlanNeedsAChange ? null : saved.claudeQualityScore);
           setClaudeGenerationAttempts(savedPlanNeedsAChange ? null : saved.claudeGenerationAttempts);
           setWorkspaceView(saved.workspaceView ?? "week");
           const savedClaudePlanIsReady =
             !savedPlanNeedsAChange && saved.planSource === "claude" && saved.claudeExplanation;
-          setClaudeState(savedClaudePlanIsReady ? "ready" : savedPlanNeedsAChange ? "fallback" : "loading");
-          if (savedPlanNeedsAChange) {
-            setClaudeMessage(
-              "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
-            );
-          } else if (!savedClaudePlanIsReady) {
-            setClaudeMessage("");
-            setClaudeRequestEnabled(true);
-          }
-        } else {
-          setClaudeRequestEnabled(true);
+          setClaudeState(savedClaudePlanIsReady ? "ready" : "idle");
+          setClaudeMessage(
+            savedPlanNeedsAChange
+              ? INFEASIBLE_PLAN_MESSAGE
+              : savedClaudePlanIsReady
+                ? ""
+                : LOCAL_PLAN_MESSAGE,
+          );
         }
         setPersistenceStatus("saved");
       } catch {
         if (cancelled) return;
         setPersistenceStatus("error");
-        setClaudeRequestEnabled(true);
       } finally {
         if (!cancelled) setPersistenceReady(true);
       }
@@ -1633,7 +1607,6 @@ export function LoadLensApp() {
     nextTasks = tasks,
     nextEvents = fixedEvents,
     nextSettings = settings,
-    method: PlanningMethod = planningMethod,
   ) {
     dispatchCoach("weekly", { type: "set-undo", undo: null });
     const proposal = buildPlan({
@@ -1644,26 +1617,18 @@ export function LoadLensApp() {
     });
     setPlan(proposal);
     setPlanSource("deterministic");
-    const canAskClaude = method === "claude" && proposal.feasibility !== "infeasible";
-    setClaudeState(canAskClaude ? "loading" : "fallback");
+    setClaudeState("idle");
     setClaudeExplanation(null);
     setClaudeMessage(
       proposal.feasibility === "infeasible"
-        ? "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan."
-        : method === "deterministic"
-          ? "Using the local scheduler. It works without AI and keeps every placement subject to LoadLens validation."
-          : "",
+        ? INFEASIBLE_PLAN_MESSAGE
+        : LOCAL_PLAN_MESSAGE,
     );
     setClaudeQualityScore(null);
     setClaudeGenerationAttempts(null);
     setAlternativeReferenceBlocks([]);
     setProposalAttempt(0);
-    setClaudeRequestEnabled(canAskClaude);
-  }
-
-  function changePlanningMethod(method: PlanningMethod) {
-    setPlanningMethod(method);
-    replan(tasks, fixedEvents, settings, method);
+    setAiPlanRequested(false);
   }
 
   function commitWeeklyCoachAction(
@@ -1734,7 +1699,7 @@ export function LoadLensApp() {
   }
 
   useEffect(() => {
-    if (!persistenceReady || !claudeRequestEnabled) return;
+    if (!persistenceReady || !aiPlanRequested) return;
     let cancelled = false;
     const input: SchedulingInput = {
       fixedEvents,
@@ -1751,17 +1716,15 @@ export function LoadLensApp() {
         setClaudeExplanation(null);
         setClaudeQualityScore(null);
         setClaudeGenerationAttempts(null);
-        setClaudeState("fallback");
-        setClaudeMessage(
-          "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
-        );
-        setClaudeRequestEnabled(false);
+        setClaudeState("idle");
+        setClaudeMessage(INFEASIBLE_PLAN_MESSAGE);
+        setAiPlanRequested(false);
       });
       return () => {
         cancelled = true;
       };
     }
-    requestClaudeProposal(
+    requestAiPlanForWeek(
       input,
       fallback.inputFingerprint,
       proposalAttempt,
@@ -1775,23 +1738,24 @@ export function LoadLensApp() {
         setClaudeQualityScore(result.quality.score);
         setClaudeGenerationAttempts(result.generationAttempts);
         setClaudeState("ready");
-        setClaudeRequestEnabled(false);
+        setAiPlanRequested(false);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled) return;
         setPlan(fallback);
         setPlanSource("deterministic");
-        setClaudeMessage(
-          "The AI service could not complete this request. LoadLens is showing a validated local fallback; AI + validation remains selected so you can retry when ready.",
-        );
-        setClaudeState("fallback");
-        setClaudeRequestEnabled(false);
+        setClaudeExplanation(null);
+        setClaudeQualityScore(null);
+        setClaudeGenerationAttempts(null);
+        setClaudeMessage(aiPlanFailureMessage(error));
+        setClaudeState("failed");
+        setAiPlanRequested(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [alternativeReferenceBlocks, claudeRequestEnabled, fixedEvents, persistenceReady, proposalAttempt, scenario.availability, settings, tasks]);
+  }, [aiPlanRequested, alternativeReferenceBlocks, fixedEvents, persistenceReady, proposalAttempt, scenario.availability, settings, tasks]);
 
   useEffect(() => {
     if (!persistenceReady) return;
@@ -1911,19 +1875,18 @@ export function LoadLensApp() {
     replan(nextTasks, fixedEvents);
   }
 
-  function requestAlternativePlan() {
-    if (planningMethod === "deterministic") {
-      changePlanningMethod("claude");
-      return;
-    }
+  // The only place an AI plan request starts. When the plan on screen already
+  // came from the AI, the request asks for one that differs from it.
+  // The review of an AI plan stays in state while a different one is prepared,
+  // so a snapshot saved meanwhile still describes the plan it holds.
+  function requestAiPlan() {
     setClaudeState("loading");
-    setClaudeExplanation(null);
     setClaudeMessage("");
-    setClaudeQualityScore(null);
-    setClaudeGenerationAttempts(null);
-    setAlternativeReferenceBlocks(plan.blocks);
-    setProposalAttempt((current) => current + 1);
-    setClaudeRequestEnabled(true);
+    if (planSource === "claude") {
+      setAlternativeReferenceBlocks(plan.blocks);
+      setProposalAttempt((current) => current + 1);
+    }
+    setAiPlanRequested(true);
   }
 
   async function resetWeeklyPlanner() {
@@ -2099,7 +2062,7 @@ export function LoadLensApp() {
                       ? "30-minute effort signal"
                       : planSource === "claude"
                       ? "AI-generated · constraints validated"
-                      : "Validated fallback proposal"}
+                      : "Local scheduler · constraints validated"}
                 </span>
                 <h2>{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
                 {calendarView === "heatmap" ? (
@@ -2127,30 +2090,18 @@ export function LoadLensApp() {
                         <option value="night-owl">Night owl</option>
                       </select>
                     </label>
-                    <label className="planning-method-control">
-                      <span>Planning method</span>
-                      <select
-                        aria-label="Planning method"
-                        onChange={(event) => changePlanningMethod(event.target.value as PlanningMethod)}
-                        value={planningMethod}
-                      >
-                        <option value="claude">AI + validation</option>
-                        <option value="deterministic">Local scheduler</option>
-                      </select>
-                      <small>Local works without AI</small>
-                    </label>
                     <button
-                      aria-label={planningMethod === "deterministic" ? "Try AI planning" : "Try another plan"}
+                      aria-label={planSource === "claude" ? "Try another AI plan" : "Plan with AI"}
                       className="ghost-button"
                       disabled={claudeState === "loading"}
-                      onClick={requestAlternativePlan}
+                      onClick={requestAiPlan}
                       type="button"
                     >
                       {claudeState === "loading"
                         ? "Planning…"
-                        : planningMethod === "deterministic"
-                          ? "✦ Try AI"
-                          : "↻ Try another plan"}
+                        : planSource === "claude"
+                          ? "↻ Try another AI plan"
+                          : "✦ Plan with AI"}
                     </button>
                     <button
                       className="coach-open-button"
@@ -2239,7 +2190,6 @@ export function LoadLensApp() {
               plan={plan}
               qualityScore={claudeQualityScore}
               state={claudeState}
-              planningMethod={planningMethod}
             />
             <section className="accept-card">
               <div>

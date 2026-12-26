@@ -27,7 +27,8 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm dev` | Local development server |
 
 Run every check in this table except `pnpm dev` before each commit. CI runs
-the same checks from `.github/workflows/ci.yml`.
+the same checks from `.github/workflows/ci.yml`, and scans every commit for
+keys with gitleaks (rules in `.gitleaks.toml`).
 
 ## Rules
 
@@ -59,6 +60,10 @@ the same checks from `.github/workflows/ci.yml`.
   type stripping, so code that tests import cannot use enums, namespaces or
   parameter properties.
 - Tests live in `tests/*.test.ts` and use `node:test` with `node:assert/strict`.
+- The test scripts preload `tests/helpers/network-guard.ts`, which refuses
+  every `fetch` that no stub answers. Stub a provider with `stubFetch` from
+  `tests/helpers/provider-harness.ts`, never by replacing `globalThis.fetch`:
+  vinext keeps the `fetch` it finds when the worker loads.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface
@@ -67,6 +72,19 @@ the same checks from `.github/workflows/ci.yml`.
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
   fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
   Check the current API documentation before changing provider code.
+- Every route reads its body with `readBodyText` and a limit from
+  `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
+  call `crossSiteRefusal` before anything else.
+- Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
+  before its first model call, after input checks, and answers with the
+  refusal it returns. It applies the rate limit per address, the daily
+  allowance per browser, the daily cap per address and the whole app's daily
+  budget, in that order.
+- Tables come only from the migrations in `drizzle/`; the app never creates
+  them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
+  server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.
+- `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
+  It holds no account id, token or key; provider keys are Worker secrets.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

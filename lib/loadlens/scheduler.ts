@@ -461,7 +461,15 @@ function inferUnscheduledReason(
   return "no-capacity-before-deadline";
 }
 
+let schedulerRuns = 0;
+
+/** How many times `buildPlan` has run in this process. Tests read it to count runs. */
+export function schedulerRunCount(): number {
+  return schedulerRuns;
+}
+
 export function buildPlan(input: SchedulingInput): Plan {
+  schedulerRuns += 1;
   validateInput(input);
   const fixedConflicts = detectFixedConflicts(input.fixedEvents);
   const { slots, days } = buildSlots(

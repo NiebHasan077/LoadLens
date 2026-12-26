@@ -105,10 +105,53 @@ Answer, Clarification, Change Proposal, or Limitation branch. Error is always
 server-generated. This provider accommodation does not relax local exact-key,
 enum, range, permission, or one-target validation.
 
-All routes use schema-constrained output, a bounded timeout,
+All routes use schema-constrained output, one time budget per request
+(30 seconds for the Coach and the task draft, 120 seconds for a schedule, with
+every attempt and the fallback given only what is left),
 `Cache-Control: no-store`, server-side environment variables, and a manual or
 deterministic fallback when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
+
+The AI routes refuse, with status 403, a request whose `Origin` is not the
+app's own, so another site cannot make its visitors' browsers spend the AI
+budget. Every route that takes a body reads at most a measured number of bytes
+of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
+413 past that, without reading the rest.
+
+Each AI request also counts against a daily allowance per anonymous browser,
+kept in D1 (`ai_usage`, one row per owner and UTC day, 30 requests by default,
+set with `AI_DAILY_REQUESTS_PER_OWNER`). A route counts the request just before
+its first model call and refuses with status 429 once the day's allowance is
+used. When the allowance cannot be checked, the route refuses rather than let
+the request through uncounted. The local planner never needs it.
+
+Before the allowance, each AI request also counts against a rate limit per
+client address and UTC minute, kept in D1 (`ai_rate`, one row per address, 10
+requests by default, set with `AI_REQUESTS_PER_MINUTE_PER_ADDRESS`). The
+address is Cloudflare's `CF-Connecting-IP`, and an IPv6 client counts by its
+/64 network. A burst past the limit gets status 429 for the rest of the minute
+and does not use up the browser's allowance.
+
+After the allowance comes a daily cap per client address, kept in D1
+(`ai_address_day`, one row per address reused each day, so it keeps only each
+address's latest day; 20 requests by default, set with
+`AI_DAILY_REQUESTS_PER_ADDRESS`). The address is the one the rate limit
+counts by. Past the cap the address gets status 429 until midnight UTC, so one
+place cannot use up the day's requests for everyone. With the defaults, a
+browser that stays on one network meets this cap before its own allowance;
+the allowance binds a browser that moves between networks. The cap comes
+after the allowance so that a browser past its own allowance cannot use up
+the day for others on its network.
+
+Last comes the whole app's daily budget, kept in D1
+(`ai_budget`, one row per UTC day, 50 requests by default, set with
+`AI_DAILY_REQUESTS_TOTAL`). It is what caps the provider bill, since a script
+can drop its cookie and spread its requests over addresses. Once it is used,
+every AI request gets status 503 until midnight UTC. It counts only requests
+the narrower limits let through, so those refusals cannot use it up. All
+four checks run through `admitAiRequest` (`lib/server/ai-admission.ts`),
+count nothing when no AI provider is configured, and fail closed the same
+way.
 
 ### Source adapters
 
@@ -129,12 +172,21 @@ Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
   Plan.
 - `courses` stores selected section IDs and weekly commitments.
 
-An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes;
+An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
+(`lib/server/owner.ts`; the AI routes use the same ID for the daily allowance;
+on https it is named `__Host-loadlens_owner`, which no other site can set,
+and the planner-state route renews it for a year on each visit);
 the browser does not hold the schedule as its source of truth. The API debounces
 client writes, rejects oversized records, and exposes an explicit per-planner
 reset. This is intentionally a snapshot store rather than a full relational
 calendar model for the single-user MVP. Account-backed ownership and cross-device
 sync remain post-MVP work.
+
+Every table, the planner snapshots and the AI limit counts alike, comes from
+the migrations in `drizzle/`, which `pnpm db:generate` writes from
+`db/schema.ts`. The app never creates a table. When one is missing, the request
+fails with the usual plain error and the server log names the table and the
+command that applies the migrations (`db/storage-error.ts`).
 
 ## Security boundaries
 
@@ -148,7 +200,12 @@ sync remain post-MVP work.
 ## Failure behavior
 
 - AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
+- Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
+- Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
+- One address's daily AI requests used: refuse that address before any model call until midnight UTC, say so, and keep the local planner.
+- The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or fallback plan.
+- Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.

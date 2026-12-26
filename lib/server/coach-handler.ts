@@ -7,16 +7,16 @@ import {
   COACH_MODEL_OUTPUT_SCHEMA,
   parseCoachStructuredModelOutput,
 } from "../loadlens/coach-contracts.ts";
-import {
-  COACH_MAX_REQUEST_CHARACTERS,
-  parseCoachRequest,
-} from "../loadlens/coach-request.ts";
+import { parseCoachRequest } from "../loadlens/coach-request.ts";
+import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
 import { buildCoachResponse } from "../loadlens/coach-response.ts";
 import {
   buildCoachPayload,
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
 import { selectedAiProvider } from "./ai-provider.ts";
+import { readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
+import { incomingRequestSignal } from "./request-signal.ts";
 import {
   CLAUDE_ROUTE_SETTINGS,
   DEFAULT_CLAUDE_MODEL,
@@ -33,7 +33,7 @@ export const ANTHROPIC_COACH_DEFAULT_MODEL = DEFAULT_CLAUDE_MODEL;
 export const COACH_DEFAULT_EFFORT: ClaudeEffort = OPENROUTER_COACH_DEFAULT_EFFORT;
 // OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
 export const COACH_MAX_OUTPUT_TOKENS = 400;
-export const COACH_REQUEST_TIMEOUT_MS = 30_000;
+export const COACH_REQUEST_TIMEOUT_MS = AI_REQUEST_BUDGET_MS.coach;
 
 export type CoachClaudeCall = (
   options: ClaudeStructuredCallOptions,
@@ -44,6 +44,8 @@ type CoachEnvironment = Record<string, string | undefined>;
 type CoachHandlerDependencies = {
   callClaude: CoachClaudeCall;
   env: CoachEnvironment;
+  /** Checks the AI request limits (see ai-admission.ts); a response means refused. */
+  admitAiRequest: () => Promise<Response | null>;
   createId?: (prefix: string) => string;
   warn?: (message: string, details: Record<string, unknown>) => void;
 };
@@ -110,27 +112,27 @@ function validateSelectedTarget(context: CoachContext, selectedTarget: {
   if (matching.length !== 1) throw new Error("Selected target is not in the active planner");
 }
 
-async function parseRequestBody(request: Request) {
-  const declaredLength = Number(request.headers.get("content-length") ?? 0);
-  if (declaredLength > COACH_MAX_REQUEST_CHARACTERS) {
-    throw new Error("Coach request is too large");
-  }
-  const raw = await request.text();
-  if (!raw || raw.length > COACH_MAX_REQUEST_CHARACTERS) {
-    throw new Error("Coach request is empty or too large");
-  }
-  return JSON.parse(raw) as unknown;
-}
 
 export async function handleCoachRequest(
   request: Request,
   dependencies: CoachHandlerDependencies,
 ) {
+  const raw = request.method === "POST"
+    ? await readBodyText(request, REQUEST_BODY_LIMITS.coach)
+    : "";
+  if (raw === null) {
+    return errorResponse(
+      "request_too_large",
+      "This Coach request is too large. Shorten the conversation or the week, then try again.",
+      413,
+    );
+  }
+
   let parsedRequest;
   let context: CoachContext;
   try {
-    if (request.method !== "POST") throw new Error("POST is required");
-    parsedRequest = parseCoachRequest(await parseRequestBody(request));
+    if (request.method !== "POST" || !raw) throw new Error("A POST with a body is required");
+    parsedRequest = parseCoachRequest(JSON.parse(raw) as unknown);
     context = parsedRequest.planner === "weekly"
       ? buildWeeklyCoachContext(parsedRequest.state)
       : buildCourseCoachContext(parsedRequest.state);
@@ -154,6 +156,9 @@ export async function handleCoachRequest(
     );
   }
 
+  const refusal = await dependencies.admitAiRequest();
+  if (refusal) return refusal;
+
   try {
     const rawOutput = await dependencies.callClaude({
       route: "coach",
@@ -164,6 +169,7 @@ export async function handleCoachRequest(
       model: config.model,
       effort: config.effort,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
+      signal: incomingRequestSignal(request),
     });
     const output = parseCoachStructuredModelOutput(rawOutput);
     const result = buildCoachResponse(parsedRequest, context, output, {
@@ -172,6 +178,10 @@ export async function handleCoachRequest(
     return json(result);
   } catch (error) {
     const record = errorRecord(error);
+    if (errorName(error) === "ClaudeCancelledError") {
+      // The browser gave up or went away. Nobody reads this answer.
+      return errorResponse("request_cancelled", "The request was cancelled.", 499);
+    }
     if (errorName(error) === "ClaudeUnavailableError") {
       return errorResponse(
         "claude_unavailable",
@@ -212,6 +222,7 @@ export async function handleCoachRequest(
     }
     dependencies.warn?.("LoadLens Coach output failed validation", {
       errorType: errorName(error),
+      reason: error instanceof Error ? error.message : "Unknown validation failure",
     });
     return errorResponse(
       "invalid_model_output",

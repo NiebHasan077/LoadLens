@@ -382,17 +382,26 @@ function blockSignature(
   );
 }
 
+type PlanningContextOptions = {
+  previousPlanBlocks?: Array<{
+    taskId: string;
+    startAt: string;
+    endAt: string;
+  }>;
+};
+
 export function buildClaudePlanningContext(
   input: SchedulingInput,
-  options: {
-    previousPlanBlocks?: Array<{
-      taskId: string;
-      startAt: string;
-      endAt: string;
-    }>;
-  } = {},
+  options: PlanningContextOptions = {},
 ): ClaudePlanningContext {
-  const baseline = buildPlan(input);
+  return planningContextFromBaseline(input, buildPlan(input), options);
+}
+
+function planningContextFromBaseline(
+  input: SchedulingInput,
+  baseline: Plan,
+  options: PlanningContextOptions,
+): ClaudePlanningContext {
   const freeSlots = buildFreeSlots(input);
   const freeByDay = new Map<string, number>();
   freeSlots.forEach((slot) => freeByDay.set(slot.day, (freeByDay.get(slot.day) ?? 0) + 1));
@@ -519,21 +528,67 @@ function countBlocksByDay(blocks: Array<{ startAt: string; endAt: string }>, tim
   return totals;
 }
 
+export type PreparedClaudeSchedule =
+  | { feasible: false; baseline: Plan }
+  | {
+      feasible: true;
+      baseline: Plan;
+      context: ClaudePlanningContext;
+      validate: (value: unknown) => ValidatedClaudeSchedule;
+    };
+
+function mustWorkFits(baseline: Plan) {
+  return (
+    baseline.feasibility !== "infeasible" &&
+    baseline.metrics.unscheduledMustMinutes === 0
+  );
+}
+
+/**
+ * Runs the scheduler once for a schedule request. The baseline plan it returns
+ * feeds the planning context and every validation of a model candidate, so a
+ * request with several attempts does not run the scheduler again.
+ */
+export function prepareClaudeSchedule(
+  input: SchedulingInput,
+  options: PlanningContextOptions = {},
+): PreparedClaudeSchedule {
+  const baseline = buildPlan(input);
+  if (!mustWorkFits(baseline)) return { feasible: false, baseline };
+  const context = planningContextFromBaseline(input, baseline, options);
+  return {
+    feasible: true,
+    baseline,
+    context,
+    validate: (value) => validateAgainstBaseline(input, value, context, baseline),
+  };
+}
+
 export function validateClaudeSchedule(
   input: SchedulingInput,
   value: unknown,
   suppliedContext?: ClaudePlanningContext,
 ): ValidatedClaudeSchedule {
   const baseline = buildPlan(input);
-  if (
-    baseline.feasibility === "infeasible" ||
-    baseline.metrics.unscheduledMustMinutes > 0
-  ) {
+  return validateAgainstBaseline(
+    input,
+    value,
+    suppliedContext ?? planningContextFromBaseline(input, baseline, {}),
+    baseline,
+  );
+}
+
+function validateAgainstBaseline(
+  input: SchedulingInput,
+  value: unknown,
+  context: ClaudePlanningContext,
+  baseline: Plan,
+): ValidatedClaudeSchedule {
+  if (!mustWorkFits(baseline)) {
     throw new Error(
       "Claude cannot generate a complete proposal while must-do work remains unscheduled",
     );
   }
-  const context = suppliedContext ?? buildClaudePlanningContext(input);
   const output = parseClaudeScheduleOutput(value, context);
   const taskById = new Map(input.tasks.map((task) => [task.id, task]));
   const targetById = new Map(

@@ -3,6 +3,7 @@ import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } fr
 import handler from "vinext/server/app-router-entry";
 import type { D1Database } from "@cloudflare/workers-types";
 import { setLoadLensRuntimeEnv } from "../db/runtime-env";
+import { runWithIncomingRequest } from "../lib/server/request-signal";
 
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -43,7 +44,9 @@ const worker = {
       }, allowedWidths);
     }
 
-    return handler.fetch(request, env, ctx);
+    // Routes read the cancel signal from this request, not from the copy
+    // vinext passes them. See lib/server/request-signal.ts.
+    return runWithIncomingRequest(request, () => handler.fetch(request, env, ctx));
   },
 };
 

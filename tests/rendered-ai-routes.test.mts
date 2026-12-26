@@ -8,31 +8,63 @@ import {
   captureUsageLog,
   claudeError,
   claudeReply,
+  neverAnswers,
   openRouterReply,
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
+import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
+import { createFakeD1 } from "./helpers/fake-d1.ts";
+import { collectGarbage } from "./helpers/gc.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
 // first. The model provider is replaced by a stub, and no request leaves the
-// machine. They pin down the HTTP status each route gives for each kind of
-// provider result.
+// machine: the test scripts preload `tests/helpers/network-guard.ts`, which
+// refuses every call that no stub answers. They pin down the HTTP status each
+// route gives for each kind of provider result.
 
 type Json = Record<string, unknown>;
+type FakeD1 = ReturnType<typeof createFakeD1>;
 
-async function post(path: string, body: unknown) {
+const assets = { fetch: async () => new Response("Not found", { status: 404 }) };
+
+/**
+ * The worker's bindings. Each call gets a fresh in-memory D1, so the daily AI
+ * allowance starts full, unless the test passes its own database or null for
+ * none at all.
+ */
+function workerEnv(database: FakeD1 | null = createFakeD1()) {
+  return database ? { ASSETS: assets, DB: database } : { ASSETS: assets };
+}
+
+const DEFAULT_ADDRESS = "192.0.2.10";
+
+async function post(
+  path: string,
+  body: unknown,
+  options: { cookie?: string; database?: FakeD1 | null; address?: string; origin?: string } = {},
+) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
+  const headers = new Headers({ "content-type": "application/json" });
+  if (options.cookie) headers.set("cookie", options.cookie);
+  // On Cloudflare every request carries its client address.
+  headers.set("cf-connecting-ip", options.address ?? DEFAULT_ADDRESS);
+  if (options.origin) headers.set("origin", options.origin);
   const response: Response = await worker.fetch(
     new Request(`http://localhost${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
-    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+    workerEnv(options.database),
     { waitUntil() {}, passThroughOnException() {} },
   );
-  return { status: response.status, body: (await response.json()) as Json };
+  return {
+    status: response.status,
+    body: (await response.json()) as Json,
+    headers: response.headers,
+  };
 }
 
 const claudeKey = { ANTHROPIC_API_KEY: "sk-ant-test" } as const;
@@ -220,12 +252,19 @@ test("task draft: answers 502 when the model output cannot be validated", async 
     ];
     for (const [label, reply] of replies) {
       const fetchStub = stubFetch(reply);
+      const warnings = captureWarnings();
       try {
         const result = await post("/api/claude/task-draft", taskDraftRequest);
+        warnings.restore();
         assert.equal(result.status, 502, label);
         assert.equal(result.body.code, "invalid_model_output", label);
         assert.equal(fetchStub.calls.length, 1, label);
+        assert.ok(
+          warnings.lines.some((line) => line.startsWith("AI task draft output failed validation")),
+          `${label}: ${warnings.lines.join(" | ")}`,
+        );
       } finally {
+        warnings.restore();
         fetchStub.restore();
       }
     }
@@ -402,15 +441,22 @@ test("schedule proposal: answers 503 when unconfigured or when the provider fail
   }
 });
 
-test("schedule proposal: tries three times, then answers 502 with the validation reason", async () => {
+test("schedule proposal: tries three times, then answers 502 with a plain message and logs the validation reason", async () => {
   const input = demoInput();
   const restoreEnvironment = withEnvironment(claudeKey);
   const fetchStub = stubFetch(() => claudeReply({ placements: {} }));
+  const warnings = captureWarnings();
   try {
     const result = await post("/api/claude/plan-proposal", { input });
+    warnings.restore();
     assert.equal(result.status, 502);
     assert.equal(result.body.code, "invalid_claude_schedule");
-    assert.equal(typeof result.body.reason, "string");
+    assert.equal("reason" in result.body, false);
+    assert.doesNotMatch(JSON.stringify(result.body), /unexpected schedule shape/);
+    assert.ok(
+      warnings.lines.some((line) => /failed deterministic validation.*unexpected schedule shape/.test(line)),
+      warnings.lines.join("\n"),
+    );
     assert.equal(fetchStub.calls.length, 3);
 
     const userContent = (call: (typeof fetchStub.calls)[number]) =>
@@ -423,6 +469,7 @@ test("schedule proposal: tries three times, then answers 502 with the validation
       assert.equal((call.body.output_config as { effort: string }).effort, "medium");
     }
   } finally {
+    warnings.restore();
     fetchStub.restore();
     restoreEnvironment();
   }
@@ -477,6 +524,180 @@ function coachRequest() {
     state: { ...input, plan: buildPlan(input) },
   };
 }
+
+test("cancel: aborting the request to a route stops its model call, even after a garbage collection", async () => {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const requests: Array<[string, unknown]> = [
+    ["/api/claude/plan-proposal", { input: demoInput() }],
+    ["/api/claude/task-draft", taskDraftRequest],
+    ["/api/claude/coach", coachRequest()],
+  ];
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    for (const [path, body] of requests) {
+      const controller = new AbortController();
+      const fetchStub = stubFetch(neverAnswers);
+      try {
+        const pending: Promise<Response> = worker.fetch(
+          new Request(`http://localhost${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "cf-connecting-ip": DEFAULT_ADDRESS },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          }),
+          workerEnv(),
+          { waitUntil() {}, passThroughOnException() {} },
+        );
+        for (let waited = 0; fetchStub.calls.length === 0 && waited < 5_000; waited += 20) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.equal(fetchStub.calls.length, 1, path);
+        assert.equal(fetchStub.calls[0].signal?.aborted, false, path);
+
+        // A garbage collection while the model works must not cut the link
+        // between the browser's request and the model call (H15).
+        collectGarbage();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        collectGarbage();
+        controller.abort();
+        const response = await pending;
+        assert.equal(response.status, 499, path);
+        assert.equal(((await response.json()) as Json).code, "request_cancelled", path);
+        assert.equal(fetchStub.calls[0].signal?.aborted, true, path);
+        // The schedule route starts no repair attempt for a request nobody waits for.
+        assert.equal(fetchStub.calls.length, 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("call count: the most provider requests one schedule request can make", async () => {
+  // Worst case of every attempt: Claude's answer is cut off, the larger
+  // request is rate limited, and the fallback's plan fails validation.
+  const input = demoInput();
+  const truncated = () => claudeReply({ placements: {} }, { stop_reason: "max_tokens" });
+
+  const withFallback = withEnvironment({
+    ...claudeKey,
+    AI_FALLBACK_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  try {
+    let claudeCalls = 0;
+    const fetchStub = stubFetch((call) => {
+      if (call.url.includes("openrouter")) return openRouterReply({ placements: {} });
+      claudeCalls += 1;
+      return claudeCalls % 2 === 1 ? truncated() : claudeError(429, "rate_limit_error", "Slow down");
+    });
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 502);
+      assert.equal(result.body.code, "invalid_claude_schedule");
+      assert.equal(fetchStub.calls.length, 9);
+      assert.equal(claudeCalls, 6);
+    } finally {
+      fetchStub.restore();
+    }
+  } finally {
+    withFallback();
+  }
+
+  // Without a fallback: cut off, then a complete plan that fails validation.
+  const withoutFallback = withEnvironment(claudeKey);
+  try {
+    const fetchStub = stubFetch((_call, index) =>
+      index % 2 === 0 ? truncated() : claudeReply({ placements: {} })
+    );
+    try {
+      const result = await post("/api/claude/plan-proposal", { input });
+      assert.equal(result.status, 502);
+      assert.equal(fetchStub.calls.length, 6);
+    } finally {
+      fetchStub.restore();
+    }
+  } finally {
+    withoutFallback();
+  }
+});
+
+test("call count: the Coach and the task draft make at most three provider requests", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_FALLBACK_PROVIDER: "openrouter",
+    OPENROUTER_API_KEY: "sk-or-test",
+  });
+  try {
+    const requests: Array<[string, unknown]> = [
+      ["/api/claude/coach", coachRequest()],
+      ["/api/claude/task-draft", taskDraftRequest],
+    ];
+    for (const [path, body] of requests) {
+      let claudeCalls = 0;
+      const fetchStub = stubFetch((call) => {
+        if (call.url.includes("openrouter")) return openRouterReply({ unexpected: true });
+        claudeCalls += 1;
+        return claudeCalls === 1
+          ? claudeReply({ unexpected: true }, { stop_reason: "max_tokens" })
+          : claudeError(429, "rate_limit_error", "Slow down");
+      });
+      try {
+        await post(path, body);
+        assert.equal(fetchStub.calls.length, 3, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("time budget: schedule attempts share one budget", async () => {
+  // The first attempt takes a little over a second and fails validation. The
+  // SDK reports each request's own time limit in whole seconds, so the repair
+  // attempts must be given less than the route's full 120 seconds.
+  const input = demoInput();
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(async (_call, index) => {
+    if (index === 0) await new Promise((resolve) => setTimeout(resolve, 1_100));
+    return claudeReply({ placements: {} });
+  });
+  try {
+    const result = await post("/api/claude/plan-proposal", { input });
+    assert.equal(result.status, 502);
+    const limits = fetchStub.calls.map((call) =>
+      Number(call.headers.get("x-stainless-timeout"))
+    );
+    assert.equal(limits.length, 3);
+    assert.equal(limits[0], 120);
+    assert.ok(limits[1] <= 118, `second attempt was given ${limits[1]} s`);
+    assert.ok(limits[2] <= limits[1], `third attempt was given ${limits[2]} s`);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("time budget: the Coach and the task draft each send their own budget", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  try {
+    await post("/api/claude/coach", coachRequest());
+    await post("/api/claude/task-draft", taskDraftRequest);
+    assert.deepEqual(
+      fetchStub.calls.map((call) => call.headers.get("x-stainless-timeout")),
+      ["30", "30"],
+    );
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
 
 test("coach: answers 503 and calls no model unless the selected provider has a key", async () => {
   const environments = [
@@ -662,6 +883,505 @@ test("fallback: without AI_FALLBACK_PROVIDER an overloaded Claude is not covered
     assert.equal(fetchStub.calls.length, 1);
   } finally {
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+const OWNER_COOKIE = "loadlens_owner=owner-aaaaaaaaaaaaaaaa";
+
+function storedRequests(database: FakeD1, ownerId: string) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_usage'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite
+    .prepare("SELECT SUM(requests) AS requests FROM ai_usage WHERE owner_id = ?")
+    .get(ownerId) as { requests: number | null } | undefined;
+  return row?.requests ?? 0;
+}
+
+function storedRateCount(database: FakeD1, address: string) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_rate'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite
+    .prepare("SELECT requests FROM ai_rate WHERE address = ?")
+    .get(address) as { requests: number } | undefined;
+  return row?.requests ?? 0;
+}
+
+/**
+ * The rate limit counts per calendar minute in UTC, so a test that sends a
+ * burst waits out the last seconds of a minute rather than straddle two.
+ */
+async function startAwayFromMinuteBoundary() {
+  const intoMinute = Date.now() % 60_000;
+  if (intoMinute > 55_000) {
+    await new Promise((resolve) => setTimeout(resolve, 60_000 - intoMinute + 50));
+  }
+}
+
+/** Records what the server logs with console.warn until `restore` is called. */
+function captureWarnings() {
+  const original = console.warn;
+  const lines: string[] = [];
+  console.warn = (...parts: unknown[]) => {
+    lines.push(parts.map((part) => (typeof part === "string" ? part : JSON.stringify(part))).join(" "));
+  };
+  return { lines, restore: () => { console.warn = original; } };
+}
+
+/** One valid request to each AI route, with a stub answer that route accepts. */
+function aiRouteCalls(): Array<[string, unknown, () => Response]> {
+  const input = demoInput();
+  return [
+    ["/api/claude/task-draft", taskDraftRequest, () => claudeReply(validTaskDraft)],
+    ["/api/claude/plan-proposal", { input }, () => claudeReply(validSchedule(input))],
+    ["/api/claude/coach", coachRequest(), () => claudeReply({ type: "limitation", message: "Stub." })],
+  ];
+}
+
+test("daily allowance: each AI route refuses past the owner's daily limit without calling the model", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_OWNER: "1" });
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const first = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(first.status, 200, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+
+        const second = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(second.status, 429, path);
+        assert.equal(second.body.code, "daily_ai_limit", path);
+        assert.equal(second.body.type, "error", path);
+        assert.match(String(second.body.message), /local planner still works/, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+        assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: one allowance covers all three AI routes", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_OWNER: "2" });
+  const database = createFakeD1();
+  try {
+    const [taskDraft, schedule, coach] = aiRouteCalls();
+    for (const [path, body, reply] of [taskDraft, coach]) {
+      const fetchStub = stubFetch(reply);
+      try {
+        assert.equal((await post(path, body, { cookie: OWNER_COOKIE, database })).status, 200, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    const fetchStub = stubFetch(schedule[2]);
+    try {
+      const third = await post(schedule[0], schedule[1], { cookie: OWNER_COOKIE, database });
+      assert.equal(third.status, 429);
+      assert.equal(fetchStub.calls.length, 0);
+    } finally {
+      fetchStub.restore();
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: a request refused for bad input is not counted", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_OWNER: "1" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const invalid = await post("/api/claude/task-draft", { ...taskDraftRequest, text: "" }, {
+      cookie: OWNER_COOKIE,
+      database,
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+    const valid = await post("/api/claude/task-draft", taskDraftRequest, { cookie: OWNER_COOKIE, database });
+    assert.equal(valid.status, 200);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: a new browser gets an owner cookie from its first AI request, and later requests count under it", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const first = await post("/api/claude/task-draft", taskDraftRequest, { database });
+    assert.equal(first.status, 200);
+    const setCookie = first.headers.get("set-cookie") ?? "";
+    const ownerId = /^loadlens_owner=([a-zA-Z0-9-]{16,64});/.exec(setCookie)?.[1];
+    assert.ok(ownerId, setCookie);
+    assert.match(setCookie, /HttpOnly; SameSite=Lax/);
+    assert.equal(storedRequests(database, ownerId), 1);
+
+    const second = await post("/api/claude/task-draft", taskDraftRequest, {
+      cookie: `loadlens_owner=${ownerId}`,
+      database,
+    });
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("set-cookie"), null);
+    assert.equal(storedRequests(database, ownerId), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("daily allowance: without a database the AI routes refuse before any model call", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const fetchStub = stubFetch(reply);
+      try {
+        const result = await post(path, body, { cookie: OWNER_COOKIE, database: null });
+        assert.equal(result.status, 503, path);
+        assert.equal(result.body.code, "ai_limit_unavailable", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("AI routes: a database without the migrations refuses before any model call and logs how to apply them", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const warnings = captureWarnings();
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const fetchStub = stubFetch(reply);
+      try {
+        const database = createFakeD1({ migrated: false });
+        const result = await post(path, body, { cookie: OWNER_COOKIE, database });
+        assert.equal(result.status, 503, path);
+        assert.equal(result.body.code, "ai_limit_unavailable", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    warnings.restore();
+    restoreEnvironment();
+  }
+  // The rate limit comes first, so its table is the one each route misses.
+  const hints = warnings.lines.filter((line) =>
+    /^AI rate limit check failed: the database has no ai_rate table\. Apply the migrations in drizzle\//.test(line));
+  assert.equal(hints.length, 3);
+});
+
+test("daily allowance: with no provider key nothing is counted, and the route says AI is not configured", async () => {
+  const restoreEnvironment = withEnvironment({ AI_DAILY_REQUESTS_PER_OWNER: "1" });
+  const database = createFakeD1();
+  try {
+    for (let request = 1; request <= 2; request += 1) {
+      const result = await post("/api/claude/task-draft", taskDraftRequest, { cookie: OWNER_COOKIE, database });
+      assert.equal(result.status, 503);
+      assert.equal(result.body.code, "claude_unavailable");
+    }
+    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+    assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0);
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("rate limit: each AI route refuses a burst from one address without calling the model, and another address still gets through", async () => {
+  await startAwayFromMinuteBoundary();
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "1" });
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const first = await post(path, body, { cookie: OWNER_COOKIE, database, address: "203.0.113.7" });
+        assert.equal(first.status, 200, path);
+
+        // A new browser on the same address is refused too: the limit follows the address.
+        const burst = await post(path, body, { database, address: "203.0.113.7" });
+        assert.equal(burst.status, 429, path);
+        assert.equal(burst.body.type, "error", path);
+        assert.equal(burst.body.code, "rate_limited", path);
+        assert.match(String(burst.body.message), /local planner still works/, path);
+        const retryAfter = Number(burst.headers.get("retry-after"));
+        assert.ok(retryAfter >= 1 && retryAfter <= 60, `${path}: retry-after ${retryAfter}`);
+        assert.equal(fetchStub.calls.length, 1, path);
+
+        const elsewhere = await post(path, body, { cookie: OWNER_COOKIE, database, address: "198.51.100.20" });
+        assert.equal(elsewhere.status, 200, path);
+        assert.equal(fetchStub.calls.length, 2, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("rate limit: a request refused for its rate does not use the browser's daily allowance", async () => {
+  await startAwayFromMinuteBoundary();
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "1" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    for (let request = 1; request <= 3; request += 1) {
+      await post("/api/claude/task-draft", taskDraftRequest, {
+        cookie: OWNER_COOKIE,
+        database,
+        address: "2001:db8:aa:1::7",
+      });
+    }
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 1);
+    assert.equal(storedRateCount(database, "2001:db8:aa:1::/64"), 1);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("rate limit: a request refused for bad input is not counted", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_REQUESTS_PER_MINUTE_PER_ADDRESS: "1" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const invalid = await post("/api/claude/task-draft", { ...taskDraftRequest, text: "" }, {
+      database,
+      address: "203.0.113.7",
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(storedRateCount(database, "203.0.113.7"), 0);
+    const valid = await post("/api/claude/task-draft", taskDraftRequest, { database, address: "203.0.113.7" });
+    assert.equal(valid.status, 200);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+function storedAppBudget(database: FakeD1) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_budget'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite.prepare("SELECT SUM(requests) AS requests FROM ai_budget").get() as
+    | { requests: number | null }
+    | undefined;
+  return row?.requests ?? 0;
+}
+
+const browser = (letter: string) => `loadlens_owner=owner-${letter.repeat(16)}`;
+
+test("app budget: once the whole app's daily AI requests are used, every browser is refused without a model call", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_TOTAL: "2" });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  try {
+    const first = await post("/api/claude/coach", coachRequest(), { cookie: browser("a"), database, address: "203.0.113.1" });
+    const second = await post("/api/claude/coach", coachRequest(), { cookie: browser("b"), database, address: "203.0.113.2" });
+    assert.deepEqual([first.status, second.status], [200, 200]);
+
+    const third = await post("/api/claude/coach", coachRequest(), { cookie: browser("c"), database, address: "203.0.113.3" });
+    assert.equal(third.status, 503);
+    assert.equal(third.body.type, "error");
+    assert.equal(third.body.code, "app_daily_ai_limit");
+    assert.match(String(third.body.message), /local planner still works/);
+    assert.ok(Number(third.headers.get("retry-after")) > 0);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAppBudget(database), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("app budget: requests refused by a browser's allowance do not use the whole app's budget", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_DAILY_REQUESTS_PER_OWNER: "1",
+    AI_DAILY_REQUESTS_TOTAL: "2",
+  });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const statuses: number[] = [];
+    for (const cookie of [browser("a"), browser("a"), browser("a"), browser("b")]) {
+      statuses.push((await post("/api/claude/task-draft", taskDraftRequest, { cookie, database })).status);
+    }
+    assert.deepEqual(statuses, [200, 429, 429, 200]);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAppBudget(database), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+function storedAddressDay(database: FakeD1, address: string) {
+  const table = database.sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_address_day'")
+    .get();
+  if (!table) return 0;
+  const row = database.sqlite
+    .prepare("SELECT requests FROM ai_address_day WHERE address = ?")
+    .get(address) as { requests: number } | undefined;
+  return row?.requests ?? 0;
+}
+
+test("address cap: each AI route refuses past the address's daily cap without calling the model, and another address still gets through", async () => {
+  const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_PER_ADDRESS: "1" });
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const first = await post(path, body, { cookie: browser("a"), database, address: "203.0.113.7" });
+        assert.equal(first.status, 200, path);
+
+        // Another browser on the same address is refused too: the cap follows the address.
+        const refused = await post(path, body, { cookie: browser("b"), database, address: "203.0.113.7" });
+        assert.equal(refused.status, 429, path);
+        assert.equal(refused.body.type, "error", path);
+        assert.equal(refused.body.code, "address_daily_ai_limit", path);
+        assert.match(String(refused.body.message), /this network/, path);
+        assert.match(String(refused.body.message), /local planner still works/, path);
+        assert.ok(Number(refused.headers.get("retry-after")) > 0, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+
+        const elsewhere = await post(path, body, { cookie: browser("b"), database, address: "198.51.100.20" });
+        assert.equal(elsewhere.status, 200, path);
+        assert.equal(fetchStub.calls.length, 2, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("address cap: requests a browser's allowance refuses do not use the address's day", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_DAILY_REQUESTS_PER_OWNER: "1",
+    AI_DAILY_REQUESTS_PER_ADDRESS: "2",
+  });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const statuses: number[] = [];
+    for (const cookie of [browser("a"), browser("a"), browser("a"), browser("b")]) {
+      statuses.push(
+        (await post("/api/claude/task-draft", taskDraftRequest, { cookie, database, address: "203.0.113.7" })).status,
+      );
+    }
+    assert.deepEqual(statuses, [200, 429, 429, 200]);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAddressDay(database, "203.0.113.7"), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("address cap: requests the address's cap refuses do not use the whole app's budget", async () => {
+  const restoreEnvironment = withEnvironment({
+    ...claudeKey,
+    AI_DAILY_REQUESTS_PER_ADDRESS: "1",
+    AI_DAILY_REQUESTS_TOTAL: "2",
+  });
+  const database = createFakeD1();
+  const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+  try {
+    const calls: Array<[string, string]> = [
+      [browser("a"), "203.0.113.7"],
+      [browser("b"), "203.0.113.7"],
+      [browser("c"), "203.0.113.7"],
+      [browser("d"), "198.51.100.20"],
+    ];
+    const answers: string[] = [];
+    for (const [cookie, address] of calls) {
+      const answer = await post("/api/claude/task-draft", taskDraftRequest, { cookie, database, address });
+      answers.push(answer.status === 200 ? "200" : `${answer.status} ${String(answer.body.code)}`);
+    }
+    assert.deepEqual(answers, [
+      "200",
+      "429 address_daily_ai_limit",
+      "429 address_daily_ai_limit",
+      "200",
+    ]);
+    assert.equal(fetchStub.calls.length, 2);
+    assert.equal(storedAppBudget(database), 2);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("origin: each AI route refuses a request from another site before any model call, cookie or count", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const refused = await post(path, body, { database, origin: "https://elsewhere.example" });
+        assert.equal(refused.status, 403, path);
+        assert.equal(refused.body.code, "cross_site_request", path);
+        assert.equal(refused.headers.get("set-cookie"), null, path);
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+
+        const own = await post(path, body, { database, origin: "http://localhost" });
+        assert.equal(own.status, 200, path);
+        assert.equal(fetchStub.calls.length, 1, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("body size: each AI route refuses a body over its limit with 413 before any model call or count", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const limits: Record<string, number> = {
+    "/api/claude/task-draft": REQUEST_BODY_LIMITS.taskDraft,
+    "/api/claude/plan-proposal": REQUEST_BODY_LIMITS.schedule,
+    "/api/claude/coach": REQUEST_BODY_LIMITS.coach,
+  };
+  try {
+    for (const [path, , reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const oversized = await post(path, { padding: "x".repeat(limits[path]) }, { database });
+        assert.equal(oversized.status, 413, path);
+        assert.equal(oversized.body.code, "request_too_large", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+  } finally {
     restoreEnvironment();
   }
 });

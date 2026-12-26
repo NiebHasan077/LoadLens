@@ -37,7 +37,9 @@ state changes.
 
 If the model is unavailable, out of credits, slow, malformed, or invalid,
 LoadLens keeps the calendar unchanged and uses the deterministic local scheduler.
-The Weekly Planner also lets the student select **Local scheduler** directly.
+The Weekly Planner always starts on the local scheduler and makes no model
+call by itself. An AI plan is requested only when the student chooses
+**Plan with AI**, and the screen names the engine that built the plan.
 
 ## Quick start
 
@@ -48,6 +50,7 @@ git clone https://github.com/NiebHasan077/LoadLens.git
 cd LoadLens
 pnpm install
 cp .env.example .env.local
+pnpm db:migrate:local
 pnpm dev
 ```
 
@@ -96,7 +99,7 @@ OpenRouter model must support structured JSON output.
 1. Review the sample classes, deadlines, and personal commitments.
 2. Add a task from the calendar or **Add task**.
 3. Confirm its effort, priority, earliest start, and deadline.
-4. Choose **AI + validation** or **Local scheduler**.
+4. Review the local plan, or choose **Plan with AI** for an AI-generated one.
 5. Review feasibility, workload balance, tradeoffs, and the proposed calendar.
 6. Accept the plan only when it fits; later proposals remain separate until
    accepted.
@@ -153,8 +156,9 @@ server by `AI_PROVIDER`.
 ## Data and privacy
 
 The repository contains mock university and Canvas data only. Local development
-uses a project-local D1-compatible store and creates its planner table on first
-use. Hosted deployments must provide a D1 binding named `DB`.
+uses a project-local D1-compatible store, which `pnpm db:migrate:local` sets up
+from the migrations in `drizzle/`. Hosted deployments must provide a D1 binding
+named `DB` with the same migrations applied.
 
 An anonymous HTTP-only cookie separates browser snapshots. The MVP does not
 provide accounts, cross-device sync, transcript persistence, or production
@@ -162,7 +166,8 @@ institutional integrations.
 
 ## Deployment
 
-The public demo is hosted with ChatGPT Sites. GitHub Pages alone cannot host the
+The public demo is hosted with ChatGPT Sites. `wrangler.jsonc` configures the
+Worker for a Cloudflare account of its own. GitHub Pages alone cannot host the
 complete application because LoadLens requires server routes, server-only API
 secrets, and D1 storage. Any alternative host must provide a Cloudflare
 Workers-compatible runtime, a `DB` binding, and the environment variables above.

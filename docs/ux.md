@@ -114,7 +114,8 @@ semester and **Course planner** for start-of-semester section selection.
 - Unscheduled work appears in a persistent side panel
 - Add Fixed Event and Add Flexible Task actions
 - Replan button after input changes
-- “Try another plan” action for a student who wants a different valid placement
+- “Plan with AI” action that requests an AI-generated plan, which becomes
+  “Try another AI plan” while an AI plan is on screen
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and explicit reset-to-sample-data action
 
@@ -213,9 +214,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   a replacement.
 - **Inputs changed:** Accepted plan remains intact; replanning is available.
 - **Claude unavailable:** Manual entry remains functional and the deterministic fallback stays reviewable.
-- **Planning method:** Students can explicitly select AI + validation or the
-  Local scheduler. Local mode works without AI; Claude failures automatically
-  return the planner to local mode instead of blocking further edits or replans.
+- **Plan engine:** Every load and every edit plans with the local scheduler,
+  which works without AI. An AI plan is requested only from **Plan with AI**.
+  The plan heading names the engine that built the plan on screen. A Claude
+  failure leaves the local plan in place and never blocks edits or replans.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20

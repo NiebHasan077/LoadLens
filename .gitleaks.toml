@@ -1,0 +1,13 @@
+# Secret scan rules for CI (.github/workflows/ci.yml). They are gitleaks'
+# default rules, which already know Anthropic API keys, plus OpenRouter keys,
+# which the defaults catch only when the line names a key.
+title = "LoadLens secret scan"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "openrouter-api-key"
+description = "OpenRouter API key"
+regex = '''sk-or-v1-[a-f0-9]{64}'''
+keywords = ["sk-or-v1-"]

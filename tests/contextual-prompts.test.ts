@@ -17,6 +17,7 @@ import {
 } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { stubFetch } from "./helpers/provider-harness.ts";
 
 function weeklyContext() {
   const scenario = createDemoScenario();
@@ -74,12 +75,7 @@ test("prioritizes actionable conflict messages when a Course draft overlaps", ()
 });
 
 test("contextual card selection and opening actions stay local until the student sends", async () => {
-  const originalFetch = globalThis.fetch;
-  let requestCount = 0;
-  globalThis.fetch = (async () => {
-    requestCount += 1;
-    return new Response();
-  }) as typeof fetch;
+  const fetchStub = stubFetch(() => new Response());
   try {
     const card = selectWeeklyContextualPrompt(weeklyContext());
     const actions = contextualPromptSessionActions(card.prompt);
@@ -87,9 +83,9 @@ test("contextual card selection and opening actions stay local until the student
       { type: "select-target", target: null },
       { type: "set-draft", draft: card.prompt },
     ]);
-    assert.equal(requestCount, 0);
+    assert.equal(fetchStub.calls.length, 0);
   } finally {
-    globalThis.fetch = originalFetch;
+    fetchStub.restore();
   }
 });
 

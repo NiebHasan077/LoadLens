@@ -81,15 +81,18 @@ model. This lets deployments tune latency and cost without changing validation.
 ## 4. Start LoadLens
 
 ```bash
+pnpm db:migrate:local
 pnpm dev
 ```
 
 Open the URL printed in the terminal. It is normally
 <http://localhost:3000/>; Vite will select another port if that one is busy.
 
-The local Cloudflare development runtime supplies a D1-compatible `DB` binding.
-The `planner_states` table is created automatically on first read or write, so
-there is no manual database migration step for normal local use.
+The local Cloudflare development runtime supplies a D1-compatible `DB` binding,
+kept in `.wrangler/state`. LoadLens never creates its own tables: they come
+from the migrations in `drizzle/`, and `pnpm db:migrate:local` applies them to
+the local database. Run it before the first `pnpm dev` and again whenever a
+new migration arrives.
 
 ## 5. Verify the main workflows
 
@@ -98,8 +101,8 @@ there is no manual database migration step for normal local use.
 1. Open **Weekly planner**.
 2. Confirm the sample calendar and feasibility metrics appear.
 3. Click an open half-hour cell or **Add task** and create a personal item.
-4. Use **Local scheduler** first to verify planning without an API dependency.
-5. If a key is configured, select **AI + validation** and request another plan.
+4. Confirm the plan is labelled **Local scheduler**. It needs no API key.
+5. If a key is configured, choose **Plan with AI**, then **Try another AI plan**.
 6. Open **Ask LoadLens**, ask `What is my busiest day?`, and try one task move.
 7. Confirm the move remains a preview until **Apply**, then test Undo.
 
@@ -141,11 +144,18 @@ Live evaluation sends billable model requests. Fixture evaluation does not.
 A complete deployment needs:
 
 - A Cloudflare Workers-compatible server runtime
-- A D1 database bound as `DB`
+- A D1 database bound as `DB`, with the migrations in `drizzle/` applied
+  before its first request: `wrangler d1 migrations apply DB --remote`
 - `ANTHROPIC_API_KEY` stored in the host's encrypted server-side secrets, and
   `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback
 - The non-secret model and attribution variables from `.env.example`
 - `pnpm run build` completed successfully
+
+`wrangler.jsonc` holds the Worker's Cloudflare settings: the D1 binding `DB`,
+whose tables come from the migrations in `drizzle/`, and the compatibility
+flags. Replace its placeholder `database_id` with the id of your D1 database.
+It needs no account id or key: Wrangler takes the account from
+`wrangler login`, and the provider keys are Worker secrets.
 
 Do not place the key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
@@ -169,7 +179,8 @@ pnpm dev -- --port 3001
 - Confirm the key is active and the account has credit.
 - Restart `pnpm dev` after changing environment values.
 - Confirm the configured model supports structured JSON output.
-- Continue with **Local scheduler** while the provider is unavailable.
+- Keep planning with the local scheduler while the provider is unavailable.
+  Every edit replans locally, and **Plan with AI** tries the provider again.
 
 ### An AI schedule is rejected
 
@@ -177,6 +188,31 @@ This is expected safety behavior when a candidate overlaps, misses required
 work, violates a deadline, exceeds capacity, or becomes too uneven. Retry once
 or use the validated local scheduler; rejected output never modifies the saved
 calendar.
+
+### Saved data or AI requests fail with a database error
+
+The server log names the missing table and says how to apply the migrations:
+`pnpm db:migrate:local` for the dev server, or
+`wrangler d1 migrations apply DB --remote` for a deployed database.
+
+A local database that an older LoadLens set up already has some of the
+tables, so a migration stops with `table <name> already exists`. Record the
+migration that creates that table as applied, run `pnpm db:migrate:local`
+again, and repeat until it finishes:
+
+| Table | Migration |
+| --- | --- |
+| `planner_states` | `0000_magenta_dark_phoenix.sql` |
+| `ai_usage` | `0001_icy_vivisector.sql` |
+| `ai_rate` | `0002_elite_stingray.sql` |
+| `ai_budget` | `0003_dazzling_talon.sql` |
+
+```bash
+pnpm exec wrangler d1 execute DB --local --command "INSERT INTO d1_migrations (name) VALUES ('0000_magenta_dark_phoenix.sql')"
+```
+
+The local database holds only what your own runs saved. To start it fresh
+instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 
 ### Saved sample changes are inconvenient
 
@@ -193,3 +229,10 @@ git status --short
 
 The first command should print `.env.local`, the second should print nothing,
 and the status output should not include an environment file.
+
+CI also scans every commit for keys with gitleaks, using the rules in
+`.gitleaks.toml`. With gitleaks installed, the same scan runs locally:
+
+```bash
+gitleaks git --redact --config .gitleaks.toml .
+```

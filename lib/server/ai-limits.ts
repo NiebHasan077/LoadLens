@@ -1,0 +1,98 @@
+import { getLoadLensRuntimeEnv } from "../../db/runtime-env.ts";
+import { storageFailure } from "../../db/storage-error.ts";
+
+// What the AI request limits share: the daily allowance per browser, the
+// daily cap per address and the whole app's daily budget (ai-allowance.ts),
+// and the rate limit per address (ai-rate-limit.ts). Each limit keeps its
+// count in one D1 table and changes it with one statement, so two requests at
+// once cannot both take the last place. The tables come from the migrations
+// in drizzle/, never from this code.
+//
+// The limits fail closed: when a count cannot be read or written, the AI
+// request is refused rather than let through uncounted.
+
+export type LimitEnvironment = Readonly<Record<string, string | undefined>>;
+
+/** The part of the D1 binding the limits use. */
+export type LimitStatement = {
+  bind(...values: Array<string | number>): LimitStatement;
+  run(): Promise<unknown>;
+  first<T>(): Promise<T | null>;
+};
+export type LimitDatabase = { prepare(sql: string): LimitStatement };
+
+type Warn = (message: string, details: Record<string, unknown>) => void;
+
+/** Test seams. Left out, a limit uses the worker's DB, process.env and the clock. */
+export type LimitOptions = {
+  d1?: LimitDatabase;
+  env?: LimitEnvironment;
+  now?: Date;
+  warn?: Warn;
+};
+
+export type ResolvedLimitOptions = {
+  d1: LimitDatabase | undefined;
+  env: LimitEnvironment;
+  now: Date;
+  warn: Warn;
+};
+
+const UNAVAILABLE_MESSAGE =
+  "LoadLens could not check its AI request limits, so it did not call the AI service. Nothing was changed, and the local planner still works.";
+
+export function resolveLimitOptions(options: LimitOptions): ResolvedLimitOptions {
+  return {
+    d1: "d1" in options ? options.d1 : getLoadLensRuntimeEnv()?.DB,
+    env: options.env ?? process.env,
+    now: options.now ?? new Date(),
+    warn: options.warn ?? ((message, details) => console.warn(message, details)),
+  };
+}
+
+/** A positive whole number from `raw`, or `fallback`. */
+export function positiveWholeNumber(raw: string | undefined, fallback: number): number {
+  const value = raw?.trim();
+  return value && /^[1-9][0-9]*$/.test(value) ? Number(value) : fallback;
+}
+
+/** The JSON error a limit answers with. It is never cached. */
+export function limitRefusal(
+  status: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Response {
+  return Response.json(
+    { type: "error", ...body },
+    { status, headers: { "cache-control": "no-store", ...headers } },
+  );
+}
+
+/**
+ * Runs the limit's counting statement, which returns a row when it counted
+ * the request and none when it refused it. A missing database or a storage
+ * error, such as a table the migrations never created, becomes the 503 to
+ * send.
+ */
+export async function countRequest(
+  options: ResolvedLimitOptions,
+  limit: { name: string; count: string; values: Array<string | number> },
+): Promise<"counted" | "refused" | Response> {
+  const unavailable = () =>
+    limitRefusal(503, { code: "ai_limit_unavailable", message: UNAVAILABLE_MESSAGE, retryable: true });
+  if (!options.d1) {
+    options.warn(`${limit.name} storage is unavailable`, { reason: "no DB binding" });
+    return unavailable();
+  }
+  try {
+    const row = await options.d1
+      .prepare(limit.count)
+      .bind(...limit.values)
+      .first<Record<string, unknown>>();
+    return row ? "counted" : "refused";
+  } catch (error) {
+    const failure = storageFailure(`${limit.name} check failed`, error);
+    options.warn(failure.message, failure.details);
+    return unavailable();
+  }
+}

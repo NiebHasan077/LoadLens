@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  ClaudeCancelledError,
   ClaudeOutputError,
   ClaudeRefusalError,
   ClaudeServiceError,
@@ -41,13 +42,28 @@ export type ClaudeAdapterRequest = {
   schema: Readonly<Record<string, unknown>>;
   maxTokens: number;
   timeoutMs: number;
+  /** The caller's signal. When it aborts, the request to Claude stops. */
+  signal?: AbortSignal;
   /** Told about every request this call sends, answered or failed. */
   onUsage?: (usage: AiRequestUsage) => void;
 };
 
 const CLAUDE_API_URL = "https://api.anthropic.com";
 
+/**
+ * The SDK's own retries are off on purpose. Its time limit applies to each
+ * try, so a retried request could run for several times the route's one time
+ * budget, and it would repeat inside the routes' repair loops. A failed
+ * request is reported at once instead: the fallback provider covers a busy
+ * Claude when one is configured, and otherwise the student asks again.
+ */
+export const CLAUDE_SDK_RETRIES = 0;
+
+/** The first request, and one larger request after a truncated answer. */
+export const CLAUDE_MAX_REQUESTS_PER_CALL = 2;
+
 function toLoadLensError(error: unknown) {
+  if (error instanceof Anthropic.APIUserAbortError) return new ClaudeCancelledError();
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
     return new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
   }
@@ -91,12 +107,10 @@ async function sendOnce(
     // Every setting is passed explicitly. Left alone, the SDK would take its
     // key, base URL, log level and tracing from ANTHROPIC_* environment
     // variables, which could redirect the request or log the student's data.
-    // SDK retries stay off: the routes own the retry policy, and a hidden
-    // retry would multiply the cost of their repair loops.
     const client = new Anthropic({
       apiKey: request.apiKey,
       baseURL: CLAUDE_API_URL,
-      maxRetries: 0,
+      maxRetries: CLAUDE_SDK_RETRIES,
       logLevel: "warn",
       openTelemetry: false,
     });
@@ -114,12 +128,16 @@ async function sendOnce(
         betas: [REFUSAL_FALLBACK_BETA],
         fallbacks: "default",
       },
-      { timeout: timeoutMs },
+      { timeout: timeoutMs, signal: request.signal },
     );
     replyUsage(message, usage);
     return message;
   } catch (error) {
-    const failure = toLoadLensError(error);
+    // Once the caller has cancelled, whatever the SDK reports is a cancel.
+    // It names an abort as one only while it waits for the reply's headers.
+    const failure = request.signal?.aborted
+      ? new ClaudeCancelledError()
+      : toLoadLensError(error);
     usage.error = failure.name;
     usage.status = failure instanceof ClaudeServiceError ? failure.status ?? null : null;
     throw failure;
@@ -176,6 +194,7 @@ export async function callClaudeMessages(
     const elapsedMs = Date.now() - startedAt;
     const remainingMs = request.timeoutMs - elapsedMs;
     if (remainingMs >= elapsedMs) {
+      if (request.signal?.aborted) throw new ClaudeCancelledError();
       message = await sendOnce(
         request,
         maxTokens * CLAUDE_TRUNCATION_RETRY_FACTOR,

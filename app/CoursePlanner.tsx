@@ -48,6 +48,7 @@ import {
   type CourseCoachState,
 } from "@/lib/loadlens/coach-context";
 import type { CourseCoachAction } from "@/lib/loadlens/coach-actions";
+import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
 import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
 import {
   applyCourseCoachProposal,
@@ -823,7 +824,7 @@ export function CoursePlanner({
             : null,
           state,
         }),
-      }, 20_000);
+      }, browserWaitMs("coach"));
       const result = await response.json() as CoachSuccessfulResponse | CoachError;
       if (
         !result ||

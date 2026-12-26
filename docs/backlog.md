@@ -238,88 +238,445 @@ deployment before this phase is done.
 
 ### H1. The local scheduler is the default
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** a first page load with no saved state makes no model call. The
   AI plan starts only from an explicit control. The screen shows which engine
   produced the current plan. An unchanged week never calls the model twice.
+- **Result:** every load and every edit plans locally. The **Planning method**
+  switch is replaced by one **Plan with AI** button, which reads **Try another
+  AI plan** while an AI plan is on screen. Both plan headings name the engine.
+  The request cache moved from the component into
+  `lib/loadlens/ai-plan-request.ts`, where tests cover it. A check in a real
+  browser against the built app saw no AI request on first load, on reload or
+  after an edit, and one request per press. That browser check is not in the
+  repository yet. T9 adds browser flows.
 
 ### H2. One time budget per request
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** each AI request has one total time budget, and each attempt's
   timeout comes from what is left. The browser timeout is never shorter than
   the server's worst case. A test shows the worst-case duration. Each route
   sets `primaryTimeoutMs`, so a primary that times out leaves room for the
   fallback from G7.
+- **Result:** `lib/loadlens/ai-time-budgets.ts` holds one budget per route:
+  30 seconds for the Coach and the task draft, 120 seconds for a schedule.
+  The browser waits 5 seconds longer than each. The schedule route's attempt
+  loop moved to `lib/server/schedule-attempts.ts`, where each attempt gets
+  what is left and a repair attempt needs at least 10 seconds. Before, three
+  attempts of 120 seconds each could run for 6 minutes behind a browser that
+  gave up after 90 seconds. One change from the wording above: the gateway
+  sets the primary's limit itself, at two thirds of the budget whenever a
+  fallback is configured, so no route can forget it. The budgets are first
+  values. Revisit them with the live latency from G10.
 
 ### H3. Cancelled requests stop
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** `request.signal` reaches the SDK call, and a test shows that
   aborting the request aborts the model call.
+- **Result:** each route passes `request.signal` to the gateway, which hands
+  it to both adapters. A cancelled request stops its model call, starts no
+  truncation retry, no repair attempt and no fallback call, and is answered
+  with status 499 and the code `request_cancelled`. A time limit is still
+  reported as a timeout. Rendered tests abort a request to each of the three
+  routes and see the provider call stop.
 
 ### H4. A deliberate retry count
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the SDK retry count is set on purpose, and a test shows the
   largest number of model calls one request can make.
+- **Result:** the SDK's own retries stay at 0, now as a named setting with
+  its reason: the SDK's time limit applies to each try, so its retries would
+  break the one time budget from H2. Tests show a failed request is sent once
+  for eight kinds of failure. The ceilings are named and tested: one call
+  sends at most 2 requests to Claude and 3 with a fallback, so the Coach and
+  the task draft make at most 3 provider requests and a schedule request at
+  most 9, or 6 without a fallback.
 
 ### H5. Owner cookie fix
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done
 - **Done when:** a request whose cookie fails the owner pattern receives a new
   cookie along with its new owner id. A test covers a valid cookie, a missing
   cookie and a malformed cookie in `app/api/planner-state/route.ts`.
+- **Result:** a malformed cookie now gets a new cookie with its new owner id,
+  on every method. Before, the data was saved under an id the browser never
+  received, so it was lost on the next visit. The tests call the built route
+  with an in-memory SQLite database standing in for D1
+  (`tests/helpers/fake-d1.ts`), which later storage items can reuse. The
+  second reviewer, together with H15, H7 and H8, found no bug in it. It noted
+  that the cookie has no `__Host-` prefix, so another site could plant one;
+  H18 adds the prefix.
+
+### H15. Cancellation survives the framework's copy of the request
+
+- **Status:** done. Found in H6.
+- **Done when:** the routes take the cancel signal from the request the worker
+  received, not from the copy vinext hands them. A rendered test forces a
+  garbage collection between the start of the model call and the abort, and
+  sees the model call stop on each of the three AI routes. Unit tests cover
+  the helper inside and outside the worker's context, with overlapping
+  requests, and after a garbage collection.
+- **Why:** in Node 22 (undici 6.29.1), a copy made with `Request.clone()`
+  stops following the original's abort signal after a garbage collection.
+  vinext copies each request that way before a route sees it, so a cancelled
+  request stopped its model call only when no collection happened in between.
+  The H3 rendered test passed on earlier runs and failed twice in a row while
+  H6 was being verified. On Cloudflare the runtime is not Node, but the same
+  path runs in the tests and in `pnpm dev`.
+- **Result:** the worker keeps the request it received in an
+  `AsyncLocalStorage` (`lib/server/request-signal.ts`), and the three AI
+  routes read the cancel signal from it. It keeps the request itself, not
+  only its signal, because Node also lets that signal stop following the
+  caller once the request is collected. The rendered cancel test forces two
+  garbage collections before it aborts. It failed on every run before the
+  fix and passed on five runs after it. Two deliberate breaks were caught:
+  keeping only the signal, and one route reading its own copy. The second
+  reviewer found no bug, checked that overlapping requests keep their own
+  context in the built worker, and confirmed on Node 22.23.5 that the
+  rendered test exercises the fix. It also noted, as H12 does, that
+  production needs Cloudflare's request signal setting for any of this to
+  fire.
 
 ### H6. Scheduler runs once per request
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** the schedule route computes the baseline plan once and passes
   it down. A test counts the runs. This also lowers CPU time on Cloudflare.
+- **Result:** `prepareClaudeSchedule` in `lib/loadlens/claude-schedule.ts` runs
+  the scheduler once and hands its baseline plan to the planning context and
+  to every validation. A schedule request ran the scheduler up to 5 times
+  before, twice up front and once more for each attempt, and runs it once
+  now.
+  `validateClaudeSchedule` on its own went from 2 runs to 1.
+  `schedulerRunCount()` in `lib/loadlens/scheduler.ts` lets tests count runs.
+
+### H16. Tests can never reach a real AI provider
+
+- **Status:** done. Found in H15.
+- **Done when:** tests stub the provider through one `fetch` that the test
+  harness installs before any server code loads, and a call with no stub
+  active fails the test without leaving the machine. The rendered cancel
+  test passes when run alone with `--test-name-pattern`, and a test shows a
+  call with no stub active is refused.
+- **Why:** vinext wraps the global `fetch` the first time it handles a
+  request, around the `fetch` that existed when the worker loaded. A
+  rendered test that loads the worker before it installs its stub therefore
+  talks to the real network. Run alone, the cancel test sent the demo week
+  with a made-up key to the Claude API, which answered 401. The G10 dry run
+  hit the same trap. No real key was involved either time.
+- **Result:** `tests/helpers/network-guard.ts` becomes the only `fetch` in a
+  test process. The test scripts preload it with `--import`, `stubFetch`
+  installs its responder there instead of replacing `fetch`, and a call with
+  no stub active is refused. The two tests that replaced `fetch` themselves
+  now use `stubFetch`. Each of the 26 rendered AI tests passes when run
+  alone. Two deliberate breaks were caught: no preload, and a stub that
+  replaces `fetch` the old way. Rendered tests now reach the stub through
+  vinext's `fetch` wrapper, as production calls do.
 
 ### H7. Daily AI quota per owner
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done
 - **Done when:** AI calls are counted per owner in D1 and refused past a daily
   cap with a clear message. The local scheduler still works at the cap. Tests
   cover the count, the cap and the next-day reset.
+- **Result:** `lib/server/ai-allowance.ts` counts each AI request per owner
+  and UTC day in the `ai_usage` table, in one statement that stops at the
+  limit. The three AI routes count a request just before the first model
+  call, so bad input and a missing provider key cost nothing, and past the
+  limit they answer 429 `daily_ai_limit` with `resetAt` and `Retry-After`.
+  The limit is `AI_DAILY_REQUESTS_PER_OWNER`, 30 by default (a choice for the
+  owner to confirm). The check fails closed: without D1, or on a storage
+  error, the routes answer 503 `ai_limit_unavailable` and call no model. The
+  AI routes give a new browser its owner cookie, like the planner-state
+  route, whose cookie code moved to `lib/server/owner.ts`. The plan view shows
+  the server's message at the limit instead of "try again"; the Coach and the
+  task form already showed it. The table is in `db/schema.ts` with a
+  generated migration, and is also created on first use until H11. The
+  second reviewer found no bug: it ran the counting statement in SQLite and
+  checked that each route counts after its input checks and that every AI
+  response carries the owner cookie. Its point that spending still has no
+  ceiling went to H17, and its storage points to H11 and the findings.
 
 ### H8. Rate limit per address
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done
 - **Done when:** the AI routes refuse a burst from one address with a 429. The
   method works on Cloudflare Workers Free. Tests cover the limit and recovery.
+- **Result:** `lib/server/ai-rate-limit.ts` counts AI requests per client
+  address and UTC minute in the `ai_rate` table, one row per address, in one
+  statement that stops at the limit and starts again in a later minute. The
+  address comes from `CF-Connecting-IP`; an IPv6 client counts by its /64
+  network, and requests without a usable address share one count. Past the
+  limit the routes answer 429 `rate_limited` with `Retry-After` and call no
+  model. The limit is `AI_REQUESTS_PER_MINUTE_PER_ADDRESS`, 10 by default (a
+  choice for the owner to confirm: people behind one campus or office address
+  share it). The three routes now call `admitAiRequest`
+  (`lib/server/ai-admission.ts`), which checks the rate before the daily
+  allowance, so a refused burst does not use up a browser's allowance, and
+  counts nothing when no provider is configured. Both limits share their
+  storage code in `lib/server/ai-limits.ts` and fail closed. The plan view
+  shows the server's message for this refusal, as it does at the daily limit.
+  Cloudflare's Rate Limiting binding was not used: its docs do not say whether
+  it works on Workers Free, and two public reports from October and November
+  2026 say it never refuses there. The table is in `db/schema.ts` with a
+  generated migration, and is also created on first use until H11. Six
+  deliberate breaks were caught: no limit within the minute, any other minute
+  resetting the count, IPv6 counted per full address, a storage error letting
+  the request through, the allowance checked before the rate, and the Coach
+  route skipping the check. The second reviewer found no bug. Two fixes came
+  from its points: a request with no usable client address is now logged,
+  since all such requests share one count (H14 checks the header on the
+  deployment), and `admitAiRequest` says that a request the allowance
+  refuses still uses its address's place for that minute.
+
+### H17. A daily AI budget for the whole app
+
+- **Status:** done. **Second reviewer**, with H18. Found in H7.
+- **Done when:** the AI routes refuse once the whole app has made a set number
+  of AI requests in a UTC day, with its own message, and the local planner
+  keeps working. The number is a server setting whose default the owner
+  confirms. Tests cover the count across owners and the next-day reset.
+- **Why:** the allowance per browser (H7) only binds browsers that keep their
+  cookie. A script can drop the cookie or invent a new id for every request,
+  and the limit per address (H8) can be spread over many addresses. Only a
+  total per day caps what the Claude key can spend. The second review of H8
+  put numbers on it: one IPv4 address can still get 14,400 AI requests a day
+  past the limit per minute, a host with an IPv6 /48 holds 65,536 /64
+  networks, and one schedule request can make several provider calls.
+  Consider a coarser /48 tier as well.
+- **Result:** `spendAppDailyAiRequest` in `lib/server/ai-allowance.ts` counts
+  the whole app's AI requests per UTC day in the `ai_budget` table, with the
+  same one-statement count as the allowance. `admitAiRequest` checks it last,
+  after the rate limit and the browser's allowance, so requests those refuse
+  cannot use it up for everyone. Past the limit every AI route answers 503
+  `app_daily_ai_limit`, with `resetAt` and `Retry-After`, and calls no
+  model; 503 rather than 429 because the app, not the caller, is out of
+  requests. The plan view shows the server's message. The limit is
+  `AI_DAILY_REQUESTS_TOTAL`, 50 by default, put to the owner on a decision
+  card (50, 150 or 500) with estimates of about 6 cents per Coach message
+  and 20 to 25 cents per schedule attempt from the measured request sizes,
+  before any live numbers. The coarser /48 tier was left out: with the total in
+  place it only changes who runs out first. The table is in `db/schema.ts`
+  with a generated migration, and is also created on first use until H11.
+- **Second review:** no request gets past the limits, is counted twice, or
+  reaches the model uncounted. Its point that one address or one browser can
+  use up the whole day's budget went to the owner, who chose a daily cap per
+  address (H19).
+
+### H18. An owner cookie other sites cannot plant
+
+- **Status:** done. **Second reviewer**, with H17. Found in the second review
+  of H5, H7 and H8.
+- **Done when:** on https the owner cookie is named `__Host-loadlens_owner`,
+  which browsers refuse to accept from another host or with a narrower path,
+  and a request carrying two owner cookies is treated like a malformed one.
+  Tests cover both names and the duplicate case. Done before H14.
+- **Why:** the cookie has no prefix. If the public demo's parent domain is not
+  a public suffix, another site under it can set `loadlens_owner` with
+  `Domain=` and `Path=/api`. Browsers send that cookie first, the code takes
+  the first match, and from then on the student's planner saves go under an
+  id the other site knows. Renaming the cookie starts every browser with a
+  new id, so saved planner state on an existing deployment is not carried
+  over. That does not matter for the move to a new database in H14.
+- **Result:** on https `lib/server/owner.ts` reads and sets only
+  `__Host-loadlens_owner`, with `Secure`, `Path=/` and no `Domain`, and
+  ignores a plain `loadlens_owner` cookie, so a planted one opens nothing.
+  Plain http, as in local development, keeps the plain name, because the
+  prefix needs `Secure`. A request with two owner cookies of one name gets a
+  new id, as a malformed one does. Saved state is not carried over from the
+  old name on purpose: adopting a plain cookie would let a planted one in for
+  a browser's first visit. Five unit tests cover the names and the duplicate
+  case, and a test against the built planner-state route shows the planted
+  cookie reading nothing. Two deliberate breaks were caught: accepting the
+  plain name on https, and trusting the first of two cookies.
+- **Second review:** found that a valid cookie was never sent again, so it
+  expired a year after the first visit and took the saved data with it, a
+  bug older than H18. Since the review fixes, the planner-state route renews
+  it on each visit. Its point about plain http on a custom domain is in the
+  findings.
 
 ### H9. Origin check and smaller bodies
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer**, with H17 and H18.
 - **Done when:** AI routes reject a request whose `Origin` is not the site. The
   Coach and planner-state body limits are cut to sizes justified by measured
   real requests. Tests cover each rejection.
+- **Result:** `lib/server/request-guards.ts` holds both checks. The three AI
+  routes call `crossSiteRefusal` first, which answers 403
+  `cross_site_request`, with no cookie, count or model call, when `Origin` is
+  present and differs from the request's own origin. A request without
+  `Origin` passes, since only browser pages send it and anything else could
+  forge it. `readBodyText` stops reading at a route's limit, whatever
+  `Content-Length` says, and the route answers 413. The limits come from
+  measured bodies, using the demo week and the same week copied three and
+  four times over: the Coach goes from 200,000 characters to 100 KB (79 KB
+  measured for the triple week with the longest chat it accepts), and
+  planner state from 250 KB to 150 KB (121 KB for the quadruple week). The
+  task draft (8 KB) and schedule (100 KB) routes had no limit at all and read
+  any body whole; they get one too, which goes past the done-when but is the
+  same fix in the same file. Three deliberate breaks were caught: comparing
+  host names only, checking only the declared length, and the Coach route
+  skipping the origin check.
+- **Second review:** found that a planner save whose body is `null`, or an
+  upload that breaks off, was answered 500 and logged as a storage failure.
+  Since the review fixes, both get a 400 and no storage log line. Its point
+  about a proxy in front of the dev server is in the findings.
 
 ### H10. No internal detail in error responses
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done. **Second reviewer**, with H17, H18 and H9.
 - **Done when:** responses carry a generic message, and the detail, including
   the validator's reason, is logged on the server. Tests check both.
+- **Result:** two responses carried detail. The schedule route's 502 sent the
+  validator's reason, which can name the student's tasks; it now stays in
+  the log as `reason`. The planner-state route's 500 sent the storage error's
+  own text, such as a D1 message naming the table; it now answers a plain
+  message and logs the operation, error type and reason. Two failures were
+  answered plainly but left nothing useful in the log: the task draft's
+  invalid output now logs its error type and reason, and the Coach's now
+  logs the reason next to the type it already logged. The tests capture the
+  server log and check the detail is there and not in the response. Three
+  deliberate breaks were caught, one for each kind of leak or gap.
+- **Second review:** no internal detail is left in a response, and no log
+  line carries a key, a cookie, an owner id or an address. Its point that
+  the schedule warning can name a student's tasks is in the findings.
 
 ### H11. Rely on the migration
 
-- **Status:** todo. **Second reviewer.**
+- **Status:** done, after H12. **Second reviewer**, with H17, H18, H9, H10
+  and H12. The dev server's local database needs the migrations too, and the
+  command that applies them reads the Wrangler config from H12.
 - **Done when:** `db/planner-state.ts` no longer creates the table on each
-  request, and a missing table gives a clear server log line.
+  request, and a missing table gives a clear server log line. Since H7, H8
+  and H17 the same goes for `ai_usage`, `ai_rate` and `ai_budget`, which
+  `countRequest` in `lib/server/ai-limits.ts` creates on each AI request, at
+  three extra D1 round trips per AI request. The second review noted that the generated
+  migrations use plain `CREATE TABLE`, so they fail on a database where the
+  app already created the tables. The new database in H14 gets the
+  migrations before its first request.
+- **Result:** `db/planner-state.ts` and `countRequest` no longer create
+  tables, which saves a D1 round trip on every planner request and three on
+  every AI request. A missing table now fails the request as any storage
+  error does, and `db/storage-error.ts` adds to the server log line the table
+  and the command that applies the migrations:
+  `wrangler d1 migrations apply DB --remote`, or the new
+  `pnpm db:migrate:local` for the dev server. The
+  test D1 applies the migrations in file-name order, as Wrangler does, and
+  `createFakeD1({ migrated: false })` stands for a database without them.
+  The limits' storage log line now carries the error text too, as the
+  planner route's has since H10; D1 error texts name tables and columns,
+  never the bound values.
+  Seven tests failed first: no `CREATE TABLE` from the planner, the
+  allowance, the budget or the rate limit, and the log line for each missing
+  table, in the unit tests and through the built worker. On the dev server
+  in the local Workers runtime, a fresh database migrated with
+  `pnpm db:migrate:local` saved and read planner state, and an unmigrated
+  one answered the plain 500 and logged that the database has no
+  `planner_states` table, with the command. A local database the old code
+  set up stops the
+  first migration with `table planner_states already exists`; QUICKSTART
+  gives the one command that records that migration as applied, which was
+  tried on such a database.
+- **Second review:** found that the QUICKSTART note covered only the first
+  migration, while a database that also counted AI requests has more old
+  tables. It now lists which migration creates which table, and the steps
+  were tried on a local database with two old tables.
 
 ### H12. Wrangler configuration for the owner's Cloudflare account
 
-- **Status:** todo
+- **Status:** done. Moved ahead of H11, whose local migration step needs it.
 - **Done when:** a Wrangler config with the `DB` binding exists and builds
   locally. It contains no account id, token or secret. Nothing is deployed.
+  The config is checked against the Cloudflare docs for whatever setting makes
+  `request.signal` abort when the browser disconnects, which H3 relies on.
+  Found in H15 (Cloudflare changelog, November 2026): a compatibility date of
+  `2026-11-17` or later turns it on, and older dates need the
+  `enable_request_signal` flag. The generated config uses `2026-05-15`.
+  `nodejs_compat`, which `AsyncLocalStorage` needs, is already set.
+- **Result:** `wrangler.jsonc` is the Wrangler config, and `vite.config.ts`
+  builds from it instead of from settings derived from `.openai/hosting.json`
+  (the Sites packaging still copies that file). It names the Worker
+  `loadlens`, binds D1 as `DB` with a placeholder database id and
+  `migrations_dir` set to `drizzle`, keeps Workers logs on, and holds no
+  account id, token or secret. The installed Workers runtime supports
+  compatibility dates up to 2026-05-15, so the date stays and the
+  `enable_request_signal` flag turns on the disconnect signal, as the
+  Cloudflare changelog of 2026-11-02 describes. That change leaves
+  `request_signal_passthrough` off; the routes pass the signal to the
+  provider call themselves. `tests/wrangler-config.test.ts` checks the source
+  and `tests/rendered-wrangler-config.test.mts` the copy the build writes for
+  deployment. The dev server ran in the local Workers runtime with the new
+  config and served the home page and the saved-state route. Wrangler's D1
+  commands read `wrangler.jsonc` itself; only deploy, preview and versions
+  follow the build's copy, whose `migrations_dir` would point inside `dist/`.
+  The build used to name the database `site-creator-d1` for ChatGPT Sites;
+  a Sites deployment of this code is untested.
+- **Second review:** no config mistake. Its points about leftovers from the
+  Sites hosting are in the findings.
 
 ### H13. Secret scan in CI
 
-- **Status:** todo
+- **Status:** done
 - **Done when:** CI fails on a committed secret, shown with a throwaway fake
   key on a test branch, and passes on the current history.
+- **Result:** CI has a `secrets` job. It downloads gitleaks 8.30.1, checks
+  the file against the published checksum, and scans every commit with the
+  default rules plus an OpenRouter rule in `.gitleaks.toml`, redacting what
+  it finds. The default rules know Anthropic keys but catch an OpenRouter key
+  only on a line that names a key. In a throwaway clone, a test branch whose
+  newest commit held a fake Anthropic key and a fake OpenRouter key failed
+  the scan with both found, and the default rules alone found only the
+  Anthropic one. The current history, 33 commits across every loop branch,
+  passes. The job runs on GitHub once pushes work; it needs no secrets.
+
+### H19. A daily AI cap per address
+
+- **Status:** done. **Second reviewer.** Found in the second review of H17.
+  The owner chose a daily cap per address over Cloudflare Turnstile and over
+  leaving it until after launch, on a decision card on 2026-12-18.
+- **Done when:** each client address, counted as the rate limit counts it
+  (IPv4 address, or IPv6 /64 network), may make a set number of AI requests
+  per UTC day, 20 by default (`AI_DAILY_REQUESTS_PER_ADDRESS`), under the
+  whole app's 50. Past it every AI route answers 429 with its own code and a
+  message that says when AI comes back, and calls no model; another address
+  still gets through. `admitAiRequest` checks it after the browser's
+  allowance and before the app's budget, so a request the browser's
+  allowance refuses does not use its address's day, and a request the cap
+  refuses does not use the app's budget. The table keeps no day-by-day
+  history of addresses. The plan view shows the server's message. Tests cover
+  the cap, the next-day reset, the order, a database without the migration
+  and the setting.
+- **Why:** one address at 10 a minute spends the whole day's 50 requests in 5
+  minutes, and AI then stops for everyone until midnight UTC.
+- **Result:** `spendAddressDailyAiRequest` in `lib/server/ai-allowance.ts`
+  counts AI requests per client address and UTC day in the new
+  `ai_address_day` table (migration `0004_naive_hitman.sql`), one row per
+  address reused each day, with the rate limit's one-statement count: a later
+  day starts again, and an earlier day (clocks that disagree) counts toward
+  the stored one. The address is the rate limit's (`clientAddressKey`).
+  `admitAiRequest` checks the cap third, after the browser's allowance and
+  before the app's budget. Past it every AI route answers 429
+  `address_daily_ai_limit` with `resetAt` and `Retry-After` and calls no
+  model. The plan view shows the server's message; the Coach and the task
+  draft already show any refusal's message. The cap is
+  `AI_DAILY_REQUESTS_PER_ADDRESS`, 20 by default. With the defaults, a
+  browser that stays on one network meets the cap before its own 30, so the
+  allowance now binds browsers that move between networks. The new unit
+  tests and three rendered tests failed first. Five deliberate breaks were
+  caught: no cap within the day, no reset on a new day, IPv6 counted per full
+  address, the cap checked before the allowance, and the budget checked
+  before the cap.
+- **Second review:** no bugs. It ran the upsert in SQLite and found that the
+  rendered tests allow only the intended order. Its three risks went to the
+  docs: IPv6 still counts by /64, so a holder of a /48 can spend the day's 50
+  (kept open in the findings); rows are never deleted, so the table keeps
+  each address's latest day (added to the old-rows finding, and the comments
+  now say so); and both address limits trust `CF-Connecting-IP`, which H14
+  now checks gives each visitor their own address. Its nit, that the docs
+  promised 30 requests a browser where one network now stops at 20, is fixed.
 
 ### H14. Accounts, keys and the first deployment
 
@@ -329,8 +686,13 @@ deployment before this phase is done.
   spending cap on the OpenRouter key, a D1 database with the migration applied
   and the secrets set in their own Cloudflare account. The app is deployed
   there, and the AI routes are measured against the 10 ms CPU limit of Workers
-  Free before the public link changes. The loop prepares the exact steps. The
-  owner runs or approves each one.
+  Free before the public link changes. Requests reach the worker with
+  `CF-Connecting-IP` set from the real visitor, since the rate limit and the
+  daily cap per address count by it: requests from two networks must count
+  under two addresses, or every visitor shares one count of 20 a day (the
+  rate limit logs "AI rate limit found no client address" when the header is
+  missing). The loop prepares the exact steps. The owner runs or approves
+  each one.
 
 ## Phase 3. Schemas and prompts
 
@@ -555,6 +917,50 @@ expect more gates.
 
 ## Findings not yet scheduled
 
+- **Old AI limit rows are never deleted.** `ai_usage` gains a row per browser
+  and day, and `ai_rate` and `ai_address_day` keep a row per address ever
+  seen, with its latest minute or day. A script that
+  drops its cookie adds an `ai_usage` row for every admitted request. The
+  rows are small, so this is far from the D1 limits, but a cleanup belongs
+  with the deployment work. Found in H8.
+
+- **An IPv6 network can still use up the whole day's AI budget.** H19 caps
+  each address at 20 a day, but IPv6 counts by /64, and one /56 or /48 holds
+  hundreds or thousands of /64 networks; tunnel brokers give out /48s for
+  free. Such a holder, or anyone with three IPv4 addresses, can still spend
+  the day's 50 requests within minutes, and AI then stops for everyone until
+  midnight UTC. The budget also counts route requests, not provider calls.
+  Options: count IPv6 by /48 for the daily cap as well (it would group
+  unrelated phone users whose carrier hands out /64s from one /48, much as
+  IPv4 carrier NAT does), or Cloudflare Turnstile on AI requests, the option
+  the owner did not pick for H19. Found in the second review of H17; the /48
+  part stayed open in the second review of H19.
+- **Plain http on a custom domain keeps the plain cookie name.** There
+  another site under the parent domain can still plant it, http and https
+  give one browser two owners, and a planted duplicate never clears. Use the
+  plain name only on localhost and redirect other http to https. Found in
+  the second review of H18.
+- **A proxy in front of the dev server can trip the origin check.** A tunnel
+  or preview proxy that ends TLS may send an https Origin to an http URL, so
+  every AI call gets 403. An optional `ALLOWED_ORIGINS` setting would fix it.
+  Found in the second review of H9.
+- **The AI routes answer a broken-off upload with vinext's generic 500.**
+  `readBodyText` throws when the request stream fails, and those routes call
+  it outside any `try`. The browser is gone by then, so only the log sees it.
+  Found while fixing the planner route after the second review.
+- **The schedule warning can name a student's tasks.** "AI schedule failed
+  deterministic validation" logs the validator's text, and Workers Logs keeps
+  it since H12. Log a reason code instead. Found in the second review of
+  H10.
+- **`db/index.ts` is unused and still points at `.openai/hosting.json`.**
+  Nothing imports `getDb()`. Found in the second review of H12.
+- **The build copies `.env.local` into `dist/server/.dev.vars`.** The
+  Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
+  git and `wrangler deploy` does not upload the file, but a host that uploads
+  the whole `dist/` folder would receive the keys. Check in H14. Found in H12.
+- **Wrangler 4.92 bundles a Workers runtime from May 2026.** Upgrading it and
+  the Cloudflare Vite plugin would allow a compatibility date past 2026-11-17
+  and drop the `enable_request_signal` flag. Found in H12.
 - **The SDK adds about 290 KB to the compressed worker.** Server code went
   from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
   startup limits in H14.
@@ -575,8 +981,10 @@ expect more gates.
   model, so only the primary depends on this. Move the Coach's model choice
   into the gateway to remove it.
 - **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
-  `AI_PROVIDER` does, and nothing tells the owner why. H12 or H14 should
-  report bad settings at startup.
+  `AI_PROVIDER` does, and nothing tells the owner why. H14 should report bad
+  settings at startup. Since H7 each such request also uses a
+  place in the daily allowance, because only the primary provider is checked
+  before counting.
 - **A broken fallback hides behind the primary's error.** A fallback with a
   bad key is reported as the primary's rate limit. Only the usage log shows
   it.
@@ -597,3 +1005,27 @@ expect more gates.
   now shows about 60 `ai_call` lines. They are harmless but noisy.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.
+- **The submission documents still describe the Planning method switch.**
+  `docs/submission/` and `docs/demo-handoff.md` are records of the challenge
+  entry and were left as written in H1. Archive or update them in T1.
+- **The AI plan request cache in the browser has no size limit.** It lives for
+  one page visit, so it is small in practice.
+- **A failed request for another AI plan replaces the AI plan on screen with
+  the local plan.** Keeping the plan the student already had would be kinder.
+  Decide it with P10.
+- **A brief provider error fails the request at once.** With SDK retries off
+  and no fallback configured, one 500 or a dropped connection means the
+  student has to ask again. One quick retry inside the time budget would hide
+  most of these. Decide it with the live error rates.
+- **Two time-budget tests check less than the running app.** One reads the
+  components' source to see that each AI request uses the shared waiting
+  time, and one runs the attempt loop on a fake clock. T9's browser flows
+  should cover the waiting time for real.
+- **Free slots are rebuilt for every validation.** `buildFreeSlots` in
+  `lib/loadlens/claude-schedule.ts` runs once for the planning context and
+  once per model attempt. Found in H6. A prepared schedule request could
+  compute them once, which lowers CPU time on Cloudflare further.
+- **A schedule request costs several times a Coach message, but both count
+  as one AI request.** Found in H7. If the daily allowance turns out to be
+  too loose or too tight, count a schedule request as more than one.
+

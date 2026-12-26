@@ -1,17 +1,22 @@
 import {
-  buildClaudePlanningContext,
   buildClaudeScheduleSchema,
-  validateClaudeSchedule,
+  prepareClaudeSchedule,
 } from "@/lib/loadlens/claude-schedule";
-import { buildPlan } from "@/lib/loadlens/scheduler";
+import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import {
   callClaudeStructured,
+  ClaudeCancelledError,
   ClaudeRefusalError,
   ClaudeServiceError,
   ClaudeTruncatedError,
   ClaudeUnavailableError,
 } from "@/lib/server/ai-gateway";
+import { admitAiRequest } from "@/lib/server/ai-admission";
+import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
+import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
+import { incomingRequestSignal } from "@/lib/server/request-signal";
+import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 import {
   buildClaudeSchedulePayload,
   buildClaudeScheduleSystemPrompt,
@@ -96,9 +101,26 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
 }
 
 export async function POST(request: Request) {
+  const refused = crossSiteRefusal(request);
+  if (refused) return refused;
+  const owner = ownerFromRequest(request);
+  return withOwnerCookie(await proposePlan(request, owner.ownerId), owner);
+}
+
+async function proposePlan(request: Request, ownerId: string): Promise<Response> {
+  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.schedule);
+  if (raw === null) {
+    return json(
+      {
+        code: "request_too_large",
+        message: "This week is too large to plan with AI. The local plan still works.",
+      },
+      413,
+    );
+  }
   let body: Record<string, unknown>;
   try {
-    const parsed = await request.json();
+    const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) throw new Error("Request body must be an object");
     body = parsed;
   } catch {
@@ -165,65 +187,63 @@ export async function POST(request: Request) {
     return json({ code: "invalid_input", message: "Scheduling input is invalid." }, 400);
   }
 
-  let context;
+  // The scheduler runs once here. The context and every validation below reuse
+  // its baseline plan.
+  let prepared;
   try {
-    const baseline = buildPlan(input);
-    if (baseline.feasibility === "infeasible") {
-      return json(
-        {
-          code: "infeasible_input",
-          message: "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
-        },
-        422,
-      );
-    }
-    context = buildClaudePlanningContext(input, {
-      previousPlanBlocks,
-    });
+    prepared = prepareClaudeSchedule(input, { previousPlanBlocks });
   } catch {
     return json({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
   }
+  if (!prepared.feasible) {
+    return json(
+      {
+        code: "infeasible_input",
+        message: "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
+      },
+      422,
+    );
+  }
+  const { context } = prepared;
+
+  const refusal = await admitAiRequest(request, ownerId);
+  if (refusal) return refusal;
 
   try {
-    let repair:
-      | { validationError: string; rejectedCandidate: unknown }
-      | undefined;
-    let finalValidationError = "Unknown validation failure";
-
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const output = await callClaudeStructured({
-        route: "schedule",
-        system: buildClaudeScheduleSystemPrompt(promptIteration),
-        payload: buildClaudeSchedulePayload(
-          context,
-          promptIteration,
-          alternativeRequest,
-          repair,
-        ),
-        schema: buildClaudeScheduleSchema(context),
-        openRouterMaxTokens: 10_000,
-        attempt,
-      });
-      try {
-        const validated = validateClaudeSchedule(input, output, context);
-        return json({
-          ...validated,
-          alternativeRequest,
-          generationAttempts: attempt,
-          promptIteration,
-        });
-      } catch (error) {
-        finalValidationError =
-          error instanceof Error ? error.message : "Unknown validation failure";
-        repair = {
-          validationError: finalValidationError,
-          rejectedCandidate: output,
-        };
-      }
-    }
-
-    throw new Error(finalValidationError);
+    // All attempts share the route's one time budget and one cancel signal.
+    const signal = incomingRequestSignal(request);
+    const generated = await generateValidatedSchedule({
+      budgetMs: AI_REQUEST_BUDGET_MS.schedule,
+      signal,
+      callModel: ({ attempt, timeoutMs, repair }) =>
+        callClaudeStructured({
+          route: "schedule",
+          system: buildClaudeScheduleSystemPrompt(promptIteration),
+          payload: buildClaudeSchedulePayload(
+            context,
+            promptIteration,
+            alternativeRequest,
+            repair,
+          ),
+          schema: buildClaudeScheduleSchema(context),
+          openRouterMaxTokens: 10_000,
+          attempt,
+          timeoutMs,
+          signal,
+        }),
+      validate: prepared.validate,
+    });
+    return json({
+      ...generated.value,
+      alternativeRequest,
+      generationAttempts: generated.attempts,
+      promptIteration,
+    });
   } catch (error) {
+    if (error instanceof ClaudeCancelledError) {
+      // The browser gave up or went away. Nobody reads this answer.
+      return json({ code: "request_cancelled", message: "The request was cancelled." }, 499);
+    }
     if (error instanceof ClaudeUnavailableError) {
       return json(
         {
@@ -272,15 +292,16 @@ export async function POST(request: Request) {
         502,
       );
     }
+    // The validator's reason stays in the server log. It describes the
+    // student's week and LoadLens's checks, which the browser has no use for.
     console.warn("AI schedule failed deterministic validation", {
-      message: error instanceof Error ? error.message : "Unknown validation failure",
+      reason: error instanceof Error ? error.message : "Unknown validation failure",
       promptIteration,
     });
     return json(
       {
         code: "invalid_claude_schedule",
         message: "The AI-generated schedule did not pass deterministic validation. LoadLens kept the deterministic fallback plan.",
-        reason: error instanceof Error ? error.message : "Unknown validation failure",
       },
       502,
     );

@@ -1,0 +1,70 @@
+// Checks a route makes on a request before it does any work (H9).
+
+/**
+ * The most bytes each route reads of a request body. Measured with the demo
+ * data (42 fixed events, 5 tasks) and with the same week copied three and four
+ * times over, which is far busier than a student's real week:
+ *
+ * - Coach: 16 KB for the demo week, 38 KB with the longest chat the Coach
+ *   accepts (20 messages of 1,000 characters), 79 KB for the triple week with
+ *   that chat. A body this size is already about 25,000 input tokens.
+ * - Schedule: 14 KB for the demo week, 49 KB for the quadruple week.
+ * - Task draft: at most 1,000 characters of text (4 KB in the widest UTF-8)
+ *   and a small planning context.
+ * - Planner state: 17 KB for the demo week, 121 KB for the quadruple week.
+ *   Saving gets the most room, because a refused save loses the student's work.
+ */
+export const REQUEST_BODY_LIMITS = {
+  coach: 100_000,
+  schedule: 100_000,
+  taskDraft: 8_000,
+  plannerState: 150_000,
+} as const;
+
+/**
+ * A refusal for a request a browser sent from another site, or null.
+ * Browsers send Origin with every POST, so a different one means another page
+ * is making a visitor's browser call LoadLens, and each such call would spend
+ * the AI budget. A request without Origin does not come from a browser page,
+ * and could send any Origin it liked, so it is left to the other limits.
+ */
+export function crossSiteRefusal(request: Request): Response | null {
+  const origin = request.headers.get("origin");
+  if (origin === null || origin === new URL(request.url).origin) return null;
+  return Response.json(
+    {
+      type: "error",
+      code: "cross_site_request",
+      message: "This request did not come from LoadLens, so it was refused.",
+      retryable: false,
+    },
+    { status: 403, headers: { "cache-control": "no-store" } },
+  );
+}
+
+/**
+ * The request body as text, or null when it is larger than `maxBytes`. It
+ * stops reading at the limit, whatever Content-Length says, so an oversized
+ * body costs no more than the limit to refuse.
+ */
+export async function readBodyText(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (!request.body) return "";
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  return text + decoder.decode();
+}

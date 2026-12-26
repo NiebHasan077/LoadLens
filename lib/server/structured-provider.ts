@@ -1,4 +1,9 @@
-import { ClaudeServiceError } from "./ai-errors.ts";
+import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
+import {
+  ClaudeCancelledError,
+  ClaudeServiceError,
+  ClaudeUnavailableError,
+} from "./ai-errors.ts";
 import {
   type AiProvider,
   resolveAiProvider,
@@ -14,16 +19,18 @@ import {
   OPENROUTER_DEFAULT_MODEL,
 } from "./ai-route-settings.ts";
 import { type AiRequestUsage, logAiUsage } from "./ai-usage-log.ts";
-import { callClaudeMessages } from "./claude-adapter.ts";
+import { callClaudeMessages, CLAUDE_MAX_REQUESTS_PER_CALL } from "./claude-adapter.ts";
 import { callOpenRouterChat } from "./openrouter-adapter.ts";
 
 // The one interface the routes call for a structured model answer. It picks
 // the provider, sends the request through that provider's adapter, and turns
 // to the fallback provider only when the primary was rate limited, overloaded
 // or timed out. Everything else the primary says is final: a validation
-// failure, a refusal or a truncated answer never goes to the other provider.
+// failure, a refusal or an answer that stays truncated never goes to the
+// other provider.
 
 export {
+  ClaudeCancelledError,
   ClaudeOutputError,
   ClaudeRefusalError,
   ClaudeServiceError,
@@ -33,7 +40,33 @@ export {
 
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
-const REQUEST_TIMEOUT_MS = 120_000;
+
+/**
+ * Whether the selected provider has a usable key. admitAiRequest asks before
+ * it counts a request against the AI request limits: without a provider the
+ * model call answers "not configured" and costs nothing, so it is not counted.
+ */
+export function aiProviderConfigured(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  try {
+    resolveAiProvider(env);
+    return true;
+  } catch (error) {
+    if (error instanceof ClaudeUnavailableError) return false;
+    throw error;
+  }
+}
+
+/**
+ * The most requests one call can send to model providers: Claude's own
+ * ceiling, then one request to the fallback.
+ */
+export const MAX_PROVIDER_REQUESTS_PER_CALL = CLAUDE_MAX_REQUESTS_PER_CALL + 1;
+
+// With a fallback configured, the primary provider may use this share of the
+// time budget. The rest is kept for the fallback.
+const PRIMARY_SHARE_WITH_FALLBACK = 2 / 3;
 
 // With less than this left of the caller's time budget, a fallback call
 // could not finish, so it is not started.
@@ -54,11 +87,21 @@ export type ClaudeStructuredCallOptions = {
   model?: string;
   /** An effort for the primary provider. The fallback always uses its own. */
   effort?: ClaudeEffort;
-  /** The time budget for the whole call, fallback included. */
+  /**
+   * The incoming request's signal. When the student's browser gives up or
+   * goes away it aborts, the model call stops and nothing else is sent.
+   */
+  signal?: AbortSignal;
+  /**
+   * The time budget for the whole call, fallback included. Defaults to the
+   * route's whole budget. A route that calls more than once passes what is
+   * left of it.
+   */
   timeoutMs?: number;
   /**
-   * A shorter limit for the primary provider alone, so that a timeout leaves
-   * part of the budget for the fallback. Defaults to the whole budget.
+   * The primary provider's own limit when a fallback is configured, so that a
+   * timeout leaves part of the budget for the fallback. Defaults to two
+   * thirds of the budget. Without a fallback the primary keeps all of it.
    */
   primaryTimeoutMs?: number;
   /** The caller's own attempt number, for the usage log. Starts at 1. */
@@ -144,6 +187,7 @@ function callProvider(
       schema,
       maxTokens: CLAUDE_ROUTE_SETTINGS[route].maxTokens,
       timeoutMs,
+      signal: call.signal,
       onUsage: usageLogger(effort),
     });
   }
@@ -158,6 +202,7 @@ function callProvider(
     schema,
     maxTokens: call.openRouterMaxTokens,
     timeoutMs,
+    signal: call.signal,
     siteUrl: process.env.OPENROUTER_SITE_URL?.trim() || OPENROUTER_DEFAULT_REFERER,
     appName: process.env.OPENROUTER_APP_NAME?.trim() || "LoadLens",
     onUsage: usageLogger(effort),
@@ -173,15 +218,27 @@ function isFallbackTrigger(error: unknown) {
 export async function callClaudeStructured(
   call: ClaudeStructuredCallOptions,
 ): Promise<unknown> {
-  const timeoutMs = call.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  if (call.signal?.aborted) throw new ClaudeCancelledError();
+  // Whole milliseconds only: the SDK rejects any other time limit. With no
+  // time left, nothing is sent.
+  const timeoutMs = Math.floor(call.timeoutMs ?? AI_REQUEST_BUDGET_MS[call.route]);
+  if (timeoutMs < 1) {
+    throw new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
+  }
   const primary = resolveAiProvider(process.env);
   const fallback = resolveFallbackProvider(process.env, primary.provider);
+  const primaryTimeoutMs = fallback
+    ? Math.max(1, Math.min(
+        Math.floor(call.primaryTimeoutMs ?? timeoutMs * PRIMARY_SHARE_WITH_FALLBACK),
+        timeoutMs,
+      ))
+    : timeoutMs;
   const startedAt = Date.now();
   try {
     return await callProvider(
       primary,
       call,
-      Math.min(call.primaryTimeoutMs ?? timeoutMs, timeoutMs),
+      primaryTimeoutMs,
       { model: call.model, effort: call.effort },
     );
   } catch (primaryError) {

@@ -4,29 +4,10 @@ import {
   writePlannerState,
   type PlannerStateScope,
 } from "@/db/planner-state";
-
-const MAX_PAYLOAD_BYTES = 250_000;
+import { ownerFromRequest } from "@/lib/server/owner";
+import { readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
+import { storageFailure } from "@/db/storage-error";
 const scopes = new Set<PlannerStateScope>(["weekly", "courses"]);
-const OWNER_COOKIE = "loadlens_owner";
-const OWNER_PATTERN = /^[a-zA-Z0-9-]{16,64}$/;
-
-function ownerFromRequest(request: Request) {
-  const cookieHeader = request.headers.get("cookie") ?? "";
-  const existing = cookieHeader
-    .split(";")
-    .map((cookie) => cookie.trim().split("="))
-    .find(([name]) => name === OWNER_COOKIE)?.[1];
-  const ownerId = existing && OWNER_PATTERN.test(existing)
-    ? existing
-    : crypto.randomUUID();
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return {
-    ownerId,
-    setCookie: existing
-      ? null
-      : `${OWNER_COOKIE}=${ownerId}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`,
-  };
-}
 
 function responseHeaders(setCookie: string | null) {
   const headers = new Headers({ "Cache-Control": "no-store" });
@@ -41,11 +22,14 @@ function scopeFromRequest(request: Request) {
     : null;
 }
 
-function errorResponse(error: unknown) {
-  const message = error instanceof Error
-    ? error.message
-    : "LoadLens could not access saved planner data.";
-  return Response.json({ message }, { status: 500 });
+/** A plain 500 for the browser. What went wrong goes to the server log only. */
+function errorResponse(error: unknown, operation: "read" | "write" | "delete") {
+  const failure = storageFailure("Planner state storage failed", error);
+  console.warn(failure.message, { operation, ...failure.details });
+  return Response.json(
+    { message: "LoadLens could not access saved planner data." },
+    { status: 500, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function GET(request: Request) {
@@ -55,7 +39,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request);
+    const owner = ownerFromRequest(request, { renew: true });
     const row = await readPlannerState(owner.ownerId, scope);
     return Response.json(
       {
@@ -66,7 +50,7 @@ export async function GET(request: Request) {
       { headers: responseHeaders(owner.setCookie) },
     );
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, "read");
   }
 }
 
@@ -77,17 +61,28 @@ export async function PUT(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request);
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_PAYLOAD_BYTES) {
+    const owner = ownerFromRequest(request, { renew: true });
+    let body: string | null;
+    try {
+      body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerState);
+    } catch {
+      // The upload broke off, usually because the browser went away. Nothing
+      // was stored, and storage did not fail.
+      return Response.json({ message: "Planner state did not arrive in full." }, { status: 400 });
+    }
+    if (body === null) {
       return Response.json({ message: "Planner state is too large to save." }, { status: 413 });
     }
-    const parsed = JSON.parse(body) as { schemaVersion?: unknown; state?: unknown };
+    const parsed: unknown = JSON.parse(body);
+    const save = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as { schemaVersion?: unknown; state?: unknown }
+      : null;
     if (
-      parsed.schemaVersion !== 1 ||
-      !parsed.state ||
-      typeof parsed.state !== "object" ||
-      Array.isArray(parsed.state)
+      !save ||
+      save.schemaVersion !== 1 ||
+      !save.state ||
+      typeof save.state !== "object" ||
+      Array.isArray(save.state)
     ) {
       return Response.json({ message: "Planner state is invalid." }, { status: 400 });
     }
@@ -95,8 +90,8 @@ export async function PUT(request: Request) {
     const row = await writePlannerState(
       owner.ownerId,
       scope,
-      parsed.schemaVersion,
-      JSON.stringify(parsed.state),
+      save.schemaVersion,
+      JSON.stringify(save.state),
     );
     return Response.json(
       { saved: true, updatedAt: row?.updated_at ?? null },
@@ -106,7 +101,7 @@ export async function PUT(request: Request) {
     if (error instanceof SyntaxError) {
       return Response.json({ message: "Planner state must be valid JSON." }, { status: 400 });
     }
-    return errorResponse(error);
+    return errorResponse(error, "write");
   }
 }
 
@@ -117,13 +112,13 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const owner = ownerFromRequest(request);
+    const owner = ownerFromRequest(request, { renew: true });
     await deletePlannerState(owner.ownerId, scope);
     return new Response(null, {
       status: 204,
       headers: responseHeaders(owner.setCookie),
     });
   } catch (error) {
-    return errorResponse(error);
+    return errorResponse(error, "delete");
   }
 }

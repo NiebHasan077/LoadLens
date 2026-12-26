@@ -35,6 +35,17 @@ export class ClaudeServiceError extends Error {
   }
 }
 
+/**
+ * The caller's own signal aborted: the student's browser gave up or went
+ * away. Nothing retries it and no other provider is asked.
+ */
+export class ClaudeCancelledError extends Error {
+  constructor() {
+    super("The request was cancelled");
+    this.name = "ClaudeCancelledError";
+  }
+}
+
 /** The provider answered, but not with usable structured output. */
 export class ClaudeOutputError extends Error {
   constructor(message: string) {
