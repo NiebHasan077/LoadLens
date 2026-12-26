@@ -231,9 +231,11 @@ changed across model generations.
   recorded. The run also confirms that the live API accepts the request as
   G5 sends it: structured output together with `fallbacks: "default"`. The estimate is 1 to 2 US dollars for one Coach run.
 - **Result:** the task draft, the schedule and 30 of 30 Coach cases passed in one run, so the API
-  accepts structured output together with `fallbacks: "default"`. It cost about 1.42 US dollars.
+  accepts structured output together with `fallbacks: "default"`. A second run on phase 7's code
+  passed too, with a syllabus and a plan with wishes: an AI plan takes about 20 seconds instead
+  of 38, and a Coach message costs 2.5 cents instead of 4. Both runs cost 2.46 US dollars.
   `docs/evals/live-check-2026-12-26.md` has the times, the tokens and the costs. The script is
-  `scripts/live-check.ts`, brought up to the code of phase 7, and a test runs it without the API.
+  `scripts/live-check.ts`, and a test runs it without the API.
 
 ## Phase 2. Guardrails
 
@@ -815,8 +817,8 @@ stay todo.
 
 ### S4. Prompt caching
 
-- **Status:** code done; the live confirmation is a gate, and the second
-  review is batched with the next items.
+- **Status:** done. In G10's second live run nearly a third of what the Coach sent
+  came from the cache, and so did the fixed part of the second AI plan.
 - **Result (code):** the Claude adapter sends each route's fixed system prompt
   as one text block with an ephemeral cache marker, and the student's data
   stays in the user message after it. A test sends two requests with different
@@ -875,7 +877,9 @@ stay todo.
 
 ### S9. Re-run the evaluations
 
-- **Status:** gate. It spends money.
+- **Status:** half done. G10's second run covers Claude, the primary model
+  (`docs/evals/live-check-2026-12-26.md`). The fallback through OpenRouter is still a
+  gate, because it spends money.
 - **Done when:** the Coach and schedule evaluations run live on the new schemas
   and prompts for both the primary and the fallback model, and the results are
   recorded next to the earlier runs in `docs/evals/`.
@@ -2652,6 +2656,9 @@ account (H14), after what the public address needs first.
 - **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
   from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
   Found in H14.
+- **A deadline in words does not reach the form.** A student who writes "before Thursday morning"
+  gets a task draft without a deadline, because the prompt takes over only what is said outright.
+  The form could take the day, and ask only for the hour. Found in G10.
 - **Claude Opus 5.6 is out, at the price of Opus 5.5.** Opus 5.5 stays until September 22, 2027 at
   least. The newer model can end an answer with the stop reason `schema_enforcement_failed`,
   which `claude-adapter.ts` takes for an unfinished answer, and it needs an account that lets

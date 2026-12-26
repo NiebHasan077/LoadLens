@@ -13,10 +13,18 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 type Route = "taskDraft" | "syllabus" | "schedule" | "coach";
+type PlanCheck = {
+  plan: {
+    days: Record<string, { minutes: number; ends: string }>;
+    wishesRead: { kind: string; minutesAgainst: number; minutesInOwnPlan: number }[];
+  };
+};
 type Report = {
   dryRun: boolean;
   spentUsd: number;
   checks: Record<string, unknown> & {
+    schedule: PlanCheck;
+    scheduleWithWishes: PlanCheck;
     coach: { summary: { cases: number }; skippedForBudget: number };
   };
   usage: Record<Route, { providerRequests: number; costUsd: number }>;
@@ -54,20 +62,34 @@ test("the live check sends each AI feature's requests and adds up what they cost
     assert.deepEqual(JSON.parse(run.stdout), report);
 
     assert.equal(report.dryRun, true);
-    // Two plans, each asked for again until its attempts are used up, because
-    // the stand-in's answer is no plan. Two of the 30 cases never ask Claude.
+    // Two of the 30 cases of the Coach never ask Claude.
     assert.deepEqual(
       Object.fromEntries(Object.entries(report.usage).map(([route, { providerRequests }]) => [route, providerRequests])),
-      { taskDraft: 1, syllabus: 1, schedule: 6, coach: 28 },
+      { taskDraft: 1, syllabus: 1, schedule: 2, coach: 28 },
     );
     assert.equal(report.checks.coach.summary.cases, 30);
     assert.equal(report.checks.coach.skippedForBudget, 0);
     // 1,000 tokens in at 4 dollars a million and 200 out at 20 dollars a million.
-    assert.equal(report.spentUsd, Number((36 * 0.008).toFixed(4)));
+    assert.equal(report.spentUsd, Number((32 * 0.008).toFixed(4)));
     assert.doesNotMatch(run.stdout + run.stderr, /sk-ant-/u);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("the live check tells the days and the wishes of a plan by the student's clock", async () => {
+  const run = await runLiveCheck("--dry-run", "--budget-usd=4", "--coach=none");
+  assert.equal(run.code, 0, run.stderr);
+  const { schedule, scheduleWithWishes } = (JSON.parse(run.stdout) as Report).checks;
+  // In UTC, the work of Tuesday evening in Chicago is on Wednesday.
+  assert.deepEqual(schedule.plan.days["2026-09-15"], { minutes: 225, ends: "21:00" });
+  assert.deepEqual(schedule.plan.wishesRead, []);
+  // The stand-in's plan is LoadLens's own, with two hours of work on Friday and
+  // an hour after 8 PM on two evenings.
+  assert.deepEqual(
+    scheduleWithWishes.plan.wishesRead.map(({ kind, minutesAgainst, minutesInOwnPlan }) => [kind, minutesAgainst, minutesInOwnPlan]),
+    [["free-day", 120, 120], ["not-after", 120, 120]],
+  );
 });
 
 test("the live check starts no request that could take it past its budget", async () => {

@@ -1,13 +1,39 @@
 # Live check of the AI features, December 26, 2026
 
 `scripts/live-check.ts` sends made-up weeks through the built worker to the real Claude API, with the
-settings that LoadLens ships. The owner approved up to 5 US dollars for it.
+settings that LoadLens ships. The owner approved up to 5 US dollars for it, and both runs together
+cost 2.46. In both, `claude-opus-5-5` answered every request and ended with `end_turn`. There was no
+error, no cut-off answer and no warning in the server's log.
+
+## Phase 7's code
+
+Commit `7f786c1`, 77 seconds, 1.04 dollars. "From the cache" is a part of "Tokens in".
+
+| Feature | Effort | Requests | Result | Time | Tokens in | From the cache | Tokens out | Cost |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Task draft | low | 1 | A draft of 180 minutes, without its deadline | 4.0 s | 1,348 | 0 | 317 | $0.013 |
+| Syllabus | medium | 1 | All 6 deadlines and nothing else | 10.3 s | 1,579 | 0 | 787 | $0.023 |
+| Plan with AI | medium | 2 | Both valid at the first attempt, 12 blocks each | 19.0 s, 20.7 s | 62,229 | 6,963 | 4,410 | $0.318 |
+| Coach | low | 28 | 30 of 30 cases, two of them simulated failures | 2.2 s (median) | 220,281 | 68,900 | 2,993 | $0.687 |
+
+What it says:
+
+- An AI plan takes half as long as with phase 1's code, about the 20 seconds that are the aim, and
+  costs 16 cents instead of 25. The model no longer writes texts (ADR 0006).
+- A Coach message costs 2.5 cents instead of 4. Nearly a third of what it sends came from the cache,
+  and the answers are half as long. The first three ran at the same time, so each of them filled the
+  cache itself.
+- The API accepts every schema as LoadLens sends it now, with `fallbacks: "default"`.
+- Claude read both parts of "Keep Friday free, and no work after 8 PM." as they were meant. How much
+  work the plan still had against them is not known: the script gave its days and hours in UTC,
+  which hides an evening. It gives them by the student's clock since, with the minutes that go
+  against each wish. LoadLens refuses a plan that is further from the wishes than its own.
+- The task draft left out "before Thursday morning". The prompt takes over only what a student says
+  outright, and a morning is no time, so the form asks for the deadline.
 
 ## Phase 1's code
 
-The gateway as backlog item G10 describes it, at commit `deaa674`. Every one of the 30 requests was
-answered by `claude-opus-5-5` and ended with `end_turn`. There was no error, no cut-off answer and no
-warning in the server's log.
+The gateway as backlog item G10 describes it, at commit `deaa674`: 65 seconds, 1.42 dollars.
 
 | Feature | Effort | Requests | Result | Time | Tokens in | Tokens out | Cost |
 | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
@@ -15,8 +41,5 @@ warning in the server's log.
 | Plan with AI | medium | 1 | Valid at the first attempt, 13 blocks | 37.9 s | 44,251 | 3,864 | $0.254 |
 | Coach | low | 28 | 30 of 30 cases, two of them simulated failures | 2.0 s (median) | 257,100 | 6,269 | $1.154 |
 
-What it says:
-
-- A Coach message cost about 4 cents, nearly all of it for the 9,200 tokens that each one sends.
-  Nothing came from the cache, which this version did not use yet.
-- An AI plan took 38 seconds. The aim is 20.
+A Coach message cost about 4 cents, nearly all of it for the 9,200 tokens that each one sent. Nothing
+came from the cache, which this version did not use yet.

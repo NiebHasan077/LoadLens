@@ -24,9 +24,13 @@ import {
 import { evaluationConsent } from "../evaluations/consent.ts";
 import type { AiRouteName } from "../lib/loadlens/ai-time-budgets.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
+import { weighWishes } from "../lib/loadlens/wishes.ts";
+import { addDays, localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
 import type { AiUsageRecord } from "../lib/server/ai-usage-log.ts";
 import { createFakeD1 } from "../tests/helpers/fake-d1.ts";
+import { validSchedule, wishEntry } from "../tests/helpers/schedule-reply.ts";
 
 type Json = Record<string, unknown>;
 
@@ -156,6 +160,10 @@ function callWorker(request: Request) {
   return worker.fetch(request, { DB: database }, { waitUntil() {}, passThroughOnException() {} });
 }
 
+/** What a dry run answers in place of Claude. Only a plan request gets something better. */
+const NO_REAL_ANSWER = { type: "limitation", message: "Dry run." };
+let dryRunAnswer: object = NO_REAL_ANSWER;
+
 // `fetch` is replaced before the worker is loaded, because the server code
 // keeps the `fetch` that it finds then. A dry run must never reach the network.
 const realFetch = globalThis.fetch;
@@ -168,7 +176,7 @@ globalThis.fetch = async (input, init) => {
     type: "message",
     role: "assistant",
     model: "claude-opus-5-5",
-    content: [{ type: "text", text: JSON.stringify({ type: "limitation", message: "Dry run." }) }],
+    content: [{ type: "text", text: JSON.stringify(dryRunAnswer) }],
     stop_reason: "end_turn",
     stop_sequence: null,
     usage: { input_tokens: 1_000, output_tokens: 200 },
@@ -194,6 +202,7 @@ async function post(path: string, body: unknown) {
 // --- the checks -----------------------------------------------------------------
 
 const scenario = createDemoScenario();
+const { timezone } = scenario.settings;
 const input = {
   fixedEvents: scenario.fixedEvents,
   tasks: scenario.tasks,
@@ -206,7 +215,7 @@ async function checkTaskDraft() {
     post("/api/claude/task-draft", {
       text: "Study for the database exam for three hours before Thursday morning",
       context: {
-        timezone: scenario.settings.timezone,
+        timezone,
         horizonStartAt: scenario.settings.horizonStartAt,
         horizonEndAt: scenario.settings.horizonEndAt,
       },
@@ -227,7 +236,7 @@ Final exam: Tuesday, May 11, 2:00 to 4:00 PM.`;
 
 async function checkSyllabus() {
   const result = await withinBudget("syllabus", () =>
-    post("/api/claude/syllabus", { text: SYLLABUS, timezone: scenario.settings.timezone })
+    post("/api/claude/syllabus", { text: SYLLABUS, timezone })
   );
   if (result === "skipped") return result;
   const { answer, ...outcome } = result;
@@ -237,16 +246,25 @@ async function checkSyllabus() {
 /** The planned minutes of each day, and when its work ends, by the student's clock. */
 function workByDay(blocks: Plan["blocks"]) {
   const days: Record<string, { minutes: number; ends: string }> = {};
-  for (const { startAt, endAt } of [...blocks].sort((a, b) => a.startAt.localeCompare(b.startAt))) {
-    const day = startAt.slice(0, 10);
+  for (const { startAt, endAt } of [...blocks].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))) {
+    const day = localDate(startAt, timezone);
     const minutes = (Date.parse(endAt) - Date.parse(startAt)) / 60_000;
-    days[day] = { minutes: (days[day]?.minutes ?? 0) + minutes, ends: endAt.slice(11, 16) };
+    days[day] = { minutes: (days[day]?.minutes ?? 0) + minutes, ends: toZonedIso(endAt, timezone).slice(11, 16) };
   }
   return days;
 }
 
-async function checkSchedule(wishes: string) {
+/** Each wish that Claude read, and how much work still goes against it, beside LoadLens's own plan. */
+function wishesRead({ blocks, wishes }: Plan) {
+  return weighWishes(wishes?.read ?? [], blocks, buildPlan(input).blocks, timezone)
+    .map(({ wish, minutes, localMinutes }) => ({ ...wish, minutesAgainst: minutes, minutesInOwnPlan: localMinutes }));
+}
+
+/** `readInDryRun` is how a dry run reads the wishes. Its plan is LoadLens's own. */
+async function checkSchedule(wishes: string, readInDryRun: object[] = []) {
+  if (dryRun) dryRunAnswer = { ...validSchedule(input, {}, { wishes }), wishes: readInDryRun };
   const result = await withinBudget("schedule", () => post("/api/claude/plan-proposal", { input, wishes }));
+  dryRunAnswer = NO_REAL_ANSWER;
   if (result === "skipped") return result;
   const { answer, ...outcome } = result;
   const plan = answer.plan as Plan | undefined;
@@ -259,7 +277,7 @@ async function checkSchedule(wishes: string) {
       blocks: plan.blocks.length,
       unscheduled: plan.unscheduled.length,
       days: workByDay(plan.blocks),
-      wishes: plan.wishes ?? null,
+      wishesRead: wishesRead(plan),
     } : null,
   };
 }
@@ -330,13 +348,17 @@ function usageSummary(route: AiRouteName) {
   };
 }
 
+const friday = addDays(localDate(scenario.settings.horizonStartAt, timezone), 4);
 const startedAt = new Date();
 const checks: Json = {};
 for (const [name, route, check] of [
   ["taskDraft", "taskDraft", checkTaskDraft],
   ["syllabus", "syllabus", checkSyllabus],
   ["schedule", "schedule", () => checkSchedule("")],
-  ["scheduleWithWishes", "schedule", () => checkSchedule("Keep Friday free, and no work after 8 PM.")],
+  ["scheduleWithWishes", "schedule", () => checkSchedule("Keep Friday free, and no work after 8 PM.", [
+    wishEntry("Keep Friday free", "free-day", { dates: [friday] }),
+    wishEntry("no work after 8 PM", "not-after", { time: "20:00" }),
+  ])],
   ["coach", "coach", checkCoach],
 ] as const) {
   checks[name] = refusedByTheApi(route) ? "skipped, because the API refused the same kind of request" : await check();
