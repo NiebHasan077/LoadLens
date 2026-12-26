@@ -13,7 +13,7 @@ import type {
   PlanningSettings,
   SchedulingInput,
 } from "./types.ts";
-import { DAY_NAMES, formatDay, formatDuration, formatTime } from "./calendar-display.ts";
+import { DAY_NAMES, formatDayAndTime, formatDuration } from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { waitingMinutes } from "./later-work.ts";
 import { weekOf } from "./planner-week.ts";
@@ -209,8 +209,8 @@ function weekdayFacts(loads: DayLoad[], rest: SchedulingInput, isUnderWay: boole
 function nextDeadline({ settings: { timezone }, tasks }: SchedulingInput, from: number, now: number) {
   const ahead = tasks.filter(({ deadlineAt }) => Date.parse(deadlineAt) > from);
   const first = Math.min(...ahead.map(({ deadlineAt }) => Date.parse(deadlineAt)));
-  return ahead.filter(({ deadlineAt }) => Date.parse(deadlineAt) === first).map(({ deadlineAt, title }) =>
-    `${title}: ${formatDay(deadlineAt, timezone, now)}, ${formatTime(deadlineAt, timezone)}`);
+  return ahead.filter(({ deadlineAt }) => Date.parse(deadlineAt) === first)
+    .map(({ deadlineAt, title }) => `${title}: ${formatDayAndTime(deadlineAt, timezone, now)}`);
 }
 
 export function weeklyFixedEventEditable(event: FixedEvent) {

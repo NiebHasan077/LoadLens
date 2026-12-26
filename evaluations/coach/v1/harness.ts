@@ -13,6 +13,7 @@ import type {
 } from "../../../lib/loadlens/coach-context.ts";
 import type { CoachChangeProposal } from "../../../lib/loadlens/coach-response.ts";
 import { applyWeeklyCoachProposal } from "../../../lib/loadlens/coach-weekly.ts";
+import { effectsInWords } from "../../../lib/loadlens/coach-words.ts";
 import {
   defaultSelectedCourseIds,
   demoCourseSections,
@@ -180,7 +181,7 @@ function impactMatches(
         proposal.action as Extract<typeof proposal.action, { planner: "courses" }>,
       ).metrics;
   try {
-    assert.deepEqual(proposal.impact, recomputed);
+    assert.deepEqual(proposal.impact, effectsInWords(recomputed));
     return true;
   } catch {
     return false;

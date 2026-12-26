@@ -1,5 +1,5 @@
+import { meetingTimes } from "@/lib/loadlens/calendar-display";
 import { demoCourseSections } from "@/lib/loadlens/course-planner";
-import { meetingSummary } from "./calendar";
 import type { WeeklyTaskDraft } from "./task-draft";
 import { commonTaskTemplates } from "./task-templates";
 
@@ -59,7 +59,7 @@ export function CoursePicker({
               <span className="course-option-copy">
                 <span><b>{course.code}</b> · Section {course.section}</span>
                 <strong>{course.title}</strong>
-                <small>{meetingSummary(course)}</small>
+                <small>{meetingTimes(course.meetings)}</small>
               </span>
               <span className="credit-pill">{course.credits} cr</span>
             </label>

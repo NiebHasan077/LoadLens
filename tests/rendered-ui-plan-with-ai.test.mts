@@ -144,7 +144,7 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
     assert.equal(await view.calendar.locator(".calendar-block.moved").count(), 2);
     await view.calendar.getByText("Moved by the AI").waitFor();
     await view.calendar.getByText("View an accessible schedule list").click();
-    await view.calendar.getByText("Should · Planned · moved from Sat 12:00 PM").waitFor();
+    await view.calendar.getByText("Should do · Planned · moved from Sat 12:00 PM").waitFor();
 
     // The review holds both plans side by side and names each move.
     const comparison = view.review.locator("#plan-comparison");

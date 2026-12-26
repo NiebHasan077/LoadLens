@@ -2,18 +2,13 @@ import {
   CoachChangeProblem,
   validateCourseCoachIntent,
   validateWeeklyCoachIntent,
-  type CourseCoachAction,
   type ValidatedCoachAction,
   type WeeklyCoachAction,
 } from "./coach-actions.ts";
-import type {
-  CoachContext,
-  CoachFact,
-} from "./coach-context.ts";
+import type { CoachContext } from "./coach-context.ts";
 import type {
   CoachAnswer,
   CoachClarification,
-  CoachImpactMetric,
   CoachLimitation,
   CoachModelOutput,
 } from "./coach-contracts.ts";
@@ -22,14 +17,22 @@ import {
   compareWeeklyCoachImpact,
 } from "./coach-impact.ts";
 import type { CoachRequest } from "./coach-request.ts";
-import { WEEKDAY_NAMES } from "./course-planner.ts";
+import {
+  courseChangeInWords,
+  effectsInWords,
+  factInWords,
+  weeklyChangeInWords,
+  type ChangeInWords,
+  type EffectInWords,
+  type FactInWords,
+} from "./coach-words.ts";
 import { problemsOf } from "./scheduler.ts";
 
 export type CoachGroundedAnswer = CoachAnswer & {
-  facts: CoachFact[];
+  facts: FactInWords[];
 };
 
-export type CoachChangeProposal = {
+export type CoachChangeProposal = ChangeInWords & {
   type: "change_proposal";
   message: string;
   id: string;
@@ -43,9 +46,7 @@ export type CoachChangeProposal = {
   };
   operation: ValidatedCoachAction["operation"];
   action: ValidatedCoachAction;
-  before: Array<{ label: string; value: string }>;
-  after: Array<{ label: string; value: string }>;
-  impact: CoachImpactMetric[];
+  impact: EffectInWords[];
   warnings: string[];
 };
 
@@ -61,77 +62,13 @@ export type CoachResponseBuildOptions = {
   now: number;
 };
 
-function formatValue(value: unknown) {
-  if (value === undefined || value === null || value === "") return "Not set";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-}
-
-function fixedEventFields(item: NonNullable<Extract<WeeklyCoachAction, { itemKind: "fixed-event" }>["before"]>) {
-  return [
-    { label: "Name", value: item.title },
-    { label: "Starts", value: item.startAt },
-    { label: "Ends", value: item.endAt },
-    { label: "Category", value: item.category },
-    { label: "Location", value: formatValue(item.location) },
-  ];
-}
-
-function flexibleTaskFields(item: NonNullable<Extract<WeeklyCoachAction, { itemKind: "flexible-task" }>["before"]>) {
-  return [
-    { label: "Name", value: item.title },
-    { label: "Earliest start", value: item.earliestStartAt },
-    { label: "Deadline", value: item.deadlineAt },
-    { label: "Estimated minutes", value: formatValue(item.estimatedMinutes) },
-    { label: "Priority", value: item.priority },
-    {
-      label: "Splitting",
-      value: item.splitting.allowed
-        ? `Allowed; minimum ${item.splitting.minimumBlockMinutes} minutes`
-        : "Not allowed",
-    },
-    { label: "Preferred location", value: formatValue(item.preferredLocation) },
-  ];
-}
-
-function commitmentFields(item: NonNullable<CourseCoachAction["before"]>) {
-  const meetings = item.meetings.map((meeting) =>
-    `${WEEKDAY_NAMES[meeting.day]} ${meeting.startMinute}-${meeting.endMinute}`,
-  );
-  return [
-    { label: "Name", value: item.title },
-    { label: "Weekly times", value: meetings.join(", ") },
-    { label: "Workload", value: item.effort },
-  ];
-}
-
-function actionFields(action: ValidatedCoachAction, side: "before" | "after") {
-  const missing = [{
-    label: "Status",
-    value: side === "before" ? "Not on the calendar" : "Deleted",
-  }];
-  // Read the item after checking the kind, so each branch gets its own type.
-  if (action.itemKind === "fixed-event") {
-    const item = action[side];
-    return item ? fixedEventFields(item) : missing;
-  }
-  if (action.itemKind === "flexible-task") {
-    const item = action[side];
-    return item ? flexibleTaskFields(item) : missing;
-  }
-  const item = action[side];
-  return item ? commitmentFields(item) : missing;
-}
-
 function warningsForWeekly(
   before: ReturnType<typeof compareWeeklyCoachImpact>["beforePlan"],
   after: ReturnType<typeof compareWeeklyCoachImpact>["afterPlan"],
 ) {
   const warnings: string[] = [];
   if (after.metrics.unscheduledMustMinutes > before.metrics.unscheduledMustMinutes) {
-    warnings.push("This change leaves more Must-do work unscheduled.");
+    warnings.push("This change leaves more must-do work unscheduled.");
   }
   if (after.metrics.dailyFlexibleLoadSpreadMinutes > before.metrics.dailyFlexibleLoadSpreadMinutes) {
     warnings.push("This change makes flexible work less evenly distributed.");
@@ -164,9 +101,14 @@ function groundedAnswer(context: CoachContext, answer: CoachAnswer): CoachGround
   const facts = answer.citedFactIds.map((id) => {
     const fact = factsById.get(id);
     if (!fact) throw new Error("Coach answer cites an unknown fact");
-    return structuredClone(fact);
+    return factInWords(fact);
   });
   return { ...answer, facts };
+}
+
+/** For a change to what an item already is. */
+function nothingToChange(name: string): CoachClarification {
+  return { type: "clarification", message: `${name} is already like that. What should I change about it?` };
 }
 
 function targetResponse(
@@ -330,8 +272,10 @@ export function buildCoachResponse(
       if (error instanceof CoachChangeProblem) return { type: "clarification", message: error.message };
       throw error;
     }
-    const comparison = compareWeeklyCoachImpact(request.state, action, options.now);
     const displayName = action.before?.title ?? action.after?.title ?? "New item";
+    const change = weeklyChangeInWords(action, request.state.settings.timezone, options.now);
+    if (!change) return nothingToChange(displayName);
+    const comparison = compareWeeklyCoachImpact(request.state, action, options.now);
     return {
       type: "change_proposal",
       message: output.message,
@@ -342,9 +286,8 @@ export function buildCoachResponse(
       target: { id: action.targetId, kind: action.itemKind, displayName },
       operation: action.operation,
       action,
-      before: actionFields(action, "before"),
-      after: actionFields(action, "after"),
-      impact: comparison.metrics,
+      ...change,
+      impact: effectsInWords(comparison.metrics),
       warnings: warningsForWeekly(comparison.beforePlan, comparison.afterPlan),
     };
   }
@@ -366,8 +309,10 @@ export function buildCoachResponse(
   }
 
   const action = validateCourseCoachIntent(request.state, output, { newItemId });
-  const comparison = compareCourseCoachImpact(request.state, action);
   const displayName = action.before?.title ?? action.after?.title ?? "New item";
+  const change = courseChangeInWords(action);
+  if (!change) return nothingToChange(displayName);
+  const comparison = compareCourseCoachImpact(request.state, action);
   return {
     type: "change_proposal",
     message: output.message,
@@ -378,9 +323,8 @@ export function buildCoachResponse(
     target: { id: action.targetId, kind: action.itemKind, displayName },
     operation: action.operation,
     action,
-    before: actionFields(action, "before"),
-    after: actionFields(action, "after"),
-    impact: comparison.metrics,
+    ...change,
+    impact: effectsInWords(comparison.metrics),
     warnings: warningsForCourse(comparison.beforeAnalysis, comparison.afterAnalysis),
   };
 }

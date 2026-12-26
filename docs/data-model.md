@@ -442,7 +442,10 @@ type CoachResponse =
 A `CoachChangeProposal` contains one operation on one item, the resolved item ID
 and display name, its base state fingerprint, current and proposed field lists,
 and impact metrics recomputed by LoadLens. The model cannot supply authoritative
-impact values or mark a proposal as applied.
+impact values or mark a proposal as applied. The facts, fields and metrics of a
+response are in the words that the student reads (`lib/loadlens/coach-words.ts`),
+and the `action` beside them holds the item as it is stored. The model gets the
+facts of the context as data, with lengths in minutes.
 
 The following state is intentionally memory-only and disappears on refresh:
 

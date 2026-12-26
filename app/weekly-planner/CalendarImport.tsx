@@ -6,7 +6,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { formatDay, formatTime, timesLabel, weekDatesLabel } from "@/lib/loadlens/calendar-display";
+import { formatDay, formatDayAndTime, formatTime, timesLabel, weekDatesLabel } from "@/lib/loadlens/calendar-display";
 import { LARGEST_CALENDAR } from "@/lib/loadlens/calendar-file";
 import {
   offersIn,
@@ -54,8 +54,8 @@ function listOf(titles: string[]) {
 
 function whenOf(offer: Offer, timeZone: string) {
   const moment = (item: { deadlineAt?: string } | { startAt: string; endAt: string }) => "startAt" in item
-    ? `${formatDay(item.startAt, timeZone)}, ${formatTime(item.startAt, timeZone)}–${formatTime(item.endAt, timeZone)}`
-    : item.deadlineAt ? `${formatDay(item.deadlineAt, timeZone)}, ${formatTime(item.deadlineAt, timeZone)}` : "no date";
+    ? `${formatDayAndTime(item.startAt, timeZone)}–${formatTime(item.endAt, timeZone)}`
+    : item.deadlineAt ? formatDayAndTime(item.deadlineAt, timeZone) : "no date";
   switch (offer.kind) {
     case "change":
       return `Now ${moment(offer.item)}, before ${moment(offer.current)}`;

@@ -74,6 +74,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   must not import it. A large library that only the browser uses is imported
   where it is needed, after a check of `import.meta.env.SSR`, so that the Worker
   does not carry it (see `app/weekly-planner/syllabus-file.ts`).
+- What a student reads for a stored value, such as a priority, is in
+  `lib/loadlens/labels.ts`, and `app/Options.tsx` offers it in a form. A new fact or
+  effect of the Coach gets its name and its unit in `lib/loadlens/coach-words.ts`.
 - Styles that more than one feature uses live in `app/globals.css`, and a
   feature's own styles in its stylesheet: `app/app-header.css`,
   `app/weekly-planner/weekly-planner.css`,

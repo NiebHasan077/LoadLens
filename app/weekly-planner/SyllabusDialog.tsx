@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { flushSync } from "react-dom";
-import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
+import { formatDayAndTime } from "@/lib/loadlens/calendar-display";
 import type { ImportTarget } from "@/lib/loadlens/calendar-import";
 import {
   LONGEST_SYLLABUS,
@@ -41,7 +41,7 @@ function doubtAbout({ double, isSettled, quote }: SyllabusOffer) {
 function noteOn(offer: SyllabusOffer) {
   const { deadlineAt, givenIn } = offer;
   const conversion = givenIn
-    && `LoadLens turned ${formatDay(deadlineAt, givenIn)}, ${formatTime(deadlineAt, givenIn)} ${zoneAbbreviation(deadlineAt, givenIn)} into your time.`;
+    && `LoadLens turned ${formatDayAndTime(deadlineAt, givenIn)} ${zoneAbbreviation(deadlineAt, givenIn)} into your time.`;
   return [conversion, doubtAbout(offer)].filter(Boolean).join(" ") || null;
 }
 
@@ -168,7 +168,7 @@ export function SyllabusDialog({
                       onChange={(isTaken) => change({ ...offer, isTaken })}
                       title={offer.title}
                     >
-                      Due {formatDay(offer.deadlineAt, timeZone)}, {formatTime(offer.deadlineAt, timeZone)}
+                      Due {formatDayAndTime(offer.deadlineAt, timeZone)}
                       {offer.quote && <q>{offer.quote}</q>}
                     </ImportChoice>
                   </li>

@@ -2676,7 +2676,7 @@ evaluation is needed.
 
 ### R2. The Coach writes as the planner does
 
-- **Status:** not started
+- **Status:** done, on `loop/phase-8-live-findings`.
 - **Why:** the card of a change showed a deadline as `2026-09-19T18:00:00-05:00`, the times of a
   weekly commitment as `Monday 540-615`, every field of a task of which only the name changes, and
   effects such as `feasible → feasible`. A fact under an answer read "Weekly breathing room minutes
@@ -2685,6 +2685,13 @@ evaluation is needed.
   the planner's words, in the week's time zone. The card of a changed item lists the fields that
   change. Of the effects it shows the verdict and those that change. The forms and the Coach take
   their words from one list. The model reads the facts as before.
+- **Result:** the card of a longer, earlier errand reads "Deadline: Sat, Sep 19, 6:00 PM" and
+  "Duration: 1h 30m" on one side, "Sat, Sep 19, 2:00 PM", "2h 30m" and "Everything else: Stays as it
+  is" on the other, and "Weekly feasibility: Feasible, as before" below. It is less than half as long
+  as before, so on a phone the change fits above the buttons. When the model proposes what the item
+  already is, the Coach asks what to change instead of showing an empty card. The course card names
+  the days whose load changes, where it had a row of five numbers. `lib/loadlens/coach-words.ts`
+  holds the Coach's words, and `lib/loadlens/labels.ts` those that it shares with the forms.
 
 ### R3. A wish that cannot be met says so
 
@@ -2699,6 +2706,9 @@ evaluation is needed.
 
 ## Findings not yet scheduled
 
+- **The Coach calls an empty week feasible.** The planner says "Not known yet" while a week holds no
+  work, or only deadlines that wait for an estimate. The Coach does not get the number of those
+  deadlines. Found in R2.
 - **The Coach cannot say when something takes place.** To "When do I study for the exam?" it can name
   a day, but no time, because an answer may quote only facts and no item of the calendar is one.
   An answer could cite items too, and LoadLens would show their times. That needs new words in the

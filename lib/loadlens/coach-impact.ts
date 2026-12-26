@@ -5,6 +5,7 @@ import {
   type WeeklyCoachAction,
 } from "./coach-actions.ts";
 import type { CourseCoachState, WeeklyCoachState } from "./coach-context.ts";
+import { formatDuration } from "./calendar-display.ts";
 import type { CoachImpactMetric } from "./coach-contracts.ts";
 import {
   analyzeCoursePlan,
@@ -60,16 +61,16 @@ export function compareCourseCoachImpact(
   const nextState = applyCourseCoachAction(state, action);
   const beforeAnalysis = analyzeCoursePlan(state.selectedCourses, state.commitments);
   const afterAnalysis = analyzeCoursePlan(nextState.selectedCourses, nextState.commitments);
-  const dailyLoadSummary = (analysis: typeof beforeAnalysis) => analysis.dailyLoad
-    .map((day) => `${WEEKDAY_NAMES[day.day]} ${day.occupiedMinutes}m`)
-    .join(", ");
   const busiestDays = (analysis: typeof beforeAnalysis) =>
-    analysis.busiestDays.map((day) => WEEKDAY_NAMES[day]).join(", ") || "None";
+    new Intl.ListFormat("en-US").format(analysis.busiestDays.map((day) => WEEKDAY_NAMES[day])) || "None";
   const metrics: CoachImpactMetric[] = [
     metric("courses.conflict-count", "Schedule conflicts", beforeAnalysis.conflicts.length, afterAnalysis.conflicts.length),
     metric("courses.busiest-day", "Busiest day", busiestDays(beforeAnalysis), busiestDays(afterAnalysis)),
     metric("courses.busiest-day-minutes", "Busiest day occupied minutes", beforeAnalysis.busiestDayMinutes, afterAnalysis.busiestDayMinutes),
-    metric("courses.daily-load", "Daily occupied minutes", dailyLoadSummary(beforeAnalysis), dailyLoadSummary(afterAnalysis)),
+    ...WEEKDAY_NAMES.map((name, day) => {
+      const planned = (analysis: typeof beforeAnalysis) => formatDuration(analysis.dailyLoad[day].occupiedMinutes);
+      return metric(`courses.${name.toLowerCase()}`, `Planned on ${name}`, planned(beforeAnalysis), planned(afterAnalysis));
+    }),
     metric("courses.lunch-pressure-days", "Lunch pressure days", beforeAnalysis.lunchPressureDays.length, afterAnalysis.lunchPressureDays.length),
     metric("courses.tight-transitions", "Tight transitions", beforeAnalysis.tightTransitions, afterAnalysis.tightTransitions),
   ];

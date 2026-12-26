@@ -6,9 +6,11 @@ import {
   type WeeklyEffort,
   type WeekdayIndex,
 } from "@/lib/loadlens/course-planner";
-import { CALENDAR_START_MINUTE, LATEST_EDITABLE_MINUTE } from "@/lib/loadlens/calendar-display";
+import { CALENDAR_START_MINUTE, LATEST_EDITABLE_MINUTE, meetingTimes } from "@/lib/loadlens/calendar-display";
+import { EFFORT_LABELS } from "@/lib/loadlens/labels";
 import { Dialog } from "../Dialog";
-import { DAY_SHORT, formatMinute, meetingSummary } from "./calendar";
+import { Options } from "../Options";
+import { DAY_SHORT, formatMinute } from "./calendar";
 import {
   emptyTaskDraft,
   type WeeklyTaskDraft,
@@ -87,7 +89,7 @@ export function CourseCalendarDialog({
         <dl className="course-detail-grid">
           <div><dt>Credits</dt><dd>{target.course.credits}</dd></div>
           <div><dt>Selected meeting</dt><dd>{WEEKDAY_NAMES[target.meeting.day]} · {formatMinute(target.meeting.startMinute)}–{formatMinute(target.meeting.endMinute)}</dd></div>
-          <div className="wide"><dt>Weekly schedule</dt><dd>{meetingSummary(target.course)}</dd></div>
+          <div className="wide"><dt>Weekly schedule</dt><dd>{meetingTimes(target.course.meetings)}</dd></div>
         </dl>
         <div className="calendar-editor-actions">
           <button className="coach-editor-button" onClick={() => onDiscuss(target)} type="button">
@@ -125,7 +127,7 @@ export function CourseCalendarDialog({
         </fieldset>
         <label>Starts<input onChange={(event) => setDraft((current) => ({ ...current, startTime: event.target.value }))} required type="time" value={draft.startTime} /></label>
         <label>Ends<input onChange={(event) => setDraft((current) => ({ ...current, endTime: event.target.value }))} required type="time" value={draft.endTime} /></label>
-        <label className="editor-wide">Workload<select onChange={(event) => setDraft((current) => ({ ...current, effort: event.target.value as WeeklyEffort }))} value={draft.effort}><option value="light">Light</option><option value="moderate">Moderate</option><option value="high">High</option></select></label>
+        <label className="editor-wide">Workload<select onChange={(event) => setDraft((current) => ({ ...current, effort: event.target.value as WeeklyEffort }))} value={draft.effort}><Options labels={EFFORT_LABELS} /></select></label>
         {error && <p className="form-error editor-wide" role="alert">{error}</p>}
         <div className="calendar-editor-actions editor-wide">
           {editing && (

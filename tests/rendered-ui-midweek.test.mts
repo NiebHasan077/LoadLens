@@ -440,15 +440,13 @@ test("a Coach change in the middle of the week starts from the numbers on the sc
     await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
     const proposal = page.getByRole("group", { name: "Proposal actions" });
     await proposal.waitFor();
-    const effect = (label: string) =>
-      drawer.locator(".coach-impact-list span").filter({ hasText: label }).textContent();
+    const effects = await drawer.locator(".coach-impact-list span").allTextContents();
+    const effect = (label: string) => effects.find((text) => text.startsWith(label));
+    // The change leaves the breathing room as it is, so it is no effect of it.
+    assert.deepEqual([(await metric(app, "Weekly breathing room"))[0], effect("Weekly breathing room")], ["9h 15m", undefined]);
     assert.deepEqual(
-      [(await metric(app, "Weekly breathing room"))[0], await effect("Weekly breathing room minutes")],
-      ["9h 15m", "Weekly breathing room minutes555 → 555"],
-    );
-    assert.deepEqual(
-      [(await metric(app, "Workload balance gap"))[0], await effect("Workload balance gap minutes")],
-      ["2h 30m", "Workload balance gap minutes150 → 180"],
+      [(await metric(app, "Workload balance gap"))[0], effect("Workload balance gap")],
+      ["2h 30m", "Workload balance gap2h 30m → 3h"],
     );
 
     // The numbers move on while the student reads the proposal.

@@ -2,6 +2,7 @@
 // review and save cards.
 
 import { dayName, formatDuration, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { FEASIBILITY_LABELS } from "@/lib/loadlens/labels";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
@@ -86,8 +87,6 @@ function hoursNote({ metrics: { softPreferenceViolations: count } }: Plan, workR
   return `${count} ${count === 1 ? "block is" : "blocks are"} outside ${PREFERRED_HOURS[workRhythm].label}.`;
 }
 
-const STATUS_LABELS = { "at-risk": "At risk", feasible: "Feasible", infeasible: "Needs a change" } as const;
-
 /**
  * Whether the week fits, in a word and a sentence, and a note on its hours. The
  * plan leaves out the deadlines without an estimate, so where it holds no work the
@@ -118,7 +117,7 @@ export function verdictOn(
     };
   }
   return {
-    label: fits && leftOut > 0 ? "Feasible so far" : STATUS_LABELS[plan.feasibility],
+    label: fits && leftOut > 0 ? "Feasible so far" : FEASIBILITY_LABELS[plan.feasibility],
     sentence: leftOut === 0
       ? planSummary(plan)
       : `${planSummary(plan)} ${waiting} and ${isOne ? "is" : "are"} not counted yet.`,

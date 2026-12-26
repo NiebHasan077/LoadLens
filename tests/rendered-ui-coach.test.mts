@@ -274,7 +274,7 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
     assert.deepEqual(await rows.evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent))), [
       ["Thursday", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
       ["Next deadline", "Algorithms problem set: Tue, Sep 15, 10:00 PM"],
-      ["Fixed-event conflicts", "0"],
+      ["Overlaps between events", "0"],
     ]);
     for (const width of [1_280, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -283,6 +283,54 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
         .map((part) => part.textContent)));
       assert.deepEqual(cramped, [], `at ${width} px`);
     }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the card of a change names what changes in the planner's words, and what that does to the week", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({
+    ...CLARIFYING,
+    type: "change_proposal",
+    message: "I can give Groceries more time and an earlier deadline.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: [
+      { field: "deadlineAt", value: "2026-09-19T14:00:00-05:00" },
+      { field: "estimatedMinutes", value: 150 },
+      { field: "priority", value: "must" },
+    ],
+  }));
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+    await panel.send("Make Groceries a must-do of 2.5 hours, due Saturday at 2 PM.");
+    await panel.actions.waitFor();
+    const card = panel.log.getByRole("article", { name: "Proposed change for Groceries" });
+    const pairs = (list: string) => card.locator(list).evaluateAll((lists) => lists.map((fields) =>
+      [...fields.children].map((field) => {
+        const [name, ...value] = [...field.childNodes].map((node) => node.textContent);
+        return `${name}: ${value.join("")}`;
+      })));
+    assert.deepEqual(await pairs(".coach-field-list"), [
+      ["Deadline: Sat, Sep 19, 6:00 PM", "Duration: 1h 30m", "Priority: Should do"],
+      ["Deadline: Sat, Sep 19, 2:00 PM", "Duration: 2h 30m", "Priority: Must do", "Everything else: Stays as it is"],
+    ]);
+    assert.deepEqual(await pairs(".coach-impact-list"), [
+      [
+        "Weekly feasibility: Feasible, as before",
+        "Flexible work placed: 18h 30m → 19h 30m",
+        "Workload balance gap: 2h 30m → 3h 30m",
+        "Most flexible work on one day: 4h → 4h 30m",
+      ],
+    ]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

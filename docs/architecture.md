@@ -506,7 +506,9 @@ The session holds the one question that it waits for (`request` in
 at the other planner, and an answer to any other question is dropped. Stop and New
 conversation abort the request, which ends the model call on the server like every
 cancelled AI request. The reply is not streamed: it is one checked response, whose
-facts and proposal LoadLens has to validate before any of it is shown.
+facts and proposal LoadLens has to validate before any of it is shown. LoadLens also
+writes them out for the student (`lib/loadlens/coach-words.ts`), with the words of the
+planner's forms and the times of the week's zone. The model gets the same facts as data.
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

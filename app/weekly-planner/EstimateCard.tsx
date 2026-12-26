@@ -2,12 +2,14 @@
 
 import { useId, useState } from "react";
 import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
+import { PRIORITY_LABELS } from "@/lib/loadlens/labels";
 import type {
   FlexibleTask,
   ImportedTaskDraft,
   PlanningSettings,
   Priority,
 } from "@/lib/loadlens/types";
+import { Options } from "../Options";
 import { isSample, sourceLabels } from "./calendar";
 
 export function EstimateCard({
@@ -94,9 +96,7 @@ export function EstimateCard({
         <label>
           Priority
           <select value={priority} onChange={(event) => setPriority(event.target.value as Priority)}>
-            <option value="must">Must do</option>
-            <option value="should">Should do</option>
-            <option value="could">Could do</option>
+            <Options labels={PRIORITY_LABELS} />
           </select>
         </label>
       </div>

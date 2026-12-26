@@ -293,6 +293,12 @@ confirmed item.
   clarification rather than expose an internal context error
 - Render Answer, Clarification, Coach Change Proposal, Limitation, and Error as
   distinct states
+- On the card of a change, list the fields that change, with both values, and say that
+  the rest stays as it is; of a new or deleted item, list them all. Below them, say whether
+  the week still fits and which of its numbers change. When nothing would change, ask
+  what to change instead
+- Write dates, times, lengths, priorities, places and states as the planner does, such as
+  “Sat, Sep 19, 6:00 PM”, “1h 30m”, “Must do” and “At risk”
 - Require Apply, Edit, or Cancel on every change proposal and offer one-step Undo
 - Add no more than one lightweight deterministic campus-notebook message card per
   page, outside calendar cells and hidden when space is constrained
