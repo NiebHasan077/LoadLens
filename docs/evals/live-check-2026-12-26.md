@@ -31,6 +31,29 @@ What it says:
 - The task draft left out "before Thursday morning". The prompt takes over only what a student says
   outright, and a morning is no time, so the form asks for the deadline.
 
+## The live site
+
+Commit `5ce113e` on the owner's Cloudflare account, with the key that they had just added. The requests
+came from the pages in Chromium, as a student sends them, for the demo week. An answer does not say what
+it cost. By the table above, the six cost about 0.40 dollars.
+
+| Feature | Result | Time |
+| --- | --- | ---: |
+| Syllabus | All 6 deadlines and nothing else | 7.7 s |
+| Plan with AI | Valid at the first attempt, 4 of 12 blocks moved | 21.7 s |
+| Plan with the two wishes above | Valid at the first attempt. Friday is free, and 2 hours stay after 8 PM | 30.1 s |
+| Coach, a question about Thursday | An answer with three figures, none of them for Thursday | 6.1 s |
+| Coach, a new name for a task | The change that was asked for, then applied and saved | 2.2 s |
+| Task draft | A draft of 180 minutes, without its deadline | 4.0 s |
+
+What it says:
+
+- The plan kept the wishes as far as the week allows. Without Friday and the hours after 8 PM,
+  LoadLens's own plan has no place for 2 hours of the exam's study time, and the AI plan has just
+  2 hours after 8 PM. The page does not say that no plan could do better.
+- The Coach cannot say how busy one day is, because it is told no figure for a single day.
+- Cloudflare stopped none of the six requests. How much computing time they took is not known yet.
+
 ## Phase 1's code
 
 The gateway as backlog item G10 describes it, at commit `deaa674`: 65 seconds, 1.42 dollars.

@@ -694,9 +694,13 @@ deployment before this phase is done.
   limit of 10 ms: 4.5 ms for half of the requests in normal use and 57 ms for the slowest in a
   hundred, 12 ms for half of them when 15 pages loaded at once, and about 16 ms for an AI plan
   up to the question to the model. The limit has slack: none of about 180 requests was stopped.
-- **Waiting:** the owner enters the provider key and the settings of the Google client. Then the
-  AI routes are measured with real answers, the sign-in with Google is tried, and requests from
-  two networks must count under two addresses.
+- **With the owner's keys:** the same afternoon the owner entered the Claude key and the settings of
+  the Google client. All six AI requests from the live pages worked
+  ([results](evals/live-check-2026-12-26.md#the-live-site)). Google takes the client and its return
+  address, and refuses the same client with another address.
+- **Waiting:** one real sign-in with Google, which shows whether the client's secret is right. The
+  CPU time of AI requests with real answers, and requests from two networks that count under two
+  addresses, are read with the owner's next sign-in to Cloudflare.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
@@ -2656,6 +2660,17 @@ account (H14), after what the public address needs first.
 - **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
   from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
   Found in H14.
+- **The Coach cannot say how busy one day is.** A student who asks "How busy is my Thursday?" reads
+  that there is no figure for Thursday. The facts about a week name the busiest day and the sums of
+  the week, while those about courses have every day (`courses.daily-load`). One more fact needs a
+  look at the AI Notice. Found in H14.
+- **The Coach's change card shows times as the computer keeps them.** A deadline reads
+  `2026-09-19T18:00:00-05:00`, the times of a course `Monday 540-615`, and an effect without a
+  change `feasible → feasible`. `lib/loadlens/coach-response.ts` writes them. Found in H14.
+- **A wish that no plan can meet looks like one that the AI missed.** With "Keep Friday free, and no
+  work after 8 PM" the demo week has no other place for 2 hours. The page says "1 of your 2 wishes
+  is met" and "2h against it". LoadLens could plan the week without the unwanted hours, and then
+  say what has no other place. Found in H14.
 - **A deadline in words does not reach the form.** A student who writes "before Thursday morning"
   gets a task draft without a deadline, because the prompt takes over only what is said outright.
   The form could take the day, and ask only for the hour. Found in G10.
