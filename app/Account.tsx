@@ -140,7 +140,7 @@ export function AccountCard() {
       titleId="account-title"
     >
       <p>
-        Your week and your course draft are saved in your account. Sign in to it in another browser, and they are there too. When others use this browser, sign out: nothing of your account stays here.
+        LoadLens saves your week and your course draft in your account. Sign in to it in another browser, and they are there too. When others use this browser, sign out: nothing of your account stays here.
       </p>
     </ActionCard>
   );

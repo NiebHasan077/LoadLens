@@ -297,6 +297,10 @@ of a page run one after the other: two at once would make it two owners (P27). A
 save from a browser that still has no cookie is refused with 400 instead of 409. It
 keeps none, so nobody would find again what it saves, and nothing newer is saved.
 
+A snapshot that this version of LoadLens cannot read, because another version saved
+it or it lacks what a snapshot has, counts as one that did not load (Q5). It stays
+stored, the page saves nothing over it, and only a reset deletes it.
+
 A page saves 350 ms after the last change, and at once when the student leaves the
 planner or the page goes out of view, which is also the last thing that a closing
 page hears of (P26). That request outlives the page. Browsers allow 64 KiB for it,

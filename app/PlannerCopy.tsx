@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent } from "react";
-import type { PersistenceStatus, PlannerStateScope } from "@/lib/loadlens/persistence";
+import { savesChanges, type PersistenceStatus, type PlannerStateScope } from "@/lib/loadlens/persistence";
 import {
   LARGEST_PLANNER_FILE,
   plannerFile,
@@ -104,9 +104,11 @@ export function PlannerCopy<S extends PlannerStateScope>({
       titleId="planner-copy-title"
     >
       <p>
-        {isSignedIn
-          ? `LoadLens saves your ${contents} in your account. With a copy in a file you can come back to it later.`
-          : `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`}
+        {!savesChanges(status)
+          ? "LoadLens is not saving your changes here at the moment. A copy in a file keeps what you see."
+          : isSignedIn
+            ? `LoadLens saves your ${contents} in your account. With a copy in a file you can come back to it later.`
+            : `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`}
       </p>
       <p role="status">{notice}</p>
       {problem && <p className="form-error" role="alert">{problem}</p>}

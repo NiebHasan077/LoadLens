@@ -185,6 +185,7 @@ test("a Coach change to the course draft applies only on Apply, and Undo puts it
     await actions.waitFor({ state: "detached" });
     await blocksOf(planner, "TA hours").first().waitFor({ state: "attached" });
     assert.equal(await blocksOf(planner, "TA office hours").count(), 0);
+    await drawer.getByText("TA office hours was updated. LoadLens recalculated the course draft.", { exact: true }).waitFor();
 
     await drawer.getByRole("button", { name: "↶ Undo last change" }).click();
     await blocksOf(planner, "TA office hours").first().waitFor({ state: "attached" });

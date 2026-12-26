@@ -197,7 +197,7 @@ test("the demo week fills the whole planning workspace", async () => {
       "Ask LoadLens", "+ Add task", "Workload heatmap", ">6 AM<", ">12 AM<", ">Lunch<", "Click to edit",
       "Click an open half-hour space to add a flexible task", "Add a flexible task on Monday at 8:00 AM",
       "Weekly breathing room", "Workload balance gap", "Review this schedule", "How does this plan fit your week?",
-      "The local scheduler built this plan", "Save schedule", "does not register courses or update Canvas",
+      "The local scheduler built this plan", "Choose this schedule", "does not register courses or update Canvas",
       "Estimate needed", "Estimated hours", "Course and Canvas records are sample data",
       'data-testid="weekly-contextual-coach-card"',
     ];

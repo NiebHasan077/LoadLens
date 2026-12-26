@@ -232,7 +232,7 @@ export function LoadLensCoach({
             responseType: "answer",
             text: planner === "weekly"
               ? `${proposal.target.displayName} was updated. LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.`
-              : `${proposal.target.displayName} was updated. LoadLens recalculated the course draft and saved the confirmed commitment change.`,
+              : `${proposal.target.displayName} was updated. LoadLens recalculated the course draft.`,
           }],
         });
       } catch (error) {

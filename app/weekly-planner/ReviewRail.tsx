@@ -19,7 +19,10 @@ import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { EstimateCard } from "./EstimateCard";
 import { replacementSummary } from "./plan-text";
 
-/** Saves the Proposed Plan as the Accepted Plan, or says that it already is. */
+/**
+ * Makes the Proposed Plan the Accepted Plan, or says that it is that already.
+ * LoadLens saves both by itself, so this speaks of choosing and not of saving.
+ */
 export function AcceptPlanCard({
   acceptedPlan,
   onAccept,
@@ -34,33 +37,33 @@ export function AcceptPlanCard({
   return (
     <section className="accept-card">
       <div>
-        <span className="section-kicker">Save choice</span>
+        <span className="section-kicker">Your choice</span>
         <h2>
           {proposalIsAccepted
-            ? "Current schedule saved"
+            ? "You chose this schedule"
             : isReplacementProposal
-              ? "Save this replacement?"
-              : "Save this schedule?"}
+              ? "Go with this schedule instead?"
+              : "Go with this schedule?"}
         </h2>
         <p>
           {proposalIsAccepted
-            ? "LoadLens will keep this as your chosen schedule until you save a different proposal."
+            ? "LoadLens compares later plans with it, until you choose another one."
             : isReplacementProposal
-              ? `Your saved schedule stays unchanged until you confirm this replacement. ${replacementSummary(plan, acceptedPlan)}`
-              : "Marks this version as the schedule you chose, so later replans can be compared with it. This does not register courses or update Canvas."}
+              ? `The one you chose before stays your choice until you change it here. ${replacementSummary(plan, acceptedPlan)}`
+              : "LoadLens then compares later plans with it. This does not register courses or update Canvas."}
         </p>
       </div>
       <button
-        className={proposalIsAccepted ? "accepted-button" : "primary-button save-plan-button"}
+        className={proposalIsAccepted ? "accepted-button" : "primary-button"}
         disabled={proposalIsAccepted}
         onClick={onAccept}
         type="button"
       >
         {proposalIsAccepted
-          ? "✓ Saved"
+          ? "✓ Chosen"
           : isReplacementProposal
-            ? "Save replacement"
-            : "Save schedule"}
+            ? "Choose this one instead"
+            : "Choose this schedule"}
       </button>
     </section>
   );

@@ -2472,26 +2472,17 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q5. Words about saving are true
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** nothing on a page says that work was saved while saving is off or failing. A saved
   plan that this version cannot read stays in the database, and the page treats it as a
   load that failed.
-- **Findings:**
-  - **Some messages say a change was saved when saving is off or failing.**
-    The plan review says "Current schedule saved" and "✓ Saved"
-    (`app/weekly-planner/ReviewRail.tsx`), the Coach says it "saved the
-    confirmed commitment change" (`app/LoadLensCoach.tsx`), and the Course
-    Planner's note says changes are "kept after refresh" when the status is
-    `error`. After a failed load (T13) or a failed save nothing was saved.
-    Found in T13's second review.
-  - **A saved plan the app cannot read counts as empty and is saved over.**
-    `loadPlannerState` returns nothing for a saved state with another schema
-    version, and the hook skips one that `isSnapshot` rejects, so the planner
-    saves its sample over it, since P16 with the first change for another version
-    and still at once for a rejected one. It cannot happen today, since the
-    server accepts only version 1, but it could after a version change or a
-    rollback. Treat an unreadable plan like a failed load. Found in T13's
-    second review.
+- **Result:** the card of the plan review speaks of choosing ("Go with this schedule?", "Choose
+  this schedule", "✓ Chosen"), since LoadLens saves every change by itself. The Coach no longer
+  says that it saved a change, and the Course Planner's note and the text about saving beside
+  **Save a copy** follow the status (`savesChanges` in `lib/loadlens/persistence.ts`). A browser
+  test lists every sentence about saving while a save fails and after a failed load. A saved plan
+  of another version, or one that is no plan, stays in the database: the page says that it did
+  not load and saves nothing, and a reset is the way out.
 
 ### Q6. The week by keyboard
 

@@ -195,8 +195,10 @@ semester and **Course planner** for start-of-semester section selection.
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
-  when the saved plan does not load, the indicator says so, the planner shows
-  the week it starts with, and nothing is saved until a later load succeeds.
+  when the saved plan does not load, or another version of LoadLens saved it, the
+  indicator says so, the planner shows the week it starts with, and nothing is
+  saved until a later load succeeds. While changes are not saved, for this or any
+  other reason, no sentence on the page says that they are.
   Until a saved week or draft has loaded, its planner offers nothing to change
 - When another tab, or another browser with the same account, has saved a newer
   week, a notice that stays in view says that changes here are not saved and offers
@@ -331,7 +333,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   calendar rather than a tall right rail. The review and the student's
   decision are prominent; preference, estimates, and tradeoffs form a balanced
   second row.
-- **Save schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
+- **Choose this schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
+  The card speaks of choosing and not of saving, because LoadLens saves every change by itself.
   Future edits and replans remain separate proposals until the student chooses
   a replacement.
 - **Inputs changed:** Accepted plan remains intact; replanning is available.

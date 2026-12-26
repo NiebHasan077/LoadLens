@@ -16,7 +16,7 @@ let pageName = "";
 let savesSent = 0;
 
 /** A state, whose it is, and the save that is stored: what a load finds, or what a save could not bring to the server. */
-type Known = Awaited<ReturnType<typeof loadPlannerState<unknown>>>;
+type Known = { owner: string; revision: Revision | null; state: unknown };
 
 /**
  * What becomes of the saves of this page: the state that has not reached the
@@ -36,10 +36,12 @@ const saveNows: Partial<Record<PlannerStateScope, () => void>> = {};
  */
 let lastLoad: Promise<unknown> = Promise.resolve();
 
-function loadInTurn<T>(scope: PlannerStateScope) {
-  const loading = lastLoad.then(() => loadPlannerState<T>(scope));
+async function loadInTurn(scope: PlannerStateScope): Promise<Known> {
+  const loading = lastLoad.then(() => loadPlannerState<unknown>(scope));
   lastLoad = loading.catch(() => undefined);
-  return loading;
+  const { isReadable, ...known } = await loading;
+  if (!isReadable) throw new Error("Another version of LoadLens saved this state.");
+  return known;
 }
 
 /**
@@ -158,8 +160,9 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
 
   /**
    * Loads the stored state and passes it to `show`, or null when there is none.
-   * When it does not load, or `show` throws, nothing is saved from then on,
-   * since a save would put what the planner shows instead over it.
+   * When it does not load, this version of LoadLens cannot read it, or `show`
+   * throws, nothing is saved from then on, since a save would put what the
+   * planner shows instead over it.
    *
    * When the planner was closed with changes that did not reach the server, it
    * shows those instead, and sends them again.
@@ -168,7 +171,7 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
     saveNows[scope] = saveNow;
     try {
       const unsaved = await onTheWay[scope];
-      const known = unsaved ?? await loadInTurn<T>(scope);
+      const known = unsaved ?? await loadInTurn(scope);
       const state = known.state as T | null;
       show(state);
       owner = known.owner;

@@ -36,6 +36,11 @@ export function isPlannerStateScope(value: unknown): value is PlannerStateScope 
  */
 export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed" | "outdated";
 
+/** Whether a page may say that it saves what the student does, or has to say that it does not. */
+export function savesChanges(status: PersistenceStatus) {
+  return status !== "error" && status !== "load-failed" && status !== "outdated";
+}
+
 /** Which save a stored state comes from: the page that sent it, and that page's count of its saves. */
 export type Revision = { page: string; save: number };
 
@@ -139,7 +144,10 @@ async function readResponse<T>(response: Response) {
   return result;
 }
 
-/** The stored state, null when there is none, the save it comes from, and the mark of its owner. */
+/**
+ * The stored state, null when there is none, whether this version of LoadLens can
+ * read it, the save it comes from, and the mark of its owner.
+ */
 export async function loadPlannerState<T>(scope: PlannerStateScope) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     cache: "no-store",
@@ -147,7 +155,8 @@ export async function loadPlannerState<T>(scope: PlannerStateScope) {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const { owner, revision, schemaVersion, state } = await readResponse<T>(response);
-  return { owner, revision, state: schemaVersion === PLANNER_STATE_SCHEMA_VERSION ? state : null };
+  const isReadable = state === null || schemaVersion === PLANNER_STATE_SCHEMA_VERSION;
+  return { isReadable, owner, revision, state };
 }
 
 /** Whether the server did what was asked, or "outdated" when something newer is stored. */

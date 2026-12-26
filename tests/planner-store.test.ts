@@ -16,10 +16,10 @@ const ok = () => Response.json({ saved: true });
 const outdated = () => Response.json({ message: "A newer version is saved." }, { status: 409 });
 const unavailable = () => Response.json({ message: "Storage is down." }, { status: 500 });
 const cleared = () => new Response(null, { status: 204 });
-const loadedNote = (note: string | null, { owner = OWNER, revision = LOADED } = {}) => () =>
+const loadedNote = (note: string | null, { owner = OWNER, revision = LOADED, schemaVersion = 1 } = {}) => () =>
   Response.json(note === null
     ? { owner, state: null, schemaVersion: null, revision: null }
-    : { owner, state: { note }, schemaVersion: 1, revision });
+    : { owner, state: { note }, schemaVersion, revision });
 
 /** An answer that is given when the test says so. */
 function awaited() {
@@ -338,10 +338,22 @@ test("a planner that saves nothing sends nothing when the student leaves or come
   });
 });
 
+test("a state that another version of LoadLens saved stays stored, and counts as one that did not load", async (t) => {
+  const { pass, sent, shown, statuses, store } = await openStore(t, loadedNote("stored", { schemaVersion: 2 }), [cleared]);
+  assert.deepEqual([shown, statuses], [[], ["load-failed"]]);
+  store.save({ note: "changed" });
+  await pass();
+  assert.deepEqual(sent(), []);
+
+  assert.equal(await store.reset(), true);
+  assert.deepEqual(sent(), [{}]);
+});
+
 test("a student who comes back learns at once that something else is stored", async (t) => {
   const elsewhere: Record<string, () => Response> = {
     "another page has saved": loadedNote("newer", { revision: { page: "third-page", save: 1 } }),
     "the page that this one loaded has saved again": loadedNote("newer", { revision: { ...LOADED, save: 5 } }),
+    "a page of a later version has saved": loadedNote("newer", { revision: { page: "third-page", save: 1 }, schemaVersion: 2 }),
     "another page has reset the planner": loadedNote(null),
     "the browser belongs to someone else": loadedNote("stored", { owner: "mark-of-another" }),
   };

@@ -7,7 +7,7 @@ import { LoadLensCoach } from "./LoadLensCoach";
 import { ContextualCoachCard } from "./ContextualCoachCard";
 import { PlannerCopy } from "./PlannerCopy";
 import { WEEKDAY_NAMES, type CoursePlanAnalysis, type WeekdayIndex } from "@/lib/loadlens/course-planner";
-import type { PersistenceStatus } from "@/lib/loadlens/persistence";
+import { savesChanges, type PersistenceStatus } from "@/lib/loadlens/persistence";
 import type { CoachSession, CoachSessionAction } from "@/lib/loadlens/coach-session";
 import { buildCourseCoachContext } from "@/lib/loadlens/coach-context";
 import { selectCourseContextualPrompt } from "@/lib/loadlens/contextual-prompts";
@@ -210,7 +210,7 @@ export function CoursePlanner({
         <span className={`storage-status ${persistenceStatus}`} role="status">
           <i /> {persistenceLabels[persistenceStatus]}
         </span>
-        {ready && persistenceStatus !== "load-failed" && persistenceStatus !== "outdated" && (
+        {ready && savesChanges(persistenceStatus) && (
           <span>Course selections and weekly tasks are kept after refresh.</span>
         )}
         {ready && persistenceStatus !== "outdated" && (
