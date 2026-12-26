@@ -476,14 +476,15 @@
   margin: 9px 0 0;
 }
 
+/* A short value stands beside its name, and a sentence below it. */
 .coach-facts > div {
-  align-items: start;
   background: rgba(255, 255, 255, 0.7);
   border: 1px solid #e0e6dc;
   border-radius: 8px;
-  display: grid;
-  gap: 5px;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  justify-content: space-between;
   padding: 6px 8px;
 }
 
@@ -496,7 +497,7 @@
 
 .coach-facts dt { color: #68736c; }
 
-.coach-facts dd { font-weight: 850; text-align: right; }
+.coach-facts dd { font-weight: 850; }
 
 .coach-inline-action {
   border-radius: 8px;

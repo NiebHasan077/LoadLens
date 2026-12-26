@@ -1,9 +1,9 @@
+import { formatDuration } from "@/lib/loadlens/calendar-display";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type {
   Plan,
   PlanningSettings,
 } from "@/lib/loadlens/types";
-import { formatDuration } from "./calendar";
 import { verdictOn } from "./plan-text";
 
 /** Whether the week fits, beside the planner's title. */

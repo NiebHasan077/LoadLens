@@ -1,7 +1,7 @@
 // Sentences that describe a plan, shared by the planner's calendar, summary,
 // review and save cards.
 
-import { dayName, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
+import { dayName, formatDuration, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
@@ -9,7 +9,6 @@ import { reserveConsumedMinutes } from "@/lib/loadlens/scheduler";
 import type { Plan, PlanningSettings, WorkRhythm } from "@/lib/loadlens/types";
 import { BUSIER_DAY_MINUTES } from "@/lib/loadlens/wishes";
 import { localDate } from "@/lib/loadlens/zoned-time";
-import { formatDuration } from "./calendar";
 
 export const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";

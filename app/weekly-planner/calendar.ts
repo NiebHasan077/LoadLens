@@ -18,13 +18,6 @@ export function isSample({ kind }: SourceReference) {
   return kind === "mock-university" || kind === "mock-canvas";
 }
 
-export function formatDuration(minutes: number) {
-  const hours = Math.floor(minutes / 60);
-  const remainder = minutes % 60;
-  if (!hours) return `${remainder}m`;
-  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
-}
-
 export function formatMinuteOfDay(minute: number) {
   return formatCalendarMinute(minute);
 }

@@ -83,9 +83,10 @@ test("moves every occurrence of one recurring commitment and deterministically u
   const afterFacts = buildCourseCoachContext(applied.nextState).facts;
   assert.equal(beforeFacts.find((fact) => fact.id === "courses.conflict-count")?.value, 0);
   assert.equal(afterFacts.find((fact) => fact.id === "courses.conflict-count")?.value, 2);
-  assert.notDeepEqual(
-    beforeFacts.find((fact) => fact.id === "courses.daily-load")?.value,
-    afterFacts.find((fact) => fact.id === "courses.daily-load")?.value,
+  // Next to other classes at nine, the same two hours no longer add as much to Monday.
+  assert.notEqual(
+    beforeFacts.find((fact) => fact.id === "courses.monday")?.value,
+    afterFacts.find((fact) => fact.id === "courses.monday")?.value,
   );
   const restored = undoCourseCoachProposal(applied.nextState, applied.undoAction);
   assert.deepEqual(restored.commitments, state.commitments);

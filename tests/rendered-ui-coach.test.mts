@@ -255,6 +255,42 @@ const CLARIFYING = {
   changes: [],
 };
 
+test("the Coach says how busy one day is, and what is due next, in lines that the drawer has room for", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({
+    ...CLARIFYING,
+    type: "answer",
+    message: "Thursday is one of your lighter days.",
+    citedFactIds: ["weekly.thursday", "weekly.next-deadline", "weekly.conflict-count"],
+  }));
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+    await panel.send("How busy is my Thursday, and what is due first?");
+    const rows = panel.log.getByLabel("Validated schedule facts").locator("> div");
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent))), [
+      ["Thursday", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
+      ["Next deadline", "Algorithms problem set: Tue, Sep 15, 10:00 PM"],
+      ["Fixed-event conflicts", "0"],
+    ]);
+    for (const width of [1_280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const cramped = await rows.evaluateAll((all) => all.flatMap((row) => [...row.children]
+        .filter((part) => part.scrollWidth > part.clientWidth + 1 || part.clientWidth < 20 && part.textContent !== "0")
+        .map((part) => part.textContent)));
+      assert.deepEqual(cramped, [], `at ${width} px`);
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("while the Coach works, the student sees for how long, writes on, and can take the question back", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const first = holdBack();

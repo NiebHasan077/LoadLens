@@ -68,6 +68,14 @@ export function formatCalendarHour(hour: number) {
   return formatCalendarMinute(hour * 60).replace(":00", "");
 }
 
+/** A length of time, such as "1h 30m". */
+export function formatDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return `${remainder}m`;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+}
+
 /** An instant's time of day in the zone, such as "9:00 AM". */
 export function formatTime(value: string, timeZone: string) {
   return formatCalendarMinute(localMinuteOfDay(value, timeZone));

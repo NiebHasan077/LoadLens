@@ -117,6 +117,67 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
   assert.equal(later.stateFingerprint, context.stateFingerprint);
 });
 
+test("the Weekly facts say how busy each day is, and from today on in a week under way", () => {
+  const input = week([
+    task("essay", 120, { earliestStartAt: at(MONDAY, "18:00"), deadlineAt: at(MONDAY, "21:00") }),
+    task("lab", 60, { earliestStartAt: at(FRIDAY, "15:00"), deadlineAt: at(FRIDAY, "17:00") }),
+  ], withRoutines([
+    event("fair", at(MONDAY, "08:00"), at(MONDAY, "17:00")),
+    { ...event("field trip", at(WEDNESDAY, "09:00"), at(WEDNESDAY, "15:30")), location: "campus" },
+    event("exam", at(THURSDAY, "08:00"), at(THURSDAY, "22:00")),
+  ], { [`routine-lunch-${THURSDAY}`]: null, [`routine-dinner-${THURSDAY}`]: null }, DECEMBER_WEEK));
+  const state = { ...input, plan: buildPlan(input) };
+  const daysAt = (now: number) => buildWeeklyCoachContext(state, now).facts
+    .filter(({ id }) => /^weekly\.[a-z]+day$/.test(id))
+    .map(({ id, label, value }) => [id, label, value]);
+
+  // Monday has 14 hours for work. The fair takes 9 of them, dinner half an hour and the essay two.
+  // The trip on Wednesday leaves no time for lunch.
+  assert.deepEqual(daysAt(Date.parse(at(MONDAY, "07:30"))), [
+    ["weekly.monday", "Monday", "11h planned: 9h of events and commutes, 2h of work. 2h 30m still free for work."],
+    ["weekly.tuesday", "Tuesday", "Nothing planned. 13h still free for work."],
+    ["weekly.wednesday", "Wednesday", "7h 30m of events and commutes. 6h still free for work."],
+    ["weekly.thursday", "Thursday", "14h of events and commutes. No time left for work."],
+    ["weekly.friday", "Friday", "1h of work. 12h still free for work."],
+    ["weekly.saturday", "Saturday", "Nothing planned. 11h 30m still free for work."],
+    ["weekly.sunday", "Sunday", "Nothing planned. 11h 30m still free for work."],
+  ]);
+  // On Wednesday at 3:07 PM a quarter hour of the trip is left, and the way home.
+  assert.deepEqual(daysAt(NOW).slice(0, 2), [
+    ["weekly.wednesday", "Wednesday, from now on", "45m of events and commutes. 5h 30m still free for work."],
+    ["weekly.thursday", "Thursday", "14h of events and commutes. No time left for work."],
+  ]);
+});
+
+test("each day of a week holds as much as the busiest day says", () => {
+  const { facts } = buildWeeklyCoachContext(weeklyState(), NOW);
+  const fact = (id: string) => facts.find((candidate) => candidate.id === id)?.value;
+  const minutes = fact("weekly.busiest-day-minutes") as number;
+  const [name] = fact("weekly.busiest-day") as string[];
+  const inWords = `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""} planned: `;
+  assert.ok(String(fact(`weekly.${name.toLowerCase()}`)).startsWith(inWords), `${name}: ${inWords}`);
+});
+
+test("the Coach is told the next deadline of the work that is left", () => {
+  const essay = task("essay", 120, { deadlineAt: at(MONDAY, "21:00") });
+  const lab = task("lab", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at(FRIDAY, "17:00") });
+  const thesis = task("thesis", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at("2027-01-08", "17:00") });
+  const next = (now: number, ...tasks: FlexibleTask[]) => {
+    const input = week(tasks);
+    const { facts } = buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, now);
+    return facts.find((fact) => fact.id === "weekly.next-deadline")?.value;
+  };
+  const early = Date.parse(at(MONDAY, "07:30"));
+  assert.deepEqual(next(early, thesis, lab, essay), ["essay: Mon, Dec 21, 9:00 PM"]);
+  assert.deepEqual(next(early, lab, { ...lab, id: "quiz", title: "quiz" }), ["lab: Fri, Dec 25, 5:00 PM", "quiz: Fri, Dec 25, 5:00 PM"]);
+  assert.deepEqual(next(early), []);
+  // By Wednesday the essay's work has started, and so counts as done.
+  assert.deepEqual(next(NOW, thesis, lab, essay), ["lab: Fri, Dec 25, 5:00 PM"]);
+  assert.deepEqual(next(NOW, thesis), ["thesis: Fri, Jan 8, 2027, 5:00 PM"]);
+  // Once the week is over, its last deadline is no longer the next one, although work is left.
+  assert.deepEqual(next(Date.parse(at("2026-12-28", "08:00")), task("marathon", 6_000)), []);
+});
+
 test("the busiest day is every day that ties for it, and none in a week that holds only its meals", () => {
   const busiest = (fixedEvents: FixedEvent[], ...tasks: FlexibleTask[]) => {
     const input = week(tasks, withRoutines(fixedEvents, {}, DECEMBER_WEEK));
@@ -171,6 +232,22 @@ test("builds a Course context with read-only sections and editable commitments",
     [["Monday", "Wednesday"], 300],
   );
   assert.ok(context.facts.some((fact) => fact.id === "courses.conflict-count"));
+});
+
+test("the Course facts say how busy each day is, by its name", () => {
+  const [course] = demoCourseSections;
+  const meetings = [
+    { day: 0 as const, startMinute: 540, endMinute: 645 },
+    { day: 3 as const, startMinute: 540, endMinute: 600 },
+  ];
+  const { facts } = buildCourseCoachContext({ selectedCourses: [{ ...course, meetings }], commitments: [] });
+  assert.deepEqual(facts.filter(({ id }) => /^courses\.[a-z]+day$/.test(id)).map(({ id, label, value }) => [id, label, value]), [
+    ["courses.monday", "Monday", "1h 45m of classes and commitments"],
+    ["courses.tuesday", "Tuesday", "Nothing planned"],
+    ["courses.wednesday", "Wednesday", "Nothing planned"],
+    ["courses.thursday", "Thursday", "1h of classes and commitments"],
+    ["courses.friday", "Friday", "Nothing planned"],
+  ]);
 });
 
 test("the page can describe a week of any size, although the Coach reads only so much", () => {

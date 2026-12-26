@@ -1,6 +1,6 @@
+import { formatDuration } from "@/lib/loadlens/calendar-display";
 import type { PlanComparison } from "@/lib/loadlens/plan-comparison";
 import type { Plan, PlanningSettings } from "@/lib/loadlens/types";
-import { formatDuration } from "./calendar";
 import {
   comparisonRows,
   engineLabel,

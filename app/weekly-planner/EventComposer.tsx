@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { formatDuration } from "@/lib/loadlens/calendar-display";
 import {
   emptyEventDraft,
   endsNextDay,
@@ -11,7 +12,7 @@ import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import type { PlannerWeek } from "@/lib/loadlens/planner-week";
 import type { FixedEvent } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
-import { DAY_LABELS, formatDuration } from "./calendar";
+import { DAY_LABELS } from "./calendar";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
 /** The form that adds an event at set times, once or on several days of the week. */
