@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildClaudePlanningContext } from "../lib/loadlens/claude-schedule.ts";
+import { buildClaudePlanningContext, CLAUDE_SCHEDULE_SCHEMA } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { SchedulingInput } from "../lib/loadlens/types.ts";
@@ -69,6 +69,17 @@ async function post(
 
 const claudeKey = { ANTHROPIC_API_KEY: "sk-ant-test" } as const;
 
+// A Coach answer in the envelope form the model sends.
+const coachStub = {
+  type: "limitation",
+  message: "Stub.",
+  citedFactIds: [],
+  operation: "none",
+  itemKind: "none",
+  targetId: "none",
+  changes: [],
+};
+
 const taskDraftRequest = {
   text: "Study for the database exam for three hours before Thursday morning",
   context: {
@@ -107,20 +118,18 @@ function validSchedule(input: SchedulingInput) {
   const baseline = buildPlan(input);
   const context = buildClaudePlanningContext(input);
   const unusedBlocks = [...baseline.blocks];
-  const placements = Object.fromEntries(
-    context.tasks.flatMap((task) =>
-      task.requiredBlocks.map((requiredBlock) => {
-        const matchingIndex = unusedBlocks.findIndex(
-          (block) =>
-            block.taskId === task.id &&
-            (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
-              requiredBlock.durationMinutes,
-        );
-        assert.notEqual(matchingIndex, -1);
-        const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
-        return [requiredBlock.id, { startAt: matchingBlock.startAt }];
-      }),
-    ),
+  const placements = context.tasks.flatMap((task) =>
+    task.requiredBlocks.map((requiredBlock) => {
+      const matchingIndex = unusedBlocks.findIndex(
+        (block) =>
+          block.taskId === task.id &&
+          (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000 ===
+            requiredBlock.durationMinutes,
+      );
+      assert.notEqual(matchingIndex, -1);
+      const [matchingBlock] = unusedBlocks.splice(matchingIndex, 1);
+      return { blockId: requiredBlock.id, startAt: matchingBlock.startAt };
+    }),
   );
   return {
     placements,
@@ -292,7 +301,7 @@ test("task draft: returns the validated draft and sends the student text as data
     assert.equal(messages.length, 1);
     const payload = JSON.parse(messages[0].content) as Json;
     assert.equal(payload.studentText, taskDraftRequest.text);
-    assert.doesNotMatch(String(call.body.system), /database exam/);
+    assert.doesNotMatch(JSON.stringify(call.body.system), /database exam/);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -471,6 +480,32 @@ test("schedule proposal: tries three times, then answers 502 with a plain messag
   } finally {
     warnings.restore();
     fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: two different weeks get the same output format, and the legal starts travel in the prompt", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  try {
+    const sentSchemas: unknown[] = [];
+    const fullWeek = demoInput();
+    for (const input of [fullWeek, { ...fullWeek, tasks: fullWeek.tasks.slice(1) }]) {
+      const fetchStub = stubFetch(() => claudeReply(validSchedule(input)));
+      try {
+        const result = await post("/api/claude/plan-proposal", { input });
+        assert.equal(result.status, 200);
+        const call = fetchStub.calls[0];
+        sentSchemas.push((call.body.output_config as { format: { schema: unknown } }).format.schema);
+        const firstBlock = buildClaudePlanningContext(input).tasks[0].requiredBlocks[0];
+        const prompt = (call.body.messages as Array<{ content: string }>)[0].content;
+        assert.ok(prompt.includes(firstBlock.candidateStartAts[0]));
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    assert.deepEqual(sentSchemas[0], CLAUDE_SCHEDULE_SCHEMA);
+    assert.deepEqual(sentSchemas[1], CLAUDE_SCHEDULE_SCHEMA);
+  } finally {
     restoreEnvironment();
   }
 });
@@ -685,7 +720,7 @@ test("time budget: schedule attempts share one budget", async () => {
 
 test("time budget: the Coach and the task draft each send their own budget", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
-  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  const fetchStub = stubFetch(() => claudeReply(coachStub));
   try {
     await post("/api/claude/coach", coachRequest());
     await post("/api/claude/task-draft", taskDraftRequest);
@@ -707,7 +742,7 @@ test("coach: answers 503 and calls no model unless the selected provider has a k
   ];
   for (const environment of environments) {
     const restoreEnvironment = withEnvironment(environment);
-    const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+    const fetchStub = stubFetch(() => claudeReply(coachStub));
     try {
       const result = await post("/api/claude/coach", coachRequest());
       const label = JSON.stringify(Object.keys(environment));
@@ -727,7 +762,7 @@ test("coach: answers 503 and calls no model when AI_PROVIDER is not a known prov
     ANTHROPIC_API_KEY: "sk-ant-test",
     OPENROUTER_API_KEY: "sk-or-test",
   });
-  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  const fetchStub = stubFetch(() => claudeReply(coachStub));
   try {
     const result = await post("/api/claude/coach", coachRequest());
     assert.equal(result.status, 503);
@@ -784,7 +819,7 @@ test("usage log: each route names itself, and the schedule route numbers its att
     } finally {
       taskDraft.restore();
     }
-    const coach = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+    const coach = stubFetch(() => claudeReply(coachStub));
     try {
       await post("/api/claude/coach", coachRequest());
     } finally {
@@ -818,7 +853,7 @@ test("fallback: an overloaded Claude is covered by OpenRouter on every route", a
   const routes: Array<[string, unknown, unknown]> = [
     ["/api/claude/plan-proposal", { input }, validSchedule(input)],
     ["/api/claude/task-draft", taskDraftRequest, validTaskDraft],
-    ["/api/claude/coach", coachRequest(), { type: "limitation", message: "Stub." }],
+    ["/api/claude/coach", coachRequest(), coachStub],
   ];
   const restoreEnvironment = withEnvironment(claudeWithFallback);
   try {
@@ -938,7 +973,7 @@ function aiRouteCalls(): Array<[string, unknown, () => Response]> {
   return [
     ["/api/claude/task-draft", taskDraftRequest, () => claudeReply(validTaskDraft)],
     ["/api/claude/plan-proposal", { input }, () => claudeReply(validSchedule(input))],
-    ["/api/claude/coach", coachRequest(), () => claudeReply({ type: "limitation", message: "Stub." })],
+    ["/api/claude/coach", coachRequest(), () => claudeReply(coachStub)],
   ];
 }
 
@@ -1191,7 +1226,7 @@ const browser = (letter: string) => `loadlens_owner=owner-${letter.repeat(16)}`;
 test("app budget: once the whole app's daily AI requests are used, every browser is refused without a model call", async () => {
   const restoreEnvironment = withEnvironment({ ...claudeKey, AI_DAILY_REQUESTS_TOTAL: "2" });
   const database = createFakeD1();
-  const fetchStub = stubFetch(() => claudeReply({ type: "limitation", message: "Stub." }));
+  const fetchStub = stubFetch(() => claudeReply(coachStub));
   try {
     const first = await post("/api/claude/coach", coachRequest(), { cookie: browser("a"), database, address: "203.0.113.1" });
     const second = await post("/api/claude/coach", coachRequest(), { cookie: browser("b"), database, address: "203.0.113.2" });

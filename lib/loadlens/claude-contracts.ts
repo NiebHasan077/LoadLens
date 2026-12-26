@@ -1,34 +1,73 @@
+import {
+  arrayOf,
+  boolean,
+  integer,
+  nullable,
+  object,
+  oneOf,
+  string,
+  type Infer,
+} from "./contract.ts";
 import type { LocationKind, Priority } from "./types.ts";
 
-export const TASK_DRAFT_FIELDS = [
-  "title",
-  "earliestStartAt",
-  "deadlineAt",
-  "estimatedMinutes",
-  "priority",
-  "splittingAllowed",
-  "minimumBlockMinutes",
-  "preferredLocation",
-] as const;
+const PRIORITIES = ["must", "should", "could"] as const satisfies readonly Priority[];
+const LOCATIONS = [
+  "campus",
+  "home",
+  "off-campus",
+  "online",
+] as const satisfies readonly LocationKind[];
+
+// The task draft contract, defined once: TASK_DRAFT_SCHEMA is the output
+// format the providers receive, ClaudeTaskDraft is its type, and
+// parseTaskDraftOutput checks the answer against it before the range checks.
+const TASK_DRAFT_VALUES = object({
+  title: nullable(string(), "Concise task title supported by the student's words, otherwise null."),
+  earliestStartAt: nullable(
+    string(),
+    "Explicit earliest start as ISO 8601 with timezone offset, otherwise null.",
+  ),
+  deadlineAt: nullable(string(), "Explicit deadline as ISO 8601 with timezone offset, otherwise null."),
+  estimatedMinutes: nullable(
+    integer(),
+    "Explicit student-provided effort converted to minutes, otherwise null.",
+  ),
+  priority: nullable(oneOf(PRIORITIES)),
+  splittingAllowed: nullable(
+    boolean(),
+    "Whether the student explicitly allowed or disallowed splitting, otherwise null.",
+  ),
+  minimumBlockMinutes: nullable(
+    integer(),
+    "Explicit smallest work block converted to minutes, otherwise null.",
+  ),
+  preferredLocation: nullable(oneOf(LOCATIONS)),
+});
+
+export const TASK_DRAFT_FIELDS = TASK_DRAFT_VALUES.keys;
 
 export type TaskDraftField = (typeof TASK_DRAFT_FIELDS)[number];
 
-export type ClaudeTaskDraft = {
-  title: string | null;
-  earliestStartAt: string | null;
-  deadlineAt: string | null;
-  estimatedMinutes: number | null;
-  priority: Priority | null;
-  splittingAllowed: boolean | null;
-  minimumBlockMinutes: number | null;
-  preferredLocation: LocationKind | null;
-};
+export type ClaudeTaskDraft = Infer<typeof TASK_DRAFT_VALUES>;
 
-export type TaskDraftContext = {
-  timezone: string;
-  horizonStartAt: string;
-  horizonEndAt: string;
-};
+const TASK_DRAFT_CONTRACT = object({
+  draft: TASK_DRAFT_VALUES,
+  explicitFields: arrayOf(
+    oneOf(TASK_DRAFT_FIELDS),
+    "Only fields directly supported by the student text.",
+  ),
+});
+
+export const TASK_DRAFT_SCHEMA = TASK_DRAFT_CONTRACT.schema;
+
+// The planning context a task draft request carries, checked by the route.
+const TASK_DRAFT_CONTEXT = object({
+  timezone: string(),
+  horizonStartAt: string(),
+  horizonEndAt: string(),
+});
+
+export type TaskDraftContext = Infer<typeof TASK_DRAFT_CONTEXT>;
 
 export type ParsedTaskDraft = {
   draft: ClaudeTaskDraft;
@@ -36,154 +75,45 @@ export type ParsedTaskDraft = {
   missingFields: TaskDraftField[];
 };
 
-export const TASK_DRAFT_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    draft: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        title: {
-          type: ["string", "null"],
-          description: "Concise task title supported by the student's words, otherwise null.",
-        },
-        earliestStartAt: {
-          type: ["string", "null"],
-          description: "Explicit earliest start as ISO 8601 with timezone offset, otherwise null.",
-        },
-        deadlineAt: {
-          type: ["string", "null"],
-          description: "Explicit deadline as ISO 8601 with timezone offset, otherwise null.",
-        },
-        estimatedMinutes: {
-          type: ["integer", "null"],
-          description: "Explicit student-provided effort converted to minutes, otherwise null.",
-        },
-        priority: {
-          anyOf: [
-            { type: "string", enum: ["must", "should", "could"] },
-            { type: "null" },
-          ],
-        },
-        splittingAllowed: {
-          type: ["boolean", "null"],
-          description: "Whether the student explicitly allowed or disallowed splitting, otherwise null.",
-        },
-        minimumBlockMinutes: {
-          type: ["integer", "null"],
-          description: "Explicit smallest work block converted to minutes, otherwise null.",
-        },
-        preferredLocation: {
-          anyOf: [
-            {
-              type: "string",
-              enum: ["campus", "home", "off-campus", "online"],
-            },
-            { type: "null" },
-          ],
-        },
-      },
-      required: [...TASK_DRAFT_FIELDS],
-    },
-    explicitFields: {
-      type: "array",
-      items: { type: "string", enum: [...TASK_DRAFT_FIELDS] },
-      description: "Only fields directly supported by the student text.",
-    },
-  },
-  required: ["draft", "explicitFields"],
-} as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+export function parseTaskDraftContext(value: unknown): TaskDraftContext {
+  const context = TASK_DRAFT_CONTEXT.check(value);
+  const start = Date.parse(context.horizonStartAt);
+  const end = Date.parse(context.horizonEndAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
+    throw new Error("Planning horizon is invalid");
+  }
+  return { ...context, timezone: context.timezone.slice(0, 80) };
 }
 
-function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]) {
-  const actual = Object.keys(value).sort();
-  const expected = [...keys].sort();
-  return (
-    actual.length === expected.length &&
-    actual.every((key, index) => key === expected[index])
-  );
+function nullableString(value: string | null, maximum: number) {
+  return value === null || (value.trim().length > 0 && value.length <= maximum);
 }
 
-function nullableString(value: unknown, maximum: number) {
-  return (
-    value === null ||
-    (typeof value === "string" &&
-      value.trim().length > 0 &&
-      value.length <= maximum)
-  );
+function nullableInteger(value: number | null, minimum: number, maximum: number) {
+  return value === null || (value >= minimum && value <= maximum);
 }
 
-function nullableInteger(value: unknown, minimum: number, maximum: number) {
-  return (
-    value === null ||
-    (Number.isInteger(value) && Number(value) >= minimum && Number(value) <= maximum)
-  );
-}
-
-function nullableIsoDate(value: unknown) {
-  return (
-    value === null ||
-    (typeof value === "string" && Number.isFinite(Date.parse(value)))
-  );
+function nullableIsoDate(value: string | null) {
+  return value === null || Number.isFinite(Date.parse(value));
 }
 
 export function parseTaskDraftOutput(
   value: unknown,
   context: TaskDraftContext,
 ): ParsedTaskDraft {
-  if (!isRecord(value) || !hasExactKeys(value, ["draft", "explicitFields"])) {
-    throw new Error("Claude returned an unexpected task draft shape");
-  }
-  if (!isRecord(value.draft) || !hasExactKeys(value.draft, TASK_DRAFT_FIELDS)) {
-    throw new Error("Claude returned an unexpected task field shape");
-  }
-  if (
-    !Array.isArray(value.explicitFields) ||
-    !value.explicitFields.every(
-      (field): field is TaskDraftField =>
-        typeof field === "string" &&
-        TASK_DRAFT_FIELDS.includes(field as TaskDraftField),
-    )
-  ) {
-    throw new Error("Claude returned invalid explicit field metadata");
-  }
-
-  const raw = value.draft;
+  const output = TASK_DRAFT_CONTRACT.check(value);
+  const raw = output.draft;
   if (!nullableString(raw.title, 120)) throw new Error("Invalid task title");
   if (!nullableIsoDate(raw.earliestStartAt)) throw new Error("Invalid earliest start");
   if (!nullableIsoDate(raw.deadlineAt)) throw new Error("Invalid deadline");
   if (!nullableInteger(raw.estimatedMinutes, 1, 1440)) {
     throw new Error("Invalid task duration");
   }
-  if (
-    raw.priority !== null &&
-    raw.priority !== "must" &&
-    raw.priority !== "should" &&
-    raw.priority !== "could"
-  ) {
-    throw new Error("Invalid task priority");
-  }
-  if (raw.splittingAllowed !== null && typeof raw.splittingAllowed !== "boolean") {
-    throw new Error("Invalid splitting choice");
-  }
   if (!nullableInteger(raw.minimumBlockMinutes, 1, 720)) {
     throw new Error("Invalid minimum block");
   }
-  if (
-    raw.preferredLocation !== null &&
-    raw.preferredLocation !== "campus" &&
-    raw.preferredLocation !== "home" &&
-    raw.preferredLocation !== "off-campus" &&
-    raw.preferredLocation !== "online"
-  ) {
-    throw new Error("Invalid preferred location");
-  }
 
-  const explicitFields = [...new Set(value.explicitFields)];
+  const explicitFields = [...new Set(output.explicitFields)];
   const explicit = new Set(explicitFields);
   const draft = Object.fromEntries(
     TASK_DRAFT_FIELDS.map((field) => [field, explicit.has(field) ? raw[field] : null]),

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { asCoachEnvelope } from "./helpers/coach-envelope.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
@@ -88,7 +89,7 @@ async function run(
     calls += 1;
     options.inspectCall?.(call);
     if (output instanceof Error) throw output;
-    return output;
+    return asCoachEnvelope(output);
   };
   const response = await handleCoachRequest(request(value), {
     callClaude,

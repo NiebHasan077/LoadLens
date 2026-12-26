@@ -76,9 +76,20 @@ flowchart LR
 - Writes one usage line per model request to the server log, with counts,
   names and timings only
 - Requests structured JSON for task parsing and schedule generation
+- Marks each route's fixed system prompt for the prompt cache; the student's
+  data follows it in the user message, so the shared prefix can be reused
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, and legal start choices
 - Validates structured output before returning it to the UI
+- Defines each output contract once, with the builders in
+  `lib/loadlens/contract.ts`: one definition yields the output format sent to
+  the provider, the TypeScript type and the shape check, whose errors name a
+  path and never a value. Range, length and cross-field checks stay in each
+  contract's own validation. The task draft contract, its request context, the
+  schedule contract and the Coach contract use it. The Coach route accepts
+  only the envelope the model sends; tests and evaluation fixtures write the
+  readable branch form and turn it into the envelope with
+  `tests/helpers/coach-envelope.ts`.
 - Must not receive or emit an instruction that directly accepts a plan
 
 The implemented gateway uses three POST-only server routes. Their legacy

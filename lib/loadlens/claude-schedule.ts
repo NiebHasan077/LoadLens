@@ -1,3 +1,4 @@
+import { arrayOf, ContractError, object, string, type Infer } from "./contract.ts";
 import {
   buildPlan,
   calculateLoadBalance,
@@ -66,13 +67,7 @@ export type ClaudePlanningContext = {
   }>;
 };
 
-export type ClaudeScheduleNarrative = {
-  headline: string;
-  summary: string;
-  whyThisPlan: string[];
-  tradeoffs: string[];
-  nextStep: string;
-};
+export type ClaudeScheduleNarrative = Omit<Infer<typeof CLAUDE_SCHEDULE_CONTRACT>, "placements">;
 
 export type ClaudeScheduleOutput = ClaudeScheduleNarrative & {
   blocks: Array<{
@@ -103,116 +98,76 @@ export type ValidatedClaudeSchedule = {
   quality: ClaudeScheduleQuality;
 };
 
-export function buildClaudeScheduleSchema(context: ClaudePlanningContext) {
-  const blockIds = context.tasks.flatMap((task) =>
-    task.requiredBlocks.map((block) => block.id)
-  );
-  const requiredBlocks = context.tasks.flatMap((task) => task.requiredBlocks);
-  return {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      placements: {
-        type: "object",
-        description: "A start-time placement for every required block ID.",
-        additionalProperties: false,
-        properties: Object.fromEntries(
-          requiredBlocks.map((block) => [
-            block.id,
-            {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                startAt: {
-                  type: "string",
-                  enum: block.candidateStartAts,
-                  description: "Choose one supplied legal start timestamp.",
-                },
-              },
-              required: ["startAt"],
-            },
-          ]),
-        ),
-        required: blockIds,
-      },
-      headline: { type: "string" },
-      summary: { type: "string" },
-      whyThisPlan: {
-        type: "array",
-        items: { type: "string" },
-        description: "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
-      },
-      tradeoffs: {
-        type: "array",
-        items: { type: "string" },
-        description: "Return no more than three material tradeoffs, or an empty array.",
-      },
-      nextStep: { type: "string" },
-    },
-    required: ["placements", "headline", "summary", "whyThisPlan", "tradeoffs", "nextStep"],
-  } as const;
+/**
+ * The schedule output format, the same for every request, so the provider
+ * compiles it once and can cache it (S1). The block IDs and each block's legal
+ * start times travel in the prompt's planning context instead, and
+ * parseClaudeScheduleOutput rejects any start that is not one of them.
+ */
+const CLAUDE_SCHEDULE_CONTRACT = object({
+  placements: arrayOf(
+    object({
+      blockId: string("A required block ID from the planning context."),
+      startAt: string("One of that block's candidateStartAts, copied exactly."),
+    }),
+    "One entry for every required block ID in the planning context, each exactly once.",
+  ),
+  headline: string(),
+  summary: string(),
+  whyThisPlan: arrayOf(
+    string(),
+    "Return two or three concise reasons grounded in the proposed blocks and supplied constraints.",
+  ),
+  tradeoffs: arrayOf(
+    string(),
+    "Return no more than three material tradeoffs, or an empty array.",
+  ),
+  nextStep: string(),
+});
+
+export const CLAUDE_SCHEDULE_SCHEMA = CLAUDE_SCHEDULE_CONTRACT.schema;
+
+// Shape problems keep the wording the logs and tests know, followed by the
+// contract's path; the message never carries a value.
+function checkScheduleShape(value: unknown) {
+  try {
+    return CLAUDE_SCHEDULE_CONTRACT.check(value);
+  } catch (error) {
+    if (!(error instanceof ContractError)) throw error;
+    const problem = error.path.startsWith("placements[")
+      ? "an invalid placement"
+      : "an unexpected schedule shape";
+    throw new Error(`Claude returned ${problem}: ${error.message}`);
+  }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]) {
-  const actual = Object.keys(value).sort();
-  const sortedExpected = [...expected].sort();
-  return actual.length === sortedExpected.length &&
-    actual.every((key, index) => key === sortedExpected[index]);
-}
-
-function boundedText(
-  value: unknown,
-  minimum: number,
-  maximum: number,
-): value is string {
-  return typeof value === "string" &&
-    value.trim().length >= minimum &&
-    value.length <= maximum;
+function boundedText(value: string, minimum: number, maximum: number) {
+  return value.trim().length >= minimum && value.length <= maximum;
 }
 
 function parseTextArray(
-  value: unknown,
+  value: string[],
   minimumItems: number,
   maximumItems: number,
   label: string,
 ) {
   if (
-    !Array.isArray(value) ||
     value.length < minimumItems ||
     value.length > maximumItems ||
     !value.every((item) => boundedText(item, 8, 500))
   ) {
-    const count = Array.isArray(value) ? value.length : "non-array";
     throw new Error(
-      `Invalid ${label}: received ${count}; expected ${minimumItems}-${maximumItems} items of 8-500 characters`,
+      `Invalid ${label}: received ${value.length}; expected ${minimumItems}-${maximumItems} items of 8-500 characters`,
     );
   }
-  return value.map((item) => (item as string).trim());
+  return value.map((item) => item.trim());
 }
 
 export function parseClaudeScheduleOutput(
   value: unknown,
   context: ClaudePlanningContext,
 ): ClaudeScheduleOutput {
-  if (
-    !isRecord(value) ||
-    !hasExactKeys(value, [
-      "placements",
-      "headline",
-      "summary",
-      "whyThisPlan",
-      "tradeoffs",
-      "nextStep",
-    ]) ||
-    !isRecord(value.placements)
-  ) {
-    throw new Error("Claude returned an unexpected schedule shape");
-  }
-  const placements = value.placements;
+  const output = checkScheduleShape(value);
 
   const requiredBlocks = context.tasks.flatMap((task) =>
     task.requiredBlocks.map((block) => ({
@@ -220,37 +175,49 @@ export function parseClaudeScheduleOutput(
       taskId: task.id,
     }))
   );
-  if (!hasExactKeys(placements, requiredBlocks.map((block) => block.id))) {
+  const placements = new Map<string, string>();
+  for (const placement of output.placements) {
+    if (placements.has(placement.blockId)) {
+      throw new Error("Claude did not place every required block exactly once");
+    }
+    placements.set(placement.blockId, placement.startAt);
+  }
+  if (
+    placements.size !== requiredBlocks.length ||
+    !requiredBlocks.every((block) => placements.has(block.id))
+  ) {
     throw new Error("Claude did not place every required block exactly once");
   }
   const blocks = requiredBlocks.map((requiredBlock) => {
-    const placement = placements[requiredBlock.id];
-    if (
-      !isRecord(placement) ||
-      !hasExactKeys(placement, ["startAt"]) ||
-      typeof placement.startAt !== "string" ||
-      !Number.isFinite(Date.parse(placement.startAt))
-    ) {
+    const requestedStart = placements.get(requiredBlock.id) ?? "";
+    const start = Date.parse(requestedStart);
+    if (!Number.isFinite(start)) {
       throw new Error(`Claude returned an invalid placement for ${requiredBlock.id}`);
     }
-    const start = Date.parse(placement.startAt);
+    const startAt = new Date(start).toISOString();
+    if (!requiredBlock.candidateStartAts.includes(startAt)) {
+      throw new Error(
+        // The normalised time, never the model's text, which may reach the logs.
+        `Claude chose ${startAt} for ${requiredBlock.id}, which is not one of its candidateStartAts`,
+      );
+    }
     return {
       blockId: requiredBlock.id,
       taskId: requiredBlock.taskId,
-      startAt: new Date(start).toISOString(),
+      startAt,
       endAt: new Date(
         start + requiredBlock.durationMinutes * 60_000,
       ).toISOString(),
     };
   });
 
-  if (!boundedText(value.headline, 3, 180)) throw new Error("Invalid schedule headline");
-  if (!boundedText(value.summary, 12, 900)) throw new Error("Invalid schedule summary");
-  if (!boundedText(value.nextStep, 8, 500)) throw new Error("Invalid schedule next step");
+  if (!boundedText(output.headline, 3, 180)) throw new Error("Invalid schedule headline");
+  if (!boundedText(output.summary, 12, 900)) throw new Error("Invalid schedule summary");
+  if (!boundedText(output.nextStep, 8, 500)) throw new Error("Invalid schedule next step");
 
-  const whyThisPlan = parseTextArray(value.whyThisPlan, 2, 3, "plan reasons");
-  const tradeoffs = parseTextArray(value.tradeoffs, 0, 3, "tradeoffs");
-  const evidenceBoundedText = [value.summary, ...whyThisPlan, ...tradeoffs].join(" ");
+  const whyThisPlan = parseTextArray(output.whyThisPlan, 2, 3, "plan reasons");
+  const tradeoffs = parseTextArray(output.tradeoffs, 0, 3, "tradeoffs");
+  const evidenceBoundedText = [output.summary, ...whyThisPlan, ...tradeoffs].join(" ");
   if (
     /\d{4}-\d{2}-\d{2}T|\b(one|two|three|both|first|second|third|initial|final)\b/i.test(
       evidenceBoundedText,
@@ -263,11 +230,11 @@ export function parseClaudeScheduleOutput(
 
   return {
     blocks,
-    headline: value.headline.trim(),
-    summary: value.summary.trim(),
+    headline: output.headline.trim(),
+    summary: output.summary.trim(),
     whyThisPlan,
     tradeoffs,
-    nextStep: value.nextStep.trim(),
+    nextStep: output.nextStep.trim(),
   };
 }
 

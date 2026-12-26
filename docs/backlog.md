@@ -698,24 +698,99 @@ deployment before this phase is done.
 
 Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
+Paused after S4 on December 19, when the owner moved on to phase 4. S1 to S4
+are on the branch, S4's second review is batched with phase 4's, and S5 to S9
+stay todo.
+
 ### S1. One fixed schedule schema
 
-- **Status:** todo
+- **Status:** done. Its second review is batched with the next items.
 - **Done when:** the schedule output format is the same for every request: a
   list of block id and start time pairs plus the narrative fields. Legal start
   times move into the prompt. `validateClaudeSchedule()` still rejects every
   illegal start, shown by tests.
+- **Result:** `CLAUDE_SCHEDULE_SCHEMA` in `lib/loadlens/claude-schedule.ts` is
+  one fixed schema: `placements` is a list of `{ blockId, startAt }`, plus the
+  narrative fields. It names no block ID and no time, so the provider compiles
+  it once and caches it for 24 hours, where each request used to send a new
+  schema with an enum of legal starts for every block. The legal starts were
+  already in the prompt's planning context (`candidateStartAts`); the prompt's
+  rules and example now describe the list. `parseClaudeScheduleOutput` rejects
+  a repeated, unknown or missing block ID, a placement with extra properties,
+  a malformed time, and any start that is not one of that block's
+  `candidateStartAts`, with an error naming the block that the repair attempt
+  receives. Tests cover five kinds of illegal start: off the 15-minute grid,
+  before the task may start, ending after the deadline, during a fixed event
+  and after the horizon. A rendered test shows two different weeks get the
+  same schema. Three deliberate breaks were caught: no candidate check, a
+  repeated block accepted, and a schema that changes per request. The prompt
+  version label is unchanged until S5 settles prompt versions, and the live
+  run is S9. `docs/claude-plan-evaluation.md` describes the new format.
 
 ### S2. Coach changes as a list
 
-- **Status:** todo
+- **Status:** done. Its second review is batched with S1 and the next items.
 - **Done when:** Coach changes are a list of field and value pairs with an
   enumerated field name. The schema has far fewer than 16 union-typed
   parameters, checked by a test that counts them. All 30 fixture cases pass.
+- **Result:** the live Coach output lists changes as `{ field, value }`
+  pairs: `field` is an enum of the 16 change keys, and `value` is one union of
+  string, integer, boolean or a list of integers. `COACH_MODEL_OUTPUT_SCHEMA`
+  went from 16 union-typed parameters, the provider's whole limit per
+  request, to one. A test counts them: at most two for the Coach and schedule
+  schemas, and the task draft's eight stay under the limit (S3 revisits it).
+  `parseCoachStructuredModelOutput` turns the list into the same changes
+  object as before and rejects an unknown field, a field named twice, a
+  missing value and extra keys; every field keeps its type and range checks.
+  The prompt, now `loadlens-coach-v9`, says to list only the fields a
+  proposal sets, and its examples show lists. The fixture cases use the
+  branch format, so all 30 pass unchanged. Three of four deliberate breaks
+  were caught: a field named twice, an unknown field, and unions back in the
+  schema. The fourth, skipping the field checks in the new list parser, was
+  not, because `parseCoachModelOutput` repeats those checks for every
+  proposal; S3, which replaces the hand-written parser, removes the
+  duplication. The OpenRouter fallback gets the same schema, and the live
+  check of both providers is S9.
 
 ### S3. One definition per contract
 
-- **Status:** todo. One pass per contract: task draft, Coach, schedule.
+- **Status:** done. One pass per contract: task draft, schedule, Coach. Its second review is batched with S1 and S2.
+- **Pass 1, task draft (done):** `lib/loadlens/contract.ts` holds small
+  builders (string, integer, boolean, oneOf, nullable, arrayOf, object). The
+  task draft contract and the planning context of its request are each defined
+  once with them; the output format is the same one the model received before,
+  which a test pins. The hand-written shape checks are deleted, and the range
+  checks for title length, dates and minutes stay. No new dependency: zod is
+  only a transitive package here, and the builders cover what structured
+  outputs allow. Checks: tests failed first; five deliberate breaks caught.
+  Deliberate change: the planning context of a task draft request now refuses
+  extra keys (the old route ignored them). The client sends exactly the three.
+- **Pass 2, schedule (done):** the schedule contract is defined once with the
+  same builders, and a test pins its output format to the one S1 made. Shape
+  problems keep the wording the logs know ("unexpected schedule shape",
+  "invalid placement") followed by the contract's path. The checks for text
+  lengths, list sizes, legal starts and the quantifier rule stay. Checks:
+  tests failed first; three deliberate breaks caught.
+- **Pass 3, Coach (done):** the envelope and the change fields are each
+  defined once; the output format is pinned to the one S2 made. The branch
+  parser and the route's second way in are deleted: the evaluation fixtures,
+  and the route tests write the branch form and send it through
+  `tests/helpers/coach-envelope.ts`, which keeps unknown keys and wrong values
+  (keys a branch leaves out get the envelope's empty values); seven rendered
+  tests send a literal envelope. The field checks now run once, which
+  closes the gap S2's deliberate break found. Field problems keep their old
+  wording ("Coach weekdays are invalid"), and shape problems read "Coach
+  response has an unexpected shape" with the path. Existing assertions are
+  unchanged; the tests that called the branch parser now call the one parser
+  through the helper. Checks: tests failed first; six deliberate breaks caught.
+- **Second review (S1 to S3, batched):** no bugs. Fixed: the illegal-start
+  message printed the model's own text, which `Date.parse` can accept around a
+  real time and which the route logs; it now prints the normalised time. An
+  unknown key is named only when it looks like an identifier. Two rejection
+  tests and the malformed evaluation fixture now fail only for the reason they
+  name. Recorded: the schemas match before and after S3 in content, but
+  `description` now comes after `items` or `anyOf` in two places, so the first
+  request after a deploy may compile the format once more.
 - **Done when:** each contract is defined once and yields the TypeScript type,
   the request validation and the model output format. The hand-written parser
   it replaces is deleted. Range and length checks stay in local validation.
@@ -723,7 +798,20 @@ Branch `loop/phase-3-schemas-prompts`. Every item gets a **second reviewer**.
 
 ### S4. Prompt caching
 
-- **Status:** todo. The live confirmation is a gate.
+- **Status:** code done; the live confirmation is a gate, and the second
+  review is batched with the next items.
+- **Result (code):** the Claude adapter sends each route's fixed system prompt
+  as one text block with an ephemeral cache marker, and the student's data
+  stays in the user message after it. A test sends two requests with different
+  data and checks that everything before the messages is byte-identical. The
+  usage log already records cache reads (`cachedInputTokens`). Notes: the task
+  draft prompt is under the 512-token minimum of Claude Opus 5.5, so it will
+  not be cached; the Coach and schedule prompts are well over it. The
+  OpenRouter adapter is unchanged: whether its route to Claude honours the
+  marker needs its current documentation, so that is a follow-up. A rendered
+  test that read the system prompt with `String()` now uses `JSON.stringify`,
+  so it still checks the text. Checks: two tests failed first; all six pass;
+  two deliberate breaks caught.
 - **Done when:** static system prompts are marked cacheable, and everything
   that changes per request sits after them. A test checks that two requests
   share an identical prefix. A live run shows cached tokens in the usage log.

@@ -119,7 +119,11 @@ async function sendOnce(
         model: request.model,
         max_tokens: maxTokens,
         thinking: { type: "adaptive" },
-        system: request.system,
+        // Each route's system prompt is fixed, and the student's data follows
+        // it in the user message, so everything up to the marker can be served
+        // from the prompt cache (S4). A prompt under the model's minimum, 512
+        // tokens on Claude Opus 5.5, is simply not cached.
+        system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: JSON.stringify(request.payload) }],
         output_config: {
           effort: request.effort,
