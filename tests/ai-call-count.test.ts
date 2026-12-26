@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClaudeServiceError } from "../lib/server/ai-errors.ts";
-import {
-  CLAUDE_MAX_REQUESTS_PER_CALL,
-  CLAUDE_SDK_RETRIES,
-} from "../lib/server/claude-adapter.ts";
-import {
-  callClaudeStructured,
-  MAX_PROVIDER_REQUESTS_PER_CALL,
-} from "../lib/server/structured-provider.ts";
+import { CLAUDE_SDK_RETRIES } from "../lib/server/claude-adapter.ts";
+import { callClaudeStructured } from "../lib/server/structured-provider.ts";
 import {
   type CapturedCall,
   claudeError,
@@ -75,7 +69,6 @@ test("the SDK sends a failed request once and leaves any retry to LoadLens", asy
 
 test("without a fallback one call sends at most two requests", async () => {
   // The one repeat is the larger request after a truncated answer.
-  assert.equal(CLAUDE_MAX_REQUESTS_PER_CALL, 2);
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch((_call, index) =>
     index === 0
@@ -84,7 +77,7 @@ test("without a fallback one call sends at most two requests", async () => {
   );
   try {
     await assert.rejects(callClaudeStructured(callOptions), ClaudeServiceError);
-    assert.equal(fetchStub.calls.length, CLAUDE_MAX_REQUESTS_PER_CALL);
+    assert.equal(fetchStub.calls.length, 2);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -93,7 +86,6 @@ test("without a fallback one call sends at most two requests", async () => {
 
 test("with a fallback one call sends at most three requests", async () => {
   // Truncated, asked again, rate limited, then answered by the fallback.
-  assert.equal(MAX_PROVIDER_REQUESTS_PER_CALL, CLAUDE_MAX_REQUESTS_PER_CALL + 1);
   const restoreEnvironment = withEnvironment({
     ANTHROPIC_API_KEY: "sk-ant-test",
     AI_FALLBACK_PROVIDER: "openrouter",
@@ -109,7 +101,6 @@ test("with a fallback one call sends at most three requests", async () => {
   });
   try {
     assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
-    assert.equal(fetchStub.calls.length, MAX_PROVIDER_REQUESTS_PER_CALL);
     assert.deepEqual(fetchStub.calls.map(isOpenRouter), [false, false, true]);
   } finally {
     fetchStub.restore();

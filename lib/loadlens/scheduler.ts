@@ -575,13 +575,6 @@ export function planWith(
   };
 }
 
-let schedulerRuns = 0;
-
-/** How many times `buildPlan` has run in this process. Tests read it to count runs. */
-export function schedulerRunCount(): number {
-  return schedulerRuns;
-}
-
 /** Whether the week has room for more of its work in `plan` than in `other`, or needs less of the reserve for it. */
 function fitsMore(plan: Plan, other: Plan) {
   const [mine, theirs] = [plan, other].map(({ issues, metrics }) =>
@@ -655,7 +648,6 @@ export function buildPlan(
   started: ScheduledTaskBlock[] = [],
   divided?: DividedWeek,
 ): Plan {
-  schedulerRuns += 1;
   assertPlannable(input);
   const week = divided ?? buildSlots(input);
   const planFor = (preferences: Preferences) =>

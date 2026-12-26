@@ -6,11 +6,9 @@ import {
   PlanRejection,
   prepareClaudeSchedule,
   type RejectionReason,
-  validateClaudeSchedule,
 } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
-import { buildPlan, buildSlots, measurePlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
+import { buildPlan, buildSlots, measurePlan } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, Plan, SchedulingInput } from "../lib/loadlens/types.ts";
 import { localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
 import {
@@ -27,7 +25,7 @@ import {
   WEDNESDAY,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
-import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
+import { scheduleRequest, schedulerRuns, validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
 
 function demoInput(): SchedulingInput {
   const scenario = createDemoScenario();
@@ -59,7 +57,7 @@ test("study windows that overlap take no more work than one, since a request may
 
 test("builds a minimized Claude planning context with exact targets", () => {
   const input = demoInput();
-  const context = buildClaudePlanningContext(input);
+  const context = scheduleRequest(input).context;
   const baseline = buildPlan(input);
   const scheduledByTask = new Map<string, number>();
   baseline.blocks.forEach((block) => {
@@ -91,10 +89,14 @@ test("builds a minimized Claude planning context with exact targets", () => {
 });
 
 test("the model reads every time as the student's clocks show it", () => {
+  let weeks = 0;
   for (let seed = 1; seed <= 20; seed += 1) {
     const input = generatedWeek(seed);
     const { blocks } = buildPlan(input);
-    const { freeWindows, previousPlanBlocks, tasks } = buildClaudePlanningContext(input, { previousPlanBlocks: blocks });
+    const prepared = prepareClaudeSchedule(input, { previousPlanBlocks: blocks });
+    if (!prepared.feasible) continue;
+    weeks += 1;
+    const { freeWindows, previousPlanBlocks, tasks } = prepared.context;
     const times = [
       ...[...freeWindows, ...previousPlanBlocks].flatMap(({ endAt, startAt }) => [startAt, endAt]),
       ...tasks.flatMap(({ requiredBlocks }) => requiredBlocks.flatMap(({ candidateStartAts }) => candidateStartAts)),
@@ -102,6 +104,7 @@ test("the model reads every time as the student's clocks show it", () => {
     assert.ok(times.length > 0);
     for (const time of times) assert.equal(time, toZonedIso(time, input.settings.timezone), `seed ${seed}`);
   }
+  assert.ok(weeks >= 10, `the model reads only ${weeks} of the weeks`);
 });
 
 test("a start counts by its moment, however the model writes it, and the plan stays in UTC", () => {
@@ -111,40 +114,19 @@ test("a start counts by its moment, however the model writes it, and the plan st
     ...candidate,
     placements: candidate.placements.map((entry) => ({ ...entry, startAt: new Date(entry.startAt).toISOString() })),
   };
-  const plan = validateClaudeSchedule(input, candidate);
-  assert.deepEqual(validateClaudeSchedule(input, inUtc), plan);
+  const { validate } = scheduleRequest(input);
+  const plan = validate(candidate);
+  assert.deepEqual(validate(inUtc), plan);
   for (const { startAt } of plan.blocks) assert.equal(startAt, new Date(startAt).toISOString());
 });
 
 test("accepts a Claude schedule only after deterministic validation", () => {
   const input = demoInput();
-  const plan = validateClaudeSchedule(input, validSchedule(input));
+  const plan = scheduleRequest(input).validate(validSchedule(input));
 
   assert.equal(plan.status, "proposed");
   assert.match(plan.id, /^claude-proposal-/);
   assert.equal(plan.metrics.scheduledMinutes, buildPlan(input).metrics.scheduledMinutes);
-});
-
-test("a week whose must-do work does not fit gets no AI plan", () => {
-  const input = demoInput();
-  const impossible: FlexibleTask = {
-    id: "impossible-claude-task",
-    title: "Impossible Claude task",
-    earliestStartAt: "2026-09-14T08:00:00-05:00",
-    deadlineAt: "2026-09-14T09:00:00-05:00",
-    estimatedMinutes: 240,
-    priority: "must",
-    splitting: { allowed: false },
-    source: { kind: "manual", label: "Test" },
-    estimateConfirmed: true,
-  };
-  const impossibleInput = { ...input, tasks: [impossible] };
-
-  assert.equal(buildPlan(impossibleInput).feasibility, "infeasible");
-  assert.throws(
-    () => validateClaudeSchedule(impossibleInput, {}),
-    /must-do work remains unscheduled/,
-  );
 });
 
 test("rejects a generated schedule with incomplete task coverage", () => {
@@ -153,7 +135,7 @@ test("rejects a generated schedule with incomplete task coverage", () => {
   candidate.placements.shift();
 
   assert.throws(
-    () => validateClaudeSchedule(input, candidate),
+    () => scheduleRequest(input).validate(candidate),
     /place every required block/,
   );
 });
@@ -183,12 +165,12 @@ test("a plan that breaks a rule is turned down with a code that names no task", 
     ["reserve", busyMonday, withPlacements([{ ...lab, startAt: at(MONDAY, "08:00") }])],
   ];
   for (const [reason, input, answer] of cases) {
-    assert.throws(() => validateClaudeSchedule(input, answer), { name: "PlanRejection", reason }, reason);
+    assert.throws(() => scheduleRequest(input).validate(answer), { name: "PlanRejection", reason }, reason);
   }
   // The model is told about the starts in the words of its candidates.
   const [, , , , [, , overlapping]] = cases;
   assert.throws(
-    () => validateClaudeSchedule(twoLabs, overlapping),
+    () => scheduleRequest(twoLabs).validate(overlapping),
     (error: unknown) => error instanceof Error && error.message.split(one.startAt).length === 3,
   );
 });
@@ -197,7 +179,7 @@ test("the schedule output format is the same for every request", () => {
   // Block IDs and legal start times travel in the prompt, never in the schema.
   const text = JSON.stringify(CLAUDE_SCHEDULE_SCHEMA);
   for (const input of [demoInput(), { ...demoInput(), tasks: demoInput().tasks.slice(1) }]) {
-    for (const block of buildClaudePlanningContext(input).tasks.flatMap((task) => task.requiredBlocks)) {
+    for (const block of scheduleRequest(input).context.tasks.flatMap((task) => task.requiredBlocks)) {
       assert.equal(text.includes(block.id), false, block.id);
       assert.equal(block.candidateStartAts.some((startAt) => text.includes(startAt)), false, block.id);
     }
@@ -219,7 +201,7 @@ test("the schedule output format is the same for every request", () => {
 
 test("rejects every start that is not one of the block's legal starts", () => {
   const input = demoInput();
-  const context = buildClaudePlanningContext(input);
+  const context = scheduleRequest(input).context;
   const task = context.tasks[0];
   const block = task.requiredBlocks[0];
   const legal = new Set(context.tasks.flatMap((entry) => entry.requiredBlocks)
@@ -241,7 +223,7 @@ test("rejects every start that is not one of the block's legal starts", () => {
       entry.blockId === block.id ? { ...entry, startAt } : entry
     );
     assert.throws(
-      () => validateClaudeSchedule(input, candidate),
+      () => scheduleRequest(input).validate(candidate),
       new RegExp(`${block.id}.*not one of its candidateStartAts`),
       reason,
     );
@@ -249,7 +231,7 @@ test("rejects every start that is not one of the block's legal starts", () => {
 
   const malformed = validSchedule(input);
   malformed.placements[0] = { ...malformed.placements[0], startAt: "tomorrow morning" };
-  assert.throws(() => validateClaudeSchedule(input, malformed), /invalid placement/);
+  assert.throws(() => scheduleRequest(input).validate(malformed), /invalid placement/);
 });
 
 test("rejects a placement list that repeats, invents or pads a block", () => {
@@ -261,30 +243,21 @@ test("rejects a placement list that repeats, invents or pads a block", () => {
   const extra = validSchedule(input);
   extra.placements.push({ ...extra.placements[0] });
   for (const candidate of [repeated, invented, extra]) {
-    assert.throws(() => validateClaudeSchedule(input, candidate), /place every required block exactly once/);
+    assert.throws(() => scheduleRequest(input).validate(candidate), /place every required block exactly once/);
   }
 
   const padded = validSchedule(input);
   const withEnd = { ...padded, placements: padded.placements.map((entry, index) =>
     index === 0 ? { ...entry, endAt: entry.startAt } : entry
   ) };
-  assert.throws(() => validateClaudeSchedule(input, withEnd), /invalid placement/);
+  assert.throws(() => scheduleRequest(input).validate(withEnd), /invalid placement/);
 });
 
 test("rejects an unchanged schedule for an alternative request", () => {
   const input = demoInput();
-  const candidate = validSchedule(input);
-  const baseline = buildPlan(input);
-  const context = buildClaudePlanningContext(input, {
-    previousPlanBlocks: baseline.blocks.map(({ taskId, startAt, endAt }) => ({
-      taskId,
-      startAt,
-      endAt,
-    })),
-  });
-
+  const previousPlanBlocks = buildPlan(input).blocks.map(({ taskId, startAt, endAt }) => ({ taskId, startAt, endAt }));
   assert.throws(
-    () => validateClaudeSchedule(input, candidate, context),
+    () => scheduleRequest(input, { previousPlanBlocks }).validate(validSchedule(input)),
     { name: "PlanRejection", reason: "unchanged", message: /same schedule for an alternative request/ },
   );
 });
@@ -327,7 +300,7 @@ test("rejects a Claude schedule that concentrates work beyond the balanced fallb
       workRhythm: "flexible",
     },
   };
-  const context = buildClaudePlanningContext(input);
+  const { context, validate } = scheduleRequest(input);
   const candidate = validSchedule(input);
   const targetDate = context.loadBalance.eligibleDates[0];
   const usedIntervals: Array<[number, number]> = [];
@@ -357,7 +330,7 @@ test("rejects a Claude schedule that concentrates work beyond the balanced fallb
   });
 
   assert.throws(
-    () => validateClaudeSchedule(input, candidate, context),
+    () => validate(candidate),
     { name: "PlanRejection", reason: "balance", message: /skewed load distribution/ },
   );
 });
@@ -365,23 +338,15 @@ test("rejects a Claude schedule that concentrates work beyond the balanced fallb
 test("a prepared schedule request runs the scheduler once for any number of candidates", () => {
   const input = demoInput();
   const candidate = validSchedule(input);
-  const expected = validateClaudeSchedule(input, candidate);
-
-  const before = schedulerRunCount();
-  const prepared = prepareClaudeSchedule(input);
-  assert.equal(prepared.feasible, true);
-  if (!prepared.feasible) return;
-  assert.throws(() => prepared.validate({}));
-  assert.throws(
-    () => prepared.validate({ wishes: [], placements: [] }),
-    /Claude/,
-  );
-  const result = prepared.validate(candidate);
-  assert.equal(schedulerRunCount() - before, 1);
-
-  assert.deepEqual(result, expected);
-  assert.deepEqual(prepared.context, buildClaudePlanningContext(input));
-  assert.deepEqual(prepared.baseline, buildPlan(input));
+  const runs = schedulerRuns(input, (demo) => {
+    const { baseline, validate } = scheduleRequest(demo);
+    assert.deepEqual(baseline, buildPlan(input));
+    assert.throws(() => validate({}));
+    assert.throws(() => validate({ wishes: [], placements: [] }), /Claude/);
+    // An answer is held against the week alone, not against those before it.
+    assert.deepEqual(validate(candidate), scheduleRequest(input).validate(candidate));
+  });
+  assert.equal(runs, 1);
 });
 
 test("a schedule request works out the free time of its week once, however many answers it checks", (t) => {
@@ -398,10 +363,9 @@ test("a schedule request works out the free time of its week once, however many 
   const candidate = validSchedule(demoInput());
   for (const localPlan of [undefined, { blocks, unscheduled }]) {
     assert.equal(timesFreeTimeIsRead((input) => {
-      const prepared = prepareClaudeSchedule(input, { localPlan });
-      assert.ok(prepared.feasible);
-      prepared.validate(candidate);
-      prepared.validate(candidate);
+      const { validate } = scheduleRequest(input, { localPlan });
+      validate(candidate);
+      validate(candidate);
     }), once);
   }
 });
@@ -415,10 +379,8 @@ test("the student's own local plan is the baseline, without a scheduler run, as 
     blocks: [...others, { ...first, startAt: at(SATURDAY, "09:00"), endAt: at(SATURDAY, "11:00") }],
     unscheduled: [],
   };
-  const runs = schedulerRunCount();
-  const kept = prepareClaudeSchedule(input, { localPlan: had });
-  assert.ok(kept.feasible);
-  assert.equal(schedulerRunCount(), runs);
+  assert.equal(schedulerRuns(input, (december) => void scheduleRequest(december, { localPlan: had })), 0);
+  const kept = scheduleRequest(input, { localPlan: had });
   assert.deepEqual(kept.baseline, { ...buildPlan(input), ...had, ...measurePlan(input, had) });
   assert.equal(kept.context.loadBalance.maximumPeakMinutes, kept.baseline.metrics.peakDailyFlexibleMinutes);
   assert.deepEqual(kept.context.tasks.map(({ requiredBlocks }) => requiredBlocks.length), [2, 1]);
@@ -431,7 +393,7 @@ test("the student's own local plan is the baseline, without a scheduler run, as 
   }
 });
 
-test("a prepared schedule request reports infeasible input after one scheduler run", () => {
+test("a week whose must-do work does not fit gets no AI plan, and one scheduler run says so", () => {
   const input = demoInput();
   const impossible: FlexibleTask = {
     id: "impossible-prepared-task",
@@ -445,30 +407,13 @@ test("a prepared schedule request reports infeasible input after one scheduler r
     estimateConfirmed: true,
   };
 
-  const before = schedulerRunCount();
-  const prepared = prepareClaudeSchedule({ ...input, tasks: [impossible] });
-  assert.equal(schedulerRunCount() - before, 1);
-  assert.equal(prepared.feasible, false);
-  assert.equal(prepared.baseline.feasibility, "infeasible");
-  assert.equal("validate" in prepared, false);
-});
-
-test("a prepared schedule request still rejects an unchanged alternative", () => {
-  const input = demoInput();
-  const candidate = validSchedule(input);
-  const previousPlanBlocks = buildPlan(input).blocks.map(
-    ({ taskId, startAt, endAt }) => ({ taskId, startAt, endAt }),
-  );
-
-  const before = schedulerRunCount();
-  const prepared = prepareClaudeSchedule(input, { previousPlanBlocks });
-  assert.equal(prepared.feasible, true);
-  if (!prepared.feasible) return;
-  assert.throws(
-    () => prepared.validate(candidate),
-    /same schedule for an alternative request/,
-  );
-  assert.equal(schedulerRunCount() - before, 1);
+  const runs = schedulerRuns({ ...input, tasks: [impossible] }, (week) => {
+    const prepared = prepareClaudeSchedule(week);
+    assert.equal(prepared.feasible, false);
+    assert.equal(prepared.baseline.feasibility, "infeasible");
+    assert.equal("validate" in prepared, false);
+  });
+  assert.equal(runs, 1);
 });
 
 // Seven tasks of an hour, of which the local plan puts one on each day.
@@ -673,14 +618,6 @@ test("a validated AI plan has the numbers that measuring it gives", () => {
   assert.ok(moved > 50, `only ${moved} plans had a block elsewhere`);
 });
 
-test("validating one candidate on its own runs the scheduler once", () => {
-  const input = demoInput();
-  const candidate = validSchedule(input);
-  const before = schedulerRunCount();
-  validateClaudeSchedule(input, candidate);
-  assert.equal(schedulerRunCount() - before, 1);
-});
-
 test("the schedule route leaves every scheduler run to the prepared request", () => {
   const source = readFileSync(
     new URL("../app/api/claude/plan-proposal/route.ts", import.meta.url),
@@ -688,7 +625,7 @@ test("the schedule route leaves every scheduler run to the prepared request", ()
   );
   assert.match(source, /prepareClaudeSchedule\(/);
   assert.match(source, /validate: prepared\.validate/);
-  assert.doesNotMatch(source, /buildPlan|buildClaudePlanningContext|validateClaudeSchedule/);
+  assert.doesNotMatch(source, /buildPlan/);
 });
 
 test("the schedule output format comes from its one definition, and asks for the wishes first", () => {
@@ -773,7 +710,7 @@ test("the schedule check names each wrong shape", () => {
   const offGrid = toZonedIso(Date.parse(first.startAt) + 7 * 60_000, input.settings.timezone);
   const disguised = `${new Date(offGrid).toUTCString()} (private text the student typed)`;
   assert.throws(
-    () => validateClaudeSchedule(input, { ...candidate, placements: [{ ...first, startAt: disguised }, ...rest] }),
+    () => scheduleRequest(input).validate({ ...candidate, placements: [{ ...first, startAt: disguised }, ...rest] }),
     (error: unknown) =>
       error instanceof Error &&
       error.message.includes(offGrid) &&
@@ -781,6 +718,6 @@ test("the schedule check names each wrong shape", () => {
   );
   for (const [value, message] of cases) {
     // assert.throws matches a RegExp against the error's name and message together.
-    assert.throws(() => validateClaudeSchedule(input, value), message);
+    assert.throws(() => scheduleRequest(input).validate(value), message);
   }
 });

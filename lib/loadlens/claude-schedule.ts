@@ -177,26 +177,6 @@ export function prepareClaudeSchedule(
   };
 }
 
-export function validateClaudeSchedule(
-  input: SchedulingInput,
-  value: unknown,
-  suppliedContext?: ClaudePlanningContext,
-): Plan {
-  const baseline = buildPlan(input);
-  if (!mustWorkFits(baseline)) {
-    throw new Error(
-      "Claude cannot generate a complete proposal while must-do work remains unscheduled",
-    );
-  }
-  const week = buildSlots(input);
-  return validateAgainstBaseline(
-    input,
-    value,
-    suppliedContext ?? planningContextFromBaseline(input, baseline, {}, week),
-    { baseline, started: [], week },
-  );
-}
-
 /**
  * Holds blocks, in order of time, against the week itself and one another. A
  * start from the context already promises that a block fits the week, and is not

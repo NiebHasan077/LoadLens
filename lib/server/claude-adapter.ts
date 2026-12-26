@@ -59,9 +59,6 @@ const CLAUDE_API_URL = "https://api.anthropic.com";
  */
 export const CLAUDE_SDK_RETRIES = 0;
 
-/** The first request, and one larger request after a truncated answer. */
-export const CLAUDE_MAX_REQUESTS_PER_CALL = 2;
-
 function toLoadLensError(error: unknown) {
   if (error instanceof Anthropic.APIUserAbortError) return new ClaudeCancelledError();
   if (error instanceof Anthropic.APIConnectionTimeoutError) {

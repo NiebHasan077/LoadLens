@@ -236,7 +236,7 @@ Workers-compatible runtime, a `DB` binding, and the environment variables above.
 - [OpenRouter model evaluation](docs/evals/openrouter-model-eval-2026-08-21.md)
 - [LoadLens Coach evaluation](docs/evals/loadlens-coach-eval-v1.md)
 - [Demo and operator handoff](docs/demo-handoff.md)
-- [Pathfinders submission packet](docs/submission/README.md)
+- [Pathfinders submission packet](docs/submission/README.md), a record of August 2026
 - [Architecture decisions](docs/adr/)
 
 ## MVP boundaries

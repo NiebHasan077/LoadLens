@@ -11,7 +11,7 @@ import {
   restOfWeek,
   withStarted,
 } from "../lib/loadlens/replan.ts";
-import { buildPlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import type { Plan, SchedulingInput } from "../lib/loadlens/types.ts";
 import { BUSIER_DAY_MINUTES } from "../lib/loadlens/wishes.ts";
@@ -26,7 +26,7 @@ import {
   week,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
-import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
+import { schedulerRuns, validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
 
 // An AI plan that a student asks for in the middle of a week: what the page
 // asks, what the server accepts, and what the page then says about it.
@@ -56,9 +56,9 @@ test("in any week and at any moment, an AI plan is held against the plan that th
     const { local, request, rest } = asking(input, onScreen, now);
     assert.equal(local, onScreen, label);
     if (request.localPlan.blocks.length === 0) continue;
-    const runs = schedulerRunCount();
+    const runs = schedulerRuns(rest.input, (week) => void prepareClaudeSchedule(week, request));
+    assert.equal(runs, 0, `${label}: the server has no plan of its own`);
     const prepared = prepareClaudeSchedule(rest.input, request);
-    assert.equal(schedulerRunCount(), runs, `${label}: the server has no plan of its own`);
     if (!prepared.feasible) continue;
 
     // Every block stays where the calendar has it, so nothing has moved.

@@ -41,15 +41,6 @@ type CurrentCoachItem = {
   editable?: boolean;
 };
 
-export type CoachFixtureProposal = {
-  id: string;
-  requestedSummary: string;
-  targetName: string;
-  currentValue: string;
-  proposedValue: string;
-  impact: string;
-};
-
 export type CoachUndoOpportunity = {
   id: string;
   label: string;
@@ -74,7 +65,7 @@ export function newCoachRequest(): CoachRequest {
 export type CoachSession = {
   messages: CoachSessionMessage[];
   draft: string;
-  pendingProposal: CoachFixtureProposal | CoachChangeProposal | null;
+  pendingProposal: CoachChangeProposal | null;
   selectedTarget: CoachSessionTarget | null;
   /** The question that the session waits for, which outlives the drawer and a look at the other planner. */
   request: CoachRequest | null;
@@ -86,7 +77,7 @@ export type CoachSessions = Record<CoachPlanner, CoachSession>;
 export type CoachSessionAction =
   | { type: "append-messages"; messages: CoachSessionMessage[] }
   | { type: "set-draft"; draft: string }
-  | { type: "set-proposal"; proposal: CoachFixtureProposal | CoachChangeProposal | null }
+  | { type: "set-proposal"; proposal: CoachChangeProposal | null }
   | { type: "select-target"; target: CoachSessionTarget | null }
   /** `question` is null when the student asks the last one again. */
   | { type: "ask"; request: CoachRequest; question: CoachSessionMessage | null }
@@ -94,10 +85,6 @@ export type CoachSessionAction =
   | { type: "reply"; request: CoachRequest; message: CoachSessionMessage; proposal: CoachChangeProposal | null }
   | { type: "set-undo"; undo: CoachUndoOpportunity | null }
   | { type: "new-conversation" };
-
-export type CoachFixtureReply =
-  | { type: Exclude<CoachSessionResponseType, "change_proposal">; message: string }
-  | { type: "change_proposal"; message: string; proposal: CoachFixtureProposal };
 
 export function createCoachSession(): CoachSession {
   return {
@@ -229,76 +216,4 @@ export function reduceCoachSession(
     case "new-conversation":
       return createCoachSession();
   }
-}
-
-export function clearPlannerCoachSession(
-  sessions: CoachSessions,
-  planner: CoachPlanner,
-): CoachSessions {
-  return { ...sessions, [planner]: createCoachSession() };
-}
-
-function proposalFor(
-  message: string,
-  planner: CoachPlanner,
-  selectedTarget: CoachSessionTarget | null,
-): CoachFixtureReply {
-  const targetName = selectedTarget?.name ?? (planner === "weekly" ? "Groceries" : "Afternoon sports");
-  return {
-    type: "change_proposal",
-    message: `I prepared a one-item preview for ${targetName}.`,
-    proposal: {
-      id: `fixture-${planner}-proposal`,
-      requestedSummary: message,
-      targetName,
-      currentValue: planner === "weekly" ? "Tuesday · 3:00–4:30 PM" : "Tuesday and Thursday · 4:00–5:30 PM",
-      proposedValue: planner === "weekly" ? "Thursday · 4:30–6:00 PM" : "Monday and Wednesday · 4:00–5:30 PM",
-      impact: planner === "weekly"
-        ? "No new conflict in this interface preview; the real planner will recalculate workload before Apply."
-        : "No course overlap in this interface preview; the real course analyzer will verify it before Apply.",
-    },
-  };
-}
-
-export function getCoachFixtureReply(
-  message: string,
-  planner: CoachPlanner,
-  selectedTarget: CoachSessionTarget | null,
-): CoachFixtureReply {
-  const normalized = message.trim().toLocaleLowerCase();
-  if (normalized.includes("simulate an error") || normalized === "error") {
-    return {
-      type: "error",
-      message: "This is the Phase 3 error-state preview. No calendar changes were made.",
-    };
-  }
-  if (
-    normalized.includes("all my") ||
-    normalized.includes("everything") ||
-    normalized.includes("change all") ||
-    (planner === "courses" && /\b(move|change|delete)\b/.test(normalized) && normalized.includes("course"))
-  ) {
-    return {
-      type: "limitation",
-      message: "I can preview one personal calendar item at a time. Official courses and broad replanning stay outside this Coach action.",
-    };
-  }
-  const refersByPronoun = /\b(it|this|that)\b/.test(normalized);
-  const asksForChange = /\b(move|rename|change|resize|delete|later|earlier)\b/.test(normalized);
-  const namesFixtureTarget = normalized.includes("grocer") || normalized.includes("sport");
-  if (asksForChange && refersByPronoun && !selectedTarget) {
-    return {
-      type: "clarification",
-      message: "Which personal task or event do you mean? Select a calendar block or name one item.",
-    };
-  }
-  if (asksForChange && (selectedTarget || namesFixtureTarget)) {
-    return proposalFor(message, planner, selectedTarget);
-  }
-  return {
-    type: "answer",
-    message: planner === "weekly"
-      ? "The Weekly Planner answer state is ready. In the connected phase, validated capacity facts will appear with this explanation."
-      : "The Course Planner answer state is ready. In the connected phase, validated conflict and daily-load facts will appear here.",
-  };
 }

@@ -36,12 +36,6 @@ function nextMessageId(prefix: string) {
   return `${prefix}-${coachMessageSequence}`;
 }
 
-function isValidatedProposal(
-  proposal: CoachSession["pendingProposal"],
-): proposal is CoachChangeProposal {
-  return Boolean(proposal && "action" in proposal);
-}
-
 function displayFactValue(value: string | number | string[] | number[]) {
   return Array.isArray(value) ? value.join(", ") || "None" : String(value);
 }
@@ -225,54 +219,40 @@ export function LoadLensCoach({
     const proposal = session.pendingProposal;
     if (!proposal) return;
     goOnFromTheMessages();
-    if (isValidatedProposal(proposal)) {
-      try {
-        const undo = onApplyProposal(proposal);
-        onDispatch({ type: "set-proposal", proposal: null });
-        onDispatch({ type: "set-undo", undo });
-        onDispatch({
-          type: "select-target",
-          target: coachTargetAfterAction(proposal.action),
-        });
-        onDispatch({
-          type: "append-messages",
-          messages: [{
-            id: nextMessageId("coach"),
-            role: "coach",
-            responseType: "answer",
-            text: planner === "weekly"
-              ? `${proposal.target.displayName} was updated. LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.`
-              : `${proposal.target.displayName} was updated. LoadLens recalculated the course draft.`,
-          }],
-        });
-      } catch (error) {
-        onDispatch({ type: "set-proposal", proposal: null });
-        onDispatch({
-          type: "append-messages",
-          messages: [{
-            id: nextMessageId("coach"),
-            role: "coach",
-            responseType: "error",
-            text: error instanceof Error
-              ? `${error.message}. No calendar changes were made.`
-              : "That proposal could not be applied. No calendar changes were made.",
-            canRetry: true,
-          }],
-        });
-      }
-      return;
+    try {
+      const undo = onApplyProposal(proposal);
+      onDispatch({ type: "set-proposal", proposal: null });
+      onDispatch({ type: "set-undo", undo });
+      onDispatch({
+        type: "select-target",
+        target: coachTargetAfterAction(proposal.action),
+      });
+      onDispatch({
+        type: "append-messages",
+        messages: [{
+          id: nextMessageId("coach"),
+          role: "coach",
+          responseType: "answer",
+          text: planner === "weekly"
+            ? `${proposal.target.displayName} was updated. LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.`
+            : `${proposal.target.displayName} was updated. LoadLens recalculated the course draft.`,
+        }],
+      });
+    } catch (error) {
+      onDispatch({ type: "set-proposal", proposal: null });
+      onDispatch({
+        type: "append-messages",
+        messages: [{
+          id: nextMessageId("coach"),
+          role: "coach",
+          responseType: "error",
+          text: error instanceof Error
+            ? `${error.message}. No calendar changes were made.`
+            : "That proposal could not be applied. No calendar changes were made.",
+          canRetry: true,
+        }],
+      });
     }
-    onDispatch({ type: "set-proposal", proposal: null });
-    onDispatch({
-      type: "append-messages",
-      messages: [{
-        id: nextMessageId("coach"),
-        role: "coach",
-        responseType: "error",
-        text: "That preview was not validated against the current planner, so no calendar change was made.",
-        canRetry: true,
-      }],
-    });
   }
 
   function editPreview() {
@@ -340,9 +320,7 @@ export function LoadLensCoach({
     .find((message) => message.role === "student")?.text;
   const latestMessageId = session.messages.at(-1)?.id;
   const canSend = session.draft.trim() !== "" && session.request === null;
-  const validatedPendingProposal = isValidatedProposal(session.pendingProposal)
-    ? session.pendingProposal
-    : null;
+  const proposal = session.pendingProposal;
 
   return (
     <div className="coach-overlay" data-testid="coach-overlay" onMouseDown={onClose}>
@@ -440,67 +418,50 @@ export function LoadLensCoach({
             <CoachWaiting askedAt={session.request.askedAt} onStop={() => session.request && stop(session.request)} />
           )}
 
-          {session.pendingProposal && (
+          {proposal && (
             <article
-              aria-label={`Proposed change for ${validatedPendingProposal?.target.displayName ?? ("targetName" in session.pendingProposal ? session.pendingProposal.targetName : "calendar item")}`}
+              aria-label={`Proposed change for ${proposal.target.displayName}`}
               className="coach-proposal-card"
               ref={proposalRef}
             >
               <div className="coach-proposal-heading">
                 <span>Validated change preview</span>
-                <strong>
-                  {validatedPendingProposal?.target.displayName ?? ("targetName" in session.pendingProposal
-                    ? session.pendingProposal.targetName
-                    : "Calendar item")}
-                </strong>
+                <strong>{proposal.target.displayName}</strong>
               </div>
               <dl>
-                <div className="wide"><dt>What you requested</dt><dd>{session.pendingProposal.requestedSummary}</dd></div>
-                {validatedPendingProposal ? (
-                  <>
-                    <div>
-                      <dt>Current</dt>
-                      <dd className="coach-field-list">
-                        {validatedPendingProposal.before.map((field) => (
-                          <span key={field.label}><b>{field.label}</b>{field.value}</span>
-                        ))}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Proposed</dt>
-                      <dd className="coach-field-list">
-                        {validatedPendingProposal.after.map((field) => (
-                          <span key={field.label}><b>{field.label}</b>{field.value}</span>
-                        ))}
-                      </dd>
-                    </div>
-                    <div className="wide">
-                      <dt>Validated workload effects</dt>
-                      <dd className="coach-impact-list">
-                        {validatedPendingProposal.impact.map((metric) => (
-                          <span key={metric.id}>
-                            <b>{metric.label}</b>
-                            {String(metric.before)} → {String(metric.after)}
-                          </span>
-                        ))}
-                      </dd>
-                    </div>
-                    {validatedPendingProposal.warnings.length > 0 && (
-                      <div className="wide coach-warning-list">
-                        <dt>Needs attention</dt>
-                        <dd>{validatedPendingProposal.warnings.join(" ")}</dd>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <div><dt>Current</dt><dd>{"currentValue" in session.pendingProposal ? session.pendingProposal.currentValue : ""}</dd></div>
-                    <div><dt>Proposed</dt><dd>{"proposedValue" in session.pendingProposal ? session.pendingProposal.proposedValue : ""}</dd></div>
-                    <div className="wide">
-                      <dt>Workload effect</dt>
-                      <dd>{typeof session.pendingProposal.impact === "string" ? session.pendingProposal.impact : ""}</dd>
-                    </div>
-                  </>
+                <div className="wide"><dt>What you requested</dt><dd>{proposal.requestedSummary}</dd></div>
+                <div>
+                  <dt>Current</dt>
+                  <dd className="coach-field-list">
+                    {proposal.before.map((field) => (
+                      <span key={field.label}><b>{field.label}</b>{field.value}</span>
+                    ))}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Proposed</dt>
+                  <dd className="coach-field-list">
+                    {proposal.after.map((field) => (
+                      <span key={field.label}><b>{field.label}</b>{field.value}</span>
+                    ))}
+                  </dd>
+                </div>
+                <div className="wide">
+                  <dt>Validated workload effects</dt>
+                  <dd className="coach-impact-list">
+                    {proposal.impact.map((metric) => (
+                      <span key={metric.id}>
+                        <b>{metric.label}</b>
+                        {String(metric.before)} → {String(metric.after)}
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+                {proposal.warnings.length > 0 && (
+                  <div className="wide coach-warning-list">
+                    <dt>Needs attention</dt>
+                    <dd>{proposal.warnings.join(" ")}</dd>
+                  </div>
                 )}
               </dl>
             </article>
@@ -508,7 +469,7 @@ export function LoadLensCoach({
           <div ref={messageEndRef} />
         </div>
 
-        {session.pendingProposal && (
+        {proposal && (
           <div className="coach-decision-bar" aria-label="Proposal actions" role="group">
             <span>Review this change</span>
             <div className="coach-proposal-actions">

@@ -1,7 +1,5 @@
 import { dayName } from "./calendar-display.ts";
 import {
-  buildPlan,
-  buildSlots,
   calculateLoadBalance,
   reserveConsumedMinutes,
   workRhythmDistanceMinutes,
@@ -134,13 +132,6 @@ function wishesToRead(
     lightDayMinutes: LIGHT_DAY_MINUTES,
     maximumPeakMinutes: localPeakMinutes + BUSIER_DAY_MINUTES,
   };
-}
-
-export function buildClaudePlanningContext(
-  input: SchedulingInput,
-  options: PlanningContextOptions = {},
-): ClaudePlanningContext {
-  return planningContextFromBaseline(input, buildPlan(input, options.started), options, buildSlots(input));
 }
 
 export function planningContextFromBaseline(

@@ -1,5 +1,10 @@
 # LoadLens submission packet
 
+> **A record of the challenge entry.** This page was written in August 2026 for the
+> Pathfinders Challenge, whose judging is over. It describes the LoadLens of that time,
+> so some of its steps no longer exist. The [README](../../README.md) describes LoadLens
+> today.
+
 Repository setup and configuration instructions are maintained in the root
 [quickstart](../../QUICKSTART.md).
 

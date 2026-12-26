@@ -139,6 +139,10 @@ export type PlanWishes = { inWords: string; read: Wish[] };
 export type Plan = {
   id: string;
   status: "proposed" | "accepted";
+  /**
+   * The start of the week, or of what was left of it, that the plan was made for.
+   * It is not the time it was made, so that the same week always gets the same plan.
+   */
   generatedAt: string;
   inputFingerprint: string;
   blocks: ScheduledTaskBlock[];

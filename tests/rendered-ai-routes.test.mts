@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { AI_CONSENT_HEADER, AI_FEATURES, aiNoticeId } from "../lib/loadlens/ai-notice.ts";
 import { CLAUDE_SCHEDULE_SCHEMA } from "../lib/loadlens/claude-schedule.ts";
-import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
 import { demoCourseSections, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
@@ -27,7 +26,7 @@ import { brokenUpload } from "./helpers/broken-upload.ts";
 import { at, event, FRIDAY, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
-import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
+import { scheduleRequest, validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
 // first. The model provider is replaced by a stub, and no request leaves the
@@ -670,7 +669,7 @@ test("schedule proposal: two different weeks get the same output format, and the
         assert.equal(result.status, 200);
         const call = fetchStub.calls[0];
         sentSchemas.push((call.body.output_config as { format: { schema: unknown } }).format.schema);
-        const firstBlock = buildClaudePlanningContext(input).tasks[0].requiredBlocks[0];
+        const firstBlock = scheduleRequest(input).context.tasks[0].requiredBlocks[0];
         const prompt = (call.body.messages as Array<{ content: string }>)[0].content;
         assert.ok(prompt.includes(firstBlock.candidateStartAts[0]));
       } finally {

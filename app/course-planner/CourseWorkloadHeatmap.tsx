@@ -1,5 +1,6 @@
 import {
   courseWorkloadForSlot,
+  WEEKDAY_NAMES,
   type CourseSection,
   type WeeklyCommitment,
   type WeekdayIndex,
@@ -70,10 +71,11 @@ export function CourseWorkloadHeatmap({
   return (
     <div className="course-heatmap-aligned">
       <WeekWindow className="course-week-scroll" label="Draft semester workload heatmap">
-        <div className="course-week-grid" role="grid">
-          <div className="corner-label" />
-          {DAY_SHORT.map((day) => <div className="course-day-heading" key={day} role="columnheader">{day}</div>)}
-          <div className="time-rail" style={{ height: DAY_HEIGHT }}>
+        {/* Each day is a row here, whose name is the day. Its heading on the screen is above it. */}
+        <div aria-label="Workload of each half hour" className="course-week-grid" role="grid">
+          <div aria-hidden="true" className="corner-label" />
+          {DAY_SHORT.map((day) => <div aria-hidden="true" className="course-day-heading" key={day}>{day}</div>)}
+          <div aria-hidden="true" className="time-rail" style={{ height: DAY_HEIGHT }}>
             {hours.map((hour) => (
               <span className="time-label" key={hour} style={{ top: topOf(hour * 60) }}>
                 {formatCalendarHour(hour)}
@@ -82,6 +84,7 @@ export function CourseWorkloadHeatmap({
           </div>
           {DAY_SHORT.map((_, day) => (
             <div
+              aria-label={WEEKDAY_NAMES[day]}
               className="course-day-track course-heat-track"
               key={day}
               role="row"

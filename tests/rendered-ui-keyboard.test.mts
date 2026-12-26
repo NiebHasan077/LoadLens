@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
+import { DAY_NAMES } from "../lib/loadlens/calendar-display.ts";
 import { focusedName, openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
 import { at, event, FRIDAY, saved, task, THURSDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { openSavedWeek } from "./helpers/saved-week.ts";
@@ -31,6 +32,14 @@ function isFocusInView(page: Page) {
 function stopsIn(page: Page, label: string) {
   return page.getByLabel(label, { exact: true }).evaluate((window) =>
     [...window.querySelectorAll<HTMLElement>("*")].filter((element) => element.tabIndex >= 0).length);
+}
+
+/** The rows of a heatmap, as a screen reader reads them out. It finds nothing beside them. */
+async function rowsOf(page: Page, label: string) {
+  const grid = page.getByRole("group", { name: label }).getByRole("grid");
+  assert.equal(await grid.locator(":scope > :not([role=row], [aria-hidden=true])").count(), 0);
+  assert.equal(await grid.locator("[role=row] > :not([role=gridcell], [aria-hidden=true])").count(), 0);
+  return grid.getByRole("row").evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-label")));
 }
 
 /** The names that more than one button of the page has, and an empty one for a button without a name. */
@@ -88,6 +97,7 @@ test("each week is one stop of the Tab key, and the arrow keys move between its 
     assert.match(first, /^Mon 6:00 AM to 6:30 AM: intensity 0 of 255/);
     assert.match(below, /^Mon 6:30 AM to 7:00 AM: /);
     assert.match(beside, /^Tue 6:30 AM to 7:00 AM: /);
+    assert.deepEqual(await rowsOf(page, heatmap), DAY_NAMES);
 
     await page.getByRole("button", { name: "Course planner", exact: true }).click();
     await waitUntilLoaded(page);
@@ -101,6 +111,7 @@ test("each week is one stop of the Tab key, and the arrow keys move between its 
     ]);
     await page.getByTestId("course-heatmap-toggle").click();
     assert.equal(await stopsIn(page, "Draft semester workload heatmap"), 1);
+    assert.deepEqual(await rowsOf(page, "Draft semester workload heatmap"), DAY_NAMES.slice(0, 5));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

@@ -52,18 +52,6 @@ export type WeeklyCoachAction = WeeklyFixedEventAction | WeeklyFlexibleTaskActio
 export type CourseCoachAction = CourseCommitmentAction;
 export type ValidatedCoachAction = WeeklyCoachAction | CourseCoachAction;
 
-export type CoachTarget = {
-  id: string;
-  title: string;
-  editable: boolean;
-};
-
-export type CoachTargetQuery = {
-  targetId?: string | null;
-  selectedTargetId?: string | null;
-  requestedName?: string | null;
-};
-
 const FIXED_EVENT_FIELDS = new Set<keyof CoachChanges>([
   "title",
   "startAt",
@@ -278,27 +266,6 @@ function buildCommitment(
     effort: effort as WeeklyEffort,
     source: previous?.source ?? "student",
   };
-}
-
-export function resolveCoachTarget<T extends CoachTarget>(
-  targets: readonly T[],
-  query: CoachTargetQuery,
-): T {
-  let matches: T[] = [];
-  if (query.targetId) {
-    matches = targets.filter((target) => target.id === query.targetId);
-  } else if (query.selectedTargetId) {
-    matches = targets.filter((target) => target.id === query.selectedTargetId);
-  } else if (query.requestedName?.trim()) {
-    const normalized = query.requestedName.trim().toLocaleLowerCase();
-    matches = targets.filter((target) => target.title.trim().toLocaleLowerCase() === normalized);
-  } else {
-    throw new Error("The requested item is ambiguous");
-  }
-  if (matches.length === 0) throw new Error("The requested item was not found");
-  if (matches.length > 1) throw new Error("The requested item is ambiguous");
-  if (!matches[0].editable) throw new Error("The requested item is read-only");
-  return matches[0];
 }
 
 export function validateWeeklyCoachIntent(

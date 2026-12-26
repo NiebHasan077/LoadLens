@@ -207,8 +207,8 @@ type ImportedTaskDraft = {
 };
 ```
 
-Mock Canvas deadlines, and those from a student's calendar or a syllabus, become
-drafts until the student confirms the missing scheduling fields.
+The Canvas deadlines of the demo week, and those from a student's calendar or a
+syllabus, become drafts until the student confirms the missing scheduling fields.
 
 ## Availability and preferences
 

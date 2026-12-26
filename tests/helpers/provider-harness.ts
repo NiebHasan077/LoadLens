@@ -152,23 +152,29 @@ export function neverAnswers(call: CapturedCall) {
   });
 }
 
-/** Collects the usage lines of one kind written to `console.log`, and returns an undo. */
+const USAGE_LINE = /^\{"event":"(ai_call|ai_plan)"/;
+
+/** Where the usage lines of a kind go while a test collects them. */
+const collected = new Map<string, string[]>();
+
+// The server writes a line for every model call and every AI plan. Those that no
+// test collects would bury what a test run has to say, so they go nowhere.
+const print = console.log;
+console.log = (...values: unknown[]) => {
+  const kind = USAGE_LINE.exec(String(values[0]))?.[1];
+  if (kind) collected.get(kind)?.push(String(values[0]));
+  else print(...values);
+};
+
+/** Collects the usage lines of one kind until its `restore` is called. */
 export function captureUsageLog(event: "ai_call" | "ai_plan" = "ai_call") {
-  const original = console.log;
   const lines: string[] = [];
-  console.log = (...values: unknown[]) => {
-    const [first] = values;
-    if (typeof first === "string" && first.startsWith("{") && first.includes(`"${event}"`)) {
-      lines.push(first);
-    } else {
-      original(...values);
-    }
-  };
+  collected.set(event, lines);
   return {
     lines,
     records: () => lines.map((line) => JSON.parse(line) as Record<string, unknown>),
     restore() {
-      console.log = original;
+      collected.delete(event);
     },
   };
 }

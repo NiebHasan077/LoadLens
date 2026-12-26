@@ -9,6 +9,7 @@ import {
   CALENDAR_END_MINUTE,
   CALENDAR_START_MINUTE,
   calendarHourMarks,
+  dayName,
   formatCalendarHour,
   rangeEndMinute,
   zoneLabel,
@@ -156,15 +157,16 @@ export function WorkloadHeatmap({
   return (
     <div className="heatmap-aligned">
       <WeekWindow className="week-scroll" label="Weekly workload intensity by weekday and time">
-        <div className="week-grid heatmap-week-grid" role="grid">
-          <div className="corner-label">{zoneLabel(week)}</div>
+        {/* Each day is a row here, whose name is the day. Its heading on the screen is above it. */}
+        <div aria-label={`Workload of each half hour, ${zoneLabel(week)}`} className="week-grid heatmap-week-grid" role="grid">
+          <div aria-hidden="true" className="corner-label">{zoneLabel(week)}</div>
           {dates.map((date, index) => (
-            <div className="day-heading" key={date} role="columnheader">
+            <div aria-hidden="true" className="day-heading" key={date}>
               <span>{DAY_LABELS[index]}</span>
               <strong>{Number(date.slice(-2))}</strong>
             </div>
           ))}
-          <div className="time-rail" style={{ height: DAY_HEIGHT }}>
+          <div aria-hidden="true" className="time-rail" style={{ height: DAY_HEIGHT }}>
             {hours.map((hour) => (
               <span className="time-label" key={hour} style={{ top: topOf(hour * 60) }}>
                 {formatCalendarHour(hour)}
@@ -173,6 +175,7 @@ export function WorkloadHeatmap({
           </div>
           {dates.map((date, dayIndex) => (
             <div
+              aria-label={dayName(date)}
               className="day-track heatmap-track"
               key={date}
               role="row"

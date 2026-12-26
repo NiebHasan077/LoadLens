@@ -3,19 +3,17 @@
 ## Recommended MVP shape
 
 Use a single TypeScript web application with a pure scheduling and validation
-library plus server-only structured-model endpoints. Keep external sources behind adapters
-so mock data can later be replaced without changing the planning domain.
+library plus server-only structured-model endpoints. What comes from outside, such as
+a calendar or a syllabus, reaches the planning state only as offers that the student ticks.
 
 ```mermaid
 flowchart LR
-    A["Mock university schedule adapter"] --> D["Normalization layer"]
-    B["Mock Canvas adapter"] --> D
+    A["Demo week: made-up classes and Canvas deadlines"] --> E["Planning state"]
     S["Canvas calendar link or calendar file"] --> T["Offers that the student ticks"]
     U["Text of a syllabus"] --> V["Server-only AI syllabus reader"]
     V -->|"Deadlines checked against the text"| T
     T --> E
-    C["Student input"] --> D
-    D --> E["Planning state"]
+    C["Student input"] --> E
     E --> F["Local plan, required blocks, and legal starts"]
     F --> G["Server-only AI placements"]
     G --> H["Deterministic schedule validator"]
@@ -45,7 +43,7 @@ flowchart LR
 
 ### Application layer
 
-- Loads adapters and normalizes imported items
+- Turns a calendar or a syllabus into offers for the student to tick
 - Validates task drafts
 - Creates planning-engine inputs
 - Maintains proposed and accepted plan state separately

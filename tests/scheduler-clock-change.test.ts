@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask } from "../lib/loadlens/types.ts";
 import { weekDates, zonedIso } from "../lib/loadlens/zoned-time.ts";
 import { asLocalTimes, demoWeekMovedTo } from "./helpers/moved-week.ts";
+import { scheduleRequest } from "./helpers/schedule-reply.ts";
 
 const CHICAGO = "America/Chicago";
 const ORDINARY: PlannerWeek = { dates: weekDates("2026-09-14"), timeZone: CHICAGO };
@@ -52,8 +52,8 @@ for (const [name, monday] of [["fall back", "2026-10-26"], ["spring forward", "2
     assert.deepEqual(plan.metrics, expected.metrics);
     // The AI is offered the same local times too.
     assert.deepEqual(
-      asLocalTimes(buildClaudePlanningContext(input), week),
-      asLocalTimes(buildClaudePlanningContext(ordinary), ORDINARY),
+      asLocalTimes(scheduleRequest(input).context, week),
+      asLocalTimes(scheduleRequest(ordinary).context, ORDINARY),
     );
   });
 }

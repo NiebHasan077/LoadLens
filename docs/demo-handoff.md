@@ -1,5 +1,9 @@
 # LoadLens MVP demo and operator handoff
 
+> This page was written in August 2026 for the Pathfinders Challenge, whose judging is
+> over. What it says about LoadLens has been corrected since, but nobody has rehearsed
+> the timed flow again.
+
 ## One-sentence pitch
 
 LoadLens turns classes, deadlines, and personal commitments into a validated
@@ -19,9 +23,8 @@ natural language without giving the model authority over the calendar.
 ## Pre-demo checklist
 
 - Start from the LoadLens project and open the local application.
-- Keep the OpenRouter key only in `.env.local`; never show that file on screen.
-- Use `google/gemini-3.7-flash` at low effort for full-plan generation and
-  the same model at medium effort for the independently configured Coach.
+- Keep the key of the AI provider only in `.env.local`, as the
+  [quickstart](../QUICKSTART.md) says; never show that file on screen.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal
   changed the demo fixtures.
 - In the Weekly Planner, choose **Load demo week**. It shows on an empty week.
@@ -38,7 +41,7 @@ natural language without giving the model authority over the calendar.
 | 0:18 | Select **Sports** under **Common weekly tasks**, show its Tuesday/Thursday 4:00–5:30 PM recurrence and Moderate workload, then press **Add task**. | **Afternoon sports** appears as a recurring personal commitment beside the selected courses. | “The semester draft includes recurring life commitments, not only course meetings, and a common task can be added in seconds.” |
 | 0:28 | Select **Machine Learning**, point to **Schedule conflicts: 2**, then deselect it. | The draft responds immediately and returns to zero conflicts. | “Candidate sections are tested against the complete draft before registration, so a conflicting choice is visible immediately.” |
 | 0:37 | Toggle Course Planner to **Workload heatmap**, then back to **Schedule**. | Continuous intensity exposes load beyond meeting overlap. | “The same draft becomes a continuous intensity map, revealing when the semester will feel heavy even without a direct overlap.” |
-| 0:43 | Open Weekly Planner and select **Local scheduler**. | The UI states **Local works without AI**. | “For the current week, I can choose an AI-generated plan or the deterministic scheduler, which remains fully usable without an API key.” |
+| 0:43 | Open Weekly Planner. | The week is planned already, without AI, and **Plan with AI** offers another plan. | “For the current week, LoadLens plans every change at once by itself, which needs no API key, and I can ask an AI for another plan.” |
 | 0:51 | Click Sunday 4:00 PM, name the task **Prepare demo slides**, keep the prefilled 9:00 PM deadline and 60-minute duration, then confirm. | The task form closes and the local scheduler replans the week immediately. | “I can add work directly from an open calendar cell, describe its effort and deadline, and rebuild the complete week around the new demand.” |
 | 1:10 | Open Coach and send `What is my busiest day?` | A grounded answer includes **Validated schedule facts**; the rehearsed result is Tuesday. | “The model makes a natural-language question easy, but its answer is grounded in metrics recalculated from the current saved schedule.” |
 | 1:21 | Send `Move Community volunteering to Sunday from 11:00 AM to 1:00 PM.` | A one-item preview shows Saturday versus Sunday, workload effects, and Apply/Edit/Cancel. | “The AI interprets one bounded request, while LoadLens independently resolves the item, enforces permissions, and validates every workload effect.” |
@@ -64,7 +67,7 @@ is running long.
 | Connected Coach model | Intent classification, target suggestion, concise language | Permissions, impact values, mutation, persistence |
 | LoadLens deterministic code | Legal starts, feasibility, permissions, target verification, cloned preview, impacts, stale-state rejection, fallback, Undo | Student approval |
 | D1 snapshot store | Applied planner state for the anonymous browser | Coach transcript, pending preview, selected chat target, Undo state |
-| Mock university/Canvas adapters | Labeled demo records | Production institutional integration |
+| Demo week | Labeled sample classes and Canvas deadlines | A link to a university's own systems |
 
 ## Five response states to recognize
 
@@ -76,8 +79,8 @@ is running long.
 
 ## Recovery and reset
 
-- A failed Coach request is safe: close the drawer and continue with normal
-  calendar controls. There is no automatic Opus retry.
+- A failed Coach request is safe: press **Retry**, or close the drawer and continue
+  with normal calendar controls.
 - If a proposal becomes stale because the calendar changed, discard it and send
   the request again against the new state.
 - **New conversation** clears only the active planner transcript. It does not
@@ -99,8 +102,8 @@ is running long.
 - A recurring Course commitment is changed as one item. The MVP cannot change
   only one occurrence of a multi-day commitment.
 - Coach conversations and Undo are intentionally not persisted or synced.
-- There is no voice input, file upload, screenshot analysis, web search, or
-  conversational course enrollment.
+- The Coach takes no voice input, files or screenshots, searches no web pages, and
+  enrolls nobody in a course.
 - A plan belongs to one browser unless the student signs in, which needs a Google
   client of LoadLens's own.
 - LoadLens asks before it first sends a student's data to a model, so the first
@@ -145,9 +148,7 @@ The saved planner state never includes Coach messages.
 - [Architecture decision: confirmed one-item actions](./adr/0004-require-confirmed-one-item-coach-actions.md)
 - [Product definition](./product.md)
 
-Before a competition build, run the documented verification suite from the
-project README. The current acceptance baseline is 91 unit tests, two rendered-
-page checks, a successful production build and lint pass, and 30/30 Coach
-evaluation cases. The August 21 browser rehearsal also covered the exact
-calendar-click task, grounded busiest-day question, Community volunteering
-preview, and Apply path used in the submission video.
+Before a demo, run every check in the project README. The browser rehearsal of
+August 21, 2026 covered the exact calendar-click task, grounded busiest-day
+question, Community volunteering preview, and Apply path used in the submission
+video.

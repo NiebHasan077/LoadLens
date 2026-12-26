@@ -1,5 +1,8 @@
 # Implementation plan
 
+> **A record.** This is the plan by which the first version of LoadLens was built in August
+> 2026. The work since then, and what comes next, is in [the backlog](./backlog.md).
+
 ## Delivery strategy
 
 Build a complete vertical slice before adding polish. The deterministic scheduler and its tests are the product's credibility layer; the heatmap and Claude features sit on top of it.

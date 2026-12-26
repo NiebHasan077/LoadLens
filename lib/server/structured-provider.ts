@@ -3,7 +3,7 @@ import { ClaudeCancelledError, ClaudeServiceError, ClaudeUnavailableError } from
 import { type AiProviderChoice, aiProvidersFor } from "./ai-provider.ts";
 import { type AiRoute, CLAUDE_ROUTE_SETTINGS } from "./ai-route-settings.ts";
 import { type AiRequestUsage, logAiUsage } from "./ai-usage-log.ts";
-import { callClaudeMessages, CLAUDE_MAX_REQUESTS_PER_CALL } from "./claude-adapter.ts";
+import { callClaudeMessages } from "./claude-adapter.ts";
 import { callOpenRouterChat } from "./openrouter-adapter.ts";
 
 // The one interface the routes call for a structured model answer. It sends the
@@ -24,12 +24,6 @@ export {
 
 const OPENROUTER_DEFAULT_REFERER =
   "https://loadlens-student-planner.niebhasanneom0.chatgpt.site/";
-
-/**
- * The most requests one call can send to model providers: Claude's own
- * ceiling, then one request to the fallback.
- */
-export const MAX_PROVIDER_REQUESTS_PER_CALL = CLAUDE_MAX_REQUESTS_PER_CALL + 1;
 
 // With a fallback configured, the primary provider may use this share of the
 // time budget. The rest is kept for the fallback.
