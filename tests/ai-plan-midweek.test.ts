@@ -129,7 +129,7 @@ test("blocks that are left of a task may be shorter than the scheduler would now
 });
 
 test("work that has started counts in the busiest day that an AI plan may have", () => {
-  // Three hours of lab are over by Wednesday 1:05 PM, and the essay goes on that afternoon.
+  // Three hours of lab are over by Wednesday 1:05 PM.
   const input = week([
     task("lab", 180, { earliestStartAt: at(WEDNESDAY, "08:00"), deadlineAt: at(WEDNESDAY, "13:00") }),
     task("essay", 240, { earliestStartAt: at(WEDNESDAY, "13:00"), deadlineAt: at(FRIDAY, "20:00") }),
@@ -144,14 +144,14 @@ test("work that has started counts in the busiest day that an AI plan may have",
   assert.equal(loadBalance.maximumPeakMinutes, local.metrics.peakDailyFlexibleMinutes);
   assert.equal(wishes?.maximumPeakMinutes, local.metrics.peakDailyFlexibleMinutes + BUSIER_DAY_MINUTES);
 
-  // Friday has two hours of the essay and one of the reading. Wednesday has room for the essay's.
+  // Friday has two hours of the essay, and Thursday two of the reading. Wednesday has room for either.
   const freeFriday = (essay: string, reading: string) => prepared.validate({
-    ...validSchedule(rest.input, { [at(FRIDAY, "09:00")]: essay, [at(FRIDAY, "11:00")]: reading }, request),
+    ...validSchedule(rest.input, { [at(FRIDAY, "09:00")]: essay, [at(THURSDAY, "11:00")]: reading }, request),
     wishes: [wishEntry("Keep Friday free", "free-day", { dates: [FRIDAY] })],
   });
   assert.throws(
     () => freeFriday(at(WEDNESDAY, "13:15"), at(WEDNESDAY, "15:15")),
-    { reason: "balance", message: new RegExp(`${WEDNESDAY}=360`) },
+    { reason: "balance", message: new RegExp(`${WEDNESDAY}=420`) },
   );
   const accepted = withStarted(rest, freeFriday(at(WEDNESDAY, "13:15"), at(THURSDAY, "11:00")));
   assert.equal(accepted.metrics.peakDailyFlexibleMinutes, 300);

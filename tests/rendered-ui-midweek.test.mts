@@ -360,7 +360,7 @@ test("the week's numbers cover what is still ahead and move on with the clock, w
     await card.getByText("Thursday is carrying the rest of the week.").waitFor();
     const status = planner.locator(".status-panel");
     const review = page.getByTestId("plan-review-card");
-    assert.match(await status.innerText(), /\n2 blocks are outside 9 AM to 8 PM\.$/);
+    assert.match(await status.innerText(), /\n1 block is outside 9 AM to 8 PM\.$/);
     assert.match(await review.innerText(), /Flexible-work peak 4h; daily spread 2h 30m/);
     const saves = () => app.requests.filter((request) => request.method === "PUT").length;
     const savesOnWednesday = saves();

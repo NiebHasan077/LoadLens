@@ -2502,22 +2502,19 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q7. Fewer hours where a student does not want them
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** must-do work that is due after the week uses the reserve only when next week cannot
   hold it. A free preferred hour wins against one outside. On the made-up weeks of P32
   no week that fits today stops fitting, and the blocks outside the preferred hours are
   counted before and after.
-- **Findings:**
-  - **Must-do work that could wait takes the reserve first.** When a week is
-    full, the scheduler puts must-do work into the protected reserve, also when it
-    is due only weeks later (P24). Leaving the reserve alone would keep the week
-    from reading "At risk", and would leave more for the week after. Found in P24.
-  - **An hour outside the preferred hours can win against two within them.** `candidateScore`
-    in `lib/loadlens/scheduler.ts` compares blocks of different lengths by their whole cost.
-    So an hour at 8 AM costs as much as two hours from 9 AM on, and wins because it is
-    earlier. In 612 of 1,040 ordinary Flexible weeks at least one block is outside 9 AM to
-    8 PM, and the note under the verdict says so. A cost for each hour would change most
-    plans, so it needs its own measurement. Found in P32.
+- **Result:** a free preferred hour before the deadline now goes before every hour outside, on
+  any day (`placeTask` in `lib/loadlens/scheduler.ts`). A week that does not fit that way is
+  planned again without the preferred hours, without the work rhythm and without both, and the
+  plan with the most room counts. On 1,800 made-up weeks, 600 for each rhythm, 420 blocks are
+  outside the preferred hours where 1,471 were, and 190 weeks have one where 666 had. 1,672
+  weeks fit where 1,668 did, and none stopped fitting. The busiest day has 4 minutes more on
+  average. Must-do work that can wait for next week leaves the reserve alone: in 900 full
+  weeks with most deadlines after the week, the plans use 4 hours of it where they used 24.
 
 ### Q8. Next week follows this week
 

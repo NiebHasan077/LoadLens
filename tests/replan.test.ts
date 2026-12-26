@@ -28,6 +28,7 @@ import {
   TUESDAY,
   WEDNESDAY,
   week,
+  withLastBlockLater,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded, SLOT } from "./helpers/generated-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
@@ -232,7 +233,7 @@ test("today's started work counts in today's load, so replanning all day does no
   };
   let plan = planAt(input, null, Date.parse(at(WEDNESDAY, "08:00")));
   const morning = dailyMinutes(plan);
-  assert.deepEqual(morning, [0, 0, 300, 240, 180, 240, 240]);
+  assert.deepEqual(morning, [0, 0, 240, 240, 240, 240, 240]);
   for (let hour = 9; hour <= 21; hour += 1) {
     plan = planAt(input, plan, Date.parse(at(WEDNESDAY, `${String(hour).padStart(2, "0")}:01`)));
     // Without today's started work, Wednesday would hold 13 hours by the evening.
@@ -343,7 +344,7 @@ test("the local plan of a moment is the one that the student has had, unless it 
     task("essay", 240, { deadlineAt: at(THURSDAY, "20:00") }),
     task("reading", 300, { priority: "should", deadlineAt: at(FRIDAY, "20:00") }),
   ]);
-  const had = buildPlan(input);
+  const had = withLastBlockLater(input, buildPlan(input));
   const now = Date.parse(at(TUESDAY, "13:05"));
   const replanned = planAt(input, had, now);
   assert.notDeepEqual(placements(replanned), placements(had));

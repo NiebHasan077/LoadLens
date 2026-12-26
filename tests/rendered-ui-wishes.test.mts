@@ -13,18 +13,19 @@ import { answerToPage, planRequests, wishEntry } from "./helpers/schedule-reply.
 
 const CLAUDE = { ANTHROPIC_API_KEY: "sk-ant-test" };
 
-const WISHES = "No work before 9 AM. Groceries in the morning,\nand surprise me!";
+const WISHES = "No work before 10 AM. Groceries in the morning,\nand surprise me!";
 const READ = [
-  wishEntry("No work before 9 AM.", "not-before", { time: "09:00" }),
+  wishEntry("No work before 10 AM.", "not-before", { time: "10:00" }),
   wishEntry("Groceries in the morning", "task-time", { taskId: "groceries", partOfDay: "morning" }),
   wishEntry("surprise me", "other"),
 ];
-/** Blocks of the demo week at other times: the first one helps a wish, the second goes against none. */
+/** Blocks of the demo week at other times: two of them help a wish, and the groceries help none. */
 const MOVES = {
-  "2026-09-17T08:00:00-05:00": "2026-09-17T16:00:00-05:00",
+  "2026-09-18T09:00:00-05:00": "2026-09-18T12:45:00-05:00",
   "2026-09-19T12:00:00-05:00": "2026-09-19T15:00:00-05:00",
+  "2026-09-20T09:00:00-05:00": "2026-09-20T10:15:00-05:00",
 };
-const MOVED = "This is the AI plan. 2 of 13 blocks start at another time than in the local plan.";
+const MOVED = "This is the AI plan. 3 of 12 blocks start at another time than in the local plan.";
 
 function screen({ page }: OpenApp) {
   const planner = page.getByTestId("weekly-planner");
@@ -83,22 +84,23 @@ test("a student's wishes go with the request, and LoadLens says which of them th
     const answered = `${MOVED} 1 of your 3 wishes is met.`;
     assert.deepEqual(await view.lines(), [answered]);
     assert.deepEqual(await view.rows(3), [
-      ["“No work before 9 AM”\nNo work before 9:00 AM", "Met", "1h against it"],
+      ["“No work before 10 AM”\nNo work before 10:00 AM", "Met", "2h against it"],
       ["“Groceries in the morning”\nGroceries before 12 PM", "1h 30m against it", "1h 30m against it"],
-      ["Blocks outside 9 AM to 8 PM", "2", "3"],
+      ["Blocks outside 9 AM to 8 PM", "2", "2"],
     ]);
     await view.comparison.getByText(
       "LoadLens cannot plan for “surprise me”. It can plan for light or free days, hours without work, and a time of day for a task.",
     ).waitFor();
     assert.deepEqual(await view.comparison.getByRole("listitem").allInnerTexts(), [
-      "Grade weekly lab submissions (1h): Thu 4:00 PM instead of Thu 8:00 AM. Helps with “No work before 9 AM”. Now within 9 AM to 8 PM.",
+      "Grade weekly lab submissions (1h): Fri 12:45 PM instead of Fri 9:00 AM. Helps with “No work before 10 AM”.",
       "Groceries (1h 30m): Sat 3:00 PM instead of Sat 12:00 PM. Comes later.",
+      "Update project portfolio (1h): Sun 10:15 AM instead of Sun 9:00 AM. Helps with “No work before 10 AM”.",
     ]);
 
     // Other words leave the plan as it is, and say that it does not know them. The
     // planner takes them when the student pauses, or at once when they leave the field.
     const changed = `${MOVED} You have changed your wishes since it was made.`;
-    await view.field.fill("No work before 10 AM");
+    await view.field.fill("No work before 11 AM");
     await view.marker.getByText(changed).waitFor();
     for (const [words, line] of [[WISHES, answered], ["", changed], [WISHES, answered]]) {
       await write(view, words);
@@ -126,7 +128,7 @@ test("asked again with the same wishes the AI makes another plan, and with other
   const fetchStub = stubFetch(() => {
     const { alternativeRequest, wishes } = planRequests(app).at(-1)!;
     const another = { "2026-09-14T12:45:00-05:00": "2026-09-14T19:00:00-05:00" };
-    const read = wishes.startsWith("No work") ? [wishEntry(wishes, "not-before", { time: "09:00" })] : [];
+    const read = wishes.startsWith("No work") ? [wishEntry(wishes, "not-before", { time: "10:00" })] : [];
     return claudeReply({ ...answerToPage(app, alternativeRequest ? { ...MOVES, ...another } : MOVES), wishes: read });
   });
   try {
@@ -134,11 +136,11 @@ test("asked again with the same wishes the AI makes another plan, and with other
     const view = screen(app);
     const another = view.planner.getByRole("button", { name: "Try another AI plan" });
     await view.fold.click();
-    await write(view, "No work before 9 AM");
+    await write(view, "No work before 10 AM");
     await view.plan.click();
     await view.marker.getByText(`${MOVED} Your wish is met.`).waitFor();
     await view.plan.click();
-    await view.marker.getByText("3 of 13 blocks start at another time than in the local plan. Your wish is met.").waitFor();
+    await view.marker.getByText("4 of 12 blocks start at another time than in the local plan. Your wish is met.").waitFor();
     await write(view, "Be kind");
     await another.click();
     await view.marker.getByText(`${MOVED} The AI found no wish in what you wrote.`).waitFor();
@@ -148,7 +150,7 @@ test("asked again with the same wishes the AI makes another plan, and with other
     assert.deepEqual(
       planRequests(app).map(({ alternativeRequest, previousPlanBlocks, wishes }) =>
         [wishes, alternativeRequest, previousPlanBlocks.length]),
-      [["No work before 9 AM", 0, 0], ["No work before 9 AM", 1, 13], ["Be kind", 0, 0], ["", 0, 0]],
+      [["No work before 10 AM", 0, 0], ["No work before 10 AM", 1, 12], ["Be kind", 0, 0], ["", 0, 0]],
     );
     assert.deepEqual((await view.rows(1))[0][0], "Blocks outside 9 AM to 8 PM");
     assert.deepEqual(app.errors, []);
