@@ -16,9 +16,20 @@
   "compatibility_date": "2026-05-15",
   "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   // Keeps the server log lines, which hold the detail that error responses
-  // leave out. Traces stay off, because a trace holds the address of every
-  // fetch, and one of those is a student's private Canvas calendar link.
-  "observability": { "enabled": true, "traces": { "enabled": false } },
+  // leave out, and nothing else. Cloudflare's own log of each invocation would
+  // add the headers of the request, the visitor's IP address among them. A trace
+  // holds the address of every fetch, and one of those is a student's private
+  // Canvas calendar link.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  // The app is at https://loadlens.<the account's subdomain>.workers.dev and
+  // nowhere else: a preview address would show another version with the same
+  // database.
+  "workers_dev": true,
+  "preview_urls": false,
   // Once a day (UTC) the scheduled handler in worker/index.ts deletes the saved
   // plans, Canvas links, accounts and sign-ins that nobody has used for a year.
   // Workers Free allows five Cron Triggers per account; this is one.

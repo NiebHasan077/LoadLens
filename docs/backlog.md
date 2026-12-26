@@ -2608,8 +2608,33 @@ phase 3 is done here too. S9 stays a gate.
   five breaks that no test had noticed are caught now. A request that a page gives up when it loads
   again is no failure of the server in the browser tests any more. That had failed one run in 40.
 
+## Phase 7. First deployment
+
+Branch `loop/phase-7-first-deployment`. LoadLens goes online on the owner's Cloudflare
+account (H14), after what the public address needs first.
+
+### L1. Ready for a public address
+
+- **Status:** done, on `loop/phase-7-first-deployment`.
+- **Done when:** Cloudflare's logs hold no address of a visitor. Every answer carries the usual
+  security headers, also a file that Cloudflare serves without the worker. The starter template's
+  image service, which no page uses and which answered with a 500 in the packaged worker, is out.
+  The app has one public address.
+- **Result:** `wrangler.jsonc` turns off the invocation logs, which hold the headers of every
+  request with the visitor's IP address, and the preview addresses. `withSecurityHeaders`
+  (`lib/server/security-headers.ts`) puts five headers on each answer of the worker, and
+  `public/_headers` puts the same five on the built files. No other site can show LoadLens in a
+  frame. `/_vinext/image` now leads to vinext's own answer, a redirect to a file of LoadLens.
+
 ## Findings not yet scheduled
 
+- **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
+  a script that got into the page. vinext writes the page's data into inline scripts, so the rule
+  needs a nonce in each of them. Found in L1.
+- **The first request of a fresh worker takes about 45 ms of CPU time.** The page takes 5 ms after
+  that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. A page
+  that the build writes as a file would take none. Measured before H14, in the Workers runtime on
+  a slower machine than Cloudflare's.
 - **After a reset that failed, the page says "Storage unavailable" for too long.** The label and
   the sentences about saving stay until the next change, although everything is stored. Found in
   the review for Q12.

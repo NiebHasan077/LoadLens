@@ -133,17 +133,7 @@ export async function openApp(options: {
   const requests: SeenRequest[] = [];
   const errors: string[] = [];
   const pending: Promise<unknown>[] = [];
-  const env = {
-    ASSETS: {
-      async fetch(input: Request | string) {
-        const file = await staticFile(new URL(input instanceof Request ? input.url : input).pathname);
-        return file
-          ? new Response(file.body, { headers: { "content-type": file.type } })
-          : new Response("Not found", { status: 404 });
-      },
-    },
-    DB: options.database ?? createFakeD1(),
-  };
+  const env = { DB: options.database ?? createFakeD1() };
   const context = {
     waitUntil(promise: Promise<unknown>) {
       pending.push(promise.catch(() => undefined));

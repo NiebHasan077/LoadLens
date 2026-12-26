@@ -140,6 +140,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   run `pnpm db:generate` again so drizzle/meta records the new schema.
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
+- Every answer carries the security headers of `lib/server/security-headers.ts`.
+  Cloudflare serves the built files without the worker, so `public/_headers` holds the
+  same ones. Change both together.
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
   It holds no account id, token or key; the provider keys, `CANVAS_LINK_KEY` and
   the settings of the Google client are Worker secrets.
