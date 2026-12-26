@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { buildPlan, measurePlan, reserveConsumedMinutes } from "../lib/loadlens/scheduler.ts";
+import { buildPlan, buildSlots, measurePlan, reserveConsumedMinutes } from "../lib/loadlens/scheduler.ts";
 import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, FlexibleTask, Plan, SchedulingInput, WorkRhythm } from "../lib/loadlens/types.ts";
 import { localMinuteOfDay, toZonedIso } from "../lib/loadlens/zoned-time.ts";
@@ -305,6 +305,14 @@ test("makes no date formatter for each quarter hour, which took most of the plan
   const formatters = t.mock.method(Intl, "DateTimeFormat");
   buildPlan(demoInput());
   assert.equal(formatters.mock.callCount(), 0);
+});
+
+test("reads the time of an event once, and not again for each quarter hour of the week", (t) => {
+  const input = demoInput();
+  const reads = t.mock.method(Date, "parse");
+  const { slots } = buildSlots(input);
+  assert.ok(slots.length > 300);
+  assert.ok(reads.mock.callCount() < slots.length, `${reads.mock.callCount()} times`);
 });
 
 test("spreads demo flexible work across the eligible week", () => {

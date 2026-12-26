@@ -2534,21 +2534,21 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q9. Planning takes less time
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** the plans of the generated weeks stay the same to the minute, `planAt` for a full
   week takes at most two thirds of its time today, and a schedule request computes its
   free slots once.
-- **Findings:**
-  - **Reading a time zone's clock takes about half of the planning time.**
-    `wallClockMs` in `lib/loadlens/zoned-time.ts` asks `Intl` for every quarter
-    hour. An offset changes at most a few times a year, so one per quarter hour
-    can be remembered: a trial brought `planAt` for a full week from 7.3 to 4.6 ms
-    and `withRoutines` from 2.0 to 0.5 ms. The 10 ms of CPU per request on Workers
-    Free (H14) are the reason to do it. Found in P7.
-  - **Free slots are rebuilt for every validation.** `buildFreeSlots` in
-    `lib/loadlens/claude-schedule.ts` runs once for the planning context and
-    once per model attempt. Found in H6. A prepared schedule request could
-    compute them once, which lowers CPU time on Cloudflare further.
+- **Result:** a week with twelve tasks, classes, shifts and meals is planned in 1.1 ms where it
+  took 6.1, one that does not fit in 2.0 ms (8.4), and the local part of a schedule request takes
+  1.7 ms (12.5), all measured here on Node once warm. The plans of 400 generated weeks in six
+  time zones are the same to the byte, as are their routines and what a schedule request sends.
+  Three things cost the time. `lib/loadlens/zoned-time.ts` asks `Intl` for a zone's offset at the
+  start of each UTC day and once more for an instant only when the offset changes that day. All
+  420 zones that Node knows were checked for 1975 to 2037: none changes twice within a day.
+  `buildSlots` reads the times of the events once and not for each quarter hour. That was over
+  half of the time, and no finding had named it. A schedule request divides its week once. A
+  server also drops the zones and days it remembers once that is a lot, since a request can name
+  any: before, each spelling of a zone's name kept a formatter of its own for good.
 
 ### Q10. Wrong AI settings say so
 

@@ -166,7 +166,7 @@ export function prepareClaudeSchedule(
   const week = buildSlots(input);
   const baseline = localPlan && isPlanOf(input, localPlan, week)
     ? planWith(input, localPlan, week)
-    : buildPlan(input, started);
+    : buildPlan(input, started, week);
   if (!mustWorkFits(baseline)) return { feasible: false, baseline };
   const context = planningContextFromBaseline(input, baseline, options, week);
   return {

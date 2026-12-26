@@ -171,19 +171,19 @@ export function assertPlannable(input: SchedulingInput) {
 export function buildSlots({ availability, fixedEvents, settings }: SchedulingInput) {
   const horizonStart = toMs(settings.horizonStartAt);
   const horizonEnd = toMs(settings.horizonEndAt);
-  const allowed = availability.filter((window) => window.preference === "allowed");
-  const preferred = availability.filter(
-    (window) => window.preference === "preferred",
-  );
-  const starts = slotStarts(allowed.map((window) => ({
-    start: Math.max(horizonStart, toMs(window.startAt)),
-    end: Math.min(horizonEnd, toMs(window.endAt)),
+  // Every quarter hour is held against all of these, so their times are read once, before.
+  const [allowed, preferred, events] = [
+    availability.filter(({ preference }) => preference === "allowed"),
+    availability.filter(({ preference }) => preference === "preferred"),
+    fixedEvents,
+  ].map((items) => items.map(({ endAt, startAt }) => ({ start: toMs(startAt), end: toMs(endAt) })));
+  const starts = slotStarts(allowed.map(({ end, start }) => ({
+    start: Math.max(horizonStart, start),
+    end: Math.min(horizonEnd, end),
   })));
   const slots = starts.map((start): WorkingSlot => {
     const end = start + SLOT_MS;
-    const isIn = ({ startAt, endAt }: { startAt: string; endAt: string }) =>
-      overlaps(start, end, toMs(startAt), toMs(endAt));
-    // Reading the zone's clock costs the most time here, so each slot does it once.
+    const isIn = (span: { start: number; end: number }) => overlaps(start, end, span.start, span.end);
     const startAt = toZonedIso(start, settings.timezone);
     return {
       start,
@@ -191,7 +191,7 @@ export function buildSlots({ availability, fixedEvents, settings }: SchedulingIn
       startAt,
       dayKey: startAt.slice(0, 10),
       preferred: preferred.some(isIn),
-      occupied: fixedEvents.some(isIn),
+      occupied: events.some(isIn),
     };
   });
 
@@ -648,12 +648,16 @@ function placeWork(
  * What the student likes may not cost them work that fits. So a week that does not
  * fit in the preferred hours and the work rhythm is planned without the one, without
  * the other and without both, until it fits. The plan with the most room counts, and
- * of equal ones the first.
+ * of equal ones the first. A caller that has divided the week already can pass that.
  */
-export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] = []): Plan {
+export function buildPlan(
+  input: SchedulingInput,
+  started: ScheduledTaskBlock[] = [],
+  divided?: DividedWeek,
+): Plan {
   schedulerRuns += 1;
   assertPlannable(input);
-  const week = buildSlots(input);
+  const week = divided ?? buildSlots(input);
   const planFor = (preferences: Preferences) =>
     planWith(input, placeWork(input, week, started, preferences), week);
   const { workRhythm = "flexible" } = input.settings;

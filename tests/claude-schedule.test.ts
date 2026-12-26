@@ -10,7 +10,7 @@ import {
 } from "../lib/loadlens/claude-schedule.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
-import { buildPlan, measurePlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
+import { buildPlan, buildSlots, measurePlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, Plan, SchedulingInput } from "../lib/loadlens/types.ts";
 import { localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
 import {
@@ -40,21 +40,21 @@ function demoInput(): SchedulingInput {
 }
 
 test("study windows that overlap take no more work than one, since a request may repeat them", () => {
-  // Reading a slot's local date from Intl is what costs time.
-  const datesRead = (windows: number) => {
+  // The planner writes the local time of each quarter hour that it looks at.
+  const timesWritten = (windows: number) => {
     const { availability, ...rest } = demoInput();
     const { horizonStartAt: startAt, horizonEndAt: endAt } = rest.settings;
     const repeated = Array.from({ length: windows }, (_, index) =>
       ({ id: `all-week-${index}`, startAt, endAt, preference: "allowed" as const }));
-    const read = mock.method(Intl.DateTimeFormat.prototype, "formatToParts");
+    const write = mock.method(Date.prototype, "toISOString");
     try {
       prepareClaudeSchedule({ ...rest, availability: [...availability, ...repeated] });
-      return read.mock.callCount();
+      return write.mock.callCount();
     } finally {
-      read.mock.restore();
+      write.mock.restore();
     }
   };
-  assert.equal(datesRead(40), datesRead(1));
+  assert.equal(timesWritten(40), timesWritten(1));
 });
 
 test("builds a minimized Claude planning context with exact targets", () => {
@@ -382,6 +382,28 @@ test("a prepared schedule request runs the scheduler once for any number of cand
   assert.deepEqual(result, expected);
   assert.deepEqual(prepared.context, buildClaudePlanningContext(input));
   assert.deepEqual(prepared.baseline, buildPlan(input));
+});
+
+test("a schedule request works out the free time of its week once, however many answers it checks", (t) => {
+  const timesFreeTimeIsRead = (run: (input: SchedulingInput) => void) => {
+    const input = demoInput();
+    const filter = t.mock.fn(input.availability.filter);
+    Object.assign(input.availability, { filter });
+    run(input);
+    return filter.mock.callCount();
+  };
+  const once = timesFreeTimeIsRead(buildSlots);
+  assert.ok(once > 0);
+  const { blocks, unscheduled } = buildPlan(demoInput());
+  const candidate = validSchedule(demoInput());
+  for (const localPlan of [undefined, { blocks, unscheduled }]) {
+    assert.equal(timesFreeTimeIsRead((input) => {
+      const prepared = prepareClaudeSchedule(input, { localPlan });
+      assert.ok(prepared.feasible);
+      prepared.validate(candidate);
+      prepared.validate(candidate);
+    }), once);
+  }
 });
 
 test("the student's own local plan is the baseline, without a scheduler run, as long as it fits the week", () => {
