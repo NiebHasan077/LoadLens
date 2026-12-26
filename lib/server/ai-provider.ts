@@ -1,6 +1,7 @@
+import type { AiProvider } from "../loadlens/ai-notice.ts";
 import { ClaudeUnavailableError } from "./ai-errors.ts";
 
-export type AiProvider = "claude" | "openrouter";
+export type { AiProvider };
 
 export const DEFAULT_AI_PROVIDER: AiProvider = "claude";
 
@@ -67,4 +68,20 @@ export function resolveFallbackProvider(
   if (name === primary) return null;
   const apiKey = usableKey(env, name);
   return apiKey ? { provider: name, apiKey } : null;
+}
+
+/**
+ * The providers that can receive what a student sends to the AI: the one that
+ * answers, then its fallback. There are none while the settings let no model
+ * call go out.
+ */
+export function aiReceivers(env: Environment): AiProvider[] {
+  try {
+    const { provider } = resolveAiProvider(env);
+    const fallback = resolveFallbackProvider(env, provider);
+    return fallback ? [provider, fallback.provider] : [provider];
+  } catch (error) {
+    if (error instanceof ClaudeUnavailableError) return [];
+    throw error;
+  }
 }

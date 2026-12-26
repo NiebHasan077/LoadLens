@@ -25,8 +25,24 @@ Work with a required duration and deadline but no predetermined start time, such
 _Avoid_: Event, to-do
 
 **Imported Item**:
-A fixed event or flexible-task draft received from an external source, such as Canvas or a university schedule feed.
+A fixed event or flexible-task draft received from an external source, such as Canvas, a syllabus or a university schedule feed.
 _Avoid_: Synced task
+
+**Offer**:
+What a calendar or a syllabus gives the student to take or leave out: the events of one title, a deadline, an all-day entry, or a new time for something imported before.
+_Avoid_: Suggestion, match
+
+**Syllabus Reading**:
+The deadlines that an AI model finds in the text of a syllabus, each one checked by LoadLens against that text before the student sees it as an Offer.
+_Avoid_: Syllabus import, parsing
+
+**Canvas Calendar Link**:
+The private address under which Canvas gives a student's calendar to whoever has it. The database keeps it encrypted, and no page shows it again.
+_Avoid_: Feed URL, subscription
+
+**Daily Look**:
+The planner's own check, once a day, whether a connected Canvas calendar holds something new for the current week. It only tells the student; nothing enters the week by itself.
+_Avoid_: Sync, auto-import
 
 **Task Estimate**:
 The student-confirmed duration and splitting rules required before a flexible task can be scheduled.
@@ -50,6 +66,10 @@ _Avoid_: Constraint
 A student's preferred time of day for flexible work: Early Bird, Flexible, or Night Owl. It is a Soft Preference and never expands Availability Windows or overrides deadlines.
 _Avoid_: Student type, chronotype diagnosis
 
+**Wish**:
+One thing that a student says, in their own words, that they would like of a week's AI Plan, such as a light Friday. It is a Soft Preference: LoadLens measures the work that goes against it and never breaks a Hard Constraint for it.
+_Avoid_: Constraint, instruction, goal
+
 **Daily Flexible Load**:
 The total duration of Scheduled Task Blocks placed on one local date. Fixed Events are excluded because they cannot be redistributed by planning.
 _Avoid_: Total workload, busyness
@@ -70,14 +90,38 @@ _Avoid_: Free time, slack
 The bounded period over which LoadLens evaluates and schedules work.
 _Avoid_: Calendar range
 
+**Week Handover**:
+The step from a saved week that is over to the week that follows it, with what comes along and what stays behind.
+_Avoid_: Rollover, migration, week reset
+
+**Next Week**:
+The week after the current one, planned before it starts. It is saved beside the current week and takes its place once that one is over.
+_Avoid_: Upcoming week, future week, second week
+
+**Setup Guide**:
+The steps that take a student from an empty current week to a first plan: calendar, classes and shifts, work rhythm, first task.
+_Avoid_: Onboarding, tour, wizard
+
+**Planner Copy**:
+A file that holds what one planner saves. The student keeps it and can load it again, also in another browser.
+_Avoid_: Export, backup, calendar file
+
 ## Plan outputs
+
+**Local Plan**:
+The plan that LoadLens's own scheduler makes, without a model. It is on screen from the start, and stays there when an AI plan fails. An AI Plan that takes its place keeps it, so that the two can be compared and the student can go back.
+_Avoid_: Fallback plan, baseline, draft plan
 
 **Claude Candidate Plan**:
 An LLM-returned arrangement that is not eligible for student review until deterministic validation succeeds.
 _Avoid_: Proposed Plan, accepted schedule
 
+**AI Plan**:
+A Claude Candidate Plan that has passed every scheduling validator and is therefore a Proposed Plan.
+_Avoid_: Claude plan, smart plan, optimized plan
+
 **Proposed Plan**:
-A deterministic fallback or Claude Candidate Plan that has passed every scheduling validator and awaits student review.
+A Local Plan or an AI Plan that has passed every scheduling validator and awaits student review.
 _Avoid_: Schedule
 
 **Alternative Proposal**:
@@ -92,12 +136,20 @@ _Avoid_: Final plan
 A placement of all or part of a flexible task at a specific time in a proposed or accepted plan.
 _Avoid_: Event
 
+**Started Work**:
+The Scheduled Task Blocks that have already begun. They count as done, and a replan leaves them where they are and plans only the rest of each task.
+_Avoid_: Completed task, progress, past plan
+
 **Unscheduled Work**:
 Flexible-task duration that the engine cannot place without breaking planning rules.
 _Avoid_: Backlog
 
+**Waiting Work**:
+Unscheduled Work that can still be done after the week, before its deadline. It is shown, and does not count against the week's Feasibility State.
+_Avoid_: Backlog, overflow, deferred work
+
 **Feasibility State**:
-An explainable classification of a plan as Feasible, At Risk, or Infeasible.
+An explainable classification of a plan as Feasible, At Risk, or Infeasible. It says whether the work fits, and a sacrificed Soft Preference does not count against it.
 _Avoid_: Wellness score, productivity score
 
 **Tradeoff**:
@@ -107,6 +159,28 @@ _Avoid_: Recommendation
 **Plan Review**:
 A concise account of how a Proposed Plan fits the student's week, including feasibility, Load Balance, honored Soft Preferences, and disclosed Tradeoffs.
 _Avoid_: Why this plan, scheduling decision, approval
+
+**Plan Comparison**:
+What LoadLens finds when it holds an AI Plan against the Local Plan that it took the place of: the numbers of both, how far each meets the student's Wishes, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
+_Avoid_: AI explanation, rationale, quality score
+
+## Data and AI
+
+**AI Notice**:
+What a student reads before LoadLens first sends their data to an AI model: what each AI feature sends, who receives it, and how long they keep it. Another text or another provider makes another notice.
+_Avoid_: Privacy policy, terms, disclaimer
+
+**AI Consent**:
+A student's agreement to the current AI Notice, kept by their browser and named by every AI request. Without it LoadLens sends nothing to a model.
+_Avoid_: Opt-in, AI setting, permission
+
+**Account**:
+What keeps a student's plans and their Canvas Calendar Link for every browser that signs in to it. Google says whose it is, and LoadLens knows it by the ID of the Google account alone.
+_Avoid_: User, profile, login
+
+**Sign-in**:
+One browser's access to an Account, from the student's return from Google until they sign out, there or everywhere, or for a year after its last visit.
+_Avoid_: Session, login
 
 ## Conversational planning
 

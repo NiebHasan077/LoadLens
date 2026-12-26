@@ -20,7 +20,7 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm install --frozen-lockfile` | Installs dependencies |
 | `pnpm lint` | ESLint |
 | `pnpm typecheck` | `tsc --noEmit`, which must report 0 errors |
-| `pnpm test` | Unit tests, about 3 seconds |
+| `pnpm test` | Unit tests, about 12 seconds |
 | `pnpm build` | Production build |
 | `pnpm test:rendered` | Tests against the built worker, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
 | `pnpm eval:coach` | Coach evaluation in fixture mode, which is free |
@@ -66,14 +66,22 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   every `fetch` that no stub answers. Stub a provider with `stubFetch` from
   `tests/helpers/provider-harness.ts`, never by replacing `globalThis.fetch`:
   vinext keeps the `fetch` it finds when the worker loads.
+- A browser test that depends on the date sets it with `openApp({ now })` or
+  `app.setTime`, which give the page and the server the same time. A test that
+  reads the real date passes only on some days. `Date` then stands still, so
+  wait with `eventually`, never with a deadline from `Date.now()`.
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
-  must not import it.
+  must not import it. A large library that only the browser uses is imported
+  where it is needed, after a check of `import.meta.env.SSR`, so that the Worker
+  does not carry it (see `app/weekly-planner/syllabus-file.ts`).
 - Styles that more than one feature uses live in `app/globals.css`, and a
   feature's own styles in its stylesheet: `app/app-header.css`,
   `app/weekly-planner/weekly-planner.css`,
   `app/course-planner/course-planner.css` or `app/coach.css`.
   `app/layout.tsx` imports them in that order. Each file keeps its media
   queries after its other rules. Tailwind supplies only the reset.
+- A dialog uses `app/Dialog.tsx`, which holds the keyboard focus and closes on
+  Escape or a press beside it. The Coach drawer has its own frame.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface
   the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.
@@ -82,22 +90,50 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   Check the current API documentation before changing provider code.
 - Every route reads its body with `readBodyText` and a limit from
   `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
-  call `crossSiteRefusal` before anything else.
+  and the Canvas calendar route call `crossSiteRefusal` before anything else.
+- The link to a student's Canvas calendar is a secret. The database holds it only
+  as `lib/server/canvas-link-key.ts` has encrypted it. Never put it in a URL, a
+  snapshot, a log line or an answer of the server.
 - Every AI route calls `admitAiRequest` (`lib/server/ai-admission.ts`) just
   before its first model call, after input checks, and answers with the
-  refusal it returns. It applies the rate limit per address, the daily
-  allowance per browser, the daily cap per address and the whole app's daily
-  budget, in that order.
+  refusal it returns. It asks for the student's AI Consent, then applies the rate
+  limit per address, the daily allowance per browser, the daily cap per address
+  and the whole app's daily budget, in that order.
+- A client component starts an AI feature through `withConsent`
+  (`app/AiConsent.tsx`) and sends its request with `askAi` (`app/ask-ai.ts`), with
+  a signal that ends it once nobody waits for the answer.
+  What the routes send to a model must be what `lib/loadlens/ai-notice.ts` says.
+  A test lists the fields; when one is new, change the text if it does not cover
+  the field, and raise its version. The wording is the owner's to approve.
+- Saved data belongs to `ownerOf(request)` (`lib/server/owner.ts`): the Account
+  that the browser is signed in to, or the browser itself. The AI limits count by
+  `browserOf(request)`. A new table with an owner's data also needs its place in
+  `deleteAccount` (`db/accounts.ts`), in the daily job (`db/unused-rows.ts`) and in
+  what a sign-in brings along (`lib/server/account.ts`).
+- Of a student's Google account the database holds only the ID, and no log line
+  holds anything. The address is in the browser's cookie, for the page alone.
 - Tables come only from the migrations in `drizzle/`; the app never creates
   them. After `pnpm db:generate`, run `pnpm db:migrate:local` for the dev
   server. The test D1 in `tests/helpers/fake-d1.ts` applies them itself.
+- Planner state is saved only through `lib/loadlens/planner-store.ts`. A save
+  names the stored revision it replaces and the owner its page was opened for, and
+  the server refuses it when another page has saved since or the browser has signed
+  in or out. Keep out of a snapshot what is not the student's work,
+  such as the view on screen: changing it would outdate every other open page.
+  A form that changes whom the browser is signed in as waits for `saveAll` first.
+  A new field of a snapshot also needs its check in
+  `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.
+- What a browser keeps outside the saved work, such as the AI Notice that the
+  student agreed to, goes through `browserValue` (`app/browser-value.ts`), which
+  copes with a browser that keeps nothing.
 - When drizzle-kit's SQL cannot do a change, such as moving data between
   columns, write it by hand in a `pnpm db:generate --custom` migration, then
   run `pnpm db:generate` again so drizzle/meta records the new schema.
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
-  It holds no account id, token or key; provider keys are Worker secrets.
+  It holds no account id, token or key; the provider keys, `CANVAS_LINK_KEY` and
+  the settings of the Google client are Worker secrets.
 - A new server setting goes into `.env.example` in the same commit.
   `tests/env-example.test.ts` fails otherwise.
 

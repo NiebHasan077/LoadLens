@@ -34,7 +34,7 @@ planner state without explicit confirmation.
 - The Coach never falls back to Opus. Invalid or unavailable output produces an Error and no change.
 - The interface supports exactly five response types: Answer, Clarification,
   Coach Change Proposal, Limitation, and Error.
-- The mock-data MVP has no disclosure or consent workflow. This must be revisited before real-data integrations.
+- The mock-data MVP had no disclosure or consent workflow. ADR 0005 added one before the first real-data integrations.
 - Each page may contain one lightweight, deterministic campus-notebook message card. It uses CSS styling, does not animate continuously, and never occupies calendar cells.
 
 ## Critical model boundary

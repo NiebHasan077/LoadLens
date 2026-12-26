@@ -1,20 +1,30 @@
 "use client";
 
 import { useState } from "react";
+import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
 import type {
   FlexibleTask,
   ImportedTaskDraft,
+  PlanningSettings,
   Priority,
 } from "@/lib/loadlens/types";
+import { isSample, sourceLabels } from "./calendar";
 
 export function EstimateCard({
   draft,
   onConfirm,
+  onRemove,
+  settings,
 }: {
   draft: ImportedTaskDraft;
   onConfirm: (task: FlexibleTask) => void;
+  onRemove: (id: string) => void;
+  settings: PlanningSettings;
 }) {
-  const [durationHours, setDurationHours] = useState("5");
+  const { deadlineAt, source } = draft;
+  const supplier = isSample(source) ? "Canvas" : source.kind === "syllabus" ? "Your syllabus" : "Your calendar";
+  // Only the student knows how long their own work takes.
+  const [durationHours, setDurationHours] = useState(isSample(source) ? "5" : "");
   const [priority, setPriority] = useState<Priority>("must");
   const [durationError, setDurationError] = useState("");
 
@@ -33,7 +43,7 @@ export function EstimateCard({
     onConfirm({
       id: draft.id,
       title: draft.title,
-      earliestStartAt: "2026-09-14T08:00:00-05:00",
+      earliestStartAt: settings.horizonStartAt,
       deadlineAt: draft.deadlineAt!,
       estimatedMinutes: duration,
       priority,
@@ -50,11 +60,15 @@ export function EstimateCard({
   return (
     <article className="estimate-card">
       <div className="source-row">
-        <span className="source-pill canvas">Canvas</span>
-        <span>Due Wed · 9:00 AM</span>
+        <span className={`source-pill ${source.kind}`}>{sourceLabels[source.kind]}</span>
+        {deadlineAt && (
+          <span>
+            Due {formatDay(deadlineAt, settings.timezone)} · {formatTime(deadlineAt, settings.timezone)}
+          </span>
+        )}
       </div>
       <h3>{draft.title}</h3>
-      <p>Canvas supplied the deadline. Confirm how much time you expect to need.</p>
+      <p>{supplier} supplied the deadline. Confirm how much time you expect to need.</p>
       <div className="compact-fields">
         <label>
           Estimated hours
@@ -89,6 +103,16 @@ export function EstimateCard({
       <button className="primary-button full" onClick={confirm} type="button">
         Confirm estimate and replan
       </button>
+      {!isSample(source) && (
+        <button
+          aria-label={`Remove ${draft.title}`}
+          className="remove-draft full"
+          onClick={() => onRemove(draft.id)}
+          type="button"
+        >
+          Remove, I will not plan this
+        </button>
+      )}
     </article>
   );
 }

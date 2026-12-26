@@ -6,11 +6,12 @@ import {
   clearPlannerCoachSession,
   createCoachSessions,
   getCoachFixtureReply,
+  newCoachRequest,
   reconcileCoachSelectedTarget,
   resolveCoachConversationTarget,
   reduceCoachSession,
 } from "../lib/loadlens/coach-session.ts";
-import type { CoachSessionMessage } from "../lib/loadlens/coach-session.ts";
+import type { CoachRequest, CoachSessionMessage } from "../lib/loadlens/coach-session.ts";
 import type { ValidatedCoachAction } from "../lib/loadlens/coach-actions.ts";
 
 test("keeps separate nonpersistent Weekly and Course Coach sessions", () => {
@@ -127,15 +128,56 @@ test("keeps only the newest twenty total session messages", () => {
   assert.equal(session.messages.at(-1)?.id, "message-22");
 });
 
-test("stores draft, selection, pending proposal, request state, and undo only in session state", () => {
+function answered(request: CoachRequest, text: string) {
+  return {
+    type: "reply" as const,
+    request,
+    message: { id: text, role: "coach" as const, responseType: "answer" as const, text },
+    proposal: null,
+  };
+}
+
+test("an answer counts only while its question is the one that the session waits for", () => {
+  const question: CoachSessionMessage = { id: "student-1", role: "student", responseType: null, text: "What is my busiest day?" };
+  const texts = (messages: readonly CoachSessionMessage[]) => messages.map((message) => message.text);
+  const typed = { ...createCoachSessions().weekly, draft: question.text };
+
+  const first = newCoachRequest();
+  const asking = reduceCoachSession(typed, { type: "ask", request: first, question });
+  assert.equal(asking.request, first);
+  assert.equal(asking.draft, "");
+  assert.deepEqual(texts(asking.messages), [question.text]);
+
+  const done = reduceCoachSession(asking, answered(first, "Thursday."));
+  assert.equal(done.request, null);
+  assert.deepEqual(texts(done.messages), [question.text, "Thursday."]);
+  // A question gets one answer: what comes for it later is dropped.
+  assert.equal(reduceCoachSession(done, answered(first, "Friday.")), done);
+
+  // The student takes the question back, asks it again, and has typed another one meanwhile.
+  const stopped = reduceCoachSession(asking, answered(first, "Stopped."));
+  const second = newCoachRequest();
+  const again = reduceCoachSession({ ...stopped, draft: "And next week?" }, { type: "ask", request: second, question: null });
+  assert.equal(again.draft, "And next week?");
+  assert.equal(reduceCoachSession(again, answered(first, "Friday.")), again);
+  assert.deepEqual(texts(reduceCoachSession(again, answered(second, "Thursday.")).messages), [question.text, "Stopped.", "Thursday."]);
+
+  // A new conversation waits for nothing.
+  const fresh = reduceCoachSession(asking, { type: "new-conversation" });
+  assert.equal(fresh.request, null);
+  assert.equal(reduceCoachSession(fresh, answered(first, "Thursday.")), fresh);
+});
+
+test("stores draft, selection, pending proposal, request, and undo only in session state", () => {
   const base = createCoachSessions().weekly;
   const selected = reduceCoachSession(base, {
     type: "select-target",
     target: { id: "groceries", kind: "flexible-task", name: "Groceries" },
   });
-  const drafted = reduceCoachSession(selected, { type: "set-draft", draft: "Move it later" });
-  const loading = reduceCoachSession(drafted, { type: "set-request-state", requestState: "loading" });
-  const proposed = reduceCoachSession(loading, {
+  const request = newCoachRequest();
+  const waiting = reduceCoachSession(selected, { type: "ask", request, question: null });
+  const drafted = reduceCoachSession(waiting, { type: "set-draft", draft: "Move it later" });
+  const proposed = reduceCoachSession(drafted, {
     type: "set-proposal",
     proposal: {
       id: "fixture-proposal",
@@ -152,7 +194,7 @@ test("stores draft, selection, pending proposal, request state, and undo only in
   });
   assert.equal(applied.selectedTarget?.name, "Groceries");
   assert.equal(applied.draft, "Move it later");
-  assert.equal(applied.requestState, "loading");
+  assert.equal(applied.request, request);
   const pending = applied.pendingProposal;
   assert.ok(pending && "targetName" in pending, "expected the fixture proposal to be stored");
   assert.equal(pending.targetName, "Groceries");

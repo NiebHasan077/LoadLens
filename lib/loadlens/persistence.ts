@@ -1,6 +1,5 @@
-import type { ClaudeScheduleNarrative } from "./claude-schedule.ts";
 import type { WeeklyCommitment } from "./course-planner.ts";
-import type { RoutineExceptions } from "./fixtures.ts";
+import type { RoutineExceptions } from "./routines.ts";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -12,24 +11,72 @@ import type {
 export const PLANNER_STATE_SCHEMA_VERSION = 1;
 
 /**
- * "load-failed": the saved state did not load, so the planner shows its
- * sample and saves nothing until a later load succeeds.
+ * The Weekly Planner shows no week until its load ends, and a reset waits for
+ * a save on its way, so a request that hangs must fail.
  */
-export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed";
+const REQUEST_TIMEOUT_MS = 10_000;
 
-export type WeeklyPlannerSnapshot = {
+/**
+ * Browsers let a request go on after its page has closed only when it holds at
+ * most 64 KiB. This leaves some room for what else the page still sends.
+ */
+const MAX_BYTES_AFTER_CLOSING = 60_000;
+
+export type PlannerStateScope = "weekly" | "courses";
+
+export function isPlannerStateScope(value: unknown): value is PlannerStateScope {
+  return value === "weekly" || value === "courses";
+}
+
+/**
+ * "load-failed": the saved state did not load, so the planner shows the state
+ * it starts with and saves nothing until a later load succeeds.
+ * "outdated": another page has saved a newer state since this one loaded, so
+ * this one saves nothing more. Loading the page again shows the newer state.
+ */
+export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed" | "outdated";
+
+/** Which save a stored state comes from: the page that sent it, and that page's count of its saves. */
+export type Revision = { page: string; save: number };
+
+/**
+ * What a page says with a save or a reset: whose planner it has loaded, its own
+ * latest save, and the stored one it knows of, null when it found nothing
+ * stored. The server refuses it when something else is stored by now, or when
+ * the browser has signed in or out since.
+ */
+export type SaveBasis = {
+  /** The mark that the server gave with the load (ownerMark in lib/server/owner.ts). */
+  owner: string;
+  replaces: Revision | null;
+  revision: Revision;
+};
+
+/** One week: its events and work, the plan made from them, and what the student would like of it. */
+export type PlannedWeek = {
   settings: PlanningSettings;
   coreFixedEvents: FixedEvent[];
   routineExceptions: RoutineExceptions;
   tasks: FlexibleTask[];
-  drafts: ImportedTaskDraft[];
   plan: Plan;
   acceptedPlan: Plan | null;
+  /** The scheduler or, for an AI plan, the model. */
   planSource: "deterministic" | "claude";
-  claudeExplanation: ClaudeScheduleNarrative | null;
-  claudeQualityScore: number | null;
-  claudeGenerationAttempts: number | null;
-  workspaceView?: "week" | "courses";
+  /** The local plan that the AI plan on screen took the place of. A week from before LoadLens kept it has none. */
+  localPlan?: Plan;
+  /** What the student has written about the plan they would like for this week. */
+  wishes?: string;
+};
+
+/**
+ * The current week and, once the student has changed something in it, the week
+ * after. A draft has no estimate yet, so it belongs to no week before it has.
+ */
+export type WeeklyPlannerSnapshot = PlannedWeek & {
+  drafts: ImportedTaskDraft[];
+  nextWeek?: PlannedWeek;
+  /** What the student has decided about items of their Canvas calendar, from `decidedAfter` in calendar-import.ts. */
+  calendarDecisions?: string[];
 };
 
 export type CoursePlannerSnapshot = {
@@ -38,9 +85,11 @@ export type CoursePlannerSnapshot = {
 };
 
 type LoadResponse<T> = {
+  owner: string;
   state: T | null;
   schemaVersion: number | null;
   updatedAt: string | null;
+  revision: Revision | null;
   message?: string;
 };
 
@@ -48,20 +97,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerSnapshot {
-  if (!isRecord(value)) return false;
+function isPlannedWeek(value: unknown): value is PlannedWeek {
   return (
+    isRecord(value) &&
     isRecord(value.settings) &&
     Array.isArray(value.coreFixedEvents) &&
     isRecord(value.routineExceptions) &&
     Array.isArray(value.tasks) &&
-    Array.isArray(value.drafts) &&
     isRecord(value.plan) &&
     (value.acceptedPlan === null || isRecord(value.acceptedPlan)) &&
     (value.planSource === "deterministic" || value.planSource === "claude") &&
-    (value.workspaceView === undefined ||
-      value.workspaceView === "week" ||
-      value.workspaceView === "courses")
+    (value.localPlan === undefined || isRecord(value.localPlan)) &&
+    (value.wishes === undefined || typeof value.wishes === "string")
+  );
+}
+
+export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerSnapshot {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.drafts) &&
+    (value.nextWeek === undefined || isPlannedWeek(value.nextWeek)) &&
+    (value.calendarDecisions === undefined || Array.isArray(value.calendarDecisions)) &&
+    isPlannedWeek(value)
   );
 }
 
@@ -82,40 +139,49 @@ async function readResponse<T>(response: Response) {
   return result;
 }
 
-export async function loadPlannerState<T>(scope: "weekly" | "courses") {
+/** The stored state, null when there is none, the save it comes from, and the mark of its owner. */
+export async function loadPlannerState<T>(scope: PlannerStateScope) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     cache: "no-store",
+    // It covers the answer's body too, not only its start.
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  const result = await readResponse<T>(response);
-  return result.schemaVersion === PLANNER_STATE_SCHEMA_VERSION
-    ? result.state
-    : null;
+  const { owner, revision, schemaVersion, state } = await readResponse<T>(response);
+  return { owner, revision, state: schemaVersion === PLANNER_STATE_SCHEMA_VERSION ? state : null };
 }
 
+/** Whether the server did what was asked, or "outdated" when something newer is stored. */
+async function outcome(response: Response, failure: string): Promise<"done" | "outdated"> {
+  if (response.ok) return "done";
+  if (response.status === 409) return "outdated";
+  const result = await response.json() as { message?: string };
+  throw new Error(result.message ?? failure);
+}
+
+/** Saves a state. With `isLeaving` the request goes on when the page closes, unless the state is too large for that. */
 export async function savePlannerState<T>(
-  scope: "weekly" | "courses",
+  scope: PlannerStateScope,
   state: T,
+  basis: SaveBasis,
+  { isLeaving }: { isLeaving: boolean },
 ) {
+  const body = JSON.stringify({ schemaVersion: PLANNER_STATE_SCHEMA_VERSION, state, ...basis });
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      schemaVersion: PLANNER_STATE_SCHEMA_VERSION,
-      state,
-    }),
+    body,
+    keepalive: isLeaving && new TextEncoder().encode(body).length <= MAX_BYTES_AFTER_CLOSING,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) {
-    const result = await response.json() as { message?: string };
-    throw new Error(result.message ?? "LoadLens could not save your changes.");
-  }
+  return outcome(response, "LoadLens could not save your changes.");
 }
 
-export async function clearPlannerState(scope: "weekly" | "courses") {
+/** Deletes the stored state. A page whose state did not load gives no basis, and deletes what is there. */
+export async function clearPlannerState(scope: PlannerStateScope, basis: SaveBasis | null) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     method: "DELETE",
+    ...(basis && { headers: { "content-type": "application/json" }, body: JSON.stringify(basis) }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  if (!response.ok) {
-    const result = await response.json() as { message?: string };
-    throw new Error(result.message ?? "LoadLens could not reset saved data.");
-  }
+  return outcome(response, "LoadLens could not reset saved data.");
 }

@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { asCoachEnvelope } from "./helpers/coach-envelope.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
+import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { currentWeek } from "../lib/loadlens/starting-week.ts";
+import { applyWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
+import { weekDates } from "../lib/loadlens/zoned-time.ts";
+import { at, event, MONDAY, task, week } from "./helpers/december-week.ts";
+import { demoWeekMovedTo } from "./helpers/moved-week.ts";
 import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
 import {
   defaultSelectedCourseIds,
@@ -81,6 +88,7 @@ async function run(
   options: {
     env?: Record<string, string | undefined>;
     inspectCall?: (call: Parameters<CoachClaudeCall>[0]) => void;
+    now?: number;
     warn?: (message: string, details: Record<string, unknown>) => void;
   } = {},
 ) {
@@ -96,10 +104,36 @@ async function run(
     env: options.env ?? {},
     admitAiRequest: async () => null,
     createId: (prefix) => `${prefix}-test-id`,
+    now: () => options.now ?? Date.now(),
     warn: options.warn,
   });
   return { response, result: await response.json(), calls };
 }
+
+test("a planner with more items than the Coach reads is refused before any AI call", async () => {
+  const input = week([], Array.from({ length: 251 }, (_, index) =>
+    event(`event-${index}`, at(MONDAY, "09:00"), at(MONDAY, "09:15"))));
+  const commitments = Array.from({ length: 251 }, (_, index) => ({
+    id: `commitment-${index}`,
+    title: `Commitment ${index}`,
+    meetings: [{ day: 0, startMinute: 480, endMinute: 495 }],
+    effort: "light",
+    source: "student",
+  }));
+  const plan = { ...buildPlan(input), issues: [] };
+  for (const tooMuch of [
+    body({ state: { ...input, plan } }),
+    courseBody({ state: { selectedCourses: [], commitments } }),
+  ]) {
+    const { calls, response, result } = await run(tooMuch, new Error("must not be asked"));
+    assert.equal(response.status, 400);
+    assert.equal(result.code, "invalid_input");
+    assert.equal(calls, 0);
+  }
+  const { state } = body({ state: { ...input, fixedEvents: input.fixedEvents.slice(1), plan } });
+  const most = await run(body({ state }), { type: "clarification", message: "Which one do you mean?" });
+  assert.equal(most.response.status, 200);
+});
 
 test("returns grounded Answer, Clarification, Limitation, and validated Proposal branches", async () => {
   const answer = await run(body(), {
@@ -138,6 +172,152 @@ test("returns grounded Answer, Clarification, Limitation, and validated Proposal
   assert.equal(proposal.result.requestedSummary, "Rename Groceries to Weekly groceries.");
   assert.equal(proposal.result.action.after.title, "Weekly groceries");
   assert.equal(proposal.result.baseStateFingerprint.length > 0, true);
+  assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
+});
+
+test("previews a change in the middle of the week as the planner then applies it", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const state = { ...input, plan: buildPlan(input) };
+  const now = Date.parse("2026-12-23T15:07:00-06:00");
+  const { result } = await run(body({ state, message: "Give Groceries two hours." }), {
+    type: "change_proposal",
+    message: "Give Groceries two hours.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: { ...emptyCoachChanges(), estimatedMinutes: 120 },
+  }, { now });
+  assert.equal(result.type, "change_proposal", JSON.stringify(result));
+  const metric = (id: string) =>
+    result.impact.find((candidate: { id: string }) => candidate.id === id) as { before: unknown; after: unknown };
+  const after = (id: string) => metric(id).after;
+  const { plan } = applyWeeklyCoachProposal(state, result, now).nextState;
+  assert.equal(after("weekly.scheduled-minutes"), plan.metrics.scheduledMinutes);
+  assert.equal(after("weekly.breathing-room"), plan.metrics.reservedMinutes);
+  assert.equal(after("weekly.peak-load"), plan.metrics.peakDailyFlexibleMinutes);
+  // Some of the week's breathing room has gone by, so both sides are measured now.
+  assert.ok(plan.metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
+  assert.equal(metric("weekly.breathing-room").before, plan.metrics.reservedMinutes);
+});
+
+test("the Coach counts what puts a week at risk as an issue, and work at less liked hours not", async () => {
+  const input = week([task("lab", 60, {
+    earliestStartAt: at(MONDAY, "09:00"), deadlineAt: at(MONDAY, "10:00"), priority: "should",
+  })]);
+  const state = { ...input, plan: buildPlan(input) };
+  const now = Date.parse(at(MONDAY, "07:00"));
+  const preview = async (start: string, estimatedMinutes: number) => {
+    const { result } = await run(body({ message: "Change the lab.", state }), {
+      type: "change_proposal",
+      message: "Change the lab.",
+      operation: "update",
+      itemKind: "flexible-task",
+      targetId: "lab",
+      changes: { ...emptyCoachChanges(), earliestStartAt: at(MONDAY, start), estimatedMinutes },
+    }, { now });
+    const issues = result.impact.find((metric: { id: string }) => metric.id === "weekly.issue-count");
+    return { after: issues.after, before: issues.before, warnings: result.warnings };
+  };
+  // Two hours from 8 AM on begin before the preferred hours, but they fit.
+  assert.deepEqual(await preview("08:00", 120), { after: 0, before: 0, warnings: ["This change makes flexible work less evenly distributed."] });
+  // Two hours do not fit between 9 and 10 AM.
+  const { after, before, warnings } = await preview("09:00", 120);
+  assert.deepEqual([before, after], [0, 1]);
+  assert.ok(warnings.includes("This change introduces additional planning issues."));
+});
+
+test("a proposal fits its week when names in it end in a space", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const typed = {
+    ...input,
+    tasks: input.tasks.map((task) => ({ ...task, title: `${task.title} ` })),
+    fixedEvents: input.fixedEvents.map((event) => ({ ...event, title: ` ${event.title}` })),
+  };
+  const state = { ...typed, plan: buildPlan(typed) };
+  const now = Date.parse("2026-12-23T15:07:00-06:00");
+  const { result } = await run(body({ state, message: "Give Groceries two hours." }), {
+    type: "change_proposal",
+    message: "Give Groceries two hours.",
+    operation: "update",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+    changes: { ...emptyCoachChanges(), estimatedMinutes: 120 },
+  }, { now });
+  assert.equal(result.type, "change_proposal", JSON.stringify(result));
+  const { tasks } = applyWeeklyCoachProposal(state, result, now).nextState;
+  assert.equal(tasks.find((task) => task.id === "groceries")?.estimatedMinutes, 120);
+});
+
+test("takes the longest week there is and refuses a longer horizon before any call", async () => {
+  // The week in which the clocks fall back is an hour longer than any other.
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-10-26"), timeZone: "America/Chicago" });
+  const state = { ...input, plan: buildPlan(input) };
+  const answer = { type: "answer", message: "Tuesday.", citedFactIds: ["weekly.busiest-day"] };
+  assert.equal((await run(body({ state }), answer)).response.status, 200);
+
+  const settings = { ...state.settings, horizonEndAt: "2031-11-01T21:00:00-06:00" };
+  const refused = await run(body({ state: { ...state, settings } }), answer);
+  assert.equal(refused.response.status, 400);
+  assert.equal(refused.calls, 0);
+});
+
+test("tells the model what time it is in the student's week, but not in the demo week", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const now = Date.parse("2026-12-23T15:07:41-06:00");
+  const sentFor = async (state: ReturnType<typeof weeklyState>) => {
+    let payload: unknown;
+    await run(body({ state }), {
+      type: "answer",
+      message: "Your calendar still has work ahead.",
+      citedFactIds: ["weekly.busiest-day"],
+    }, { now, inspectCall: (call) => { payload = call.payload; } });
+    return (payload as { currentContext: { currentTime?: string } }).currentContext;
+  };
+  assert.equal((await sentFor({ ...input, plan: buildPlan(input) })).currentTime, "2026-12-23T15:07:00-06:00");
+  assert.equal("currentTime" in await sentFor(weeklyState()), false);
+});
+
+test("answers about an empty week and proposes its first task", async () => {
+  const now = Date.parse("2026-12-23T04:37:00Z"); // Wednesday, 10:07 AM
+  const opened = currentWeek(now, "Asia/Kolkata");
+  const week = weekOf(opened.settings);
+  const state = {
+    fixedEvents: withRoutines([], {}, week),
+    tasks: opened.tasks,
+    availability: studyHours(week),
+    settings: opened.settings,
+    plan: opened.plan,
+  };
+
+  const answer = await run(body({ state }), {
+    type: "answer",
+    message: "Nothing is planned yet.",
+    citedFactIds: ["weekly.scheduled-minutes"],
+  }, { now });
+  assert.equal(answer.response.status, 200);
+  assert.equal(answer.result.facts[0].value, 0);
+
+  const task = {
+    title: "Read chapter 4",
+    earliestStartAt: "2026-12-24T09:00:00+05:30",
+    deadlineAt: "2026-12-25T18:00:00+05:30",
+    estimatedMinutes: 120,
+    priority: "must" as const,
+    splittingAllowed: false,
+  };
+  const proposal = await run(body({
+    state,
+    message: "Add Read chapter 4 on Thursday from 9 AM, 2 hours in one go, a must-do due Friday at 6 PM.",
+  }), {
+    type: "change_proposal",
+    message: "Add the reading.",
+    operation: "create",
+    itemKind: "flexible-task",
+    targetId: null,
+    changes: { ...emptyCoachChanges(), ...task },
+  }, { now });
+  assert.equal(proposal.result.type, "change_proposal", JSON.stringify(proposal.result));
+  assert.equal(proposal.result.action.after.title, "Read chapter 4");
   assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
 });
 
@@ -472,6 +652,34 @@ test("fails closed for unavailable service and invalid model output without retr
     "LoadLens Coach output failed validation",
     { errorType: "ClaudeOutputError", reason: "Invalid structured output" },
   ]]);
+});
+
+test("the Coach reads what came from a calendar, and changes none of it", async () => {
+  const title = "Organic Lab";
+  // The longest id that an import gives: a cut UID, a date and a number.
+  const externalId = `${"u".repeat(100)}/${MONDAY}/12`;
+  const externalTime = `${at(MONDAY, "09:00")}/${at(MONDAY, "09:50")}`;
+  const lab = {
+    ...event("imported-1", at(MONDAY, "09:00"), at(MONDAY, "09:50")),
+    title,
+    source: { kind: "calendar" as const, label: "Calendar", externalId, externalTime },
+  };
+  const input = week([], [lab]);
+  const state = { ...input, plan: buildPlan(input) };
+  let payload = "";
+  const { response, result } = await run(body({ state }), {
+    type: "change_proposal",
+    message: "Move the lab.",
+    operation: "update",
+    itemKind: "fixed-event",
+    targetId: lab.id,
+    changes: { ...emptyCoachChanges(), title: "Lab" },
+  }, { inspectCall: (call) => { payload = JSON.stringify(call); } });
+  assert.equal(response.status, 200);
+  assert.equal(result.type, "limitation");
+  assert.ok(payload.includes(title));
+  // The model has no use for the ids that tie an event to the student's calendar.
+  assert.ok(!payload.includes(externalId));
 });
 
 test("turns unknown and protected proposal targets into safe non-action responses", async () => {

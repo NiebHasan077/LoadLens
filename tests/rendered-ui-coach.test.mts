@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator, Page } from "playwright";
-import { openApp } from "./helpers/browser-app.ts";
-import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+import { eventually, openApp } from "./helpers/browser-app.ts";
+import { at, DECEMBER_WEEK, event, MONDAY } from "./helpers/december-week.ts";
+import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
+import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests click through the LoadLens Coach of the built app in Chromium,
 // so run `pnpm build` first. The model is a stub: a request that asks to
@@ -183,6 +185,254 @@ test("Cancel and Edit set a Coach proposal aside without changing the week", asy
     await app.close();
     fetchStub.restore();
     restoreEnvironment();
+  }
+});
+
+test("a Coach change adds an event or deletes a routine, and Undo leaves the week as it was", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const change = (rest: object) => ({
+    type: "change_proposal",
+    message: "Done as you asked.",
+    citedFactIds: [],
+    itemKind: "fixed-event",
+    ...rest,
+  });
+  const fetchStub = stubFetch((_call, index) => claudeReply(index === 0
+    ? change({
+        operation: "create",
+        targetId: "none",
+        changes: [
+          { field: "title", value: "Gym" },
+          { field: "startAt", value: "2026-09-16T07:00:00-05:00" },
+          { field: "endAt", value: "2026-09-16T08:00:00-05:00" },
+          { field: "category", value: "personal" },
+          { field: "location", value: "off-campus" },
+        ],
+      })
+    : change({ operation: "delete", targetId: "routine-dinner-2026-09-16", changes: [] })));
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const wednesday = page.getByTestId("weekly-planner").locator(".day-track").nth(2);
+    const gym = wednesday.getByRole("button", { name: /^Gym, / });
+    const dinner = wednesday.getByRole("button", { name: /^Dinner, / });
+    const apply = panel.actions.getByRole("button", { name: "Apply", exact: true });
+    const undo = panel.drawer.getByRole("button", { name: "↶ Undo last change" });
+    const before = await lastSavedWeek(app);
+    await panel.open();
+
+    await panel.send("Add Gym on Wednesday from 7 AM to 8 AM, a personal event off campus.");
+    await apply.click();
+    await gym.waitFor({ state: "attached" });
+    const added = (await lastSavedWeek(app)).coreFixedEvents;
+    assert.deepEqual(added.slice(0, -1), before.coreFixedEvents);
+    assert.equal(added.at(-1)?.title, "Gym");
+    await undo.click();
+    await gym.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).coreFixedEvents, before.coreFixedEvents);
+
+    await panel.send("Delete the dinner on Wednesday.");
+    await apply.click();
+    await dinner.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).routineExceptions, { "routine-dinner-2026-09-16": null });
+    await undo.click();
+    await dinner.waitFor({ state: "attached" });
+    // The dinner follows its template again, not a copy of it.
+    assert.deepEqual((await lastSavedWeek(app)).routineExceptions, {});
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+const CLARIFYING = {
+  type: "clarification",
+  message: "Which day do you mean?",
+  citedFactIds: [],
+  operation: "none",
+  itemKind: "none",
+  targetId: "none",
+  changes: [],
+};
+
+test("while the Coach works, the student sees for how long, writes on, and can take the question back", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const first = holdBack();
+  const fetchStub = stubFetch(async (_call, index) => {
+    if (index === 0) await first.held;
+    return claudeReply(CLARIFYING);
+  });
+  const app = await openApp({ now: at(MONDAY, "09:00"), start: "new" });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const waiting = panel.log.locator(".coach-waiting");
+    const send = panel.drawer.getByRole("button", { name: "Send message to LoadLens Coach" });
+    const isFocused = (locator: Locator) => locator.evaluate((element) => element === document.activeElement);
+    const saved = JSON.stringify(await lastSavedWeek(app).catch(() => null));
+    await panel.open();
+
+    // Sent with the button, which keeps the focus although it is off now.
+    await panel.send("How busy am I?");
+    await waiting.getByText("Working on your question…").waitFor();
+    await waiting.getByText("0 s", { exact: true }).waitFor();
+    assert.ok(await isFocused(send));
+    assert.equal(await send.getAttribute("aria-disabled"), "true");
+    await app.setTime("2026-12-21T15:00:09Z");
+    await waiting.getByText("9 s", { exact: true }).waitFor();
+    await waiting.getByText("Working on your question…").waitFor();
+    await app.setTime("2026-12-21T15:00:12Z");
+    await waiting.getByText("Still working. An answer takes 35 seconds at most.").waitFor();
+    await waiting.getByText("12 s", { exact: true }).waitFor();
+
+    // The next question can be written, and is not sent before this one has its answer.
+    await panel.composer.fill("And on Friday?");
+    await panel.composer.press("Enter");
+    assert.equal(await panel.composer.inputValue(), "And on Friday?");
+    await panel.drawer.getByText("You can send your next message once this answer is here.").waitFor();
+
+    // Closing the drawer does not take the question back.
+    await page.keyboard.press("Escape");
+    await panel.drawer.waitFor({ state: "detached" });
+    await panel.open();
+    await waiting.getByText("12 s", { exact: true }).waitFor();
+    assert.equal(fetchStub.calls.length, 1);
+    assert.equal(fetchStub.calls[0].signal?.aborted, false);
+
+    // Stop does, and ends the model's work on it.
+    await waiting.getByRole("button", { name: "Stop" }).click();
+    await waiting.waitFor({ state: "detached" });
+    await panel.log.getByText("You stopped this question. Nothing in your calendar has changed.").waitFor();
+    assert.ok(await isFocused(panel.composer));
+    assert.equal(await panel.composer.inputValue(), "And on Friday?");
+    await eventually(() => fetchStub.calls[0].signal?.aborted, "the model still works on a question that was taken back");
+    first.release();
+    await app.idle();
+    assert.equal(await panel.log.getByText(CLARIFYING.message).count(), 0);
+
+    // It can be asked again, which leaves what the student has written.
+    await panel.log.getByRole("button", { name: "Retry" }).click();
+    await panel.log.getByText(CLARIFYING.message).waitFor();
+    assert.equal(await panel.log.getByText("How busy am I?").count(), 1);
+    assert.equal(await panel.composer.inputValue(), "And on Friday?");
+    assert.ok(await isFocused(panel.log));
+    await panel.composer.press("Enter");
+    await panel.log.getByText(CLARIFYING.message).nth(1).waitFor();
+    assert.equal(fetchStub.calls.length, 3);
+    assert.equal(await panel.composer.inputValue(), "");
+    assert.equal(JSON.stringify(await lastSavedWeek(app).catch(() => null)), saved);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    first.release();
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("Enter that ends a word of an input method sends nothing, and Retry shows only where asking again can help", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply(CLARIFYING, { stop_reason: "max_tokens" }));
+  const app = await openApp({ now: at(MONDAY, "09:00"), start: "new" });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const retry = panel.log.getByRole("button", { name: "Retry" });
+    await panel.open();
+    await panel.composer.fill("我这周忙吗");
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      await panel.composer.dispatchEvent("keydown", { key: "Enter", ...composing });
+    }
+    assert.equal(await panel.composer.inputValue(), "我这周忙吗");
+    assert.equal(await panel.log.getByRole("article").count(), 0);
+
+    // The same question would get an answer of the same length.
+    await panel.composer.press("Enter");
+    await panel.log.getByText("was cut off").waitFor();
+    assert.equal(await panel.log.locator(".coach-message.student").count(), 1);
+    assert.equal(await retry.count(), 0);
+
+    // A connection can come back.
+    await page.route("**/api/claude/coach", (route) => route.abort());
+    await panel.send("How busy am I?");
+    await panel.log.getByText("could not reach the AI service").waitFor();
+    assert.equal(await retry.isVisible(), true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a new conversation drops the question that the Coach still works on, also from the other planner", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const first = holdBack();
+  const fetchStub = stubFetch(async () => {
+    await first.held;
+    return claudeReply(CLARIFYING);
+  });
+  const app = await openApp({ now: at(MONDAY, "09:00"), start: "new" });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const waiting = panel.log.locator(".coach-waiting");
+    const openCourseCoach = async () => {
+      await page.getByRole("button", { name: "Course planner" }).click();
+      await page.locator(".coach-open-button").click();
+      await panel.composer.waitFor();
+    };
+    await openCourseCoach();
+    await panel.send("How busy is this draft?");
+    await waiting.waitFor();
+
+    // The question goes on while the student looks at the other planner.
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Weekly planner" }).click();
+    await page.getByTestId("weekly-planner").waitFor();
+    await openCourseCoach();
+    await waiting.waitFor();
+    await panel.drawer.getByRole("button", { name: "New conversation" }).click();
+    await waiting.waitFor({ state: "detached" });
+    await eventually(() => fetchStub.calls[0].signal?.aborted, "the model still works on a question of an old conversation");
+    first.release();
+    await app.idle();
+    await panel.log.getByText("Make one planning question simpler.").waitFor();
+    assert.equal(await panel.log.getByRole("article").count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    first.release();
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a week with more items than the Coach reads still opens, and the Coach says why it cannot help", async () => {
+  const app = await openApp({ now: at(MONDAY, "07:00"), start: "new" });
+  try {
+    const slot = (index: number) => {
+      const minute = 6 * 60 + Math.floor(index / 7) * 20;
+      const time = (value: number) =>
+        [Math.floor(value / 60), value % 60].map((part) => String(part).padStart(2, "0")).join(":");
+      const date = DECEMBER_WEEK.dates[index % 7];
+      return event(`Reminder ${index}`, at(date, time(minute)), at(date, time(minute + 15)));
+    };
+    await openSavedWeek(app, savedWeek(DECEMBER_WEEK, {
+      extraEvents: Array.from({ length: 260 }, (_, index) => slot(index)),
+      tasks: [],
+    }));
+    const view = coach(app.page);
+    await view.open();
+    await view.send("What is my busiest day?");
+    await view.drawer.getByText(/more than the 250 events, tasks and planned blocks/).waitFor();
+    assert.deepEqual(app.requests.filter((request) => request.path.startsWith("/api/claude/")), []);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
   }
 });
 

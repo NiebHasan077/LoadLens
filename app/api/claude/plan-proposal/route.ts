@@ -1,34 +1,28 @@
 import {
   CLAUDE_SCHEDULE_SCHEMA,
   prepareClaudeSchedule,
+  type ScheduleRequest,
 } from "@/lib/loadlens/claude-schedule";
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
+import { parsePlanBlock, parseUnscheduled } from "@/lib/loadlens/planner-items";
+import { isWithinAWeek } from "@/lib/loadlens/planner-week";
 import type { SchedulingInput } from "@/lib/loadlens/types";
-import {
-  callClaudeStructured,
-  ClaudeCancelledError,
-  ClaudeRefusalError,
-  ClaudeServiceError,
-  ClaudeTruncatedError,
-  ClaudeUnavailableError,
-} from "@/lib/server/ai-gateway";
+import { LONGEST_WISHES } from "@/lib/loadlens/wishes";
 import { admitAiRequest } from "@/lib/server/ai-admission";
-import { ownerFromRequest, withOwnerCookie } from "@/lib/server/owner";
+import { aiFailureResponse } from "@/lib/server/ai-failure";
+import { callClaudeStructured } from "@/lib/server/ai-gateway";
+import {
+  buildClaudeSchedulePayload,
+  CLAUDE_SCHEDULE_SYSTEM_PROMPT,
+} from "@/lib/server/claude-schedule-prompt";
+import { jsonResponse } from "@/lib/server/json-response";
+import { browserOf, withOwnerCookies } from "@/lib/server/owner";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
 import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
-import {
-  buildClaudeSchedulePayload,
-  buildClaudeScheduleSystemPrompt,
-  FINAL_CLAUDE_SCHEDULE_PROMPT_VERSION,
-} from "@/lib/server/claude-schedule-prompt";
 
-function json(body: unknown, status = 200) {
-  return Response.json(body, {
-    status,
-    headers: { "cache-control": "no-store" },
-  });
-}
+/** The quarter hours of a week. No plan can have more blocks. */
+const MOST_BLOCKS = 7 * 24 * 4;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -94,23 +88,55 @@ function parseSchedulingInput(value: unknown): SchedulingInput {
   ) {
     throw new Error("Scheduling input contains invalid records");
   }
+  if (!isWithinAWeek(input.settings)) {
+    throw new Error("Planning horizon is longer than a week");
+  }
 
   input.settings.workRhythm ??= "flexible";
 
   return input;
 }
 
+function parseListOf<Item>(value: unknown, parse: (item: unknown) => Item): Item[] {
+  if (!Array.isArray(value) || value.length > MOST_BLOCKS) throw new Error("A part of a plan is invalid");
+  return value.map(parse);
+}
+
+/** What a page says beside the week. One that was opened before a deploy may say less. */
+function parseScheduleRequest(
+  { localPlan, previousPlanBlocks = [], started = [], wishes = "" }: Record<string, unknown>,
+): ScheduleRequest {
+  if (typeof wishes !== "string" || wishes.length > LONGEST_WISHES) throw new Error("Wishes are invalid");
+  if (localPlan !== undefined && !isRecord(localPlan)) throw new Error("Local plan is invalid");
+  return {
+    localPlan: localPlan && {
+      blocks: parseListOf(localPlan.blocks, parsePlanBlock),
+      unscheduled: parseListOf(localPlan.unscheduled, parseUnscheduled),
+    },
+    previousPlanBlocks: parseListOf(previousPlanBlocks, parsePlanBlock),
+    started: parseListOf(started, parsePlanBlock),
+    wishes,
+  };
+}
+
+function parseAlternativeRequest(value: unknown = 0): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 20) {
+    throw new Error("Alternative request is invalid");
+  }
+  return value;
+}
+
 export async function POST(request: Request) {
   const refused = crossSiteRefusal(request);
   if (refused) return refused;
-  const owner = ownerFromRequest(request);
-  return withOwnerCookie(await proposePlan(request, owner.ownerId), owner);
+  const browser = browserOf(request);
+  return withOwnerCookies(await proposePlan(request, browser.ownerId), browser);
 }
 
 async function proposePlan(request: Request, ownerId: string): Promise<Response> {
   const raw = await readBodyText(request, REQUEST_BODY_LIMITS.schedule);
   if (raw === null) {
-    return json(
+    return jsonResponse(
       {
         code: "request_too_large",
         message: "This week is too large to plan with AI. The local plan still works.",
@@ -124,79 +150,30 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
     if (!isRecord(parsed)) throw new Error("Request body must be an object");
     body = parsed;
   } catch {
-    return json({ code: "invalid_input", message: "Scheduling input is required." }, 400);
+    return jsonResponse({ code: "invalid_input", message: "Scheduling input is required." }, 400);
   }
 
   let input: SchedulingInput;
-  let promptIteration = FINAL_CLAUDE_SCHEDULE_PROMPT_VERSION;
-  let alternativeRequest = 0;
-  let previousPlanBlocks: Array<{
-    taskId: string;
-    startAt: string;
-    endAt: string;
-  }> = [];
+  let asked: ScheduleRequest;
+  let alternativeRequest: number;
   try {
     input = parseSchedulingInput(body.input);
-    if (body.promptIteration !== undefined) {
-      if (
-        typeof body.promptIteration !== "number" ||
-        !Number.isInteger(body.promptIteration) ||
-        body.promptIteration < 1 ||
-        body.promptIteration > FINAL_CLAUDE_SCHEDULE_PROMPT_VERSION
-      ) {
-        throw new Error("Prompt iteration is invalid");
-      }
-      promptIteration = body.promptIteration;
-    }
-    if (body.alternativeRequest !== undefined) {
-      if (
-        typeof body.alternativeRequest !== "number" ||
-        !Number.isInteger(body.alternativeRequest) ||
-        body.alternativeRequest < 0 ||
-        body.alternativeRequest > 20
-      ) {
-        throw new Error("Alternative request is invalid");
-      }
-      alternativeRequest = body.alternativeRequest;
-    }
-    if (body.previousPlanBlocks !== undefined) {
-      if (
-        !Array.isArray(body.previousPlanBlocks) ||
-        body.previousPlanBlocks.length > 100 ||
-        !body.previousPlanBlocks.every(
-          (item) =>
-            isRecord(item) &&
-            typeof item.taskId === "string" &&
-            item.taskId.length > 0 &&
-            item.taskId.length <= 120 &&
-            typeof item.startAt === "string" &&
-            Number.isFinite(Date.parse(item.startAt)) &&
-            typeof item.endAt === "string" &&
-            Number.isFinite(Date.parse(item.endAt)),
-        )
-      ) {
-        throw new Error("Previous plan blocks are invalid");
-      }
-      previousPlanBlocks = body.previousPlanBlocks.map((item) => ({
-        taskId: (item as Record<string, unknown>).taskId as string,
-        startAt: (item as Record<string, unknown>).startAt as string,
-        endAt: (item as Record<string, unknown>).endAt as string,
-      }));
-    }
+    asked = parseScheduleRequest(body);
+    alternativeRequest = parseAlternativeRequest(body.alternativeRequest);
   } catch {
-    return json({ code: "invalid_input", message: "Scheduling input is invalid." }, 400);
+    return jsonResponse({ code: "invalid_input", message: "Scheduling input is invalid." }, 400);
   }
 
-  // The scheduler runs once here. The context and every validation below reuse
-  // its baseline plan.
+  // The student's local plan is the baseline, or the scheduler runs once for
+  // one here. The context and every validation below reuse it.
   let prepared;
   try {
-    prepared = prepareClaudeSchedule(input, { previousPlanBlocks });
+    prepared = prepareClaudeSchedule(input, asked);
   } catch {
-    return json({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
+    return jsonResponse({ code: "invalid_input", message: "Scheduling input cannot be planned." }, 400);
   }
   if (!prepared.feasible) {
-    return json(
+    return jsonResponse(
       {
         code: "infeasible_input",
         message: "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.",
@@ -218,13 +195,8 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
       callModel: ({ attempt, timeoutMs, repair }) =>
         callClaudeStructured({
           route: "schedule",
-          system: buildClaudeScheduleSystemPrompt(promptIteration),
-          payload: buildClaudeSchedulePayload(
-            context,
-            promptIteration,
-            alternativeRequest,
-            repair,
-          ),
+          system: CLAUDE_SCHEDULE_SYSTEM_PROMPT,
+          payload: buildClaudeSchedulePayload(context, alternativeRequest, repair),
           schema: CLAUDE_SCHEDULE_SCHEMA,
           openRouterMaxTokens: 10_000,
           attempt,
@@ -233,77 +205,11 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
         }),
       validate: prepared.validate,
     });
-    return json({
-      ...generated.value,
-      alternativeRequest,
-      generationAttempts: generated.attempts,
-      promptIteration,
-    });
+    return jsonResponse({ plan: generated.value, generationAttempts: generated.attempts });
   } catch (error) {
-    if (error instanceof ClaudeCancelledError) {
-      // The browser gave up or went away. Nobody reads this answer.
-      return json({ code: "request_cancelled", message: "The request was cancelled." }, 499);
-    }
-    if (error instanceof ClaudeUnavailableError) {
-      return json(
-        {
-          code: "claude_unavailable",
-          message: "The AI provider is not configured. LoadLens kept the deterministic fallback plan.",
-        },
-        503,
-      );
-    }
-    if (error instanceof ClaudeServiceError) {
-      console.warn("AI schedule request failed", {
-        status: error.status,
-        providerCode: error.providerCode,
-        message: error.message,
-      });
-      return json(
-        {
-          code: "claude_unavailable",
-          message: "The AI provider is temporarily unavailable. LoadLens kept the deterministic fallback plan.",
-          retryable: error.retryable,
-        },
-        503,
-      );
-    }
-    if (error instanceof ClaudeRefusalError) {
-      console.warn("AI schedule request was declined by the provider", {
-        category: error.category,
-      });
-      return json(
-        {
-          code: "claude_refused",
-          message: "The AI provider declined this request. LoadLens kept the deterministic fallback plan.",
-          retryable: false,
-        },
-        502,
-      );
-    }
-    if (error instanceof ClaudeTruncatedError) {
-      console.warn("AI schedule answer was cut off at the output limit", { promptIteration });
-      return json(
-        {
-          code: "claude_truncated",
-          message: "The AI answer was cut off before it finished. LoadLens kept the deterministic fallback plan.",
-          retryable: false,
-        },
-        502,
-      );
-    }
-    // The validator's reason stays in the server log. It describes the
-    // student's week and LoadLens's checks, which the browser has no use for.
-    console.warn("AI schedule failed deterministic validation", {
-      reason: error instanceof Error ? error.message : "Unknown validation failure",
-      promptIteration,
+    return aiFailureResponse(error, {
+      feature: "schedule",
+      instead: "Your plan has not changed, and the local scheduler still works.",
     });
-    return json(
-      {
-        code: "invalid_claude_schedule",
-        message: "The AI-generated schedule did not pass deterministic validation. LoadLens kept the deterministic fallback plan.",
-      },
-      502,
-    );
   }
 }

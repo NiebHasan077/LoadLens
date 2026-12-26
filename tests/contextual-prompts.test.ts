@@ -17,6 +17,20 @@ import {
 } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import type { SchedulingInput } from "../lib/loadlens/types.ts";
+import {
+  at,
+  event,
+  FRIDAY,
+  MONDAY,
+  SATURDAY,
+  SUNDAY,
+  task,
+  THURSDAY,
+  TUESDAY,
+  WEDNESDAY,
+  week,
+} from "./helpers/december-week.ts";
 import { stubFetch } from "./helpers/provider-harness.ts";
 
 function weeklyContext() {
@@ -32,7 +46,14 @@ function weeklyContext() {
       availability: scenario.availability,
       settings: scenario.settings,
     }),
-  });
+  }, Date.now());
+}
+
+/** The card beside the title of the week, planned before it began and seen at a later time. */
+function weeklyCardAt(input: SchedulingInput, now: string) {
+  return selectWeeklyContextualPrompt(
+    buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, Date.parse(now)),
+  );
 }
 
 function courseContext() {
@@ -59,6 +80,45 @@ test("selects the same validated contextual message for the same planner state",
   );
   assert.equal(selectWeeklyContextualPrompt(weekly).id, "weekly-load-balance");
   assert.equal(selectCourseContextualPrompt(course).id, "courses-tight-transitions");
+});
+
+test("midweek, the balance card is about the work still ahead", () => {
+  const on = (date: string, id: string, minutes: number) =>
+    task(id, minutes, { earliestStartAt: at(date, "16:00"), deadlineAt: at(date, "22:00") });
+  const uneven = week([on(MONDAY, "essay", 240), on(FRIDAY, "lab", 180)]);
+  const opening = weeklyCardAt(uneven, at(MONDAY, "07:30"));
+  assert.equal(opening.title, "Monday is carrying the week.");
+  assert.match(opening.body, /before the week begins/);
+
+  const wednesday = weeklyCardAt(uneven, at(WEDNESDAY, "15:07"));
+  assert.equal(wednesday.title, "Friday is carrying the rest of the week.");
+  assert.doesNotMatch(wednesday.body, /before the week begins/);
+  assert.match(wednesday.prompt, /Friday/);
+
+  // On Wednesday evening the day's four hours are done, and two hours are left
+  // on each day after it: nothing is uneven any more, whatever Wednesday held,
+  // and an evening without work does not make the full days heavy.
+  const evening = week([
+    on(WEDNESDAY, "essay", 240),
+    ...[THURSDAY, FRIDAY, SATURDAY, SUNDAY].map((date) => task(`reading ${date}`, 120, {
+      earliestStartAt: at(date, "10:00"),
+      deadlineAt: at(date, "12:00"),
+    })),
+  ]);
+  assert.equal(weeklyCardAt(evening, at(WEDNESDAY, "15:07")).id, "weekly-load-balance");
+  assert.equal(weeklyCardAt(evening, at(WEDNESDAY, "21:30")).id, "weekly-healthy-buffer");
+});
+
+test("the small-margin card allows for the days that are over", () => {
+  const input = week([]);
+  // From 1 PM on Sunday, 105 of 480 free minutes stay open, which is plenty for one afternoon.
+  assert.equal(weeklyCardAt(input, at(SUNDAY, "13:00")).id, "weekly-healthy-buffer");
+  // One free hour on the last day leaves little room, and so do six in a whole week.
+  const busySunday = week([], [event("shift", at(SUNDAY, "12:00"), at(SUNDAY, "20:00"))]);
+  assert.equal(weeklyCardAt(busySunday, at(SUNDAY, "13:00")).id, "weekly-low-buffer");
+  const busyWeek = week([], [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY].map((date) =>
+    event(`shift ${date}`, at(date, "08:00"), at(date, date === SUNDAY ? "20:00" : "21:00"))));
+  assert.equal(weeklyCardAt(busyWeek, at(MONDAY, "07:30")).id, "weekly-low-buffer");
 });
 
 test("prioritizes actionable conflict messages when a Course draft overlaps", () => {

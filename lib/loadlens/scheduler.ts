@@ -1,5 +1,5 @@
+import { workThatCanWait } from "./later-work.ts";
 import type {
-  AvailabilityWindow,
   FeasibilityState,
   FixedEvent,
   FlexibleTask,
@@ -13,18 +13,22 @@ import type {
   WorkRhythm,
 } from "./types.ts";
 import {
-  localDayKey,
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
-  roundUpToSlot,
+  PRIORITY_RANK,
   SLOT_MINUTES,
   SLOT_MS,
+  slotStarts,
   stableHash,
 } from "./scheduling-helpers.ts";
+import { localDate, localMinuteOfDay, toZonedIso } from "./zoned-time.ts";
 
+/** A quarter hour in which the student may work, taken or not. */
 type WorkingSlot = {
   start: number;
   end: number;
+  /** The start as the student's clocks show it, and its date. */
+  startAt: string;
   dayKey: string;
   preferred: boolean;
   occupied: boolean;
@@ -34,18 +38,13 @@ type DayCapacity = {
   freeSlots: number;
   usableSlots: number;
   scheduledSlots: number;
+  startedMinutes: number;
 };
 
 type PlacementState = {
   slots: WorkingSlot[];
   days: Map<string, DayCapacity>;
   blocks: ScheduledTaskBlock[];
-};
-
-const priorityRank: Record<Priority, number> = {
-  must: 0,
-  should: 1,
-  could: 2,
 };
 
 function toMs(value: string) {
@@ -58,16 +57,8 @@ function toIso(value: number) {
   return new Date(value).toISOString();
 }
 
-function localMinuteOfDay(value: number, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(value));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((item) => item.type === type)?.value ?? 0);
-  return part("hour") * 60 + part("minute");
+function blockMinutes(block: { startAt: string; endAt: string }) {
+  return (toMs(block.endAt) - toMs(block.startAt)) / 60_000;
 }
 
 export function workRhythmDistanceMinutes(
@@ -91,16 +82,17 @@ export function workRhythmDistanceMinutes(
   );
 }
 
+/** How the work of these blocks is spread over the eligible dates. Work on any other date does not count. */
 export function calculateLoadBalance(
-  blocks: Array<{ startAt: string; endAt: string }>,
+  blocks: ReadonlyArray<{ startAt: string; endAt: string }>,
   timezone: string,
   eligibleDates: string[],
 ) {
   const dailyMinutes = new Map(eligibleDates.map((date) => [date, 0]));
   blocks.forEach((block) => {
-    const date = localDayKey(toMs(block.startAt), timezone);
-    const minutes = (toMs(block.endAt) - toMs(block.startAt)) / 60_000;
-    dailyMinutes.set(date, (dailyMinutes.get(date) ?? 0) + minutes);
+    const date = localDate(block.startAt, timezone);
+    const minutes = dailyMinutes.get(date);
+    if (minutes !== undefined) dailyMinutes.set(date, minutes + blockMinutes(block));
   });
   const values = [...dailyMinutes.values()];
   const totalMinutes = values.reduce((total, minutes) => total + minutes, 0);
@@ -118,7 +110,8 @@ export function calculateLoadBalance(
   };
 }
 
-function validateInput(input: SchedulingInput) {
+/** Throws when a week holds something that the scheduler cannot plan with. */
+export function assertPlannable(input: SchedulingInput) {
   const horizonStart = toMs(input.settings.horizonStartAt);
   const horizonEnd = toMs(input.settings.horizonEndAt);
   if (horizonStart >= horizonEnd) throw new Error("Planning horizon is invalid");
@@ -165,41 +158,35 @@ function validateInput(input: SchedulingInput) {
   });
 }
 
-function buildSlots(
-  availability: AvailabilityWindow[],
-  fixedEvents: FixedEvent[],
-  input: SchedulingInput,
-) {
-  const horizonStart = toMs(input.settings.horizonStartAt);
-  const horizonEnd = toMs(input.settings.horizonEndAt);
+/**
+ * The input's week as quarter hours, and what each of its days holds. This is
+ * the one rule for which of them are free and which are preferred.
+ */
+export function buildSlots({ availability, fixedEvents, settings }: SchedulingInput) {
+  const horizonStart = toMs(settings.horizonStartAt);
+  const horizonEnd = toMs(settings.horizonEndAt);
   const allowed = availability.filter((window) => window.preference === "allowed");
   const preferred = availability.filter(
     (window) => window.preference === "preferred",
   );
-  const slotsByStart = new Map<number, WorkingSlot>();
-
-  allowed.forEach((window) => {
-    const start = roundUpToSlot(Math.max(horizonStart, toMs(window.startAt)));
-    const end = Math.min(horizonEnd, toMs(window.endAt));
-    for (let cursor = start; cursor + SLOT_MS <= end; cursor += SLOT_MS) {
-      slotsByStart.set(cursor, {
-        start: cursor,
-        end: cursor + SLOT_MS,
-        dayKey: localDayKey(cursor, input.settings.timezone),
-        preferred: false,
-        occupied: false,
-      });
-    }
-  });
-
-  const slots = [...slotsByStart.values()].sort((a, b) => a.start - b.start);
-  slots.forEach((slot) => {
-    slot.preferred = preferred.some((window) =>
-      overlaps(slot.start, slot.end, toMs(window.startAt), toMs(window.endAt)),
-    );
-    slot.occupied = fixedEvents.some((event) =>
-      overlaps(slot.start, slot.end, toMs(event.startAt), toMs(event.endAt)),
-    );
+  const starts = slotStarts(allowed.map((window) => ({
+    start: Math.max(horizonStart, toMs(window.startAt)),
+    end: Math.min(horizonEnd, toMs(window.endAt)),
+  })));
+  const slots = starts.map((start): WorkingSlot => {
+    const end = start + SLOT_MS;
+    const isIn = ({ startAt, endAt }: { startAt: string; endAt: string }) =>
+      overlaps(start, end, toMs(startAt), toMs(endAt));
+    // Reading the zone's clock costs the most time here, so each slot does it once.
+    const startAt = toZonedIso(start, settings.timezone);
+    return {
+      start,
+      end,
+      startAt,
+      dayKey: startAt.slice(0, 10),
+      preferred: preferred.some(isIn),
+      occupied: fixedEvents.some(isIn),
+    };
   });
 
   const days = new Map<string, DayCapacity>();
@@ -209,19 +196,34 @@ function buildSlots(
       freeSlots: 0,
       usableSlots: 0,
       scheduledSlots: 0,
+      startedMinutes: 0,
     };
     current.freeSlots += 1;
     days.set(slot.dayKey, current);
   });
   days.forEach((capacity) => {
     const reserve = Math.ceil(
-      capacity.freeSlots * (input.settings.capacityReservePercent / 100),
+      capacity.freeSlots * (settings.capacityReservePercent / 100),
     );
     capacity.usableSlots = Math.max(0, capacity.freeSlots - reserve);
   });
 
   return { slots, days };
 }
+
+/** The input's week in quarter hours and days, which one request needs more than once. */
+export type DividedWeek = ReturnType<typeof buildSlots>;
+
+/** The local dates on which the input leaves time for flexible work. */
+export function datesWithFreeTime(input: SchedulingInput) {
+  return [...buildSlots(input).days.keys()];
+}
+
+/**
+ * A plan names no more overlaps than this. A hundred events at the same time make
+ * 4,950 of them, which is more than a page can show or a save can hold.
+ */
+const MOST_CONFLICTS = 100;
 
 function detectFixedConflicts(events: FixedEvent[]) {
   const conflicts: [FixedEvent, FixedEvent][] = [];
@@ -240,6 +242,7 @@ function detectFixedConflicts(events: FixedEvent[]) {
         )
       ) {
         conflicts.push([sorted[left], sorted[right]]);
+        if (conflicts.length === MOST_CONFLICTS) return conflicts;
       }
     }
   }
@@ -293,7 +296,7 @@ function candidateScore(
     ? 1
     : 0;
   const projectedDailyMinutes =
-    (capacity.scheduledSlots + blockSlots) * SLOT_MINUTES;
+    capacity.startedMinutes + (capacity.scheduledSlots + blockSlots) * SLOT_MINUTES;
   const durationMinutes = blockSlots * SLOT_MINUTES;
   const rhythmDistance = workRhythmDistanceMinutes(
     segment[0].start,
@@ -432,6 +435,140 @@ function inferUnscheduledReason(
   return "no-capacity-before-deadline";
 }
 
+/** The blocks that lie outside the preferred hours, and those that do not fit the work rhythm. */
+export function blocksOutsidePreferences(
+  input: SchedulingInput,
+  blocks: ScheduledTaskBlock[],
+  { slots }: Pick<DividedWeek, "slots"> = buildSlots(input),
+) {
+  const { timezone, workRhythm } = input.settings;
+  const slotByStart = new Map(slots.map((slot) => [slot.start, slot]));
+  return {
+    outsidePreferredHours: blocks.filter((block) => {
+      for (let cursor = toMs(block.startAt); cursor < toMs(block.endAt); cursor += SLOT_MS) {
+        if (!slotByStart.get(cursor)?.preferred) return true;
+      }
+      return false;
+    }),
+    outsideWorkRhythm: blocks.filter((block) =>
+      workRhythmDistanceMinutes(toMs(block.startAt), blockMinutes(block), timezone, workRhythm) > 0
+    ),
+  };
+}
+
+/** What puts a week at risk, or keeps it from fitting. A plan's other issues are notes. */
+export function problemsOf({ issues }: Pick<Plan, "issues">) {
+  return issues.filter(({ severity }) => severity !== "info");
+}
+
+/** The minutes of the protected reserve that a plan uses. */
+export function reserveConsumedMinutes({ issues }: Pick<Plan, "issues">) {
+  return issues.find(({ code }) => code === "capacity-reserve-consumed")?.minutes ?? 0;
+}
+
+/**
+ * What blocks placed in the input's week mean for it: the numbers of the plan,
+ * what needs attention, and whether everything fits. A caller that has already
+ * divided the week into slots and days can pass them.
+ */
+export function measurePlan(
+  input: SchedulingInput,
+  { blocks, unscheduled }: Pick<Plan, "blocks" | "unscheduled">,
+  { slots, days } = buildSlots(input),
+): Pick<Plan, "feasibility" | "metrics" | "issues"> {
+  const { timezone } = input.settings;
+  const { outsidePreferredHours, outsideWorkRhythm } = blocksOutsidePreferences(input, blocks, { slots });
+  const priorityOf = new Map(input.tasks.map((task) => [task.id, task.priority]));
+  const canWait = workThatCanWait(input, unscheduled);
+  const unscheduledWork = (priority: Priority) =>
+    unscheduled.filter(({ taskId }) => priorityOf.get(taskId) === priority && !canWait.has(taskId));
+  const unscheduledMinutes = (priority: Priority) =>
+    unscheduledWork(priority).reduce((total, item) => total + item.remainingMinutes, 0);
+  const { dailyMinutes, ...loadBalance } = calculateLoadBalance(blocks, timezone, [...days.keys()]);
+  const total = (countSlots: (day: DayCapacity, date: string) => number) =>
+    [...days].reduce((slotCount, [date, day]) => slotCount + countSlots(day, date), 0) * SLOT_MINUTES;
+  const reserveMinutes = total((day, date) =>
+    Math.max(0, (dailyMinutes.get(date) ?? 0) / SLOT_MINUTES - day.usableSlots));
+
+  const metrics = {
+    availableMinutes: total((day) => day.freeSlots),
+    reservedMinutes: total((day) => day.freeSlots - day.usableSlots),
+    scheduledMinutes: blocks.reduce((sum, block) => sum + blockMinutes(block), 0),
+    unscheduledMustMinutes: unscheduledMinutes("must"),
+    unscheduledShouldMinutes: unscheduledMinutes("should"),
+    unscheduledCouldMinutes: unscheduledMinutes("could"),
+    softPreferenceViolations: outsidePreferredHours.length,
+    peakDailyFlexibleMinutes: loadBalance.peakDailyFlexibleMinutes,
+    dailyFlexibleLoadSpreadMinutes: loadBalance.dailyFlexibleLoadSpreadMinutes,
+    dailyFlexibleAverageMinutes: loadBalance.dailyFlexibleAverageMinutes,
+    activeFlexibleDays: loadBalance.activeFlexibleDays,
+    workRhythmViolations: outsideWorkRhythm.length,
+  };
+
+  const issues: PlanIssue[] = detectFixedConflicts(input.fixedEvents).map(([left, right]) => ({
+    code: "fixed-event-overlap",
+    severity: "error",
+    relatedIds: [left.id, right.id],
+  }));
+  if (metrics.unscheduledMustMinutes > 0) {
+    issues.push({
+      code: "must-work-unscheduled",
+      severity: "error",
+      relatedIds: unscheduledWork("must").map((item) => item.taskId),
+      minutes: metrics.unscheduledMustMinutes,
+    });
+  }
+  if (metrics.unscheduledShouldMinutes > 0) {
+    issues.push({
+      code: "should-work-unscheduled",
+      severity: "warning",
+      relatedIds: unscheduledWork("should").map((item) => item.taskId),
+      minutes: metrics.unscheduledShouldMinutes,
+    });
+  }
+  if (reserveMinutes > 0) {
+    issues.push({
+      code: "capacity-reserve-consumed",
+      severity: "warning",
+      relatedIds: [],
+      minutes: reserveMinutes,
+    });
+  }
+  if (outsidePreferredHours.length > 0 || outsideWorkRhythm.length > 0) {
+    issues.push({
+      code: "soft-preference-violated",
+      severity: "info",
+      relatedIds: [...new Set(
+        [...outsidePreferredHours, ...outsideWorkRhythm].map((block) => block.id),
+      )],
+    });
+  }
+
+  const feasibility: FeasibilityState = issues.some((issue) => issue.severity === "error")
+    ? "infeasible"
+    : problemsOf({ issues }).length > 0 ? "at-risk" : "feasible";
+  return { feasibility, metrics, issues };
+}
+
+/** The plan that puts the input's work into these blocks and leaves the rest of it out. */
+export function planWith(
+  input: SchedulingInput,
+  { blocks, unscheduled }: Pick<Plan, "blocks" | "unscheduled">,
+  week: DividedWeek = buildSlots(input),
+): Plan {
+  const { availability, fixedEvents, settings, tasks } = input;
+  const inputFingerprint = stableHash(JSON.stringify({ fixedEvents, tasks, availability, settings }));
+  return {
+    id: `proposal-${inputFingerprint}`,
+    status: "proposed",
+    generatedAt: settings.horizonStartAt,
+    inputFingerprint,
+    blocks,
+    unscheduled,
+    ...measurePlan(input, { blocks, unscheduled }, week),
+  };
+}
+
 let schedulerRuns = 0;
 
 /** How many times `buildPlan` has run in this process. Tests read it to count runs. */
@@ -439,20 +576,27 @@ export function schedulerRunCount(): number {
   return schedulerRuns;
 }
 
-export function buildPlan(input: SchedulingInput): Plan {
-  schedulerRuns += 1;
-  validateInput(input);
+/** Whether the week has room for more of its work in `plan` than in `other`, or needs less of the reserve for it. */
+function fitsMore(plan: Plan, other: Plan) {
+  const [mine, theirs] = [plan, other].map(({ issues, metrics }) =>
+    [metrics.unscheduledMustMinutes, metrics.unscheduledShouldMinutes, reserveConsumedMinutes({ issues })]);
+  const first = mine.findIndex((minutes, index) => minutes !== theirs[index]);
+  return first >= 0 && mine[first] < theirs[first];
+}
+
+/** Puts one task after the other where it suits the week and the work rhythm best. */
+function placeWork(input: SchedulingInput, started: ScheduledTaskBlock[]) {
   const fixedConflicts = detectFixedConflicts(input.fixedEvents);
-  const { slots, days } = buildSlots(
-    input.availability,
-    input.fixedEvents,
-    input,
-  );
+  const { slots, days } = buildSlots(input);
+  started.forEach((block) => {
+    const day = days.get(localDate(block.startAt, input.settings.timezone));
+    if (day) day.startedMinutes += blockMinutes(block);
+  });
   const state: PlacementState = { slots, days, blocks: [] };
   const horizonStart = toMs(input.settings.horizonStartAt);
   const tasks = [...input.tasks].sort(
     (a, b) =>
-      priorityRank[a.priority] - priorityRank[b.priority] ||
+      PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
       toMs(a.deadlineAt) - toMs(b.deadlineAt) ||
       a.id.localeCompare(b.id),
   );
@@ -492,177 +636,28 @@ export function buildPlan(input: SchedulingInput): Plan {
     }
   });
 
-  const taskById = new Map(tasks.map((task) => [task.id, task]));
-  const slotByStart = new Map(slots.map((slot) => [slot.start, slot]));
-  const softPreferenceViolations = state.blocks.filter((block) => {
-    for (
-      let cursor = toMs(block.startAt);
-      cursor < toMs(block.endAt);
-      cursor += SLOT_MS
-    ) {
-      if (!slotByStart.get(cursor)?.preferred) return true;
-    }
-    return false;
-  }).length;
-  const reserveConsumedSlots = [...days.values()].reduce(
-    (total, capacity) =>
-      total + Math.max(0, capacity.scheduledSlots - capacity.usableSlots),
-    0,
-  );
-  const unscheduledByPriority = (priority: Priority) =>
-    unscheduled.reduce(
-      (total, item) =>
-        total +
-        (taskById.get(item.taskId)?.priority === priority
-          ? item.remainingMinutes
-          : 0),
-      0,
-    );
+  const blocks = state.blocks.sort((a, b) => toMs(a.startAt) - toMs(b.startAt));
+  return { blocks, unscheduled, week: { slots, days } };
+}
 
-  const eligibleDates = [...days.keys()];
-  const loadBalance = calculateLoadBalance(
-    state.blocks,
-    input.settings.timezone,
-    eligibleDates,
-  );
-  const workRhythmViolations = input.settings.workRhythm === "flexible"
-    ? 0
-    : state.blocks.filter((block) =>
-        workRhythmDistanceMinutes(
-          toMs(block.startAt),
-          (toMs(block.endAt) - toMs(block.startAt)) / 60_000,
-          input.settings.timezone,
-          input.settings.workRhythm,
-        ) > 0
-      ).length;
-  const metrics = {
-    availableMinutes:
-      [...days.values()].reduce((total, day) => total + day.freeSlots, 0) *
-      SLOT_MINUTES,
-    reservedMinutes:
-      [...days.values()].reduce(
-        (total, day) => total + (day.freeSlots - day.usableSlots),
-        0,
-      ) * SLOT_MINUTES,
-    scheduledMinutes: state.blocks.reduce(
-      (total, block) =>
-        total + (toMs(block.endAt) - toMs(block.startAt)) / 60000,
-      0,
-    ),
-    unscheduledMustMinutes: unscheduledByPriority("must"),
-    unscheduledShouldMinutes: unscheduledByPriority("should"),
-    unscheduledCouldMinutes: unscheduledByPriority("could"),
-    softPreferenceViolations,
-    peakDailyFlexibleMinutes: loadBalance.peakDailyFlexibleMinutes,
-    dailyFlexibleLoadSpreadMinutes:
-      loadBalance.dailyFlexibleLoadSpreadMinutes,
-    dailyFlexibleAverageMinutes: loadBalance.dailyFlexibleAverageMinutes,
-    activeFlexibleDays: loadBalance.activeFlexibleDays,
-    workRhythmViolations,
+/**
+ * Plans the input's tasks. `started` holds blocks from before the input's
+ * horizon, which are not planned again: they only count in the load of their
+ * day, so a day that already holds work gets less of what is left.
+ *
+ * The work rhythm is a wish and may not cost the student work that fits. So a week
+ * that does not fit with it is planned without it too, and the better plan counts.
+ */
+export function buildPlan(input: SchedulingInput, started: ScheduledTaskBlock[] = []): Plan {
+  schedulerRuns += 1;
+  assertPlannable(input);
+  const planFor = (workRhythm: WorkRhythm) => {
+    const { week, ...work } = placeWork({ ...input, settings: { ...input.settings, workRhythm } }, started);
+    return planWith(input, work, week);
   };
-
-  const issues: PlanIssue[] = fixedConflicts.map(([left, right]) => ({
-    code: "fixed-event-overlap",
-    severity: "error",
-    relatedIds: [left.id, right.id],
-  }));
-  if (metrics.unscheduledMustMinutes > 0) {
-    issues.push({
-      code: "must-work-unscheduled",
-      severity: "error",
-      relatedIds: unscheduled
-        .filter((item) => taskById.get(item.taskId)?.priority === "must")
-        .map((item) => item.taskId),
-      minutes: metrics.unscheduledMustMinutes,
-    });
-  }
-  if (metrics.unscheduledShouldMinutes > 0) {
-    issues.push({
-      code: "should-work-unscheduled",
-      severity: "warning",
-      relatedIds: unscheduled
-        .filter((item) => taskById.get(item.taskId)?.priority === "should")
-        .map((item) => item.taskId),
-      minutes: metrics.unscheduledShouldMinutes,
-    });
-  }
-  if (reserveConsumedSlots > 0) {
-    issues.push({
-      code: "capacity-reserve-consumed",
-      severity: "warning",
-      relatedIds: [],
-      minutes: reserveConsumedSlots * SLOT_MINUTES,
-    });
-  }
-  if (softPreferenceViolations > 0 || workRhythmViolations > 0) {
-    const availabilityPreferenceBlockIds = state.blocks
-      .filter((block) => {
-        for (
-          let cursor = toMs(block.startAt);
-          cursor < toMs(block.endAt);
-          cursor += SLOT_MS
-        ) {
-          if (!slotByStart.get(cursor)?.preferred) return true;
-        }
-        return false;
-      })
-      .map((block) => block.id);
-    const workRhythmBlockIds = input.settings.workRhythm === "flexible"
-      ? []
-      : state.blocks
-          .filter((block) =>
-            workRhythmDistanceMinutes(
-              toMs(block.startAt),
-              (toMs(block.endAt) - toMs(block.startAt)) / 60_000,
-              input.settings.timezone,
-              input.settings.workRhythm,
-            ) > 0
-          )
-          .map((block) => block.id);
-    issues.push({
-      code: "soft-preference-violated",
-      severity: "warning",
-      relatedIds: [...new Set([
-        ...availabilityPreferenceBlockIds,
-        ...workRhythmBlockIds,
-      ])],
-    });
-  }
-
-  let feasibility: FeasibilityState = "feasible";
-  if (
-    fixedConflicts.length > 0 ||
-    metrics.unscheduledMustMinutes > 0
-  ) {
-    feasibility = "infeasible";
-  } else if (
-    metrics.unscheduledShouldMinutes > 0 ||
-    reserveConsumedSlots > 0 ||
-    softPreferenceViolations > 0 ||
-    workRhythmViolations > 0
-  ) {
-    feasibility = "at-risk";
-  }
-
-  const fingerprintValue = JSON.stringify({
-    fixedEvents: input.fixedEvents,
-    tasks: input.tasks,
-    availability: input.availability,
-    settings: input.settings,
-  });
-  const inputFingerprint = stableHash(fingerprintValue);
-
-  return {
-    id: `proposal-${inputFingerprint}`,
-    status: "proposed",
-    generatedAt: input.settings.horizonStartAt,
-    inputFingerprint,
-    blocks: state.blocks.sort(
-      (a, b) => toMs(a.startAt) - toMs(b.startAt),
-    ),
-    unscheduled,
-    feasibility,
-    metrics,
-    issues,
-  };
+  const { workRhythm } = input.settings;
+  const plan = planFor(workRhythm);
+  if (plan.feasibility === "feasible" || workRhythm === "flexible") return plan;
+  const withoutRhythm = planFor("flexible");
+  return fitsMore(withoutRhythm, plan) ? withoutRhythm : plan;
 }

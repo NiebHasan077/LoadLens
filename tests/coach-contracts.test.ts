@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { asCoachEnvelope } from "./helpers/coach-envelope.ts";
 import { TASK_DRAFT_SCHEMA } from "../lib/loadlens/claude-contracts.ts";
+import { SYLLABUS_SCHEMA } from "../lib/loadlens/syllabus.ts";
 import { CLAUDE_SCHEDULE_SCHEMA } from "../lib/loadlens/claude-schedule.ts";
 import {
   COACH_CHANGE_KEYS,
@@ -118,9 +119,11 @@ test("Coach changes are a list of field and value pairs, far under the provider'
   // Structured outputs allow at most 16 union-typed parameters per request,
   // and each one adds compilation cost. The Coach schema used to have all 16.
   assert.ok(unionTypedParameters(COACH_MODEL_OUTPUT_SCHEMA) <= 2);
-  assert.ok(unionTypedParameters(CLAUDE_SCHEDULE_SCHEMA) <= 2);
+  // Four of a wish's fields are null for the kinds that do not need them.
+  assert.ok(unionTypedParameters(CLAUDE_SCHEDULE_SCHEMA) <= 4);
   // The task draft's nullable fields stay under the limit; S3 revisits it.
   assert.ok(unionTypedParameters(TASK_DRAFT_SCHEMA) < 16);
+  assert.ok(unionTypedParameters(SYLLABUS_SCHEMA) < 16);
 
   // To the type system the schema is plain JSON; this test reads the parts it checks.
   const { changes } = (COACH_MODEL_OUTPUT_SCHEMA as {

@@ -70,13 +70,65 @@ AI_FALLBACK_PROVIDER=openrouter
 ```
 
 The fallback is off by default, because with it a student's text can reach a
-second provider.
+second provider. Another provider or fallback also makes another AI Notice, so
+LoadLens asks every student again.
 
 Keep the key server-side. Do not add it to source code, use a `VITE_` or
 `NEXT_PUBLIC_` prefix, paste it into an issue, or commit `.env.local`.
 
 The generator and Coach settings stay independent even when they use the same
 model. This lets deployments tune latency and cost without changing validation.
+
+### Connect Canvas calendars
+
+Calendar files (`.ics`) work without any setting. So that students can connect
+their Canvas calendar too, give the server a key of its own, which encrypts the
+private link to each calendar. This prints one:
+
+```bash
+openssl rand -base64 32
+```
+
+Put it into `.env.local`:
+
+```dotenv
+CANVAS_LINK_KEY=the_line_that_openssl_printed
+```
+
+Keep this key as secret as the others. With another key the kept links no longer
+open, and students connect their calendar again.
+
+### Let students sign in with Google
+
+Without this, a plan belongs to the one browser that made it. To let students keep
+their plans in an account, create a client for LoadLens at Google, which is free:
+
+1. Open the [Clients page of the Google Auth Platform](https://console.developers.google.com/auth/clients)
+   and choose a project or create one. For a new project Google first asks for the
+   app's name, an email address for support, the audience, which is **External**, and
+   an address where Google can reach you.
+2. Choose **Create client**, and the type **Web application**.
+3. Under **Authorized redirect URIs** add `http://localhost:3000/api/account/callback`,
+   with the port that the development server prints. A deployed LoadLens needs one
+   more, `https://<its address>/api/account/callback`.
+4. Copy the client ID and the client secret into `.env.local`. Google shows the
+   whole secret only now.
+
+```dotenv
+GOOGLE_CLIENT_ID=your_client_id
+GOOGLE_CLIENT_SECRET=your_client_secret
+```
+
+Restart `pnpm dev`, and both planners end with **Sign in with Google**.
+
+The project can stay in the status **Testing**. LoadLens asks for nothing but the
+student's address, and for that alone Google applies neither its list of test users
+nor its warning about unverified apps nor its limit of seven days
+([Google's rules](https://support.google.com/cloud/answer/15549945)). Google's page
+names LoadLens by its web address. For its name and logo there, Google first
+[verifies the brand](https://support.google.com/cloud/answer/15549049), which takes a
+home page and a privacy policy on a domain of your own. Google deletes a client that
+nobody has used for six months, after an email to you.
 
 ## 4. Start LoadLens
 
@@ -99,12 +151,17 @@ new migration arrives.
 ### Weekly Planner
 
 1. Open **Weekly planner**.
-2. Confirm the sample calendar and feasibility metrics appear.
+2. Confirm the current week appears with no work in it, then choose **Load demo
+   week** and confirm the sample calendar and feasibility metrics appear.
 3. Click an open half-hour cell or **Add task** and create a personal item.
 4. Confirm the plan is labelled **Local scheduler**. It needs no API key.
-5. If a key is configured, choose **Plan with AI**, then **Try another AI plan**.
+5. If a key is configured, choose **Plan with AI**, read what LoadLens sends to
+   the AI model, choose **Turn on AI**, then **Try another AI plan**.
 6. Open **Ask LoadLens**, ask `What is my busiest day?`, and try one task move.
 7. Confirm the move remains a preview until **Apply**, then test Undo.
+8. Choose **Reset weekly data**, then **Read a syllabus**, and give it a PDF.
+   Confirm that nothing enters the planner before **Add to my planner**, and that
+   what does waits under **Estimate needed**.
 
 ### Course Planner
 
@@ -137,6 +194,10 @@ With the development server and a funded provider key available:
 pnpm eval:coach -- --mode=live --base-url=http://localhost:3000
 ```
 
+The evaluation agrees to the AI Notice of a server that uses Claude alone. For
+another setup, name its providers, for example
+`LOADLENS_EVAL_RECEIVERS=claude,openrouter` for one with a fallback.
+
 Live evaluation sends billable model requests. Fixture evaluation does not.
 
 ## 7. Production configuration
@@ -148,6 +209,9 @@ A complete deployment needs:
   before its first request: `wrangler d1 migrations apply DB --remote`
 - `ANTHROPIC_API_KEY` stored in the host's encrypted server-side secrets, and
   `OPENROUTER_API_KEY` too if OpenRouter is the provider or the fallback
+- `CANVAS_LINK_KEY`, if students may connect Canvas calendars, and
+  `GOOGLE_CLIENT_ID` with `GOOGLE_CLIENT_SECRET`, if they may sign in, stored the
+  same way. The Google client needs the deployment's own redirect URI
 - The non-secret model and attribution variables from `.env.example`
 - `pnpm run build` completed successfully
 
@@ -155,7 +219,8 @@ A complete deployment needs:
 whose tables come from the migrations in `drizzle/`, and the compatibility
 flags. Replace its placeholder `database_id` with the id of your D1 database.
 It needs no account id or key: Wrangler takes the account from
-`wrangler login`, and the provider keys are Worker secrets.
+`wrangler login`, and the keys are Worker secrets, set with
+`wrangler secret put <name>`.
 
 Do not place the key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
@@ -177,10 +242,25 @@ pnpm dev -- --port 3001
 - Confirm `AI_PROVIDER` names the provider whose key you set. An OpenRouter
   key with no `AI_PROVIDER=openrouter` leaves the AI features off.
 - Confirm the key is active and the account has credit.
-- Restart `pnpm dev` after changing environment values.
+- Restart `pnpm dev` after changing environment values, and reload the page. A
+  page that is older than a change of provider gets the answer that LoadLens
+  first has to show what it sends.
 - Confirm the configured model supports structured JSON output.
 - Keep planning with the local scheduler while the provider is unavailable.
   Every edit replans locally, and **Plan with AI** tries the provider again.
+
+### Signing in with Google fails
+
+- **Google says `redirect_uri_mismatch`:** the client does not list the address that
+  LoadLens is open at, with `/api/account/callback` behind it. `localhost` and
+  `127.0.0.1` count as two addresses, and so does every port. A change there can take
+  Google from five minutes to a few hours.
+- **LoadLens says it could not sign you in:** the server log has the reason.
+  `google_refused 401 invalid_client` means a wrong secret, and
+  `not_begun_in_this_browser` that the student took more than ten minutes at Google,
+  or that the browser keeps no cookies.
+- **There is no button:** one of the two settings is missing, or still has its
+  placeholder.
 
 ### An AI schedule is rejected
 
@@ -222,7 +302,9 @@ instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 ### Saved sample changes are inconvenient
 
 Use **Reset weekly data** or **Reset course draft** in the interface. Each reset
-affects only the selected planner for the current anonymous browser.
+affects only the selected planner, in this browser or in the account that is
+open. The Weekly Planner then opens on the current week; choose **Load demo week**
+for a fresh sample.
 
 ## Security check before pushing a fork
 

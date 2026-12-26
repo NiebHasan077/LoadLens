@@ -21,8 +21,8 @@ import {
   undoCourseCoachProposal,
 } from "@/lib/loadlens/coach-courses";
 import { contextualPromptSessionActions } from "@/lib/loadlens/contextual-prompts";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
+import { useAiConsent } from "../AiConsent";
+import { askAi } from "../ask-ai";
 import type { CourseCalendarTarget } from "./task-draft";
 
 /**
@@ -43,6 +43,7 @@ export function useCourseCoach({
   currentCourseCoachState: () => CourseCoachState;
   dispatch: (action: CoachSessionAction) => void;
 }) {
+  const { withConsent } = useAiConsent();
   const [coachOpen, setCoachOpen] = useState(false);
   const coachOriginRef = useRef<HTMLButtonElement | null>(null);
   const courseCoachButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -73,46 +74,53 @@ export function useCourseCoach({
   }
 
   function openCoach(trigger: HTMLButtonElement) {
-    reconcileCourseCoachTarget();
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
+    withConsent(() => {
+      reconcileCourseCoachTarget();
+      coachOriginRef.current = trigger;
+      setCoachOpen(true);
+    });
   }
 
   function openCoachFromContextualPrompt(
     trigger: HTMLButtonElement,
     prompt: string,
   ) {
-    reconcileCourseCoachTarget();
-    contextualPromptSessionActions(prompt).forEach(dispatch);
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
+    withConsent(() => {
+      reconcileCourseCoachTarget();
+      contextualPromptSessionActions(prompt).forEach(dispatch);
+      coachOriginRef.current = trigger;
+      setCoachOpen(true);
+    });
   }
 
   /** Opens the Coach about one course or task of the draft, which it selects. */
   function openCoachForTarget(
     target: Exclude<CourseCalendarTarget, { kind: "create" }>,
   ) {
-    dispatch({
-      type: "select-target",
-      target: target.kind === "course"
-        ? {
-            id: target.course.id,
-            kind: "course-section",
-            name: `${target.course.code} ${target.course.title}`,
-          }
-        : {
-            id: target.commitment.id,
-            kind: "weekly-commitment",
-            name: target.commitment.title,
-          },
+    withConsent(() => {
+      dispatch({
+        type: "select-target",
+        target: target.kind === "course"
+          ? {
+              id: target.course.id,
+              kind: "course-section",
+              name: `${target.course.code} ${target.course.title}`,
+            }
+          : {
+              id: target.commitment.id,
+              kind: "weekly-commitment",
+              name: target.commitment.title,
+            },
+      });
+      coachOriginRef.current = courseCoachButtonRef.current;
+      setCoachOpen(true);
     });
-    coachOriginRef.current = courseCoachButtonRef.current;
-    setCoachOpen(true);
   }
 
   async function requestCourseCoach(
     message: string,
     session: CoachSession,
+    signal: AbortSignal,
   ): Promise<CoachSuccessfulResponse | CoachError> {
     try {
       const state = currentCourseCoachState();
@@ -129,21 +137,16 @@ export function useCourseCoach({
       ) {
         dispatch({ type: "select-target", target: selectedTarget });
       }
-      const response = await fetchWithTimeout("/api/claude/coach", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          planner: "courses",
-          message,
-          recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
-          selectedTarget: selectedTarget
-            ? { id: selectedTarget.id, kind: selectedTarget.kind }
-            : null,
-          state,
-        }),
-      }, browserWaitMs("coach"));
-      const result = await response.json() as CoachSuccessfulResponse | CoachError;
+      const { body } = await askAi("coach", {
+        planner: "courses",
+        message,
+        recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
+        selectedTarget: selectedTarget
+          ? { id: selectedTarget.id, kind: selectedTarget.kind }
+          : null,
+        state,
+      }, signal);
+      const result = body as CoachSuccessfulResponse | CoachError;
       if (
         !result ||
         !["answer", "clarification", "change_proposal", "limitation", "error"].includes(result.type)

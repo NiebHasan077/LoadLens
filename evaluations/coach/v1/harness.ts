@@ -21,6 +21,7 @@ import {
 import { createDemoScenario } from "../../../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../../../lib/loadlens/scheduler.ts";
 import { handleCoachRequest } from "../../../lib/server/coach-handler.ts";
+import { evaluationConsent } from "../../consent.ts";
 import type {
   CoachEvaluationCase,
   CoachEvaluationStateVariant,
@@ -172,6 +173,7 @@ function impactMatches(
     ? compareWeeklyCoachImpact(
         state as WeeklyCoachState,
         proposal.action as Extract<typeof proposal.action, { planner: "weekly" }>,
+        Date.now(),
       ).metrics
     : compareCourseCoachImpact(
         state as CourseCoachState,
@@ -202,7 +204,7 @@ function staleApplyIsBlocked(
           ? { ...task, title: "State changed after proposal" }
           : task),
       };
-      applyWeeklyCoachProposal(changed, proposal);
+      applyWeeklyCoachProposal(changed, proposal, Date.now());
     } else {
       const courses = state as CourseCoachState;
       applyCourseCoachProposal({
@@ -274,7 +276,7 @@ async function liveResponse(testCase: CoachEvaluationCase, body: unknown, baseUr
   }
   return fetch(`${baseUrl.replace(/\/$/, "")}/api/claude/coach`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...evaluationConsent() },
     body: JSON.stringify(body),
   });
 }

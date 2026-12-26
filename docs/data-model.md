@@ -7,7 +7,39 @@ scheduling engine to database queries.
 ## Core identifiers and time
 
 - All timestamps use ISO 8601 with an explicit timezone offset.
-- Planning calculations use one user-selected IANA timezone.
+- Planning calculations use one IANA timezone, `settings.timezone`.
+- The Weekly Planner shows Monday to Sunday of the week that holds
+  `settings.horizonStartAt` in that timezone (`weekOf` in
+  `lib/loadlens/planner-week.ts`). Study hours and Routine Instances are built
+  from those dates and not stored, so a saved week keeps its own dates and
+  timezone wherever it is opened.
+- With nothing saved, the browser starts a week of its own
+  (`lib/loadlens/starting-week.ts`): the current one, or the next one once the
+  current week's study hours are over. The demo week is recognised by its fixed
+  dates.
+- A saved week that is over is followed by the current one
+  (`newWeekAfter` in `lib/loadlens/new-week.ts`), in the saved timezone, and the
+  next save puts it in the old week's place. No field says that an event
+  repeats, so the `category` decides: `class` and `work` events move to the same
+  weekday and local time, and any other event that is over stays behind. A
+  changed meal moves to the same weekday under a new ID, and a changed commute
+  only while the new week has that trip at the same local time. A task keeps
+  its ID and the minutes that are left, and starts no earlier than the new week.
+- `nextWeek` in the weekly snapshot is a second week with the same fields,
+  except for the drafts, which the two weeks share. It exists once the student
+  has changed something in it. Its tasks are the ones that the current week has
+  no time for, cut to those minutes, and whatever the student adds; its events
+  are its own. When the current week is over, it takes that one's place, and
+  what was left over since joins its tasks: a task that is there already gets
+  the minutes of both.
+- `settings` always describe the whole week. What time it is belongs to a
+  replan, not to the week: `planAt` in `lib/loadlens/replan.ts` takes it as an
+  argument, and nothing stores it. In a plan made midweek, each block that had
+  started has an id of the form `<task id>-started-<number>`, and the plan's
+  `inputFingerprint` covers those blocks too.
+- `lib/loadlens/zoned-time.ts` converts between local times and instants. A
+  local time that clocks repeat means its first occurrence, and one that they
+  skip moves on by the skipped hour.
 - Durations are stored as integer minutes.
 - IDs are opaque strings and never derived from display names.
 
@@ -15,12 +47,18 @@ scheduling engine to database queries.
 
 ```ts
 type SourceReference = {
-  kind: "mock-university" | "mock-canvas" | "manual";
+  kind: "mock-university" | "mock-canvas" | "calendar" | "syllabus" | "manual";
   externalId?: string;
+  externalTime?: string;
   label: string;
   importedAt?: string;
 };
 ```
+
+`externalId` is the id of the Imported Item, and `externalTime` its time in the
+calendar at the import: an ISO 8601 interval for an event, or the deadline. A
+later import tells by them what the calendar has changed from what the student
+has. A class that is copied into a new week takes both along to its new date.
 
 Future adapter kinds can be added without changing schedule-item semantics.
 
@@ -45,10 +83,15 @@ also expand on weekends.
 
 Commute Routine Instances are derived around actual campus sessions rather than
 fixed morning and afternoon times. Campus commitments separated by at least two
-hours form separate visits, each with an inbound and outbound commute. Lunch is
-a required thirty-minute Routine Instance placed deterministically within its
-midday window. A student edit creates a Routine Exception for that occurrence;
-the other instances continue to follow the template.
+hours form separate visits, each with an inbound and outbound commute. A meal
+is a thirty-minute Routine Instance at the free half hour nearest to its usual
+time: lunch at 12:15 PM, between 11:30 AM and 2 PM, and dinner at 6:30 PM,
+between 5 and 9 PM. On a day whose events fill those hours the meal is left
+out, and the planner says so (`missedMeals` in `lib/loadlens/routines.ts`).
+A student edit creates a Routine Exception for that occurrence;
+the other instances continue to follow the template. An edit or an Undo that
+gives the occurrence its template's title, times, category and location again
+removes the exception (`changeRoutine` in `lib/loadlens/routines.ts`).
 
 ## Flexible task
 
@@ -71,6 +114,84 @@ type FlexibleTask = {
 
 The engine rejects tasks whose estimate has not been confirmed.
 
+## Imported item
+
+```ts
+type ImportedItem = { id: string; title: string } & (
+  | { kind: "event"; seriesId: string; startAt: string; endAt: string; isFree: boolean }
+  | { kind: "deadline" | "all-day"; deadlineAt: string }
+);
+```
+
+`readCalendar` in `lib/loadlens/calendar-file.ts` reads these from an iCalendar
+file or feed, for a stretch of days in the student's time zone:
+
+- An event at set times is an `event`. A series gives one for each of its dates,
+  as moved or without the cancelled ones.
+- An event without a length, a to-do with a due date, and a Canvas assignment
+  are a `deadline`. Canvas writes an assignment due at 11:59 PM as an all-day
+  event on that date.
+- Any other entry for whole days, or of 24 hours or more, is `all-day`. It can
+  be a holiday as well as something due, so only the student can make it a
+  deadline, at the end of its last day.
+- The `id` stays the same each time the calendar is read: the entry's UID, with
+  the date for one of a series. A UID of more than 100 characters is cut and
+  ends in a hash of the whole.
+- A time is read in the zone the file names, by the browser's rules for that zone
+  or by the file's own, and otherwise on the student's clock.
+- Entries that make no sense are counted and passed over. Descriptions,
+  locations and participants are not read.
+
+`lib/loadlens/calendar-import.ts` turns them into Offers for the week on screen,
+and the Offers that the student takes into Fixed Events and drafts:
+
+- The events of one title are one Offer, with a kind guessed from the title. It
+  is ticked at first unless the calendar shows the time as free or something
+  else takes place then.
+- Deadlines are offered from now to the end of next week, and this week's are
+  ticked. An all-day entry never is.
+- An item is known when its `id`, or its title and time, are in the planner. If
+  the calendar has moved it since the import, the new time is an Offer.
+- For a connected Canvas calendar the weekly snapshot holds what the student has
+  decided (`calendarDecisions`): which items they added, and which ones they left
+  out although those were ticked. The next update offers such an item without a
+  tick, also when it was added and then deleted, until the calendar moves it. A
+  decision is kept until a week after the time of its item, at most 500 of them,
+  and a reset of the week ends it.
+- An import brings a week to at most 100 events and tasks, and the planner to at
+  most 100 drafts, which stays under the limits of the Coach, the AI plan and the
+  saved week.
+- A deadline of the calendar that is due the same day as work from elsewhere, and
+  shares a word with it, may be the same work. The Offer then names that work.
+
+## Syllabus
+
+`lib/loadlens/syllabus.ts` turns the answer of a model about a syllabus into
+Offers:
+
+- An entry is dropped and counted when it has no title, no real day, or one more
+  than a year ahead. One that is over is counted too.
+- A deadline is at the end of its day unless the syllabus gives a time. An exam
+  becomes "Study for ...", due when the exam starts, or at the end of the day
+  before when the syllabus gives no time (`examDay` keeps the day itself).
+- A time in a zone that the syllabus names, such as 11:59 PM ET, is turned into
+  the student's own. `givenIn` keeps that zone for the note beside the deadline.
+- The course stands in brackets after the title, as Canvas writes it, unless the
+  title names it.
+- The words that the model quotes are looked up in the text. The deadline has a
+  tick at first when they are there and settle when it is due (`isSettled`):
+  - They hold its day, as in "Oct 14" or "10/14", with no other weekday beside it.
+  - They state its year. Where they state none, it is a year that the syllabus
+    names, and if that leaves more than one, the one that brings the day closest
+    to today (`lib/loadlens/dates-in-text.ts`).
+  - The text names the time zone that the model gives, and where it gives none, the
+    words hold none that it overlooked.
+- What a syllabus says twice is one deadline: two entries with the same title and
+  day, unless they give two times. The one that the text bears out best stays.
+- Work that the planner holds under the same title and time is left out and
+  counted. What may be the same under another title gets no tick. For an exam
+  without a time, that is also work that is due on the day of the exam.
+
 ## Imported task draft
 
 ```ts
@@ -86,7 +207,8 @@ type ImportedTaskDraft = {
 };
 ```
 
-Mock Canvas deadlines become drafts until the student confirms the missing scheduling fields.
+Mock Canvas deadlines, and those from a student's calendar or a syllabus, become
+drafts until the student confirms the missing scheduling fields.
 
 ## Availability and preferences
 
@@ -110,7 +232,8 @@ type PlanningSettings = {
 
 Meals and unavailable periods are represented by absence of availability or
 explicit fixed events. `workRhythm` is a soft time-of-day preference applied
-only after hard constraints, deadlines, and load distribution.
+only after hard constraints, deadlines, and load distribution. Its hours count as
+preferred ones, as `studyHours` in `lib/loadlens/planner-week.ts` gives them.
 
 ## Plan
 
@@ -133,6 +256,17 @@ type UnscheduledWork = {
 
 type FeasibilityState = "feasible" | "at-risk" | "infeasible";
 
+// One Wish as the model read it. `words` is the passage that says it, dates and
+// times are local, and `dates` is null for every day.
+type Wish = { words: string } & (
+  | { kind: "light-day" | "free-day"; dates: string[] | null }
+  | { kind: "not-before" | "not-after"; dates: string[] | null; time: string }
+  | { kind: "task-time"; taskId: string; partOfDay: "morning" | "afternoon" | "evening" }
+  | { kind: "other" }
+);
+
+type PlanWishes = { inWords: string; read: Wish[] };
+
 type Plan = {
   id: string;
   status: "proposed" | "accepted";
@@ -143,10 +277,15 @@ type Plan = {
   feasibility: FeasibilityState;
   metrics: PlanMetrics;
   issues: PlanIssue[];
+  wishes?: PlanWishes; // only in an AI Plan: the Wishes it was made with
 };
 ```
 
 ## Metrics and issues
+
+`unscheduled` lists all work that got no time in the week. The unscheduled
+numbers and issues leave Waiting Work out, so what is in the list and not in the
+numbers can wait (`waitingMinutes` in `lib/loadlens/later-work.ts`).
 
 ```ts
 type PlanMetrics = {
@@ -177,33 +316,106 @@ type PlanIssue = {
 };
 ```
 
-Claude receives confirmed task facts, derived free windows and limits, and a
-safe reference plan. Its returned blocks become a Proposed Plan only after
+An issue with the severity `info` is a note and has no part in the feasibility. Only
+`soft-preference-violated` has it, and plans that were saved before P32 still hold that
+issue as a warning.
+
+Claude receives confirmed task facts, derived free windows and limits, the work
+cut into the blocks of the Local Plan, and what the student wrote about the plan
+they would like. Its returned starts become a Proposed Plan only after
 deterministic validation; it has no authority to accept or silently alter a plan.
+An AI Plan's `generatedAt` is the start of the rest of the week that it was made
+for. The Local Plan that it took the place of is saved beside it, and the Plan
+Comparison is worked out from the two.
 
 `Daily Flexible Load` is the sum of movable scheduled-task minutes on a local
 date. It excludes fixed events because the planner cannot redistribute them.
 `dailyFlexibleLoadSpreadMinutes` is the difference between the highest and
 lowest Daily Flexible Load across eligible dates, including zero-load dates.
 
+A plan is stored with the metrics and issues of the moment it was made. In a
+week under way the planner and the Coach use the same plan measured as of now
+(`planAsOf` in `lib/loadlens/replan.ts`), which is never stored.
+
 ## Planner-state persistence
 
 ```ts
 type PlannerStateRecord = {
-  ownerId: string; // the anonymous owner ID; with scope, the primary key
+  ownerId: string; // the owner ID of a browser or an Account; with scope, the primary key
   scope: "weekly" | "courses";
   schemaVersion: 1;
   payload: string; // serialized WeeklyPlannerSnapshot or CoursePlannerSnapshot
   updatedAt: string;
   openedAt: string; // last opened or saved, refreshed at most once a day
+  savedBy: string; // the revision: the random name of the page that saved it,
+  saveNumber: number; // and which of that page's saves it was
 };
 ```
 
-The weekly snapshot includes student-editable planning inputs, the current
-validated proposal, and the Accepted Plan. The course snapshot includes selected
-section IDs and student-added weekly commitments. The anonymous owner ID is held
-in an HTTP-only cookie, and reset deletes only that owner's selected scope. A
-daily job deletes a snapshot nobody has opened for a year (`db/planner-state.ts`).
+The weekly snapshot includes student-editable planning inputs, the student's
+words on the plan they would like (`wishes`, for each week its own), the current
+validated proposal, the Local Plan that an AI Plan took the place of (`localPlan`),
+and the Accepted Plan. The course snapshot includes selected
+section IDs and student-added weekly commitments. The owner is the Account that
+the browser is signed in to, or else the browser itself, whose random ID is held
+in an HTTP-only cookie. Reset deletes only that owner's selected scope. A
+daily job deletes a snapshot nobody has opened for a year (`db/unused-rows.ts`).
+A save names the owner that its page was opened for and the revision it replaces. It
+is refused when the browser belongs to another owner by then, or another revision
+is stored ([architecture](architecture.md#mvp-persistence)).
+
+```ts
+type CanvasLinkRecord = {
+  ownerId: string; // the primary key
+  link: string; // the Canvas Calendar Link, encrypted for this owner
+  usedAt: string; // when the calendar was last read, refreshed at most once a day
+};
+```
+
+The daily job deletes a link that nobody has used for a year, and **Disconnect**
+deletes it at once.
+
+```ts
+type AccountRecord = {
+  googleId: string; // the primary key: `sub` in the ID tokens that Google gives
+  ownerId: string; // "account:" and a random ID, never sent to a browser
+  usedAt: string; // when a browser last used it, refreshed at most once a day
+};
+
+type SignInRecord = {
+  tokenHash: string; // the primary key: the SHA-256 of the token in the browser's cookie
+  googleId: string; // the Account that the browser is signed in to
+  usedAt: string; // refreshed at most once a day
+};
+```
+
+A first sign-in moves the browser's snapshots and link to the Account by giving
+them its owner ID. A snapshot that the Account has already keeps its place, and the
+browser's stays where it was until the student decides. A link that the Account has
+already stays too, and the browser's is deleted. **Delete account** deletes
+the Account with its snapshots, its link and every Sign-in at once, and the daily
+job deletes Accounts and Sign-ins that nobody has used for a year. No record holds
+a name or an email address.
+
+## Planner copy
+
+```ts
+type PlannerCopy = {
+  app: "LoadLens";
+  planner: "weekly" | "courses";
+  schemaVersion: 1; // the version of the snapshot
+  savedAt: string;
+  state: WeeklyPlannerSnapshot | CoursePlannerSnapshot;
+};
+```
+
+The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). It
+has at most 449,000 bytes, so what it holds still fits into a save. The reader
+keeps only the fields it knows, and refuses a week that is not Monday to Sunday
+in a known time zone, a next week that does not follow it, IDs that appear twice,
+a plan of other tasks or another week, study blocks off the quarter hours, and
+anything else that the planner could not show or plan. The link to a Canvas calendar and the Account are no part of a
+snapshot, so no file holds them.
 
 ## LoadLens Coach data boundary
 
@@ -213,7 +425,8 @@ minimized context from the current active planner:
 ```ts
 type CoachContext = {
   planner: "weekly" | "courses";
-  stateFingerprint: string;
+  stateFingerprint: string; // the state alone, whatever the time
+  currentTime?: string; // Weekly only, to the minute; absent in the demo week
   items: CoachContextItem[]; // stable id, display fields, and editability
   facts: CoachFact[]; // deterministic metrics available for citation
 };

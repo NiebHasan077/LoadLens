@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openApp, type OpenApp } from "./helpers/browser-app.ts";
+import type { Page } from "playwright";
+import { eventually, openApp, slowDown, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
+import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
+import { lastSavedWeek, openSavedWeek, savedWeek, storedWeek } from "./helpers/saved-week.ts";
 
 // This test clicks through the Weekly Planner of the built app in Chromium,
 // so run `pnpm build` first. No AI is involved.
@@ -19,17 +22,12 @@ type SavedWeek = {
 };
 
 async function waitForSave(app: OpenApp, after: number, matches: (state: SavedWeek) => boolean) {
-  // The planner saves 350 ms after the last change, and once after it loads,
-  // so wait for a save after the first `after` ones that holds the change,
-  // and for it to finish.
-  const deadline = Date.now() + 10_000;
+  // The planner saves 350 ms after the last change, so wait for a save after
+  // the first `after` ones that holds the change, and for it to finish.
   const saved = () => stateRequests(app, "PUT")
     .slice(after)
     .some((request) => matches((JSON.parse(request.body) as { state: SavedWeek }).state));
-  while (!saved()) {
-    if (Date.now() > deadline) throw new Error("the planner never saved the change");
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+  await eventually(saved, "the planner never saved the change");
   await app.idle();
 }
 
@@ -55,38 +53,34 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
     await waitForSave(app, 0, (state) => nightOwl(state) && state.drafts.length === estimatesBefore - 1);
     await page.getByText("Changes saved").waitFor();
 
-    // A reload brings it back. The save that follows every load must finish
-    // before Reset below: a reset pressed while a save is pending can lose to
-    // it, which is a known bug in docs/backlog.md.
+    // A reload brings it back. The planner saves whatever differs from the
+    // stored week, so when it saves nothing, all of the week came back, its
+    // plan, tasks and drafts with it.
     const savesBeforeReload = stateRequests(app, "PUT").length;
     await page.reload();
     await page.getByText("Changes saved").waitFor();
-    await waitForSave(app, savesBeforeReload, nightOwl);
+    await app.idle();
+    assert.equal(stateRequests(app, "PUT").length, savesBeforeReload);
     assert.equal(await rhythm.inputValue(), "night-owl");
     assert.equal(await card.textContent(), "Night owl · evenings");
     assert.equal(await estimates.count(), estimatesBefore - 1);
-    // The whole week comes back, its plan, tasks and drafts with it: the save
-    // that follows the load holds exactly what was saved before the reload.
-    const saves = stateRequests(app, "PUT").map((request) => (JSON.parse(request.body) as { state: unknown }).state);
-    assert.deepEqual(saves[savesBeforeReload], saves[savesBeforeReload - 1]);
 
-    // A change outside the saved week, such as the calendar view, saves nothing.
-    const savesBeforeViewChange = stateRequests(app, "PUT").length;
+    // A change outside the saved week, such as the calendar view, saves nothing either.
     await page.getByTestId("heatmap-toggle").click();
     await page.getByRole("button", { name: "Schedule", exact: true }).click();
-    await new Promise((resolve) => setTimeout(resolve, 800));
     await app.idle();
-    assert.equal(stateRequests(app, "PUT").length, savesBeforeViewChange);
+    assert.equal(stateRequests(app, "PUT").length, savesBeforeReload);
 
-    // Reset weekly data deletes it and reloads the sample week.
+    // Reset weekly data deletes it, and the planner starts afresh.
     const reloaded = page.waitForEvent("load");
     await page.getByRole("button", { name: "Reset weekly data" }).click();
     await reloaded;
     await page.getByText("Changes saved").waitFor();
     await app.idle();
     assert.equal(stateRequests(app, "DELETE").length, 1);
+    await page.getByRole("button", { name: "Load demo week" }).waitFor();
     assert.equal(await rhythm.inputValue(), "flexible");
-    assert.equal(await card.textContent(), "Flexible · no strong preference");
+    assert.equal(await card.textContent(), "Flexible · any time");
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -107,16 +101,39 @@ test("Save schedule keeps the plan as the student's choice after a reload, and a
     assert.ok(await saved.isDisabled());
     await waitForSave(app, 0, (state) => state.acceptedPlan !== null);
 
-    const savesBeforeReload = stateRequests(app, "PUT").length;
     await page.reload();
     await page.getByText("Changes saved").waitFor();
-    await waitForSave(app, savesBeforeReload, (state) => state.acceptedPlan !== null);
     assert.equal(await choice.locator("h2").textContent(), "Current schedule saved");
 
     // A new plan does not replace the saved one until the student says so.
     await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
     assert.equal(await choice.locator("h2").textContent(), "Save this replacement?");
     await choice.getByRole("button", { name: "Save replacement" }).waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a change that cannot be planned is not kept, so the saved week can still be planned", async () => {
+  const app = await openApp({ now: "2026-12-21T06:30:00-06:00" });
+  try {
+    const { page } = app;
+    // Every form refuses such a task, so the impossible deadline sits in a saved draft.
+    const week = savedWeek({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+    const drafts = week.drafts.map((draft) => ({ ...draft, deadlineAt: "2026-12-20T12:00:00-06:00" }));
+    await openSavedWeek(app, { ...week, drafts });
+    await page.getByRole("button", { name: "Confirm estimate and replan" }).click();
+    await eventually(() => app.errors.length > 0, "the task was planned after all");
+    assert.match(app.errors.splice(0).join(), /has an invalid scheduling window/);
+
+    // The next change is planned and saved without it, and the draft is still there.
+    const savesBefore = stateRequests(app, "PUT").length;
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await waitForSave(app, savesBefore, nightOwl);
+    const saved = await lastSavedWeek(app);
+    assert.deepEqual(saved.tasks, week.tasks);
+    assert.deepEqual(saved.drafts, drafts);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -135,7 +152,7 @@ test("when its saved week fails to load, the Weekly Planner says so, saves nothi
     await waitForSave(app, 0, nightOwl);
 
     // The saved week cannot be read on the next load, so the planner shows
-    // the sample week. Neither that nor a change made meanwhile is saved.
+    // the current week. Neither that nor a change made meanwhile is saved.
     const savesBefore = stateRequests(app, "PUT").length;
     database.failing.add("weekly");
     await page.reload();
@@ -171,15 +188,22 @@ test("after its saved week fails to load, a Reset that fails too still says that
     await page.reload();
     const message = page.getByText("Saved week did not load. Changes are not saved; reload to try again.");
     await message.waitFor();
+    // The week on screen is empty, but the saved one that did not load may
+    // not be, so Reset asks before it deletes that.
+    const questions: string[] = [];
+    page.on("dialog", (dialog) => {
+      questions.push(dialog.message());
+      void dialog.accept();
+    });
     const deletesBefore = stateRequests(app, "DELETE").length;
     await page.getByRole("button", { name: "Reset weekly data", exact: true }).click();
-    const deadline = Date.now() + 10_000;
-    while (stateRequests(app, "DELETE").length === deletesBefore) {
-      if (Date.now() > deadline) throw new Error("Reset weekly data sent no request");
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
+    await eventually(
+      () => stateRequests(app, "DELETE").length > deletesBefore,
+      "Reset weekly data sent no request",
+    );
     await app.idle();
     await message.waitFor();
+    assert.equal(questions.length, 1);
     assert.deepEqual(app.errors, []);
   } finally {
     restoreWarnings();
@@ -187,3 +211,220 @@ test("after its saved week fails to load, a Reset that fails too still says that
   }
 });
 
+
+// Every tab holds its own copy of the week, so one that was left open must not
+// put its old copy over what another tab has saved since (P16).
+
+const rhythmIn = (page: Page) => page.getByLabel("Preferred work rhythm");
+const outdatedIn = (page: Page) =>
+  page.getByRole("alert").filter({ hasText: "This week was changed in another tab or browser. Changes here are not saved." });
+const loadNewerIn = (page: Page) => outdatedIn(page).getByRole("button", { name: "Load the newer week" });
+
+test("a tab left open cannot save over a newer week: it says so, and loads the newer one when asked", async () => {
+  const app = await openApp();
+  try {
+    await app.idle();
+    const first = app.page;
+    const second = await app.openTab();
+    const estimates = second.locator(".estimate-card");
+    const estimatesBefore = await estimates.count();
+    await rhythmIn(first).selectOption("night-owl");
+    await waitForSave(app, 0, nightOwl);
+
+    // The second tab still shows the week as it was, and the student changes that.
+    assert.equal(await rhythmIn(second).inputValue(), "flexible");
+    await rhythmIn(second).selectOption("early-bird");
+    await outdatedIn(second).waitFor();
+    assert.equal((await storedWeek(app)).state?.settings.workRhythm, "night-owl");
+
+    // It saves nothing more, and offers the newer week in place of a reset.
+    const savesBefore = stateRequests(app, "PUT").length;
+    await estimates.first().getByRole("button", { name: "Confirm estimate and replan" }).click();
+    await app.idle();
+    assert.equal(stateRequests(app, "PUT").length, savesBefore);
+    assert.equal(await second.getByText("Changes not saved").count(), 1);
+    assert.equal(await second.getByRole("button", { name: "Reset weekly data" }).count(), 0);
+    // The notice stays in view wherever the change was made.
+    await second.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const notice = await outdatedIn(second).boundingBox();
+    assert.ok(notice && notice.y > 0 && notice.y + notice.height < 900, "the notice is out of view");
+    await loadNewerIn(second).click();
+    await second.getByText("Changes saved").waitFor();
+    assert.equal(await rhythmIn(second).inputValue(), "night-owl");
+    assert.equal(await estimates.count(), estimatesBefore);
+
+    // Now that it shows the newer week it can save, and the first tab is the old one.
+    await rhythmIn(second).selectOption("early-bird");
+    await waitForSave(app, savesBefore, (state) => state.settings.workRhythm === "early-bird");
+    assert.equal(await second.getByText("Changes saved").count(), 1);
+    await rhythmIn(first).selectOption("flexible");
+    await outdatedIn(first).waitFor();
+    assert.equal((await storedWeek(app)).state?.settings.workRhythm, "early-bird");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("tabs that only look store nothing, so they never stop another tab from saving", async () => {
+  const app = await openApp({ start: "new" });
+  try {
+    const { page } = app;
+    const other = await app.openTab();
+    await app.idle();
+    assert.equal(stateRequests(app, "PUT").length, 0, "a week that nobody has changed was saved");
+    await page.getByRole("button", { name: "Load demo week" }).click();
+    await waitForSave(app, 0, () => true);
+
+    // The other tab looks at that week, and then at the Course Planner.
+    await other.reload();
+    await waitUntilLoaded(other);
+    await other.getByRole("button", { name: "Course planner", exact: true }).click();
+    await other.getByText("Draft saved").waitFor();
+    await app.idle();
+    await rhythmIn(page).selectOption("night-owl");
+    await waitForSave(app, 1, nightOwl);
+    await page.getByText("Changes saved").waitFor();
+    assert.equal(app.requests.filter((request) => request.method === "PUT").length, 2);
+
+    // Each tab keeps its own planner, and a new one opens on the last one shown.
+    await page.reload();
+    await page.getByText("Changes saved").waitFor();
+    await other.reload();
+    await other.getByText("Draft saved").waitFor();
+    const third = await app.openTab();
+    assert.equal(await third.getByText("Draft saved").count(), 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a new visitor who goes to the Course Planner while the week loads is one owner, whose changes are saved", async () => {
+  const app = await openApp({ start: "new" });
+  try {
+    const { page } = app;
+    await app.idle();
+    await page.context().clearCookies();
+    await slowDown(page, 300);
+    const weekLoads = page.waitForRequest((request) => request.url().endsWith(STATE));
+    await page.reload({ waitUntil: "commit" });
+    await weekLoads;
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
+    await waitUntilLoaded(page);
+    await page.getByRole("button", { name: "Weekly planner", exact: true }).click();
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await app.idle(1_000);
+    assert.equal(await outdatedIn(page).count(), 0);
+    assert.equal((await storedWeek(app)).state?.settings.workRhythm, "night-owl");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("in a browser that keeps no cookies, the page says that nothing is saved, and not that something newer is", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    await page.context().clearCookies();
+    await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
+    await page.getByText("Storage unavailable").waitFor();
+    assert.equal(await outdatedIn(page).count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the Course Planner shows nothing to change before the saved draft has loaded", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    await slowDown(page, 500);
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
+    await page.getByText("Loading saved draft…").waitFor();
+    const planner = page.getByTestId("course-planner");
+    await planner.getByRole("heading", { name: "Build a semester that fits your life." }).waitFor();
+    assert.deepEqual(await planner.locator("button, input, select, textarea").count(), 0);
+    await waitUntilLoaded(page);
+    assert.equal(await page.getByTestId("course-toggle-cs-2500-a").isChecked(), true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a tab that never heard back about a save goes on saving", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    const path = `**${STATE}`;
+    await page.route(path, async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      // The save arrives, and the connection drops before the answer does.
+      await route.fetch();
+      await route.abort();
+    });
+    await rhythmIn(page).selectOption("night-owl");
+    await page.getByText("Storage unavailable").waitFor();
+    assert.equal((await storedWeek(app)).state?.settings.workRhythm, "night-owl");
+
+    await page.unroute(path);
+    await rhythmIn(page).selectOption("early-bird");
+    await page.getByText("Changes saved").waitFor();
+    assert.equal((await storedWeek(app)).state?.settings.workRhythm, "early-bird");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Reset weekly data pressed right after a change deletes the week for good", async () => {
+  const app = await openApp();
+  try {
+    const { page } = app;
+    await app.idle();
+    // The answer to the reset is slow, so a save that still came would come after the reset.
+    await page.route(`**${STATE}`, async (route) => {
+      if (route.request().method() !== "DELETE") return route.fallback();
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await route.fulfill({ response });
+    });
+    await rhythmIn(page).selectOption("night-owl");
+    const reloaded = page.waitForEvent("load");
+    await page.getByRole("button", { name: "Reset weekly data" }).click();
+    await reloaded;
+    await page.getByRole("button", { name: "Load demo week" }).waitFor();
+    await app.idle();
+    assert.deepEqual(await storedWeek(app).then(({ revision, state }) => [revision, state]), [null, null]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a tab left open on an empty week cannot reset the week that another tab has planned since", async () => {
+  const app = await openApp({ start: "new" });
+  try {
+    const other = await app.openTab();
+    await app.page.getByRole("button", { name: "Load demo week" }).click();
+    await waitForSave(app, 0, () => true);
+    const { state } = await storedWeek(app);
+
+    // To this tab there is nothing to lose, so it does not ask first.
+    await other.getByRole("button", { name: "Reset weekly data" }).click();
+    await outdatedIn(other).waitFor();
+    assert.deepEqual((await storedWeek(app)).state, state);
+    await loadNewerIn(other).click();
+    await other.getByText("Changes saved").waitFor();
+    assert.equal(await other.getByRole("button", { name: "Load demo week" }).count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});

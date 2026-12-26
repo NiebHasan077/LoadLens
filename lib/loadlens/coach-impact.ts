@@ -10,7 +10,8 @@ import {
   analyzeCoursePlan,
   WEEKDAY_NAMES,
 } from "./course-planner.ts";
-import { buildPlan } from "./scheduler.ts";
+import { planAsOf, planAt } from "./replan.ts";
+import { problemsOf } from "./scheduler.ts";
 
 function metric(
   id: string,
@@ -21,18 +22,20 @@ function metric(
   return { id, label, before, after };
 }
 
+/** Applies the change to the week and replans it, beside the plan it had, both as of `now`. */
 export function compareWeeklyCoachImpact(
   state: WeeklyCoachState,
   action: WeeklyCoachAction,
+  now: number,
 ) {
   const changedState = applyWeeklyCoachAction(state, action);
-  const afterPlan = buildPlan({
+  const afterPlan = planAt({
     fixedEvents: changedState.fixedEvents,
     tasks: changedState.tasks,
     availability: changedState.availability,
     settings: changedState.settings,
-  });
-  const beforePlan = state.plan;
+  }, state.plan, now);
+  const beforePlan = planAsOf(state, state.plan, now);
   const metrics: CoachImpactMetric[] = [
     metric("weekly.feasibility", "Weekly feasibility", beforePlan.feasibility, afterPlan.feasibility),
     metric("weekly.scheduled-minutes", "Flexible work scheduled minutes", beforePlan.metrics.scheduledMinutes, afterPlan.metrics.scheduledMinutes),
@@ -40,7 +43,7 @@ export function compareWeeklyCoachImpact(
     metric("weekly.unscheduled-must", "Unscheduled Must minutes", beforePlan.metrics.unscheduledMustMinutes, afterPlan.metrics.unscheduledMustMinutes),
     metric("weekly.balance-gap", "Workload balance gap minutes", beforePlan.metrics.dailyFlexibleLoadSpreadMinutes, afterPlan.metrics.dailyFlexibleLoadSpreadMinutes),
     metric("weekly.peak-load", "Peak daily flexible minutes", beforePlan.metrics.peakDailyFlexibleMinutes, afterPlan.metrics.peakDailyFlexibleMinutes),
-    metric("weekly.issue-count", "Planning issues", beforePlan.issues.length, afterPlan.issues.length),
+    metric("weekly.issue-count", "Planning issues", problemsOf(beforePlan).length, problemsOf(afterPlan).length),
   ];
   return {
     beforePlan,

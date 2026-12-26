@@ -10,13 +10,18 @@ so mock data can later be replaced without changing the planning domain.
 flowchart LR
     A["Mock university schedule adapter"] --> D["Normalization layer"]
     B["Mock Canvas adapter"] --> D
+    S["Canvas calendar link or calendar file"] --> T["Offers that the student ticks"]
+    U["Text of a syllabus"] --> V["Server-only AI syllabus reader"]
+    V -->|"Deadlines checked against the text"| T
+    T --> E
     C["Student input"] --> D
     D --> E["Planning state"]
-    E --> F["Fallback, required blocks, and legal starts"]
-    F --> G["Server-only AI placements plus rationale"]
+    E --> F["Local plan, required blocks, and legal starts"]
+    F --> G["Server-only AI placements"]
     G --> H["Deterministic schedule validator"]
-    F --> H
-    H --> I["Proposed plan, heatmap, and review"]
+    F --> I["Proposed plan, heatmap, and review"]
+    H --> I
+    I --> W["Plan Comparison: what the AI plan moved"]
     E <--> L["D1 planner-state snapshots"]
     J["Server-only AI task parser"] --> K["Editable task draft"]
     K --> E
@@ -49,11 +54,14 @@ flowchart LR
 
 - Pure deterministic TypeScript with no network or LLM dependency
 - Accepts normalized events, tasks, preferences, and horizon
-- Produces a deterministic fallback plus immutable required block definitions
+- Produces the Local Plan plus immutable required block definitions
 - Optimizes Daily Flexible Load before applying Work Rhythm preferences
 - Enumerates legal start timestamps for every required block
-- Validates model-generated blocks, metrics, reserve use, and reason codes before display
-- Produces an identical fallback for identical input
+- Validates model-generated blocks and measures their plan itself before display
+- Measures a plan against the student's Wishes (`lib/loadlens/wishes.ts`)
+- Compares an AI Plan with the Local Plan that it took the place of and says what
+  moved and why (`lib/loadlens/plan-comparison.ts`)
+- Produces an identical Local Plan for identical input
 
 ### Server-side AI gateway
 
@@ -69,41 +77,52 @@ flowchart LR
   validation failure, a refusal or a truncated answer never goes to the other
   provider.
 - Sets effort and output limit per route in `lib/server/ai-route-settings.ts`.
-  On Claude the Coach and the task draft run at low effort and schedule
-  generation at medium.
+  On Claude the Coach and the task draft run at low effort, and a syllabus and
+  schedule generation at medium.
 - Tells a refusal and a truncated answer apart from other output failures. A
   truncated Claude answer gets one larger retry inside the same time budget.
-- Writes one usage line per model request to the server log, with counts,
-  names and timings only
+- Writes one `ai_call` line per model request to the server log, and one
+  `ai_plan` line per AI Plan a student asked for, with counts, names and timings
+  only
 - Requests structured JSON for task parsing and schedule generation
 - Marks each route's fixed system prompt for the prompt cache; the student's
   data follows it in the user message, so the shared prefix can be reused
 - Receives confirmed task data, derived free windows, daily limits, exact block
-  durations, and legal start choices
+  durations, legal start choices, and what the student wishes for
 - Validates structured output before returning it to the UI
 - Defines each output contract once, with the builders in
   `lib/loadlens/contract.ts`: one definition yields the output format sent to
   the provider, the TypeScript type and the shape check, whose errors name a
   path and never a value. Range, length and cross-field checks stay in each
   contract's own validation. The task draft contract, its request context, the
-  schedule contract and the Coach contract use it. The Coach route accepts
+  syllabus, the schedule and the Coach contract use it. The Coach route accepts
   only the envelope the model sends; tests and evaluation fixtures write the
   readable branch form and turn it into the envelope with
   `tests/helpers/coach-envelope.ts`.
 - Must not receive or emit an instruction that directly accepts a plan
 
-The implemented gateway uses three POST-only server routes. Their legacy
+The implemented gateway uses four POST-only server routes. Their legacy
 `/api/claude/*` names are retained for prototype compatibility; model selection
 is provider-neutral and configured through the server environment:
 
 - `/api/claude/task-draft` receives student task text plus the current planning
-  horizon. Structured output is validated and unsupported fields are nulled
-  before the browser receives an editable draft.
-- `/api/claude/plan-proposal` receives normalized scheduling input, builds exact
-  required blocks and a schema-constrained legal-start choice for each block,
-  then requests the complete schedule plus its plan review. The server derives
-  block end times and validates the full result, including peak daily flexible
-  load and daily-load spread. A failure keeps the deterministic fallback.
+  horizon. The model also gets the current time in the student's time zone,
+  except for the demo week. Structured output is validated and unsupported
+  fields are nulled before the browser receives an editable draft.
+- `/api/claude/syllabus` receives the text of a syllabus and the student's time
+  zone, and gives the model that text and today's date. The model quotes the
+  words behind each deadline, and names the time zone where the syllabus does.
+  The code drops what has no real day in the coming year, turns each time into the
+  student's zone, looks the quoted words up in the text, and tells the browser
+  whether they are there and settle when the work is due
+  (`lib/loadlens/syllabus.ts`).
+- `/api/claude/plan-proposal` receives normalized scheduling input and what the
+  student wrote about the plan they would like. It builds exact required blocks
+  and the legal starts of each block, then asks the model for the Wishes in those
+  words and one start per block. The server derives block end times and
+  validates the full result, including the Wishes, peak daily flexible load and
+  daily-load spread. A plan that fails a check is sent back with the reason, up to
+  twice. A failure changes nothing on the student's calendar.
 - `/api/claude/coach` receives one bounded request plus only the active
   planner state. The server normalizes a minimized Coach context, calls the
   independently configured Coach model once, validates the strict response,
@@ -117,17 +136,44 @@ server-generated. This provider accommodation does not relax local exact-key,
 enum, range, permission, or one-target validation.
 
 All routes use schema-constrained output, one time budget per request
-(30 seconds for the Coach and the task draft, 120 seconds for a schedule, with
-every attempt and the fallback given only what is left),
-`Cache-Control: no-store`, server-side environment variables, and a manual or
-deterministic fallback when the AI provider is unavailable. The browser cannot
+(30 seconds for the Coach and the task draft, 120 seconds for a syllabus or a
+schedule, with every attempt and the fallback given only what is left),
+`Cache-Control: no-store`, server-side environment variables, and a way on
+without a model when the AI provider is unavailable. The browser cannot
 invoke Claude, OpenRouter or another provider directly.
+
+The page waits five seconds longer than the route's time budget, for the whole
+answer (`lib/loadlens/fetch-json.ts`), and ends a request that nobody waits for any
+more: the week has changed, the dialog that asked is closed, the student pressed
+**Stop** or turned AI off, also in another tab (`app/ask-ai.ts`). The route then ends
+the model call that is running and starts no other.
+
+An AI Plan is meant to be ready within 20 seconds (`AI_PLAN_TARGET_MS`). The
+`ai_plan` line in the server log says how each request went: `outcome` (`ready`,
+`failed` or `cancelled`), `durationMs` over all attempts, `isOnTarget`, `attempts`,
+and `rejections`, a code for each plan that was turned down. In Workers Logs,
+filter on `event = "ai_plan"` and look at the share with `isOnTarget` and at the
+codes that come up most.
 
 The AI routes refuse, with status 403, a request whose `Origin` is not the
 app's own, so another site cannot make its visitors' browsers spend the AI
 budget. Every route that takes a body reads at most a measured number of bytes
 of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
-413 past that, without reading the rest.
+413 past that, without reading the rest. The Coach and schedule routes answer
+400 to a planning horizon of more than seven days (`isWithinAWeek` in
+`lib/loadlens/planner-week.ts`): they go through each quarter hour of it before
+they check any limit below, so a tiny request for five years of planning would
+cost seconds of CPU time.
+
+An AI request names, in the header `x-loadlens-ai-notice`, the AI Notice that
+the student agreed to. The text and its version are in
+`lib/loadlens/ai-notice.ts`; the notice's name also holds the providers that
+receive the data, first the one that answers and then its fallback. The page asks
+before it sends anything (`app/AiConsent.tsx`), and `consentRefusal`
+(`lib/server/ai-consent.ts`) answers 403 to a request that names no notice or an
+older one, before anything below is counted. The page gets the providers' names
+from the server when it is drawn, never their keys. A test lists every field that
+each route sends to a model, so that a new one makes someone read the notice.
 
 Each AI request also counts against a daily allowance per anonymous browser,
 kept in D1 (`ai_usage`, one row per owner and UTC day, 30 requests by default,
@@ -141,7 +187,9 @@ client address and UTC minute, kept in D1 (`ai_rate`, one row per address, 10
 requests by default, set with `AI_REQUESTS_PER_MINUTE_PER_ADDRESS`). The
 address is Cloudflare's `CF-Connecting-IP`, and an IPv6 client counts by its
 /64 network. A burst past the limit gets status 429 for the rest of the minute
-and does not use up the browser's allowance.
+and does not use up the browser's allowance. Fetching a Canvas calendar has a
+limit of its own in the same table, 30 a minute per address, in rows whose key
+begins with `calendar`.
 
 After the allowance comes a daily cap per client address, kept in D1
 (`ai_address_day`, one row per address reused each day, so it keeps only each
@@ -159,51 +207,138 @@ Last comes the whole app's daily budget, kept in D1
 `AI_DAILY_REQUESTS_TOTAL`). It is what caps the provider bill, since a script
 can drop its cookie and spread its requests over addresses. Once it is used,
 every AI request gets status 503 until midnight UTC. It counts only requests
-the narrower limits let through, so those refusals cannot use it up. All
-four checks run through `admitAiRequest` (`lib/server/ai-admission.ts`),
-count nothing when no AI provider is configured, and fail closed the same
-way.
+the narrower limits let through, so those refusals cannot use it up. The
+consent and these four checks run through `admitAiRequest`
+(`lib/server/ai-admission.ts`). It asks and counts nothing when no AI provider is
+configured, and the four checks fail closed the same way.
 
 ### Source adapters
 
-Each adapter returns normalized imported items and source metadata. Planned adapters are:
+Each source returns normalized imported items and source metadata:
 
-- `MockUniversityScheduleAdapter` for the MVP
-- `MockCanvasAdapter` for the MVP
-- `CanvasIcalAdapter` after the MVP
-- `CanvasOAuthAdapter` after institutional approval
-- `UniversityScheduleAdapter` when a supported institutional source exists
+- A calendar file, which the browser reads by itself: `calendar-file.ts` finds
+  the items and `calendar-import.ts` offers them to the student, both in
+  `lib/loadlens`. The server sees only what the student has added to the week.
+- The student's Canvas calendar, behind the private link that Canvas shows under
+  Calendar Feed. Canvas lets no page of another site read it, so
+  `/api/canvas-feed` (`lib/server/canvas-feed.ts`) fetches it and passes it on,
+  and the browser reads it as it reads a file. The link arrives once, when the
+  student connects the calendar, and D1 keeps it encrypted (P25, see
+  [Security boundaries](#security-boundaries)). From then on the browser only
+  asks for the calendar: each time the student opens the import, and once a day
+  by itself while their own current week is on screen (the Daily Look, in
+  `app/weekly-planner/useCanvasCalendar.ts`). What a look finds is shown on a
+  card, and nothing enters the week without the student.
+- The text of a syllabus, which the student pastes or takes from a file. The
+  browser reads a PDF itself with Mozilla's pdf.js. That loads only when a
+  student chooses a PDF, and the build leaves it out of the Worker
+  (`app/weekly-planner/syllabus-file.ts`). Only the text goes to the server,
+  which keeps nothing of it.
+- The mock university and Canvas records of the demo week.
+- Planned: Canvas OAuth after institutional approval, and a university schedule
+  when a supported source exists.
 
 ## MVP persistence
 
-Use Cloudflare D1 for two versioned JSON snapshots per anonymous browser:
+Use Cloudflare D1 for two versioned JSON snapshots per student:
 
 - `weekly` stores edited fixed events, Routine Exceptions, confirmed tasks,
-  outstanding drafts, Work Rhythm, the displayed Proposed Plan, and the Accepted
-  Plan.
+  outstanding drafts, Work Rhythm, the student's words on the plan they would
+  like, the displayed Proposed Plan, the Accepted Plan, and what the student has
+  decided about items of their Canvas calendar.
 - `courses` stores selected section IDs and weekly commitments.
 
-An opaque HTTP-only cookie provides a stable anonymous owner ID across refreshes
-(`lib/server/owner.ts`; the AI routes use the same ID for the daily allowance;
-on https it is named `__Host-loadlens_owner`, which no other site can set,
-and the planner-state route renews it for a year on each visit);
-the browser does not hold the schedule as its source of truth. The API debounces
+What is saved belongs to an owner ID (`lib/server/owner.ts`): that of the Account
+which the browser is signed in to ([Accounts](#accounts)), or that of the browser
+itself. A browser's ID is random and stands in an opaque HTTP-only cookie, which
+the AI routes use for the daily allowance too. On https every cookie has a name
+like `__Host-loadlens_owner`, which no other site can set, and the planner-state
+route renews the one that counts for a year on each visit. The browser does not
+hold the schedule as its source of truth. The API debounces
 client writes, rejects oversized records, and exposes an explicit per-planner
 reset. This is intentionally a snapshot store rather than a full relational
-calendar model for the single-user MVP. Account-backed ownership and cross-device
-sync remain post-MVP work.
+calendar model.
 
 Each snapshot is one row of `planner_states`, keyed by the owner ID and the
 planner (`owner_id`, `scope`). Opening or saving it sets `opened_at`, at most
 once a day for opening. A snapshot nobody opens for a year is deleted, as the
 owner chose (T10): once a day a Cron Trigger (`wrangler.jsonc`) runs the
 scheduled handler in `worker/index.ts`, which deletes up to 2,000 such rows a
-run and logs how many. It waits a day past the year, because the open mark
-can lag by up to a day, so it never deletes a snapshot opened within the last
-year. The weekly snapshot loads on every visit, the course snapshot only when
-the Course Planner is shown, so each has its own year. `opened_at` has no
-index: the job reads the table once a day, while an index would add a D1 row
-write to every save.
+run (`db/unused-rows.ts`) and logs how many. It waits a day past the year,
+because the open mark can lag by up to a day, so it never deletes a snapshot
+opened within the last year. The weekly snapshot loads on every visit, the
+course snapshot only when the Course Planner is shown, so each has its own
+year. `opened_at` has no index: the job reads the table once a day, while an
+index would add a D1 row write to every save.
+
+The link to a connected Canvas calendar is a row of its own, in `canvas_links`,
+one for each owner (P25). Reading the calendar sets `used_at`, at most once a
+day, and the same job deletes a link that nobody has used for a year. It is no
+part of a snapshot, so neither the browser nor a Planner Copy ever holds it.
+
+Every open page holds its own copy of a snapshot, so a page left open must not
+save its old copy over newer work (P16). Each save carries a revision, which is
+the page's random name and its count of saves, and names the stored revision it
+replaces. `db/planner-state.ts` changes the row, in one statement, only when it
+holds that revision or an earlier save of the same page; anything else is
+answered with 409. The second case covers a save whose answer was lost. A reset
+follows the same rule, except after a failed load, when the page knows of no
+revision and deletes what is there. On a 409 the page is outdated: it saves
+nothing more and offers to load the newer snapshot. The page's side is
+`lib/loadlens/planner-store.ts`. It saves only what differs from the stored
+snapshot, so a tab that only looks never outdates another. Two browsers that are
+signed in to one Account follow the same rule. A save and a reset also say whose
+planner the page has loaded, by a mark that the server gives with each load, part
+of a hash of the owner ID. A request that is sent while the browser signs in or out
+cannot reach the other owner then, also when that one has nothing stored.
+
+A new browser gets its owner cookie with the answer to its first load, so the loads
+of a page run one after the other: two at once would make it two owners (P27). A
+save from a browser that still has no cookie is refused with 400 instead of 409. It
+keeps none, so nobody would find again what it saves, and nothing newer is saved.
+
+A page saves 350 ms after the last change, and at once when the student leaves the
+planner or the page goes out of view, which is also the last thing that a closing
+page hears of (P26). That request outlives the page. Browsers allow 64 KiB for it,
+so a larger snapshot goes in an ordinary one, which arrives as long as the page
+stays open. When the page is in view again, or the network is back, it sends again
+what has failed. If nothing is left to save it reads the stored revision, and says
+at once when it is outdated. A planner that is closed keeps what did not reach the
+server until it opens again, and then shows it and sends it once more. The forms of
+the account end what the page can save, so they wait for `saveAll` first (P27).
+
+The weekly snapshot holds up to two weeks (P14): the current one and, in
+`nextWeek`, the one after it, once the student has changed something in it. One
+snapshot means one save and one revision, so work that moves from one week to
+the other cannot be lost or doubled between two saves. `weekAhead` in
+`lib/loadlens/new-week.ts` works out what next week holds, with the same code
+that starts a new week after an old one, and `savedWithNext` what to save while
+it is on screen: the stored snapshot itself until something changes. The two
+weeks have their own tasks and plans, so a change in one never replans the
+other. A task that goes on into next week has one ID in both, each with its part
+of the minutes. Drafts have no estimate and are in no plan, so both weeks show
+one list of them.
+
+A student can keep a Planner Copy (P7): both planners put what they save in a
+file and load it again, in the same browser or another one. The browser writes
+and reads the file by itself (`app/PlannerCopy.tsx`), and a loaded copy is saved
+like any other change, so it takes the place of the stored snapshot. What a file
+holds is shown again on every visit and may be damaged or made by hand, so
+`lib/loadlens/planner-file.ts` builds the snapshot anew from checked values and
+refuses the whole file for one that the planner could not show or plan. It uses
+the parsers of the Coach route (`lib/loadlens/planner-items.ts`) for events,
+tasks and plans. The stored snapshots get no such check: a browser can read
+only the ones that LoadLens saved for it.
+
+Which planner is on screen is not part of a snapshot. Each tab keeps it in
+`sessionStorage`, and a new tab opens on the last one shown, from
+`localStorage` (`app/useWorkspaceView.ts`). Four more things belong to the
+browser and not to the student's work, and go through `app/browser-value.ts`: the
+AI Notice that the student agreed to, the last Daily Look, the week whose Setup
+Guide is open, and whom the browser is signed in as. When the last one changes, the
+page forgets the others, since the next student may be someone else; only the AI
+Consent of a student who signs in for the first time stays. In a browser that keeps
+nothing for the site they last until the page is left.
 
 Every table, the planner snapshots and the AI limit counts alike, comes from
 the migrations in `drizzle/`, which `pnpm db:generate` writes from
@@ -211,30 +346,104 @@ the migrations in `drizzle/`, which `pnpm db:generate` writes from
 fails with the usual plain error and the server log names the table and the
 command that applies the migrations (`db/storage-error.ts`).
 
-The app reaches D1 one way: prepared statements written in SQL, in
-`db/planner-state.ts` and `lib/server/ai-limits.ts`. Drizzle is only the tool
+The app reaches D1 one way: prepared statements written in SQL, in the modules
+of `db/` and in `lib/server/ai-limits.ts`. Drizzle is only the tool
 that writes the migrations from `db/schema.ts`; no runtime code uses its
 client (T3). The limit counts depend on single conditional upserts with
 `RETURNING`, which read most plainly as SQL, and the Worker stays smaller.
+
+### Accounts
+
+A student can sign in with Google to have their plans in every browser they use
+(P12, [ADR 0008](./adr/0008-let-google-say-who-a-student-is.md)). Without
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` nothing on the page speaks of it.
+
+The page's forms go to `/api/account` (`lib/server/account.ts`), which does what
+one asks for and sends the browser on: to Google, or back to the page, where
+`?failed=` names what LoadLens could not do. Google sends the browser to
+`/api/account/callback` with a code, and `lib/server/google.ts` exchanges the code
+for an ID token, which names the Google account. That costs a request to Google,
+so an address can do it 30 times a minute, in rows of `ai_rate` whose key begins
+with `sign-in`.
+
+`accounts` has a row for each Google account, with a random owner ID. Its colon
+keeps it apart from the IDs in owner cookies, so no cookie can name an Account.
+`sign_ins` has a row for each signed-in browser. Every request for saved data
+reads the two together, one row more than for a browser without a Sign-in, and
+sets `used_at` in both, at most once a day. The daily job deletes rows that nobody
+has used for a year.
+
+A sign-in leads to the page with `?signed-in`, and the server moves what the browser
+had saved when it draws that page. The request for it carries the new cookie, so the
+sign-in has reached the browser. Moved any earlier, the plans of a browser that never
+got the answer would be gone from it (P27). Each plan moves unless the Account has
+one of its own. Whatever stays, also because moving it failed, waits in the browser,
+and the page offers to use it or to delete it. The Canvas link moves in the same way,
+but the browser's is deleted when the Account has one, because no page would show a
+second. Signing out changes nothing in the Account, and the browser is as if it were
+new, with a plan that it kept if there is one.
+
+The server draws the page with the account's address and what the browser has kept
+(`accountState`), so the page is drawn anew after every form, and no answer to a
+script holds the address. A tab that finds that the browser's account has changed
+loads itself again.
 
 ## Security boundaries
 
 - Never prefix a provider key with a browser-exposed environment convention.
 - Never place a real key in fixtures, screenshots, logs, or client bundles.
-- Treat a future Canvas calendar-feed URL as a secret because possession may grant calendar access.
+- Treat a Canvas Calendar Link as a secret, because whoever has it can read the
+  student's calendar. It arrives in the body of a POST, since the address of a
+  request is logged, and no answer or log line repeats it. The server follows it
+  only over https to a Canvas calendar on a public host, also after a redirect,
+  so the route reaches nothing else. `wrangler.jsonc` keeps traces off, because a
+  trace holds the address of every fetch.
+- Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
+  AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
+  additional data. A copy of the database alone opens no calendar, and a row
+  copied to another owner opens nothing. Whoever has the database and the key can
+  read every connected calendar, which the owner accepted for the Daily Look
+  (P25). A new key is the way to end all links at once: the kept ones no longer
+  open, and students connect again. D1 can restore a deleted row for seven days
+  on Workers Free (Time Travel), still encrypted.
+- Sign a browser in only when it comes back from Google with the state that this
+  browser took along, in a cookie of 10 minutes. Otherwise a link could sign a
+  student in to somebody else's account, who would then see what they plan. Take an
+  ID token only from Google's own answer to the server, and only when it is meant
+  for this client and this sign-in and has not expired.
+- Keep the ID of a Google account without a name or an address, and a Sign-in only
+  as a hash. Whoever has a copy of the database can read the plans in it, and
+  cannot sign in as anyone. The log gets a reason code when a sign-in fails.
+- Refuse the account's forms from another site, like the AI requests.
+- Send a model nothing before the student has agreed to the current AI Notice.
+- Treat a syllabus as untrusted text. The model that reads it has no tools and
+  can only return a list of deadlines, and each one waits for the student's tick.
+- Treat what the student wishes for as data. The model that reads it can only
+  return readings and starts. LoadLens checks both, and shows each reading.
 - Send the model only confirmed tasks and the derived scheduling context required
   for the requested operation; omit fixed-event titles from the plan payload.
 - Do not send entire Canvas descriptions by default.
 
 ## Failure behavior
 
-- AI provider unavailable: allow structured manual task entry and show the deterministic fallback.
+- AI provider unavailable: allow structured manual task entry, and keep the plan that is on screen.
+- No AI Consent, or one to an older AI Notice: refuse before any model call or count, ask for a reload, which shows today's notice, and keep the local planner.
 - Daily AI allowance used: refuse before any model call, say when AI comes back, and keep the local planner.
+- AI turned off while a request is on its way: end the request, say so where the student asked, and change nothing.
 - Too many AI requests from one address: refuse before any model call until the next minute, and keep the local planner.
 - One address's daily AI requests used: refuse that address before any model call until midnight UTC, say so, and keep the local planner.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
-- Malformed model output: reject it and keep the editable draft or fallback plan.
+- Malformed model output: reject it and keep the editable draft or the plan that is on screen.
+- An AI Plan that fails, or an answer to a request the student has since changed: drop it. An AI Plan from before stays too.
 - Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
+- Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
+- No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.
+- Google refuses, does not answer, or names no account: say that signing in failed, leave everything as it was, and offer the button again. Cancel at Google says nothing.
+- The Account of a signed-in browser cannot be read: load no plan and save none, as when storage fails, and do not show the browser's own plan in its place.
+- A Sign-in that has ended elsewhere: go on as a browser without one. A save of the Account's week from a page that is still open is refused as outdated.
+- A browser that keeps no cookies: show the planners, save nothing, and say so at the first change.
+- A syllabus file that is too large, no text, or a scan without any: say which, and leave pasting the text as the way in.
+- A deadline whose quoted words are not in the syllabus, or do not settle its day, its year or its time zone: offer it without a tick, and say so.
 - Imported item lacks duration: place it in Estimate Needed; do not schedule it.
 - Impossible plan: preserve unscheduled work and explain the blocking reason.
 - Input changes: generate a new proposed plan without mutating the accepted plan.
@@ -255,8 +464,16 @@ only and are excluded from D1 snapshots.
 Applying a proposal is a browser-to-application action, not a model action. The
 planner first rebuilds the current authoritative context, compares its
 fingerprint with the proposal fingerprint, applies the validated operation, and
-uses the existing persistence route. Cancel discards the preview, and Undo uses
+uses the existing persistence route. The route reads the state exactly as sent,
+spaces included, because the two fingerprints must be of the same state. Cancel discards the preview, and Undo uses
 the deterministic inverse operation held only in memory.
+
+The session holds the one question that it waits for (`request` in
+`lib/loadlens/coach-session.ts`), so the wait outlives a closed drawer and a look
+at the other planner, and an answer to any other question is dropped. Stop and New
+conversation abort the request, which ends the model call on the server like every
+cancelled AI request. The reply is not streamed: it is one checked response, whose
+facts and proposal LoadLens has to validate before any of it is shown.
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

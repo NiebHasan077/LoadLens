@@ -21,7 +21,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 1. Load a sample student's recurring classes, work hours, and mock Canvas deadlines.
 2. An imported assignment appears in an Estimate Needed inbox.
 3. The student confirms duration, splitting, deadline, and Must/Should/Could priority.
-4. LoadLens derives safe block constraints; Claude generates their placements and explains the schedule in the same response.
+4. LoadLens plans the week. On request, Claude places the same blocks, and LoadLens says what that moves and why.
 5. Deterministic validation rejects any broken generated schedule and preserves unplaceable work visibly.
 6. The student changes or removes one commitment and requests replanning.
 7. LoadLens produces a feasible plan and explains what changed.
@@ -30,7 +30,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 
 ### Inputs
 
-- Preloaded sample course meetings and work hours
+- Sample course meetings and work hours in a demo week
 - Mock Canvas assignments and exams
 - Manual fixed events
 - Manual flexible tasks
@@ -38,6 +38,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 - Must, Should, or Could priority
 - Available hours, protected meals, and a simple commute/travel buffer
 - Preferred Work Rhythm: Early Bird, Flexible, or Night Owl
+- Wishes for an AI plan, in the student's own words
 - A consistent 6:00 AM-to-midnight calendar range in schedule and heatmap
   views, supporting early birds and night owls without changing the axes
 - A 12-hour scrollable calendar viewport with pinned weekday headings
@@ -55,13 +56,15 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
   time-of-day preferences
 - Peak daily flexible load and the spread between the heaviest and lightest
   eligible dates are explicit planning metrics
-- Work Rhythm is a soft preference; it never expands availability or overrides
-  a deadline
+- Work Rhythm is a soft preference; it never expands availability, overrides a
+  deadline or costs the student work that fits without it
 - Splittable tasks may be divided into student-approved minimum blocks
 - A fixed 20% capacity reserve is protected when possible
 - Unplaceable work remains visible
 - Changes produce a new proposed plan; accepted plans are not silently modified
-- Claude generates placements for every required work block, with a deterministic fallback
+- Claude generates placements for every required work block, and the local plan stays on screen until they pass every check
+- An AI plan follows the student's wishes as far as the hard constraints allow, and
+  may make the busiest day up to 2 hours busier for them
 - Students may request an Alternative Proposal from unchanged inputs
 - Calendar blocks open an editor for event times or task scheduling constraints
 
@@ -77,6 +80,8 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
   feasibility, load distribution, preferences, and unavoidable tradeoffs
 - Proposed plan requiring explicit student acceptance
 - Durable weekly edits and accepted-plan state across refreshes
+- Next week, which a student can plan before the current one is over
+- A copy of the week or the course draft in a file, which any browser can load
 - Student-facing summary labels: Weekly Breathing Room for reserved capacity and
   Workload Balance Gap for the difference between the heaviest and lightest
   planned flexible-work days
@@ -107,8 +112,8 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 
 - Parse natural-language input into an editable task draft
 - Generate a complete schedule from immutable blocks and legal start choices
-- Return the schedule and its grounded plan review in the same structured response
 - Validate every generated schedule before it becomes a Proposed Plan
+- Compare it with the local plan in LoadLens's own words, not the model's
 - Require confirmation before parsed task data enters planning
 
 ### Implemented LoadLens Coach MVP
@@ -131,7 +136,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 ## Explicitly out of scope
 
 - Production Canvas, SIS, Google Calendar, or Outlook integration
-- Account creation and multi-user administration
+- Multi-user administration
 - Generating every possible course-section combination
 - Front-loaded and Compact alternative plans
 - Detailed building-to-building routing
@@ -140,7 +145,6 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
 - Complex recurring flexible routines
 - Push notifications
 - Silent automatic replanning
-- Account-backed cross-device synchronization
 - Grade or academic-success prediction
 - General-purpose student chatbot behavior
 - Multi-item conversational calendar mutations
@@ -163,7 +167,7 @@ The versioned Coach evaluation currently passes all 30 acceptance cases. See
 
 ## Post-MVP integration order
 
-1. Student-provided Canvas iCalendar feed
+1. Student-provided Canvas iCalendar feed (built, P3 in the backlog)
 2. Read-only Google or Outlook busy-time import
 3. Approved-block export through `.ics`
 4. Institution-approved Canvas OAuth adapter

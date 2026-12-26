@@ -70,6 +70,22 @@ function withDraft(change: Record<string, unknown>) {
   return { ...value, draft: { ...value.draft, ...change } };
 }
 
+test("a start before the planning context begins means its beginning", () => {
+  // Midweek the context begins at the next quarter hour, so "from today" is earlier than that.
+  const fromToday = withDraft({ earliestStartAt: "2026-09-14T00:00:00-05:00" });
+  const { draft } = parseTaskDraftOutput(
+    { ...fromToday, explicitFields: [...fromToday.explicitFields, "earliestStartAt"] },
+    context,
+  );
+  assert.equal(draft.earliestStartAt, context.horizonStartAt);
+  assert.equal(draft.deadlineAt, "2026-09-17T09:30:00-05:00");
+  // A deadline that has passed leaves no time for the work, so it is still refused.
+  assert.throws(
+    () => parseTaskDraftOutput(withDraft({ deadlineAt: "2026-09-14T07:30:00-05:00" }), context),
+    /outside the planning horizon/,
+  );
+});
+
 test("the task draft output format comes from its one definition, unchanged for the model", () => {
   assert.deepEqual(TASK_DRAFT_FIELDS, [
     "title",

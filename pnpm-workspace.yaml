@@ -10,3 +10,8 @@ allowBuilds:
   sharp: false
   unrs-resolver: false
   workerd: false
+
+# pdfjs-dist uses this native canvas only to draw pages in Node. LoadLens takes
+# the text out of a PDF in the browser and draws nothing.
+ignoredOptionalDependencies:
+  - "@napi-rs/canvas"

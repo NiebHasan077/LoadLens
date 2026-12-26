@@ -8,7 +8,18 @@ import {
   calendarHourMarks,
   formatCalendarHour,
   formatCalendarMinute,
+  formatDay,
+  formatTime,
+  formatWeekday,
+  rangeEndMinute,
+  weekRangeLabel,
+  zoneLabel,
 } from "../lib/loadlens/calendar-display.ts";
+import { fromLocalInput, toLocalInput } from "../lib/loadlens/date-inputs.ts";
+import { weekDates } from "../lib/loadlens/zoned-time.ts";
+
+const CHICAGO = "America/Chicago";
+const week = (monday: string, timeZone = CHICAGO) => ({ dates: weekDates(monday), timeZone });
 
 test("calendar spans 6 AM through midnight with correct boundary labels", () => {
   assert.equal(CALENDAR_START_MINUTE, 360);
@@ -21,4 +32,49 @@ test("calendar spans 6 AM through midnight with correct boundary labels", () => 
   assert.equal(formatCalendarHour(24), "12 AM");
   assert.equal(formatCalendarMinute(23 * 60 + 30), "11:30 PM");
   assert.equal(formatCalendarMinute(24 * 60), "12:00 AM");
+});
+
+test("times and weekdays read in the week's time zone", () => {
+  assert.equal(formatTime("2026-09-14T14:00:00Z", CHICAGO), "9:00 AM");
+  assert.equal(formatTime("2026-12-14T14:00:00Z", CHICAGO), "8:00 AM");
+  assert.equal(formatTime("2026-12-14T14:00:00Z", "Asia/Tokyo"), "11:00 PM");
+  assert.equal(formatWeekday("2026-09-16T04:30:00Z", CHICAGO), "Tue");
+  assert.equal(formatWeekday("2026-09-16T04:30:00Z", "Asia/Tokyo"), "Wed");
+});
+
+test("a date says its year when that is not this one", () => {
+  // It is still 2026 in Chicago.
+  const now = Date.parse("2027-01-01T04:00:00Z");
+  assert.equal(formatDay("2026-12-23T14:00:00Z", CHICAGO, now), "Wed, Dec 23");
+  assert.equal(formatDay("2027-01-01T05:59:00Z", CHICAGO, now), "Thu, Dec 31");
+  assert.equal(formatDay("2027-01-01T06:00:00Z", CHICAGO, now), "Fri, Jan 1, 2027");
+  assert.equal(formatDay("2025-09-14T14:00:00Z", CHICAGO, now), "Sun, Sep 14, 2025");
+  assert.equal(formatDay("2027-01-01T06:00:00Z", CHICAGO, now + 2 * 60 * 60_000), "Fri, Jan 1");
+});
+
+test("an item that runs to or past midnight fills the rest of its day", () => {
+  assert.equal(rangeEndMinute("2026-09-14T22:00:00-05:00", "2026-09-14T23:30:00-05:00", CHICAGO), 23 * 60 + 30);
+  assert.equal(rangeEndMinute("2026-09-14T22:00:00-05:00", "2026-09-15T00:00:00-05:00", CHICAGO), CALENDAR_END_MINUTE);
+  assert.equal(rangeEndMinute("2026-09-14T22:00:00-05:00", "2026-09-15T01:00:00-05:00", CHICAGO), CALENDAR_END_MINUTE);
+});
+
+test("the week's label names its dates and time zone", () => {
+  assert.equal(weekRangeLabel(week("2026-09-14")), "September 14–20 · America/Chicago");
+  assert.equal(weekRangeLabel(week("2026-12-28", "America/New_York")), "December 28 – January 3 · America/New York");
+});
+
+test("the corner of the calendar names both offsets in the week that clocks change", () => {
+  assert.equal(zoneLabel(week("2026-09-14")), "CDT");
+  assert.equal(zoneLabel(week("2026-12-21")), "CST");
+  assert.equal(zoneLabel(week("2026-10-26")), "CDT/CST");
+  assert.equal(zoneLabel(week("2027-03-08")), "CST/CDT");
+});
+
+test("date inputs show and read local times across a daylight saving change", () => {
+  assert.equal(toLocalInput(null, CHICAGO), "");
+  assert.equal(toLocalInput("2026-10-31T23:00:00Z", CHICAGO), "2026-10-31T18:00");
+  assert.equal(toLocalInput("2026-11-02T00:00:00Z", CHICAGO), "2026-11-01T18:00");
+  assert.equal(fromLocalInput("2026-10-31T18:00", CHICAGO), "2026-10-31T23:00:00.000Z");
+  assert.equal(fromLocalInput("2026-11-01T18:00", CHICAGO), "2026-11-02T00:00:00.000Z");
+  assert.equal(fromLocalInput("2026-12-21T09:00", "Asia/Kolkata"), "2026-12-21T03:30:00.000Z");
 });

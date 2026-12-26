@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 
 // A stand-in for the Cloudflare D1 binding, backed by an in-memory SQLite
 // database, so storage code runs its real SQL in tests. It covers the part of
-// the D1 API that LoadLens uses: prepare, bind, run, first and all.
+// the D1 API that LoadLens uses: prepare, bind, run, first, all and batch.
 //
 // Like a deployed database, it starts with the migrations in drizzle/
 // applied, in file-name order, which is the order Wrangler applies them in.
@@ -23,11 +23,16 @@ function migrations() {
 }
 
 function statement(database: DatabaseSync, sql: string, values: Value[]) {
+  const execute = () => {
+    const result = database.prepare(sql).run(...values);
+    return { success: true, meta: { changes: Number(result.changes) } };
+  };
   return {
     bind: (...bound: Value[]) => statement(database, sql, bound),
+    /** For batch. D1 itself has no such method. */
+    execute,
     async run() {
-      const result = database.prepare(sql).run(...values);
-      return { success: true, meta: { changes: Number(result.changes) } };
+      return execute();
     },
     async first<T>() {
       return (database.prepare(sql).get(...values) ?? null) as T | null;
@@ -64,6 +69,18 @@ export function createFakeD1(options: { migrated?: boolean; migratedBefore?: str
     prepare(sql: string) {
       statements.push(sql);
       return statement(sqlite, sql, []);
+    },
+    /** Runs the statements in order, and undoes them all when one fails. */
+    async batch(batched: Array<{ execute: () => unknown }>) {
+      sqlite.exec("BEGIN");
+      try {
+        const results = batched.map((prepared) => prepared.execute());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
     },
     /** Applies the migrations from the one whose file name starts with `first`. */
     migrateFrom(first: string) {

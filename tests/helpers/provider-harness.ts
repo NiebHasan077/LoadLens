@@ -4,7 +4,7 @@
 
 import { currentFetchResponder, setFetchResponder } from "./network-guard.ts";
 
-const PROVIDER_ENV_KEYS = [
+const SERVER_SETTINGS = [
   "AI_PROVIDER",
   "AI_DAILY_REQUESTS_PER_OWNER",
   "AI_DAILY_REQUESTS_PER_ADDRESS",
@@ -23,14 +23,17 @@ const PROVIDER_ENV_KEYS = [
   "ANTHROPIC_EFFORT",
   "ANTHROPIC_COACH_MODEL",
   "ANTHROPIC_COACH_EFFORT",
+  "CANVAS_LINK_KEY",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
 ] as const;
 
-type ProviderEnvKey = (typeof PROVIDER_ENV_KEYS)[number];
+type ServerSetting = (typeof SERVER_SETTINGS)[number];
 
-/** Clears every provider setting, applies `values`, and returns an undo. */
-export function withEnvironment(values: Partial<Record<ProviderEnvKey, string>>) {
-  const previous = PROVIDER_ENV_KEYS.map((key) => [key, process.env[key]] as const);
-  for (const key of PROVIDER_ENV_KEYS) delete process.env[key];
+/** Clears every setting of the server, applies `values`, and returns an undo. */
+export function withEnvironment(values: Partial<Record<ServerSetting, string>>) {
+  const previous = SERVER_SETTINGS.map((key) => [key, process.env[key]] as const);
+  for (const key of SERVER_SETTINGS) delete process.env[key];
   Object.assign(process.env, values);
   return () => {
     for (const [key, value] of previous) {
@@ -41,9 +44,12 @@ export function withEnvironment(values: Partial<Record<ProviderEnvKey, string>>)
 }
 
 export type CapturedCall = {
+  method: string;
   url: string;
   headers: Headers;
   body: Record<string, unknown>;
+  /** Whether the request goes on when the page that sent it closes. */
+  keepalive: boolean;
   signal: AbortSignal | null;
 };
 
@@ -65,9 +71,11 @@ export function stubFetch(responder: Responder) {
         ? await request.clone().text()
         : "";
     const call: CapturedCall = {
+      method: init?.method ?? request?.method ?? "GET",
       url: request ? request.url : String(input),
       headers: new Headers(init?.headers ?? request?.headers),
       body: rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : {},
+      keepalive: init?.keepalive ?? request?.keepalive ?? false,
       signal: init?.signal ?? request?.signal ?? null,
     };
     calls.push(call);
@@ -126,6 +134,15 @@ export function claudeError(status: number, type: string, message: string) {
   );
 }
 
+/** Holds the model's answers back until `release`. */
+export function holdBack() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
+}
+
 /** A `fetch` responder that never answers and rejects when the call is aborted. */
 export function neverAnswers(call: CapturedCall) {
   return new Promise<Response>((_resolve, reject) => {
@@ -135,13 +152,13 @@ export function neverAnswers(call: CapturedCall) {
   });
 }
 
-/** Collects the AI usage lines written to `console.log`, and returns an undo. */
-export function captureUsageLog() {
+/** Collects the usage lines of one kind written to `console.log`, and returns an undo. */
+export function captureUsageLog(event: "ai_call" | "ai_plan" = "ai_call") {
   const original = console.log;
   const lines: string[] = [];
   console.log = (...values: unknown[]) => {
     const [first] = values;
-    if (typeof first === "string" && first.startsWith("{") && first.includes('"ai_call"')) {
+    if (typeof first === "string" && first.startsWith("{") && first.includes(`"${event}"`)) {
       lines.push(first);
     } else {
       original(...values);

@@ -1,0 +1,265 @@
+import { idLater } from "./calendar-file.ts";
+import { isDemoWeek } from "./fixtures.ts";
+import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
+import { LONGEST_TASK_MINUTES } from "./planner-items.ts";
+import { weekOf, type PlannerWeek } from "./planner-week.ts";
+import { restOfWeek, withEstimate, withoutMinutes } from "./replan.ts";
+import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
+import { measurePlan } from "./scheduler.ts";
+import { roundUpToSlot } from "./scheduling-helpers.ts";
+import { currentHorizon, hasEnded, schedulingInputOf, startingWeek, startOfNextWeek } from "./starting-week.ts";
+import type {
+  FixedEvent,
+  FlexibleTask,
+  Plan,
+  PlanningSettings,
+  SourceReference,
+} from "./types.ts";
+import { addDays, daysBetween, localDate, toZonedIso, weekdayIndex, zonedIso } from "./zoned-time.ts";
+
+// The week that follows a saved one, or the one that a student plans before it
+// starts. Nothing says yet which events repeat, so classes and work shifts are
+// taken to repeat every week, and all other events to happen once.
+
+/** What came along into a new week and what stayed behind, each by title. */
+export type Handover = {
+  endedWeek: PlannerWeek;
+  /** Whether the student had planned the new week before it started. */
+  isPlanned: boolean;
+  /** Classes and work shifts, on the same weekday at the same time. */
+  repeated: string[];
+  /** Tasks with work left and time before their deadline. */
+  stillToDo: string[];
+  /** Tasks that are still due, but whose planned time has all gone by. */
+  done: string[];
+  /** Tasks and drafts with work left and no time before their deadline. */
+  tooLate: string[];
+  /** Events that happened once. */
+  oneOff: string[];
+};
+
+function titles(items: Array<{ title: string }>) {
+  return [...new Set(items.map((item) => item.title))];
+}
+
+/** Whether a saved week has ended. The demo week's dates are fixed, so it never does. */
+export function weekIsOver(settings: PlanningSettings, now: number) {
+  return !isDemoWeek(settings) && hasEnded(settings, now);
+}
+
+/** The source of an event that is copied to a later week, where it stands for the calendar's next one. */
+function sourceLater(source: SourceReference, days: number, move: (instant: string) => string): SourceReference {
+  if (!source.externalId || !source.externalTime) return source;
+  return {
+    ...source,
+    externalId: idLater(source.externalId, days),
+    externalTime: source.externalTime.split("/").map(move).join("/"),
+  };
+}
+
+/** Whether an event is one that LoadLens takes along into the next week: a class or a work shift. */
+export function repeatsWeekly({ category }: Pick<FixedEvent, "category">) {
+  return category === "class" || category === "work";
+}
+
+/** The event on the same weekday of the week with these dates, at the same local time. */
+function onSameWeekday(event: FixedEvent, { dates, timeZone }: PlannerWeek): FixedEvent {
+  const date = localDate(event.startAt, timeZone);
+  const days = daysBetween(date, dates[weekdayIndex(date)]);
+  const move = (instant: string) => {
+    const local = toZonedIso(instant, timeZone);
+    return zonedIso(addDays(local.slice(0, 10), days), local.slice(11, 16), timeZone);
+  };
+  const source = sourceLater(event.source, days, move);
+  const startAt = move(event.startAt);
+  const endAt = move(event.endAt);
+  if (Date.parse(endAt) > Date.parse(startAt)) return { ...event, source, startAt, endAt };
+  // In a night when the clocks change, those times may leave nothing between them.
+  const duration = Date.parse(event.endAt) - Date.parse(event.startAt);
+  return { ...event, source, startAt, endAt: toZonedIso(Date.parse(startAt) + duration, timeZone) };
+}
+
+/**
+ * The ended week's changed routines on the same weekdays of the new week, for
+ * its events. A meal belongs to its day. A commute belongs to one trip, so its
+ * change comes along only while the new week has that trip at the same time.
+ */
+function changedRoutines(
+  saved: WeeklyPlannerSnapshot,
+  coreFixedEvents: FixedEvent[],
+  week: PlannerWeek,
+): RoutineExceptions {
+  const before = withRoutines(saved.coreFixedEvents, {}, weekOf(saved.settings));
+  const after = withRoutines(coreFixedEvents, {}, week).filter(isRoutineEvent);
+  return Object.fromEntries(
+    Object.entries(saved.routineExceptions).flatMap(([oldId, changed]) => {
+      const template = before.find(({ id }) => id === oldId);
+      if (!template) return [];
+      const { startAt } = onSameWeekday(template, week);
+      const same = after.find((routine) => routine.title === template.title && (isCommute(template)
+        ? Date.parse(routine.startAt) === Date.parse(startAt)
+        : localDate(routine.startAt, week.timeZone) === localDate(startAt, week.timeZone)));
+      if (!same) return [];
+      return [[same.id, changed && { ...onSameWeekday(changed, week), id: same.id }]];
+    }),
+  );
+}
+
+/** What is left to do of a saved week, for the week with these settings that a student opens at `now`. */
+function workLeft(saved: WeeklyPlannerSnapshot, settings: PlanningSettings, now: number) {
+  const firstStart = Math.max(roundUpToSlot(now), Date.parse(settings.horizonStartAt));
+  const hasTime = (
+    { deadlineAt, earliestStartAt }: { deadlineAt?: string; earliestStartAt?: string },
+  ) => !deadlineAt
+    || Date.parse(deadlineAt) > Math.max(firstStart, Date.parse(earliestStartAt ?? settings.horizonStartAt));
+  const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
+  const isDone = ({ id }: { id: string }) => !left.some((task) => task.id === id);
+  return {
+    tasks: left.filter(hasTime).map((task) => ({
+      ...task,
+      // The Coach changes only tasks that start in the week it shows.
+      earliestStartAt: Date.parse(task.earliestStartAt) < Date.parse(settings.horizonStartAt)
+        ? settings.horizonStartAt
+        : task.earliestStartAt,
+    })),
+    drafts: saved.drafts.filter(hasTime),
+    done: saved.tasks.filter((task) => isDone(task) && hasTime(task)),
+    tooLate: [...left, ...saved.drafts].filter((item) => !hasTime(item)),
+  };
+}
+
+/** The tasks with this work added. A task that both lists hold gets the minutes of both. */
+function withMoreWork(tasks: FlexibleTask[], more: FlexibleTask[]): FlexibleTask[] {
+  const minutes = new Map(more.map(({ estimatedMinutes, id }) => [id, estimatedMinutes]));
+  return [
+    ...tasks.map((task) => {
+      const added = minutes.get(task.id);
+      return added ? withEstimate(task, Math.min(LONGEST_TASK_MINUTES, task.estimatedMinutes + added)) : task;
+    }),
+    ...more.filter(({ id }) => !tasks.some((task) => task.id === id)),
+  ];
+}
+
+/** The week that the student has planned ahead. It is planned again only when there is more work for it. */
+function plannedWeek(
+  planned: PlannedWeek,
+  { drafts, tasks }: Pick<WeeklyPlannerSnapshot, "drafts" | "tasks">,
+  now: number,
+): WeeklyPlannerSnapshot {
+  if (tasks.length === 0) return { ...planned, drafts };
+  return {
+    ...startingWeek({ ...planned, drafts, tasks: withMoreWork(planned.tasks, tasks) }, now, planned.plan),
+    acceptedPlan: planned.acceptedPlan,
+    ...(planned.wishes && { wishes: planned.wishes }),
+  };
+}
+
+/**
+ * The week to plan at `now` for a student whose saved week is over. It is the
+ * one that they have planned ahead, or else the current one in the same time
+ * zone, with the classes, work shifts and changed routines on their weekdays.
+ * What is left of each task comes along while it has time before its deadline.
+ */
+export function newWeekAfter(
+  saved: WeeklyPlannerSnapshot,
+  now: number,
+): { week: WeeklyPlannerSnapshot; handover: Handover } {
+  const { nextWeek } = saved;
+  // What the student has decided about their calendar is about no week in particular.
+  const decided = saved.calendarDecisions && { calendarDecisions: saved.calendarDecisions };
+  if (nextWeek && hasEnded(nextWeek.settings, now)) {
+    // The student was away for that week too, so it is the one to go on from.
+    const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
+    return newWeekAfter(
+      { ...nextWeek, ...decided, drafts: saved.drafts, tasks: withMoreWork(nextWeek.tasks, left) },
+      now,
+    );
+  }
+  const settings = nextWeek?.settings
+    ?? { ...saved.settings, ...currentHorizon(now, saved.settings.timezone) };
+  const endedWeek = weekOf(saved.settings);
+
+  const isAhead = (event: FixedEvent) => Date.parse(event.endAt) > now;
+  // A shift late on Sunday may still be ahead, but the next Sunday has one too.
+  const comesAlong = (event: FixedEvent) => repeatsWeekly(event)
+    && (!isAhead(event) || localDate(event.startAt, settings.timezone) <= endedWeek.dates[6]);
+  const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
+  const { done, drafts, tasks, tooLate } = workLeft(saved, settings, now);
+
+  function followingWeek() {
+    const week = weekOf(settings);
+    const coreFixedEvents = saved.coreFixedEvents
+      .filter((event) => !staysBehind(event))
+      .map((event) => comesAlong(event) ? onSameWeekday(event, week) : event);
+    const routineExceptions = changedRoutines(saved, coreFixedEvents, week);
+    return startingWeek({ coreFixedEvents, drafts, routineExceptions, settings, tasks }, now);
+  }
+
+  const goesOn = ({ id }: FlexibleTask) => nextWeek?.tasks.some((task) => task.id === id) ?? false;
+  return {
+    week: { ...(nextWeek ? plannedWeek(nextWeek, { drafts, tasks }, now) : followingWeek()), ...decided },
+    handover: {
+      endedWeek,
+      isPlanned: nextWeek !== undefined,
+      repeated: nextWeek ? [] : titles(saved.coreFixedEvents.filter(comesAlong)),
+      stillToDo: titles(tasks),
+      done: titles(done.filter((task) => !goesOn(task))),
+      tooLate: titles(tooLate),
+      oneOff: titles(saved.coreFixedEvents.filter(staysBehind)),
+    },
+  };
+}
+
+/** The current week as it is saved, and what becomes of it once the student plans the next one. */
+export type WeekAhead = {
+  saved: WeeklyPlannerSnapshot;
+  current: WeeklyPlannerSnapshot;
+  next: WeeklyPlannerSnapshot;
+};
+
+/**
+ * The week after the current one, for a student who looks ahead: as it will
+ * open if the current plan is followed to its end. Work that the current week
+ * has no time for is part of it, so `current` is that week without this work.
+ */
+export function weekAhead(saved: WeeklyPlannerSnapshot): WeekAhead {
+  const start = startOfNextWeek(saved.settings);
+  const { week: next } = newWeekAfter(saved, start);
+  const moved = new Map(workLeft(saved, next.settings, start).tasks
+    .map(({ estimatedMinutes, id }) => [id, estimatedMinutes]));
+  if (moved.size === 0) return { saved, current: saved, next };
+  const tasks = saved.tasks.flatMap((task) => withoutMinutes(task, moved.get(task.id) ?? 0));
+  const input = schedulingInputOf({ ...saved, tasks });
+  const withoutMoved = (plan: Plan): Plan => {
+    const left = { ...plan, unscheduled: plan.unscheduled.filter(({ taskId }) => !moved.has(taskId)) };
+    return { ...left, ...measurePlan(input, left) };
+  };
+  const { localPlan, plan } = saved;
+  return {
+    saved,
+    current: {
+      ...saved,
+      tasks,
+      plan: withoutMoved(plan),
+      ...(localPlan && { localPlan: withoutMoved(localPlan) }),
+    },
+    next,
+  };
+}
+
+/**
+ * What to save while next week is on screen as `shown`, with what belongs to no
+ * week. Looking at it changes nothing. With the first change it is the student's
+ * own, and the work that it takes over leaves the current week.
+ */
+export function savedWithNext(
+  { current, next, saved }: WeekAhead,
+  shown: PlannedWeek,
+  { calendarDecisions, drafts }: Pick<WeeklyPlannerSnapshot, "calendarDecisions" | "drafts">,
+): WeeklyPlannerSnapshot {
+  const before = new Map<string, unknown>(Object.entries(next));
+  const isUnchanged = Object.entries(shown).every(([part, value]) => before.get(part) === value);
+  return isUnchanged
+    ? { ...saved, drafts, calendarDecisions }
+    : { ...current, drafts, nextWeek: shown, calendarDecisions };
+}

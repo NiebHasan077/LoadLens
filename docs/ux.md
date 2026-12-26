@@ -25,7 +25,8 @@ interface will stay intentionally small and improve in this order.
 - Translate internal metrics into student language: **Weekly breathing room** is
   available time intentionally left unscheduled for delays, and **Workload
   balance gap** is the difference between the heaviest and lightest planned
-  flexible-work days.
+  flexible-work days. Once the week is under way, both cover what is still
+  ahead, and the notes under them say so.
 - Keep the detailed calendar and task controls below that summary so a student
   can understand the situation before editing it.
 
@@ -49,9 +50,9 @@ interface will stay intentionally small and improve in this order.
 - Keep **Add task** beside the calendar controls as the weekly view’s single
   primary creation action.
 - Remove demo-only controls such as surprise meeting injection.
-- Load the Claude-generated schedule and its plan review together; do not require
-  a second explanation action. Explain the privacy and validation boundary in
-  the same card. Deterministic feasibility remains primary.
+- Show an AI Plan and what it moved together; do not require a second action.
+  Say in the same card what the AI chose and what LoadLens checked. Feasibility
+  remains primary.
 - Open forms only when requested and return the student to the updated verdict
   after confirmation.
 
@@ -88,15 +89,47 @@ The MVP can be implemented as one responsive workspace with four focused regions
 The workspace now exposes two explicit views: **Weekly planner** for the active
 semester and **Course planner** for start-of-semester section selection.
 
-### 1. Demo setup
+### 1. Starting week
 
-- Load Sample Semester button
-- Shows recurring classes, a work shift, protected boundaries, and mock Canvas items
+- With nothing saved, the Weekly Planner opens on the current week in the
+  browser's time zone, from now on, with only the built-in meals; once Sunday's
+  study hours are over, it opens on the next week
+- While that week is empty, without even a changed meal, the Setup Guide leads to
+  a first plan in four steps: import a calendar from Canvas or a file, add the
+  classes and shifts that it lacks, choose a work rhythm, and give a task or a
+  deadline from the calendar its length. They work in any order, a step ticks once
+  the week holds what it is about, and the first open one has the main button. The
+  guide stays until the student closes it, loads a copy of a plan or begins another
+  week. The verdict beside the title is **Not known yet** while nothing is in the
+  week, since an empty week always fits, and while all of its work is deadlines
+  without an estimate
+- The guide also offers **Load demo week**, as long as the student has put nothing
+  of their own into the week. It shows recurring classes, a work shift, protected
+  boundaries, and mock Canvas items
+- **Sample data** shows only with sample data on screen
 - Every imported item carries a visible source label
+- When the saved week is over, the planner opens on the current week instead,
+  with the classes, the work shifts and what is left of each task that is still
+  due; a card names what came along and what stayed behind, until the student
+  closes it or leaves the page
+- **This week** and **Next week** above the dates switch between the current week
+  and the one after it, which has everything that the planner does for a week. It
+  begins with the classes, the work shifts and the work that the current week has
+  no time for. When that is nothing, a card offers to import a calendar or to add a
+  task. Looking at it saves nothing; the first change does, and the
+  current week keeps its plan. Once that week is over, the planned one opens as
+  the student left it. The demo week and a week that is over have no switch
+- A student who left from the Course planner comes back to it, and the week that
+  is over waits in the Weekly planner until they choose **Start the new week**
+- No week shows until the saved one has loaded, turned out not to exist, or
+  failed to load
 
 ### 2. Estimate Needed inbox
 
-- Lists imported deadlines that lack confirmed duration
+- Lists imported deadlines that lack confirmed duration, the first one first.
+  Those due after the next week are folded below them, since a syllabus brings
+  the deadlines of a whole term. One from the student's own calendar or syllabus
+  starts without a guess and can be removed
 - Opens a compact confirmation form:
   - Duration
   - Must/Should/Could
@@ -111,15 +144,76 @@ semester and **Course planner** for start-of-semester section selection.
 - Schedule/workload toggle: exact event blocks or continuous 30-minute effort intensity
 - Fixed events and scheduled task blocks use distinct visual treatments
 - Reserve remains visually unfilled rather than appearing as unexplained empty space
-- Unscheduled work appears in a persistent side panel
-- Add Fixed Event and Add Flexible Task actions
+- Unscheduled work appears in a persistent side panel, which says what of it can
+  wait until the week after
+- Add Fixed Event and Add Flexible Task actions. The event form takes a title,
+  one or more days of the week, a start and an end, a kind and a place, and adds
+  one event for each day. An end before the start is on the next day, which the
+  form says with the length. The place follows the kind until the student
+  chooses one, since an event on campus brings its commutes
+- **Import calendar** takes the link to the student's Canvas calendar, or an
+  `.ics` file that the browser reads by itself, and lists what the calendar holds
+  for the week: events by title with their kind and place, deadlines, all-day
+  entries, and what has moved since the last import. Only what the student ticks
+  enters the week. The dialog says why something is not ticked at first, such as
+  an overlap, and in the demo week or a week that is over it says what to do first
+- **Read a syllabus** shows only where an AI model is set up. The student chooses
+  a PDF or text file, or pastes the text. A file fills the same field, so the
+  student sees what the AI will get and can take parts out of it. The AI then
+  finds the deadlines, and the dialog lists them with the words of the syllabus
+  behind each one. A deadline starts without a tick when those words are not in
+  the text or do not settle when it is due, or when the planner may hold the same
+  work, and a note says which. A time that the syllabus gives in another zone is
+  shown in the student's own, and a note says what it was. A date of another year
+  shows its year, here and in the planner. What the student adds waits for an
+  estimate. **Change the text** goes back with the text as it was
+- Once Canvas is connected, the button reads **Update from Canvas**, and the
+  dialog reads the calendar as it opens. The field names only the school, because
+  the rest of the link is private. **Disconnect** deletes it. What the student left
+  out or deleted comes back without a tick, and when nothing is ticked, **Leave
+  these out** says so for the next time too
+- Once a day, while the student's own current week is on screen, the planner looks
+  into the connected calendar by itself. A card above the week names up to three
+  things that are new or have moved. **See what is new** opens the dialog with
+  them, and **Not now** ends the card until the next day. The card also says when
+  the link no longer leads to a calendar. A look that finds nothing, or fails,
+  shows nothing
 - Replan button after input changes
 - “Plan with AI” action that requests an AI-generated plan, which becomes
   “Try another AI plan” while an AI plan is on screen
+- **Your wishes for the plan**, folded away above the calendar: a field for what
+  the student would like of an AI plan, such as “Keep Friday light”, with what
+  LoadLens can plan for and **Plan with these wishes**. It shows only where an AI
+  model is set up and work is left to plan, and starts open when something is
+  written in it. Each week has its own wishes
+- A marker above the calendar for an AI plan: that it is on its way, then how many
+  blocks start at another time than in the local plan and how many of the
+  student's wishes are met, with **See what moved** and **Use the local plan**
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
-- A compact saved/saving/error indicator and explicit reset-to-sample-data
-  action; when the saved plan does not load, the indicator says so, the planner
-  shows the sample data, and nothing is saved until a later load succeeds
+- A compact saved/saving/error indicator and an explicit reset, which returns to
+  the current week and asks first when it would delete the student's own weeks;
+  when the saved plan does not load, the indicator says so, the planner shows
+  the week it starts with, and nothing is saved until a later load succeeds.
+  Until a saved week or draft has loaded, its planner offers nothing to change
+- When another tab, or another browser with the same account, has saved a newer
+  week, a notice that stays in view says that changes here are not saved and offers
+  **Load the newer week**. It shows as soon as the student comes back to the page, or
+  at their next change there. The Course Planner does the same for its draft
+- At the end of both planners, a card offers to **Sign in with Google**, so that the
+  student's plans open in every browser they sign in with. **Sign in** in the top bar
+  leads to it, and so does the Setup Guide for a student whose week is in an account
+  already. Once signed in, the top bar shows the account's address and the card has
+  **Sign out**, **Sign out everywhere** and **Delete account**, which asks first.
+  Where no client for Google is set up, none of this shows
+- At the end of both planners, **Save a copy** puts the week, with the next one
+  once that is planned, or the course draft in a file, and **Load a copy** opens
+  such a file in any browser. It asks first
+  when that would replace the student's own work, goes on to the current week
+  when the one in the file is over, and says why a file cannot be loaded. A page
+  that saves nothing, because its saved week did not load or another tab has a
+  newer one, offers only **Save a copy**
+- In the current week, the free slots and the task form begin at the next
+  quarter hour and move on while the page stays open
 
 Short events use a compact one-line label with the exact time retained in the
 accessible name and schedule list.
@@ -127,8 +221,17 @@ accessible name and schedule list.
 Every visible calendar block is an edit target. Fixed events expose exact start,
 end, category, and location. Flexible-task blocks expose task duration,
 priority, splitting, earliest start, and deadline, then trigger replanning.
+An event or task that the student entered or imported can be deleted there, one
+at a time. A sample item, a meal or a commute cannot.
 Editing one generated routine occurrence creates a Routine Exception instead of
-changing the entire template.
+changing the entire template. Changing it back to what the template says ends
+the exception. No form accepts a task whose deadline is not after its start.
+
+A task that got no time has no block. "What needs attention" names it, with an
+**Edit** button that opens the same task editor. Two events that overlap are
+named there too, with the time they share and an **Edit** button for each,
+since one can hide the other in the calendar. So is a meal that the day's
+events leave no time for, which does not count against the plan.
 
 ### Start-of-semester course planner
 
@@ -186,7 +289,13 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 
 ### 4. Plan review
 
-- Feasible, At Risk, or Infeasible state
+- Feasible, At Risk, or Infeasible state. A week that fits is **Feasible so far**
+  while it has deadlines without an estimate, and the sentence beside the state says
+  how many of them are not counted yet
+- At Risk says what may not fit: “Required work fits, but it uses 45m of your
+  protected reserve, and 1h of should-do work cannot fit before its deadline.” Work
+  at less liked hours is a note below the sentence, in any state, with the hours that
+  the Work Rhythm prefers: “2 blocks are outside 9 AM to 8 PM.”
 - Scheduled versus available hours
 - Both planner calendars and workload heatmaps use a consistent 6:00 AM to
   midnight timeline. This keeps early-morning and late-evening commitments
@@ -197,6 +306,14 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 - Peak daily flexible load, daily load spread, and active flexible-work days
 - A “How does this plan fit your week?” review covering feasibility, load
   distribution, honored preferences, and unavoidable tradeoffs
+- For an AI plan, a table with the student's wishes and the plan's numbers beside
+  those of the local plan, and a list of what moved: each block with both times and
+  what that changes, such as “Now within 9 AM to 8 PM” or “Comes later”. The
+  first five are open and the rest fold away. LoadLens writes all of it from the
+  two plans
+- Each wish in the student's own words, with what LoadLens measured below it, such
+  as “At most 1h of work on Friday”, and “Met” or the time that goes against it. A
+  sentence names what LoadLens cannot plan for
 - Accept Plan button
 - When an accepted plan exists, show a change summary before replacement
 
@@ -204,22 +321,77 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
 
 - **Needs estimates:** Imported deadlines exist but cannot yet be scheduled.
 - **Ready to plan:** All Must-task estimates required for the demo are confirmed.
-- **Planning:** Claude is generating block placements while deterministic validation remains pending.
+- **Planning:** An AI plan is on its way. The plan on screen stays, and the student can go on working with it.
 - **Plan proposed:** Results await approval.
 - **Plan accepted:** Current approved arrangement is visible.
 - The plan review appears as a full-width responsive card grid beneath the
-  calendar rather than a tall right rail. Claude's review and the student's
+  calendar rather than a tall right rail. The review and the student's
   decision are prominent; preference, estimates, and tradeoffs form a balanced
   second row.
 - **Save schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
   Future edits and replans remain separate proposals until the student chooses
   a replacement.
 - **Inputs changed:** Accepted plan remains intact; replanning is available.
-- **Claude unavailable:** Manual entry remains functional and the deterministic fallback stays reviewable.
+- **AI unavailable:** Manual entry remains functional, and the plan on screen stays reviewable.
 - **Plan engine:** Every load and every edit plans with the local scheduler,
   which works without AI. An AI plan is requested only from **Plan with AI**.
-  The plan heading names the engine that built the plan on screen. A Claude
-  failure leaves the local plan in place and never blocks edits or replans.
+  The plan heading names the engine that built the plan on screen. An AI request
+  that fails changes nothing on the calendar, never blocks edits or replans, and
+  an AI plan from before stays.
+- **Waiting for an AI plan:** The local plan stays on screen and can be edited.
+  An edit, a replan or **Load the newer week** ends the request, which the marker
+  says, so an answer never lands on a week it was not made for. Work that begins
+  before the answer can be here stays where it is. When other work has started by
+  then, as on a computer that slept, the answer is not used, and the marker says so.
+- **AI plan on screen:** Each block that starts at another time than in the local
+  plan has a purple corner, and its name says where it was. The list view says it
+  in words. **Use the local plan** brings back the plan that was on screen before,
+  without asking a model, and puts the keyboard focus on **Plan with AI**. When work
+  has started in the AI plan since, the local scheduler plans what is left again,
+  and the marker says that. When the student has
+  changed their wishes since, the marker says so, and the next request is for a
+  first plan with the new wishes, not for another one with the old.
+- **AI Notice:** The first use of **Plan with AI**, the Coach or the task parser
+  shows what each of them sends to an AI model, who receives it and how long they
+  keep it. **Turn on AI** goes on with what the student wanted, and **Not now**
+  leaves everything as it was, also a form that is open below the notice. A card
+  at the end of both planners says whether AI is on, shows the notice again and
+  turns AI off, which ends what the AI works on, in every open tab, and says so
+  there. Without an AI provider there is neither notice nor card.
+- **Signing in:** Google shows the student's accounts, and comes back to the planner
+  that was on screen. What this browser had saved is then in the account. When the
+  account has a week or a draft of its own, that one opens, and a card says that this
+  browser has another, when it last changed, and offers to use it or delete it, each
+  after a question. An account that is connected to Canvas stays connected to the
+  same calendar. **Cancel** at Google changes nothing, and a sign-in that fails is
+  said once, with the button to try again.
+- **Signed out:** Nothing of the account stays in the browser. The planner opens as
+  in a new one, or on the plan that this browser had kept, AI is off until somebody
+  turns it on, and other open tabs load again.
+- **Week under way:** A replan, an AI plan, a Coach change and its Undo move
+  only work that has not started. Started work stays where it was and counts
+  as done, which the plan review says for both kinds of plan.
+  **Plan with AI** is off once no work is left. The verdict, the numbers, the
+  card beside the title and the Coach describe the rest of the week and follow
+  the clock while the page stays open, without saving anything.
+- **Week over:** A week that ends while the page is open stays on screen, and
+  nothing changes or is saved until the student chooses **Start the new week**.
+  An AI plan request that is still running and the Coach's Undo belong to the
+  week before and end with it. The Coach and the task form send no AI request
+  about a week that is over; a task added to it by hand comes along when its
+  deadline is later. The demo week never ends.
+- **Coach at work:** The messages say so, count the seconds, and after 10 of them
+  name the longest that an answer can take. The student can write the next message
+  meanwhile and send it once the answer is here. **Stop** takes the question back
+  and ends the request on the server. **Retry** asks it again, and is there only
+  when that can help, so not after an answer that was too long. A question goes
+  on while the drawer is closed or the other planner is open. The answer comes as a
+  whole, because LoadLens checks it before it shows any of it.
+- **Enter in the Coach:** It sends the message, but not while it ends a word in an
+  input method, as for Chinese or Japanese. Shift and Enter start a new line.
+- **Buttons that go away when pressed:** The keyboard focus moves on: to the
+  week's title from the cards above the week, to the messages from **Retry**, to
+  the message field from **Stop**, and to the estimates from the guide's last step.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20
@@ -256,8 +428,9 @@ The student confirms or edits these fields before scheduling.
 
 ## Competition demo narrative
 
-1. Begin in Weekly Planner and identify the feasibility verdict, Weekly
-   Breathing Room, Workload Balance Gap, and Schedule/Workload Heatmap toggle.
+1. Begin in Weekly Planner, choose **Load demo week**, and identify the
+   feasibility verdict, Weekly Breathing Room, Workload Balance Gap, and
+   Schedule/Workload Heatmap toggle.
 2. Use the deterministic message card to open LoadLens Coach, then send “What is
    my busiest day?” Show that the answer cites current planner facts.
 3. Select Groceries and request one bounded change. Show the resolved task name,

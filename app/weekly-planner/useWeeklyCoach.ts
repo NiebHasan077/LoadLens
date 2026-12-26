@@ -6,13 +6,13 @@ import {
   type CoachSessionAction,
   type CoachUndoOpportunity,
 } from "@/lib/loadlens/coach-session";
-import type { CoachError } from "@/lib/loadlens/coach-contracts";
+import { COACH_MAX_CONTEXT_ITEMS, type CoachError } from "@/lib/loadlens/coach-contracts";
 import type {
   CoachChangeProposal,
   CoachSuccessfulResponse,
 } from "@/lib/loadlens/coach-response";
 import {
-  buildWeeklyCoachContext,
+  weeklyCoachItems,
   type WeeklyCoachState,
 } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
@@ -21,8 +21,9 @@ import {
   undoWeeklyCoachProposal,
 } from "@/lib/loadlens/coach-weekly";
 import { contextualPromptSessionActions } from "@/lib/loadlens/contextual-prompts";
-import { fetchWithTimeout } from "@/lib/loadlens/fetch-with-timeout";
-import { browserWaitMs } from "@/lib/loadlens/ai-time-budgets";
+import { weekIsOver } from "@/lib/loadlens/new-week";
+import { useAiConsent } from "../AiConsent";
+import { askAi } from "../ask-ai";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
 
 /**
@@ -42,6 +43,7 @@ export function useWeeklyCoach({
   dispatch: (action: CoachSessionAction) => void;
   weeklySession: CoachSession;
 }) {
+  const { withConsent } = useAiConsent();
   const [coachOpen, setCoachOpen] = useState(false);
   const coachOriginRef = useRef<HTMLButtonElement | null>(null);
   const weeklyCoachButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -59,7 +61,7 @@ export function useWeeklyCoach({
     const current = weeklySession.selectedTarget;
     const reconciled = reconcileCoachSelectedTarget(
       current,
-      buildWeeklyCoachContext(currentWeeklyCoachState()).items,
+      weeklyCoachItems(currentWeeklyCoachState()),
     );
     if (
       reconciled?.id !== current?.id ||
@@ -72,45 +74,67 @@ export function useWeeklyCoach({
   }
 
   function openCoach(trigger: HTMLButtonElement) {
-    reconcileWeeklyCoachTarget();
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
+    withConsent(() => {
+      reconcileWeeklyCoachTarget();
+      coachOriginRef.current = trigger;
+      setCoachOpen(true);
+    });
   }
 
   function openCoachFromContextualPrompt(
     trigger: HTMLButtonElement,
     prompt: string,
   ) {
-    reconcileWeeklyCoachTarget();
-    contextualPromptSessionActions(prompt).forEach((action) =>
-      dispatch(action),
-    );
-    coachOriginRef.current = trigger;
-    setCoachOpen(true);
+    withConsent(() => {
+      reconcileWeeklyCoachTarget();
+      contextualPromptSessionActions(prompt).forEach((action) =>
+        dispatch(action),
+      );
+      coachOriginRef.current = trigger;
+      setCoachOpen(true);
+    });
   }
 
   /** Opens the Coach about one item of the week, which it selects. */
   function openCoachForTarget(target: CalendarEditTarget) {
     const item = target.kind === "event" ? target.event : target.task;
-    dispatch({
-      type: "select-target",
-      target: {
-        id: item.id,
-        kind: target.kind === "event" ? "fixed-event" : "flexible-task",
-        name: item.title,
-      },
+    withConsent(() => {
+      dispatch({
+        type: "select-target",
+        target: {
+          id: item.id,
+          kind: target.kind === "event" ? "fixed-event" : "flexible-task",
+          name: item.title,
+        },
+      });
+      coachOriginRef.current = weeklyCoachButtonRef.current;
+      setCoachOpen(true);
     });
-    coachOriginRef.current = weeklyCoachButtonRef.current;
-    setCoachOpen(true);
   }
 
   async function requestWeeklyCoach(
     message: string,
     session: CoachSession,
+    signal: AbortSignal,
   ): Promise<CoachSuccessfulResponse | CoachError> {
+    const state = currentWeeklyCoachState();
+    // No change fits in a week that is over, so asking would only use up a request.
+    if (weekIsOver(state.settings, Date.now())) {
+      return {
+        type: "error",
+        message: "This week is over. Start the new week, then ask again.",
+        retryable: false,
+      };
+    }
     try {
-      const state = currentWeeklyCoachState();
-      const contextItems = buildWeeklyCoachContext(state).items;
+      const contextItems = weeklyCoachItems(state);
+      if (contextItems.length > COACH_MAX_CONTEXT_ITEMS) {
+        return {
+          type: "error",
+          message: `This week holds more than the ${COACH_MAX_CONTEXT_ITEMS} events, tasks and planned blocks that the Coach can read. Delete some, then ask again.`,
+          retryable: false,
+        };
+      }
       const selectedTarget = resolveCoachConversationTarget(
         session.selectedTarget,
         message,
@@ -124,21 +148,16 @@ export function useWeeklyCoach({
       ) {
         dispatch({ type: "select-target", target: selectedTarget });
       }
-      const response = await fetchWithTimeout("/api/claude/coach", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          planner: "weekly",
-          message,
-          recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
-          selectedTarget: selectedTarget
-            ? { id: selectedTarget.id, kind: selectedTarget.kind }
-            : null,
-          state,
-        }),
-      }, browserWaitMs("coach"));
-      const result = await response.json() as CoachSuccessfulResponse | CoachError;
+      const { body } = await askAi("coach", {
+        planner: "weekly",
+        message,
+        recentMessages: session.messages.map(({ role, text }) => ({ role, text })),
+        selectedTarget: selectedTarget
+          ? { id: selectedTarget.id, kind: selectedTarget.kind }
+          : null,
+        state,
+      }, signal);
+      const result = body as CoachSuccessfulResponse | CoachError;
       if (
         !result ||
         !["answer", "clarification", "change_proposal", "limitation", "error"].includes(result.type)
@@ -161,12 +180,14 @@ export function useWeeklyCoach({
     const applied = applyValidatedWeeklyCoachProposal(
       currentWeeklyCoachState(),
       proposal,
+      Date.now(),
     );
     commitWeeklyCoachAction(applied.nextState, proposal.action as WeeklyCoachAction);
     return {
       id: `undo-${proposal.id}`,
       label: `Undo ${proposal.target.displayName}`,
       action: applied.undoAction,
+      removedBlocks: applied.removedBlocks,
     };
   }
 
@@ -177,6 +198,8 @@ export function useWeeklyCoach({
     const nextState = undoWeeklyCoachProposal(
       currentWeeklyCoachState(),
       undo.action,
+      Date.now(),
+      undo.removedBlocks,
     );
     commitWeeklyCoachAction(nextState, undo.action);
   }
@@ -193,3 +216,5 @@ export function useWeeklyCoach({
     weeklyCoachButtonRef,
   };
 }
+
+export type WeeklyCoach = ReturnType<typeof useWeeklyCoach>;

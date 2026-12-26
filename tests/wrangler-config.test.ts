@@ -15,6 +15,7 @@ type SourceConfig = {
   account_id?: unknown;
   vars?: Record<string, unknown>;
   d1_databases?: Array<{ binding: string; migrations_dir?: string }>;
+  observability?: { enabled?: boolean; traces?: { enabled?: boolean } };
   triggers?: { crons?: string[] };
 };
 
@@ -39,6 +40,12 @@ test("wrangler.jsonc: no account id and no secret", () => {
   assert.equal(config.account_id, undefined);
   const secretNames = Object.keys(config.vars ?? {}).filter((name) => /(KEY|TOKEN|SECRET)$/.test(name));
   assert.deepEqual(secretNames, []);
+});
+
+test("wrangler.jsonc: no trace records the addresses that the server fetches", () => {
+  // A student's Canvas calendar link is one of them, and it is a secret.
+  // Cloudflare turns traces on by default from a later compatibility date.
+  assert.deepEqual(sourceConfig().observability, { enabled: true, traces: { enabled: false } });
 });
 
 test("wrangler.jsonc: one Cron Trigger runs the cleanup of unused plans once a day", () => {

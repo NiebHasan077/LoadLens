@@ -22,9 +22,10 @@ natural language without giving the model authority over the calendar.
 - Keep the OpenRouter key only in `.env.local`; never show that file on screen.
 - Use `google/gemini-3.7-flash` at low effort for full-plan generation and
   the same model at medium effort for the independently configured Coach.
-- Confirm both planners display **Sample data**.
 - Use **Reset weekly data** and **Reset course draft** if a previous rehearsal
   changed the demo fixtures.
+- In the Weekly Planner, choose **Load demo week**. It shows on an empty week.
+- Confirm both planners display **Sample data**.
 - Open **New conversation** in each planner if a rehearsal is still visible.
 - Confirm the Weekly sample contains **Community volunteering** and the Course
   sample contains **Data Structures** before beginning.
@@ -59,7 +60,7 @@ is running long.
 | Actor | Owns | Does not own |
 | --- | --- | --- |
 | Student | Task estimates, priorities, Apply/Cancel, plan acceptance | Provider validation or conflict calculation |
-| Connected full-plan model | Candidate placements and bounded plan-review prose | Acceptance, hard constraints, final feasibility |
+| Connected full-plan model | Candidate placements | Acceptance, hard constraints, final feasibility |
 | Connected Coach model | Intent classification, target suggestion, concise language | Permissions, impact values, mutation, persistence |
 | LoadLens deterministic code | Legal starts, feasibility, permissions, target verification, cloned preview, impacts, stale-state rejection, fallback, Undo | Student approval |
 | D1 snapshot store | Applied planner state for the anonymous browser | Coach transcript, pending preview, selected chat target, Undo state |
@@ -81,14 +82,16 @@ is running long.
   the request again against the new state.
 - **New conversation** clears only the active planner transcript. It does not
   change or reset the calendar.
-- **Reset weekly data** restores the Weekly sample. **Reset course draft**
-  restores Course selections and personal commitments.
+- **Reset weekly data** returns to the current week, where **Load demo week**
+  restores the Weekly sample. **Reset course draft** restores Course selections
+  and personal commitments.
 - Refresh clears Coach conversations, pending previews, selections, and Undo,
   while already applied planner edits remain saved.
 
 ## Known MVP limitations
 
-- University and Canvas data are mock adapters, not live integrations.
+- The demo week's university and Canvas data are samples, not live integrations.
+  A student's own week can take their Canvas calendar or a calendar file.
 - The Coach handles one item per proposal and is not a general student chatbot.
 - A Weekly Flexible Task has constraints rather than an authoritative displayed
   start. Changing it triggers replanning; the Coach cannot directly drag a
@@ -98,9 +101,11 @@ is running long.
 - Coach conversations and Undo are intentionally not persisted or synced.
 - There is no voice input, file upload, screenshot analysis, web search, or
   conversational course enrollment.
-- Anonymous-browser D1 snapshots are not account-backed or cross-device.
-- The mock-data MVP omits a disclosure/consent workflow. That decision must be
-  revisited before sending real student records to any model.
+- A plan belongs to one browser unless the student signs in, which needs a Google
+  client of LoadLens's own.
+- LoadLens asks before it first sends a student's data to a model, so the first
+  use of an AI feature in a new browser shows the AI Notice. Choose **Turn on AI**
+  before the demo starts.
 
 ## Likely judge questions
 

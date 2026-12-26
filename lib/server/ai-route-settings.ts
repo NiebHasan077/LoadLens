@@ -11,7 +11,7 @@ export type ClaudeEffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 /** An effort as a setting may spell it. "disabled" asks for no reasoning where a provider allows that. */
 export type AiEffortSetting = ClaudeEffortLevel | "disabled";
 
-export type AiRoute = "coach" | "taskDraft" | "schedule";
+export type AiRoute = "coach" | "taskDraft" | "syllabus" | "schedule";
 
 type ClaudeRouteSettings = {
   /** How hard Claude should think when nothing else is configured. */
@@ -31,6 +31,10 @@ export const CLAUDE_ROUTE_SETTINGS: Record<AiRoute, ClaudeRouteSettings> = {
   coach: { effort: "low", maxTokens: 4_000, readsEffortSetting: false },
   // A small extraction from one sentence of student text.
   taskDraft: { effort: "low", maxTokens: 2_000, readsEffortSetting: false },
-  // The hardest call: a full week of placements plus the explanation.
+  // Mostly copying, but some days have to be worked out from others. A long
+  // syllabus with 60 deadlines takes about 5,000 tokens to answer, and 7,000
+  // when each of them names a time zone.
+  syllabus: { effort: "medium", maxTokens: 16_000, readsEffortSetting: false },
+  // The hardest call: a start for every block of a full week.
   schedule: { effort: "medium", maxTokens: 16_000, readsEffortSetting: true },
 };

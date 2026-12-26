@@ -120,10 +120,16 @@ export function parseTaskDraftOutput(
   ) as ClaudeTaskDraft;
 
   if (draft.splittingAllowed === false) draft.minimumBlockMinutes = null;
+  // "From today" or "from Monday" may be over. Work can only begin from now on.
   if (
     draft.earliestStartAt &&
-    (Date.parse(draft.earliestStartAt) < Date.parse(context.horizonStartAt) ||
-      Date.parse(draft.earliestStartAt) > Date.parse(context.horizonEndAt))
+    Date.parse(draft.earliestStartAt) < Date.parse(context.horizonStartAt)
+  ) {
+    draft.earliestStartAt = context.horizonStartAt;
+  }
+  if (
+    draft.earliestStartAt &&
+    Date.parse(draft.earliestStartAt) > Date.parse(context.horizonEndAt)
   ) {
     throw new Error("Earliest start is outside the planning horizon");
   }

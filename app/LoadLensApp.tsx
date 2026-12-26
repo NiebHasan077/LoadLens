@@ -1,44 +1,31 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { CoursePlanner } from "./CoursePlanner";
-import { ContextualCoachCard } from "./ContextualCoachCard";
 import { LoadLensCoach } from "./LoadLensCoach";
-import type {
-  FixedEvent,
-  FlexibleTask,
-} from "@/lib/loadlens/types";
 import {
   createCoachSessions,
   reduceCoachSession,
   type CoachSessionAction,
 } from "@/lib/loadlens/coach-session";
 import type { CoachPlanner } from "@/lib/loadlens/coach-contracts";
-import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
-import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
-import { sourceLabels } from "./weekly-planner/calendar";
-import { toLocalInput, demoLocalIso } from "./weekly-planner/date-inputs";
-import {
-  EditableTask,
-  defaultEditableTask,
-  TaskComposerDialog,
-} from "./weekly-planner/TaskComposer";
-import { CalendarEditTarget, CalendarItemEditor } from "./weekly-planner/CalendarItemEditor";
-import { ClaudeScheduleCard } from "./weekly-planner/ClaudeScheduleCard";
-import { PlanMetrics, PlanStatus } from "./weekly-planner/PlanSummary";
-import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./weekly-planner/ReviewRail";
-import { WorkRhythmCard } from "./weekly-planner/WorkRhythm";
+import type { CalendarView } from "./weekly-planner/CalendarCard";
+import { OpeningWeek } from "./weekly-planner/StartingWeek";
+import { WeeklyPlanner } from "./weekly-planner/WeeklyPlanner";
+import { useCanvasCalendar } from "./weekly-planner/useCanvasCalendar";
 import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
-import { type CalendarView, CalendarCard } from "./weekly-planner/CalendarCard";
 import { AppHeader } from "./AppHeader";
+import { OutdatedNotice } from "./OutdatedNotice";
+import { useWorkspaceView } from "./useWorkspaceView";
 
+/**
+ * Both planners and what they share: the header, the Coach's sessions, and the
+ * week, which stays in place while the Course Planner is on screen.
+ */
 export function LoadLensApp() {
-  const [showTaskForm, setShowTaskForm] = useState(false);
-  const [taskFormSeed, setTaskFormSeed] = useState<EditableTask | null>(null);
-  const [taskFormVersion, setTaskFormVersion] = useState(0);
+  const [workspaceView, showView] = useWorkspaceView();
   const [calendarView, setCalendarView] = useState<CalendarView>("schedule");
-  const [editingTarget, setEditingTarget] = useState<CalendarEditTarget | null>(null);
   const [coachSessions, setCoachSessions] = useState(createCoachSessions);
 
   const dispatchCoach = useCallback((
@@ -51,165 +38,37 @@ export function LoadLensApp() {
     }));
   }, []);
 
-  const {
-    acceptedPlan,
-    acceptPlan,
-    addTask,
-    availability,
-    changeWorkRhythm,
-    claudeExplanation,
-    claudeGenerationAttempts,
-    claudeMessage,
-    claudeQualityScore,
-    claudeState,
-    commitWeeklyCoachAction,
-    confirmDraft,
-    currentWeeklyCoachState,
-    deleteTask,
-    drafts,
-    fixedEvents,
-    persistenceStatus,
-    plan,
-    planSource,
-    requestAiPlan,
-    resetWeeklyPlanner,
-    saveEvent,
-    saveTask,
-    setWorkspaceView,
-    settings,
-    tasks,
-    workspaceView,
-  } = useWeeklyPlanner({
+  const planner = useWeeklyPlanner({
+    isShown: workspaceView === "week",
     onReplan: () => dispatchCoach("weekly", { type: "set-undo", undo: null }),
   });
-
-  const {
-    applyCoachProposal,
-    closeCoach,
-    coachOpen,
-    openCoach,
-    openCoachForTarget,
-    openCoachFromContextualPrompt,
-    requestWeeklyCoach,
-    undoCoachChange,
-    weeklyCoachButtonRef,
-  } = useWeeklyCoach({
-    commitWeeklyCoachAction,
-    currentWeeklyCoachState,
+  const coach = useWeeklyCoach({
+    commitWeeklyCoachAction: planner.commitWeeklyCoachAction,
+    currentWeeklyCoachState: planner.currentWeeklyCoachState,
     dispatch: (action) => dispatchCoach("weekly", action),
     weeklySession: coachSessions.weekly,
   });
-
-  function discussCalendarItem(target: CalendarEditTarget) {
-    setEditingTarget(null);
-    openCoachForTarget(target);
-  }
-
-  function addPersonalTask(task: FlexibleTask) {
-    addTask(task);
-    setShowTaskForm(false);
-  }
-
-  function openTaskForm(initialEditable?: EditableTask) {
-    setTaskFormSeed(initialEditable ?? null);
-    setTaskFormVersion((current) => current + 1);
-    setShowTaskForm(true);
-  }
-
-  function slotLocalDateTime(date: string, startMinute: number) {
-    const hour = Math.floor(startMinute / 60).toString().padStart(2, "0");
-    const minute = (startMinute % 60).toString().padStart(2, "0");
-    return `${date}T${hour}:${minute}`;
-  }
-
-  function canCreateTaskAt(date: string, startMinute: number) {
-    const startAt = demoLocalIso(slotLocalDateTime(date, startMinute));
-    return Date.parse(startAt) >= Date.parse(settings.horizonStartAt) &&
-      Date.parse(startAt) < Date.parse(settings.horizonEndAt);
-  }
-
-  function startTaskAtCalendarSlot(date: string, startMinute: number) {
-    const earliestStartAt = slotLocalDateTime(date, startMinute);
-    const startMs = Date.parse(demoLocalIso(earliestStartAt));
-    const deadlineMs = Math.min(
-      startMs + 24 * 60 * 60 * 1000,
-      Date.parse(settings.horizonEndAt),
-    );
-    const availableMinutes = Math.max(
-      15,
-      Math.floor((deadlineMs - startMs) / (15 * 60_000)) * 15,
-    );
-    const estimatedMinutes = Math.min(60, availableMinutes);
-    openTaskForm({
-      ...defaultEditableTask,
-      title: "",
-      earliestStartAt,
-      deadlineAt: toLocalInput(new Date(deadlineMs).toISOString()),
-      estimatedMinutes: String(estimatedMinutes),
-      splittingAllowed: "false",
-      minimumBlockMinutes: String(Math.min(30, estimatedMinutes)),
-      preferredLocation: "",
-    });
-  }
-
-  function saveCalendarEvent(updated: FixedEvent) {
-    saveEvent(updated);
-    setEditingTarget(null);
-  }
-
-  function saveFlexibleTask(updated: FlexibleTask) {
-    saveTask(updated);
-    setEditingTarget(null);
-  }
-
-  function deleteFlexibleTask(id: string) {
-    if (!deleteTask(id)) return;
-    setEditingTarget(null);
-    if (coachSessions.weekly.selectedTarget?.id === id) {
-      dispatchCoach("weekly", { type: "select-target", target: null });
-    }
-  }
-
-  const weeklyContextualCard = useMemo(
-    () => selectWeeklyContextualPrompt(buildWeeklyCoachContext({
-      fixedEvents,
-      tasks,
-      availability,
-      settings,
-      plan,
-    })),
-    [availability, fixedEvents, plan, settings, tasks],
-  );
+  const canvas = useCanvasCalendar({ isShown: workspaceView === "week", planner });
 
   return (
     <main>
       <AppHeader
-        onResetWeek={resetWeeklyPlanner}
-        onWorkspaceViewChange={setWorkspaceView}
-        persistenceStatus={persistenceStatus}
+        onResetWeek={planner.resetWeeklyPlanner}
+        onWorkspaceViewChange={showView}
+        persistenceStatus={planner.persistenceStatus}
+        showsSampleData={planner.isDemo || workspaceView === "courses"}
         workspaceView={workspaceView}
       />
-
-      {editingTarget && (
-        <CalendarItemEditor
-          key={`${editingTarget.kind}-${editingTarget.kind === "event" ? editingTarget.event.id : editingTarget.task.id}`}
-          onClose={() => setEditingTarget(null)}
-          onDeleteTask={deleteFlexibleTask}
-          onDiscuss={discussCalendarItem}
-          onSaveEvent={saveCalendarEvent}
-          onSaveTask={saveFlexibleTask}
-          target={editingTarget}
-        />
-      )}
+      {workspaceView === "week" && planner.persistenceStatus === "outdated" && <OutdatedNotice shown="week" />}
 
       {workspaceView === "week" && (
         <LoadLensCoach
-          isOpen={coachOpen}
-          onApplyProposal={applyCoachProposal}
-          onClose={closeCoach}
+          isOpen={coach.coachOpen}
+          onApplyProposal={coach.applyCoachProposal}
+          onClose={coach.closeCoach}
           onDispatch={(action) => dispatchCoach("weekly", action)}
-          onRequest={requestWeeklyCoach}
-          onUndo={undoCoachChange}
+          onRequest={coach.requestWeeklyCoach}
+          onUndo={coach.undoCoachChange}
           planner="weekly"
           session={coachSessions.weekly}
         />
@@ -220,103 +79,16 @@ export function LoadLensApp() {
           coachSession={coachSessions.courses}
           onCoachDispatch={(action) => dispatchCoach("courses", action)}
         />
+      ) : !planner.ready ? (
+        <OpeningWeek />
       ) : (
-      <section className="page-shell" id="top" data-testid="weekly-planner">
-        <div className="intro-row">
-          <div>
-            <p className="eyebrow">September 14–20 · America/Chicago</p>
-            <h1>Is this week actually doable?</h1>
-            <p className="intro-copy">
-              LoadLens turns classes, deadlines, and personal commitments into an honest capacity plan.
-            </p>
-          </div>
-          <div className="intro-side-stack">
-            <PlanStatus plan={plan} />
-            <ContextualCoachCard
-              card={weeklyContextualCard}
-              onAsk={openCoachFromContextualPrompt}
-            />
-          </div>
-        </div>
-
-        <PlanMetrics plan={plan} settings={settings} />
-
-        {showTaskForm && (
-          <TaskComposerDialog
-            key={taskFormVersion}
-            context={{
-              timezone: settings.timezone,
-              horizonStartAt: settings.horizonStartAt,
-              horizonEndAt: settings.horizonEndAt,
-            }}
-            initialEditable={taskFormSeed ?? undefined}
-            onAdd={addPersonalTask}
-            onClose={() => setShowTaskForm(false)}
-            takenTaskIds={tasks.map((task) => task.id)}
-          />
-        )}
-
-        <div className="workspace-grid">
-          <CalendarCard
-            aiPlanState={claudeState}
-            calendarView={calendarView}
-            canCreateAt={canCreateTaskAt}
-            coachButtonRef={weeklyCoachButtonRef}
-            events={fixedEvents}
-            onAddTask={() => openTaskForm()}
-            onAskCoach={openCoach}
-            onCalendarViewChange={setCalendarView}
-            onCreateAt={startTaskAtCalendarSlot}
-            onEditEvent={(event) => setEditingTarget({ kind: "event", event })}
-            onEditTask={(task) => setEditingTarget({ kind: "task", task })}
-            onPlanWithAi={requestAiPlan}
-            onWorkRhythmChange={changeWorkRhythm}
-            plan={plan}
-            planSource={planSource}
-            tasks={tasks}
-            workRhythm={settings.workRhythm}
-          />
-
-          <section className="planning-rail" aria-labelledby="plan-review-title">
-            <div className="plan-review-heading">
-              <div>
-                <span className="section-kicker">Review and decide</span>
-                <h2 id="plan-review-title">Review this schedule</h2>
-              </div>
-              <p>Check what fits, what needs attention, and how well the proposal matches your preferred work rhythm.</p>
-            </div>
-            <ClaudeScheduleCard
-              generationAttempts={claudeGenerationAttempts}
-              explanation={claudeExplanation}
-              message={claudeMessage}
-              plan={plan}
-              qualityScore={claudeQualityScore}
-              state={claudeState}
-            />
-            <AcceptPlanCard
-              acceptedPlan={acceptedPlan}
-              onAccept={acceptPlan}
-              plan={plan}
-            />
-            <WorkRhythmCard plan={plan} workRhythm={settings.workRhythm} />
-            <TaskEstimatesCard drafts={drafts} onConfirm={confirmDraft} />
-            <TradeoffsCard plan={plan} tasks={tasks} />
-          </section>
-        </div>
-
-        <section className="source-strip">
-          <div>
-            <span className="section-kicker">Transparent sources</span>
-            <h2>Every item says where it came from.</h2>
-          </div>
-          <div className="source-list">
-            {Object.entries(sourceLabels).map(([key, label]) => (
-              <span key={key}><i className={`source-dot ${key}`} />{label}</span>
-            ))}
-          </div>
-          <p>Course and Canvas records are sample data in this prototype.</p>
-        </section>
-      </section>
+        <WeeklyPlanner
+          calendarView={calendarView}
+          canvas={canvas}
+          coach={coach}
+          onCalendarViewChange={setCalendarView}
+          planner={planner}
+        />
       )}
     </main>
   );

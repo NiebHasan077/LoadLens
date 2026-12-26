@@ -1,4 +1,4 @@
-import { DEMO_DATES } from "@/lib/loadlens/fixtures";
+import type { PlannerWeek } from "@/lib/loadlens/planner-week";
 import type {
   FixedEvent,
   FlexibleTask,
@@ -8,16 +8,16 @@ import type {
 import {
   calendarHourMarks,
   formatCalendarHour,
+  rangeEndMinute,
+  zoneLabel,
 } from "@/lib/loadlens/calendar-display";
+import { localDate, localMinuteOfDay } from "@/lib/loadlens/zoned-time";
 import {
   DISPLAY_START_MINUTES,
   DISPLAY_END_MINUTES,
   PIXELS_PER_MINUTE,
   CALENDAR_VIEWPORT_HEIGHT,
   DAY_LABELS,
-  localDayKey,
-  localMinutes,
-  localRangeEndMinutes,
   formatMinuteOfDay,
 } from "./calendar";
 
@@ -45,25 +45,26 @@ function workloadForSlot(
   events: FixedEvent[],
   taskById: Map<string, FlexibleTask>,
   plan: Plan,
+  timeZone: string,
 ) {
   const slotEnd = slotStart + slotMinutes;
   const contributions = [
     ...events
-      .filter((event) => localDayKey(event.startAt) === date)
+      .filter((event) => localDate(event.startAt, timeZone) === date)
       .map((event) => ({
         label: event.title,
-        start: localMinutes(event.startAt),
-        end: localRangeEndMinutes(event.startAt, event.endAt),
+        start: localMinuteOfDay(event.startAt, timeZone),
+        end: rangeEndMinute(event.startAt, event.endAt, timeZone),
         weight: eventEffortWeights[event.category],
       })),
     ...plan.blocks
-      .filter((block) => localDayKey(block.startAt) === date)
+      .filter((block) => localDate(block.startAt, timeZone) === date)
       .map((block) => {
         const task = taskById.get(block.taskId);
         return {
           label: task?.title ?? "Flexible task",
-          start: localMinutes(block.startAt),
-          end: localRangeEndMinutes(block.startAt, block.endAt),
+          start: localMinuteOfDay(block.startAt, timeZone),
+          end: rangeEndMinute(block.startAt, block.endAt, timeZone),
           weight: task ? taskEffortWeights[task.priority] : 0.5,
         };
       }),
@@ -119,18 +120,21 @@ export function WorkloadHeatmap({
   events,
   tasks,
   plan,
+  week,
 }: {
   events: FixedEvent[];
   tasks: FlexibleTask[];
   plan: Plan;
+  week: PlannerWeek;
 }) {
+  const { dates, timeZone } = week;
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const heatSlots = Array.from(
     { length: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) / HEAT_SLOT_MINUTES },
     (_, index) => DISPLAY_START_MINUTES + index * HEAT_SLOT_MINUTES,
   );
   const hours = calendarHourMarks();
-  const cells = DEMO_DATES.flatMap((date, dayIndex) =>
+  const cells = dates.flatMap((date, dayIndex) =>
     heatSlots.map((slotStart) => ({
       date,
       dayIndex,
@@ -142,6 +146,7 @@ export function WorkloadHeatmap({
         events,
         taskById,
         plan,
+        timeZone,
       ),
     })),
   );
@@ -159,8 +164,8 @@ export function WorkloadHeatmap({
         style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
       >
         <div className="week-grid heatmap-week-grid" role="grid">
-          <div className="corner-label">CDT</div>
-          {DEMO_DATES.map((date, index) => (
+          <div className="corner-label">{zoneLabel(week)}</div>
+          {dates.map((date, index) => (
             <div className="day-heading" key={date} role="columnheader">
               <span>{DAY_LABELS[index]}</span>
               <strong>{Number(date.slice(-2))}</strong>
@@ -177,7 +182,7 @@ export function WorkloadHeatmap({
               </span>
             ))}
           </div>
-          {DEMO_DATES.map((date, dayIndex) => (
+          {dates.map((date, dayIndex) => (
             <div
               className="day-track heatmap-track"
               key={date}

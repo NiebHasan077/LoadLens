@@ -90,8 +90,24 @@
   font-weight: 850;
 }
 
-.topbar-actions {
+.topbar-side {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   justify-self: end;
+}
+
+.account-link {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 750;
+  max-width: 240px;
+  overflow: hidden;
+  padding: 5px 4px;
+  text-overflow: ellipsis;
+  text-underline-offset: 3px;
+  white-space: nowrap;
 }
 
 .demo-badge i {
@@ -119,7 +135,8 @@
     justify-self: center;
   }
 
-  .topbar-actions {
+  .topbar-side,
+  .topbar-side > * {
     grid-column: 2;
     grid-row: 1;
   }
@@ -140,8 +157,6 @@
   }
 
   .topbar-actions {
-    grid-column: 2;
-    grid-row: 1;
     justify-content: flex-end;
   }
 
@@ -151,7 +166,16 @@
 }
 
 @media (max-width: 640px) {
-  /* The brand and the week's save status and reset no longer fit on one line. */
+  /* The brand and the week's save status and reset no longer fit on one line. The way to the account does. */
+  .topbar-side {
+    display: contents;
+  }
+
+  .account-link {
+    justify-self: end;
+    max-width: calc(100vw - 265px);
+  }
+
   .topbar-actions:has(.storage-status) {
     grid-column: 1 / -1;
     grid-row: 3;

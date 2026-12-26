@@ -1,5 +1,9 @@
 # Claude schedule prompt evaluation
 
+> This is the record of prompt versions 1 to 25. Since version 26 the model
+> returns only the start of each block. Its explanation, the word rules for it and
+> the quality score below no longer exist (`docs/claude-plan-evaluation.md`).
+
 - **Date:** 2026-08-14
 - **Model:** `claude-sonnet-5`
 - **Scenario:** LoadLens sample week with five flexible tasks

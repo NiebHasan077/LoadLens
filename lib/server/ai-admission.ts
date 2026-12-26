@@ -3,16 +3,18 @@ import {
   spendAppDailyAiRequest,
   spendDailyAiRequest,
 } from "./ai-allowance.ts";
+import { consentRefusal } from "./ai-consent.ts";
+import { aiReceivers } from "./ai-provider.ts";
 import { limitAiRequestRate } from "./ai-rate-limit.ts";
-import { aiProviderConfigured } from "./structured-provider.ts";
 
 /**
  * The check every AI route makes just before its first model call, after its
  * input checks. Returns null when the model call may go ahead, or the refusal
  * to send instead.
  *
- * The limits run from the narrowest to the widest, and each counts only the
- * requests the ones before it let through:
+ * The student's consent comes first (ai-consent.ts), so a request that nobody
+ * agreed to is not counted. The limits then run from the narrowest to the
+ * widest, and each counts only the requests the ones before it let through:
  *
  * 1. The rate limit per address, so a refused burst does not use up the
  *    browser's daily allowance.
@@ -27,13 +29,15 @@ import { aiProviderConfigured } from "./structured-provider.ts";
  * others on a shared network for that minute. A request refused for its
  * address's day still uses its browser's allowance, and one refused for the
  * app's budget still uses both, which all reset at the same midnight. None of
- * this costs a model call. Without a configured
- * provider nothing is counted: the model call then answers "not configured"
- * and costs nothing.
+ * this costs a model call. Without a configured provider nobody has to agree
+ * and nothing is counted: the model call then answers "not configured" and
+ * sends nothing.
  */
 export async function admitAiRequest(request: Request, ownerId: string): Promise<Response | null> {
-  if (!aiProviderConfigured()) return null;
+  const receivers = aiReceivers(process.env);
+  if (receivers.length === 0) return null;
   return (
+    consentRefusal(request, receivers) ??
     (await limitAiRequestRate(request)) ??
     (await spendDailyAiRequest(ownerId)) ??
     (await spendAddressDailyAiRequest(request)) ??

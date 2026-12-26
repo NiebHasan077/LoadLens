@@ -7,6 +7,8 @@ import {
 } from "react";
 import {
   coachTargetAfterAction,
+  newCoachRequest,
+  type CoachRequest,
   type CoachSession,
   type CoachSessionAction,
   type CoachUndoOpportunity,
@@ -19,6 +21,7 @@ import type {
   CoachChangeProposal,
   CoachSuccessfulResponse,
 } from "@/lib/loadlens/coach-response";
+import { CoachWaiting } from "./CoachWaiting";
 
 const promptChips = [
   "What is my busiest day?",
@@ -60,6 +63,7 @@ export function LoadLensCoach({
   onRequest: (
     message: string,
     session: CoachSession,
+    signal: AbortSignal,
   ) => Promise<CoachSuccessfulResponse | CoachError>;
   onUndo: (undo: CoachUndoOpportunity) => void;
   planner: CoachPlanner;
@@ -67,12 +71,9 @@ export function LoadLensCoach({
 }) {
   const drawerRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const messageEndRef = useRef<HTMLDivElement>(null);
   const proposalRef = useRef<HTMLElement>(null);
-  const requestSequenceRef = useRef<Record<CoachPlanner, number>>({
-    weekly: 0,
-    courses: 0,
-  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -117,83 +118,91 @@ export function LoadLensCoach({
       return;
     }
     messageEndRef.current?.scrollIntoView({ block: "nearest" });
-  }, [isOpen, session.messages, session.pendingProposal, session.requestState]);
+  }, [isOpen, session.messages, session.pendingProposal, session.request]);
 
   if (!isOpen) return null;
 
-  async function requestReply(message: string, appendStudent: boolean) {
-    const trimmed = message.trim();
-    if (!trimmed || session.requestState === "loading") return;
-    requestSequenceRef.current[planner] += 1;
-    const requestSequence = requestSequenceRef.current[planner];
-    if (appendStudent) {
-      onDispatch({
-        type: "append-messages",
-        messages: [{
-          id: nextMessageId("student"),
-          role: "student",
-          responseType: null,
-          text: trimmed,
-        }],
-      });
-    }
-    onDispatch({ type: "set-draft", draft: "" });
-    onDispatch({ type: "set-proposal", proposal: null });
-    onDispatch({ type: "set-request-state", requestState: "loading" });
-
+  /** Asks the Coach. A question that is asked again stands in the messages already. */
+  async function ask(message: string, isAskedAgain = false) {
+    const question = message.trim();
+    if (!question || session.request) return;
+    const request = newCoachRequest();
+    onDispatch({
+      type: "ask",
+      request,
+      question: isAskedAgain ? null : {
+        id: nextMessageId("student"),
+        role: "student",
+        responseType: null,
+        text: question,
+      },
+    });
+    let reply: CoachSuccessfulResponse | CoachError;
     try {
-      const reply = await onRequest(trimmed, session);
-      if (requestSequenceRef.current[planner] !== requestSequence) return;
-      onDispatch({
-        type: "append-messages",
-        messages: [{
-          id: nextMessageId("coach"),
-          role: "coach",
-          responseType: reply.type,
-          text: reply.message,
-          ...(reply.type === "answer" && "facts" in reply
-            ? { facts: reply.facts }
-            : {}),
-        }],
-      });
-      onDispatch({
-        type: "set-request-state",
-        requestState: reply.type === "error" ? "error" : "idle",
-      });
-      if (reply.type === "change_proposal") {
-        onDispatch({
-          type: "set-proposal",
-          proposal: reply,
-        });
-      }
+      reply = await onRequest(question, session, request.controller.signal);
     } catch {
-      if (requestSequenceRef.current[planner] !== requestSequence) return;
-      onDispatch({
-        type: "append-messages",
-        messages: [{
-          id: nextMessageId("coach"),
-          role: "coach",
-          responseType: "error",
-          text: "LoadLens Coach could not complete that request. No calendar changes were made.",
-        }],
-      });
-      onDispatch({ type: "set-request-state", requestState: "error" });
+      reply = {
+        type: "error",
+        message: "LoadLens Coach could not complete that request. No calendar changes were made.",
+        retryable: true,
+      };
     }
+    onDispatch({
+      type: "reply",
+      request,
+      message: {
+        id: nextMessageId("coach"),
+        role: "coach",
+        responseType: reply.type,
+        text: reply.message,
+        canRetry: reply.type === "error" && reply.retryable,
+        ...(reply.type === "answer" && "facts" in reply
+          ? { facts: reply.facts }
+          : {}),
+      },
+      proposal: reply.type === "change_proposal" ? reply : null,
+    });
   }
 
   function submit() {
-    void requestReply(session.draft, true);
+    void ask(session.draft);
+  }
+
+  function askAgain(question: string) {
+    void ask(question, true);
+    // The button for this is gone while the Coach works.
+    logRef.current?.focus();
+  }
+
+  function stop(request: CoachRequest) {
+    request.controller.abort();
+    onDispatch({
+      type: "reply",
+      request,
+      message: {
+        id: nextMessageId("coach"),
+        role: "coach",
+        responseType: "stopped",
+        text: "You stopped this question. Nothing in your calendar has changed.",
+        canRetry: true,
+      },
+      proposal: null,
+    });
+    composerRef.current?.focus();
   }
 
   function handleComposerKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
+    // An input method, as for Chinese or Japanese, ends a word with Enter too.
+    // Safari reports that key as 229 once the word has ended.
+    const isComposing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key === "Enter" && !event.shiftKey && !isComposing) {
       event.preventDefault();
       submit();
     }
   }
 
   function startNewConversation() {
-    requestSequenceRef.current[planner] += 1;
+    session.request?.controller.abort();
     onDispatch({ type: "new-conversation" });
     window.setTimeout(() => composerRef.current?.focus(), 0);
   }
@@ -237,6 +246,7 @@ export function LoadLensCoach({
             text: error instanceof Error
               ? `${error.message}. No calendar changes were made.`
               : "That proposal could not be applied. No calendar changes were made.",
+            canRetry: true,
           }],
         });
       }
@@ -250,6 +260,7 @@ export function LoadLensCoach({
         role: "coach",
         responseType: "error",
         text: "That preview was not validated against the current planner, so no calendar change was made.",
+        canRetry: true,
       }],
     });
   }
@@ -316,6 +327,7 @@ export function LoadLensCoach({
     .reverse()
     .find((message) => message.role === "student")?.text;
   const latestMessageId = session.messages.at(-1)?.id;
+  const canSend = session.draft.trim() !== "" && session.request === null;
   const validatedPendingProposal = isValidatedProposal(session.pendingProposal)
     ? session.pendingProposal
     : null;
@@ -365,7 +377,15 @@ export function LoadLensCoach({
           </div>
         )}
 
-        <div aria-label="LoadLens Coach messages" aria-live="polite" className="coach-messages" role="log">
+        <div
+          aria-label="LoadLens Coach messages"
+          aria-live="polite"
+          className="coach-messages"
+          ref={logRef}
+          role="log"
+          // Lets the keyboard scroll it, and takes the focus of a button in it that goes away.
+          tabIndex={0}
+        >
           {session.messages.length === 0 ? (
             <div className="coach-welcome">
               <span className="coach-welcome-sticker" aria-hidden="true">✦</span>
@@ -391,11 +411,10 @@ export function LoadLensCoach({
                     ))}
                   </dl>
                 )}
-                {message.responseType === "error" && message.id === latestMessageId && lastStudentMessage && (
+                {message.canRetry && message.id === latestMessageId && lastStudentMessage && !session.request && (
                   <button
                     className="coach-inline-action"
-                    disabled={session.requestState === "loading"}
-                    onClick={() => void requestReply(lastStudentMessage, false)}
+                    onClick={() => askAgain(lastStudentMessage)}
                     type="button"
                   >
                     Retry
@@ -405,10 +424,8 @@ export function LoadLensCoach({
             ))
           )}
 
-          {session.requestState === "loading" && (
-            <div className="coach-thinking" role="status">
-              <i /><i /><i /> <span>Checking this request…</span>
-            </div>
+          {session.request && (
+            <CoachWaiting askedAt={session.request.askedAt} onStop={() => session.request && stop(session.request)} />
           )}
 
           {session.pendingProposal && (
@@ -504,7 +521,6 @@ export function LoadLensCoach({
           <div className="coach-composer">
             <textarea
               aria-label="Message LoadLens Coach"
-              disabled={session.requestState === "loading"}
               maxLength={1_000}
               onChange={(event) => onDispatch({ type: "set-draft", draft: event.target.value })}
               onKeyDown={handleComposerKeyDown}
@@ -514,16 +530,21 @@ export function LoadLensCoach({
               value={session.draft}
             />
             <button
+              // Not `disabled`, which would take the focus from a student who has just pressed it.
+              aria-disabled={!canSend}
               aria-label="Send message to LoadLens Coach"
               className="coach-send-button"
-              disabled={!session.draft.trim() || session.requestState === "loading"}
               onClick={submit}
               type="button"
             >
               <span aria-hidden="true">↑</span>
             </button>
           </div>
-          <small>Enter to send · Shift+Enter for a new line</small>
+          <small>
+            {session.request
+              ? "You can send your next message once this answer is here."
+              : "Enter to send · Shift+Enter for a new line"}
+          </small>
         </footer>
       </section>
     </div>

@@ -1,14 +1,14 @@
 import { getLoadLensRuntimeEnv } from "../../db/runtime-env.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 
-// What the AI request limits share: the daily allowance per browser, the
-// daily cap per address and the whole app's daily budget (ai-allowance.ts),
-// and the rate limit per address (ai-rate-limit.ts). Each limit keeps its
+// What the request limits share: the daily allowance per browser, the daily
+// cap per address and the whole app's daily budget for AI (ai-allowance.ts),
+// and the rate limits per address (ai-rate-limit.ts). Each limit keeps its
 // count in one D1 table and changes it with one statement, so two requests at
 // once cannot both take the last place. The tables come from the migrations
 // in drizzle/, never from this code.
 //
-// The limits fail closed: when a count cannot be read or written, the AI
+// The limits fail closed: when a count cannot be read or written, the
 // request is refused rather than let through uncounted.
 
 export type LimitEnvironment = Readonly<Record<string, string | undefined>>;
@@ -38,8 +38,13 @@ export type ResolvedLimitOptions = {
   warn: Warn;
 };
 
-const UNAVAILABLE_MESSAGE =
-  "LoadLens could not check its AI request limits, so it did not call the AI service. Nothing was changed, and the local planner still works.";
+/** What the student reads when a count cannot be read or written. */
+type Unavailable = { code: string; message: string };
+
+const AI_UNAVAILABLE: Unavailable = {
+  code: "ai_limit_unavailable",
+  message: "LoadLens could not check its AI request limits, so it did not call the AI service. Nothing was changed, and the local planner still works.",
+};
 
 export function resolveLimitOptions(options: LimitOptions): ResolvedLimitOptions {
   return {
@@ -72,14 +77,14 @@ export function limitRefusal(
  * Runs the limit's counting statement, which returns a row when it counted
  * the request and none when it refused it. A missing database or a storage
  * error, such as a table the migrations never created, becomes the 503 to
- * send.
+ * send, which speaks of AI unless the limit is for something else.
  */
 export async function countRequest(
   options: ResolvedLimitOptions,
-  limit: { name: string; count: string; values: Array<string | number> },
+  limit: { name: string; count: string; values: Array<string | number>; unavailable?: Unavailable },
 ): Promise<"counted" | "refused" | Response> {
   const unavailable = () =>
-    limitRefusal(503, { code: "ai_limit_unavailable", message: UNAVAILABLE_MESSAGE, retryable: true });
+    limitRefusal(503, { ...(limit.unavailable ?? AI_UNAVAILABLE), retryable: true });
   if (!options.d1) {
     options.warn(`${limit.name} storage is unavailable`, { reason: "no DB binding" });
     return unavailable();

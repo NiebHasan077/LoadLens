@@ -6,13 +6,16 @@ import {
 import type { CoachFact } from "./coach-context.ts";
 import type { ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
+import type { ScheduledTaskBlock } from "./types.ts";
 
 export type CoachSessionResponseType =
   | "answer"
   | "clarification"
   | "change_proposal"
   | "limitation"
-  | "error";
+  | "error"
+  /** The student took the question back before it had an answer. */
+  | "stopped";
 
 export type CoachSessionMessage = {
   id: string;
@@ -20,6 +23,8 @@ export type CoachSessionMessage = {
   responseType: CoachSessionResponseType | null;
   text: string;
   facts?: CoachFact[];
+  /** Whether asking the question again can bring what this message does not. */
+  canRetry?: boolean;
 };
 
 export type CoachSessionTarget = {
@@ -48,16 +53,28 @@ export type CoachUndoOpportunity = {
   id: string;
   label: string;
   action?: ValidatedCoachAction;
+  /** Started work that the change took off the week's plan with a deleted task. */
+  removedBlocks?: ScheduledTaskBlock[];
 };
 
-export type CoachRequestState = "idle" | "loading" | "error";
+/** A question that the Coach is working on. Aborting its controller takes it back. */
+export type CoachRequest = {
+  askedAt: number;
+  controller: AbortController;
+};
+
+/** For a question that the student asks now. */
+export function newCoachRequest(): CoachRequest {
+  return { askedAt: Date.now(), controller: new AbortController() };
+}
 
 export type CoachSession = {
   messages: CoachSessionMessage[];
   draft: string;
   pendingProposal: CoachFixtureProposal | CoachChangeProposal | null;
   selectedTarget: CoachSessionTarget | null;
-  requestState: CoachRequestState;
+  /** The question that the session waits for, which outlives the drawer and a look at the other planner. */
+  request: CoachRequest | null;
   undoOpportunity: CoachUndoOpportunity | null;
 };
 
@@ -68,7 +85,10 @@ export type CoachSessionAction =
   | { type: "set-draft"; draft: string }
   | { type: "set-proposal"; proposal: CoachFixtureProposal | CoachChangeProposal | null }
   | { type: "select-target"; target: CoachSessionTarget | null }
-  | { type: "set-request-state"; requestState: CoachRequestState }
+  /** `question` is null when the student asks the last one again. */
+  | { type: "ask"; request: CoachRequest; question: CoachSessionMessage | null }
+  /** Ends a request. It does nothing once the session waits for it no longer. */
+  | { type: "reply"; request: CoachRequest; message: CoachSessionMessage; proposal: CoachChangeProposal | null }
   | { type: "set-undo"; undo: CoachUndoOpportunity | null }
   | { type: "new-conversation" };
 
@@ -82,7 +102,7 @@ export function createCoachSession(): CoachSession {
     draft: "",
     pendingProposal: null,
     selectedTarget: null,
-    requestState: "idle",
+    request: null,
     undoOpportunity: null,
   };
 }
@@ -187,8 +207,20 @@ export function reduceCoachSession(
       return { ...session, pendingProposal: action.proposal };
     case "select-target":
       return { ...session, selectedTarget: action.target };
-    case "set-request-state":
-      return { ...session, requestState: action.requestState };
+    case "ask": {
+      const asking = { ...session, pendingProposal: null, request: action.request };
+      return action.question
+        ? { ...appendCoachSessionMessages(asking, [action.question]), draft: "" }
+        : asking;
+    }
+    case "reply":
+      return session.request === action.request
+        ? {
+            ...appendCoachSessionMessages(session, [action.message]),
+            pendingProposal: action.proposal,
+            request: null,
+          }
+        : session;
     case "set-undo":
       return { ...session, undoOpportunity: action.undo };
     case "new-conversation":

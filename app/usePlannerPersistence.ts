@@ -1,27 +1,28 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import {
-  clearPlannerState,
-  loadPlannerState,
-  savePlannerState,
-  type PersistenceStatus,
-} from "@/lib/loadlens/persistence";
-
-const SAVE_DELAY_MS = 350;
+import type { PersistenceStatus, PlannerStateScope } from "@/lib/loadlens/persistence";
+import { plannerStore } from "@/lib/loadlens/planner-store";
 
 /**
  * Loads a planner's saved state once, hands it to `restore` when
- * `isSnapshot` accepts it, and from then on saves `snapshot` 350 ms after it
- * last changed. Build `snapshot` with useMemo so that it keeps its identity
- * until its contents change; a new object on every render would restart the
- * save timer each time.
+ * `isSnapshot` accepts it, and from then on saves `snapshot` shortly after it
+ * changes, and at once when the student leaves the planner or its page. Build
+ * `snapshot` with useMemo so that it keeps its identity until its contents
+ * change; a new object on every render would restart the save timer each time.
+ * The first `snapshot` must be the state the planner starts with, which is
+ * saved only once it changes.
  *
- * When the load fails, the planner keeps its sample state and nothing is
- * saved, since a save would put the sample over the student's saved state.
+ * When the load fails, the planner keeps the state it started with and
+ * nothing is saved, since a save would put that over the student's saved state.
  * The next load tries again: a reload, or for the course draft, opening the
  * Course Planner again, which mounts it afresh. `ready` still turns true,
  * because the planner waits on it for the load to finish, not to succeed.
- * Reset still deletes the saved state, as the way out of a load that keeps
- * failing.
+ *
+ * Until `ready`, show nothing that the student could change. The saved state
+ * takes the place of whatever the planner holds then.
+ *
+ * When the status is "outdated", another page has saved since. The student
+ * learns it when they come back to this one, or at their next change. Offer a
+ * reload, which shows the newer state, in place of `reset`.
  */
 export function usePlannerPersistence<T>({
   isSnapshot,
@@ -31,61 +32,51 @@ export function usePlannerPersistence<T>({
 }: {
   isSnapshot: (value: unknown) => value is T;
   restore: (saved: T) => void;
-  scope: "weekly" | "courses";
+  scope: PlannerStateScope;
   snapshot: T;
 }) {
   const [ready, setReady] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<PersistenceStatus>("loading");
+  const [store] = useState(() => plannerStore({ initial: snapshot, onStatus: setStatus, scope }));
   const restoreSaved = useEffectEvent((saved: unknown) => {
     if (isSnapshot(saved)) restore(saved);
   });
 
   useEffect(() => {
     let cancelled = false;
-
     async function restoreSavedState() {
-      try {
-        const saved = await loadPlannerState<T>(scope);
-        if (cancelled) return;
-        restoreSaved(saved);
-        setStatus("saved");
-        setLoaded(true);
-      } catch {
-        if (cancelled) return;
-        setStatus("load-failed");
-      } finally {
-        if (!cancelled) setReady(true);
-      }
+      await store.load((saved) => {
+        if (!cancelled) restoreSaved(saved);
+      });
+      if (!cancelled) setReady(true);
     }
+
+    const comeBack = () => void store.comeBack();
+    /** A page is hidden behind another tab or app, and also just before it closes. */
+    const followVisibility = () => {
+      if (document.visibilityState === "hidden") store.leave();
+      else comeBack();
+    };
 
     restoreSavedState();
+    document.addEventListener("visibilitychange", followVisibility);
+    // A laptop that wakes up shows its page before it has a network.
+    window.addEventListener("online", comeBack);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", followVisibility);
+      window.removeEventListener("online", comeBack);
+      store.leave();
     };
-  }, [scope]);
+  }, [store]);
 
   useEffect(() => {
-    if (!loaded) return;
-    const timeout = window.setTimeout(() => {
-      setStatus("saving");
-      savePlannerState(scope, snapshot)
-        .then(() => setStatus("saved"))
-        .catch(() => setStatus("error"));
-    }, SAVE_DELAY_MS);
-    return () => window.clearTimeout(timeout);
-  }, [loaded, scope, snapshot]);
+    if (ready) store.save(snapshot);
+  }, [ready, snapshot, store]);
 
-  /** Deletes the saved state and reloads the page, which starts from the sample data. */
+  /** Deletes the saved state and reloads the page, which then starts afresh. */
   async function reset() {
-    try {
-      setStatus("saving");
-      await clearPlannerState(scope);
-      window.location.reload();
-    } catch {
-      // Before a load succeeds nothing is saved, so keep saying so.
-      setStatus(loaded ? "error" : "load-failed");
-    }
+    if (await store.reset()) window.location.reload();
   }
 
   return { ready, reset, status };

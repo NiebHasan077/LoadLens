@@ -22,6 +22,7 @@ import {
 } from "./coach-impact.ts";
 import type { CoachRequest } from "./coach-request.ts";
 import { WEEKDAY_NAMES } from "./course-planner.ts";
+import { problemsOf } from "./scheduler.ts";
 
 export type CoachGroundedAnswer = CoachAnswer & {
   facts: CoachFact[];
@@ -55,6 +56,8 @@ export type CoachSuccessfulResponse =
 
 export type CoachResponseBuildOptions = {
   createId: (prefix: string) => string;
+  /** The time that a change to the week is replanned at, in milliseconds. */
+  now: number;
 };
 
 function formatValue(value: unknown) {
@@ -132,7 +135,7 @@ function warningsForWeekly(
   if (after.metrics.dailyFlexibleLoadSpreadMinutes > before.metrics.dailyFlexibleLoadSpreadMinutes) {
     warnings.push("This change makes flexible work less evenly distributed.");
   }
-  if (after.issues.length > before.issues.length) {
+  if (problemsOf(after).length > problemsOf(before).length) {
     warnings.push("This change introduces additional planning issues.");
   }
   return warnings;
@@ -320,7 +323,7 @@ export function buildCoachResponse(
 
   if (request.planner === "weekly") {
     const action = validateWeeklyCoachIntent(request.state, output, { newItemId });
-    const comparison = compareWeeklyCoachImpact(request.state, action);
+    const comparison = compareWeeklyCoachImpact(request.state, action, options.now);
     const displayName = action.before?.title ?? action.after?.title ?? "New item";
     return {
       type: "change_proposal",

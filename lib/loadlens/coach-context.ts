@@ -12,12 +12,12 @@ import type {
   Plan,
   PlanningSettings,
 } from "./types.ts";
-import {
-  COACH_MAX_CONTEXT_ITEMS,
-  type CoachItemKind,
-  type CoachPlanner,
-} from "./coach-contracts.ts";
-import { stableHash } from "./scheduling-helpers.ts";
+import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
+import { waitingMinutes } from "./later-work.ts";
+import { planAsOf, restOfWeek } from "./replan.ts";
+import { problemsOf } from "./scheduler.ts";
+import { minutesOf, stableHash } from "./scheduling-helpers.ts";
+import { currentTimeField } from "./starting-week.ts";
 
 export type WeeklyCoachState = {
   fixedEvents: FixedEvent[];
@@ -91,6 +91,8 @@ export type WeeklyCoachContext = {
   planner: "weekly";
   stateFingerprint: string;
   timezone: string;
+  /** What time it is in the student's week. The demo week, whose dates are fixed, has none. */
+  currentTime?: string;
   horizonStartAt: string;
   horizonEndAt: string;
   items: WeeklyCoachItem[];
@@ -140,12 +142,6 @@ export function assertCoachStateFingerprint(expected: string, current: string) {
   }
 }
 
-function assertContextItemLimit(count: number) {
-  if (count > COACH_MAX_CONTEXT_ITEMS) {
-    throw new Error(`Coach context exceeds the ${COACH_MAX_CONTEXT_ITEMS}-item limit`);
-  }
-}
-
 function localDay(value: string, timezone: string) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: timezone,
@@ -153,16 +149,18 @@ function localDay(value: string, timezone: string) {
   }).format(new Date(value));
 }
 
+/** The day with the most planned time after `from`. */
 function weeklyBusiestDay(
   fixedEvents: readonly FixedEvent[],
   plan: Plan,
   timezone: string,
+  from: number,
 ) {
   const minutesByDay = new Map<string, number>();
   [...fixedEvents, ...plan.blocks].forEach((item) => {
     const day = localDay(item.startAt, timezone);
-    const minutes = Math.max(0, (Date.parse(item.endAt) - Date.parse(item.startAt)) / 60_000);
-    minutesByDay.set(day, (minutesByDay.get(day) ?? 0) + minutes);
+    const minutes = (Date.parse(item.endAt) - Math.max(Date.parse(item.startAt), from)) / 60_000;
+    if (minutes > 0) minutesByDay.set(day, (minutesByDay.get(day) ?? 0) + minutes);
   });
   return [...minutesByDay.entries()].sort(
     ([leftDay, leftMinutes], [rightDay, rightMinutes]) =>
@@ -178,12 +176,10 @@ export function weeklyFlexibleTaskEditable(task: FlexibleTask) {
   return task.source.kind === "manual";
 }
 
-export function buildWeeklyCoachContext(state: WeeklyCoachState): WeeklyCoachContext {
-  assertContextItemLimit(
-    state.fixedEvents.length + state.tasks.length + state.plan.blocks.length,
-  );
+/** The week's events, tasks and planned blocks as the Coach names them. */
+export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
   const taskById = new Map(state.tasks.map((task) => [task.id, task]));
-  const items: WeeklyCoachItem[] = [
+  return [
     ...sortById(state.fixedEvents).map((event): WeeklyCoachItem => ({
       id: event.id,
       title: event.title,
@@ -219,33 +215,18 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState): WeeklyCoachCon
       priority: taskById.get(block.taskId)?.priority ?? null,
     })),
   ];
-  const [busiestDay, busiestMinutes] = weeklyBusiestDay(
-    state.fixedEvents,
-    state.plan,
-    state.settings.timezone,
-  );
-  const conflictCount = state.plan.issues.filter(
-    (issue) => issue.code === "fixed-event-overlap",
-  ).length;
-  const facts: CoachFact[] = [
-    { id: "weekly.feasibility", label: "Weekly feasibility", value: state.plan.feasibility },
-    { id: "weekly.breathing-room", label: "Weekly breathing room minutes", value: state.plan.metrics.reservedMinutes },
-    { id: "weekly.balance-gap", label: "Workload balance gap minutes", value: state.plan.metrics.dailyFlexibleLoadSpreadMinutes },
-    { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: state.plan.metrics.peakDailyFlexibleMinutes },
-    { id: "weekly.busiest-day", label: "Busiest planned day", value: busiestDay },
-    { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiestMinutes },
-    { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
-    { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: state.plan.metrics.scheduledMinutes },
-    { id: "weekly.unscheduled-must", label: "Unscheduled Must minutes", value: state.plan.metrics.unscheduledMustMinutes },
-    { id: "weekly.unscheduled-should", label: "Unscheduled Should minutes", value: state.plan.metrics.unscheduledShouldMinutes },
-    { id: "weekly.unscheduled-could", label: "Unscheduled Could minutes", value: state.plan.metrics.unscheduledCouldMinutes },
-    { id: "weekly.issue-codes", label: "Plan issue codes", value: state.plan.issues.map((issue) => issue.code).sort() },
-  ];
-  const fingerprintValue = {
+}
+
+/**
+ * Identifies the week and its plan. The time is no part of it, so a proposal
+ * does not go stale while the student reads it.
+ */
+export function weeklyStateFingerprint(state: WeeklyCoachState) {
+  return coachStateFingerprint({
     planner: "weekly" as const,
     settings: state.settings,
     availability: sortById(state.availability),
-    items,
+    items: weeklyCoachItems(state),
     plan: {
       id: state.plan.id,
       inputFingerprint: state.plan.inputFingerprint,
@@ -255,14 +236,56 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState): WeeklyCoachCon
       metrics: state.plan.metrics,
       issues: [...state.plan.issues].sort((left, right) => left.code.localeCompare(right.code)),
     },
-  };
+  });
+}
+
+/**
+ * The week as the Coach sees it at `now`. In a week under way the facts cover
+ * what is still ahead, apart from the scheduled minutes, which also count the
+ * work that has started.
+ */
+export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): WeeklyCoachContext {
+  const rest = restOfWeek(state, state.plan, now);
+  const isUnderWay = rest.input !== state;
+  const { feasibility, issues, metrics, unscheduled } = planAsOf(state, state.plan, now);
+  const waiting = waitingMinutes({ metrics, unscheduled });
+  const [busiestDay, busiestMinutes] = weeklyBusiestDay(
+    state.fixedEvents,
+    state.plan,
+    state.settings.timezone,
+    isUnderWay ? Date.parse(rest.input.settings.horizonStartAt) : -Infinity,
+  );
+  const conflictCount = issues.filter(
+    (issue) => issue.code === "fixed-event-overlap",
+  ).length;
+  const facts: CoachFact[] = [
+    { id: "weekly.feasibility", label: "Weekly feasibility", value: feasibility },
+    { id: "weekly.breathing-room", label: "Weekly breathing room minutes", value: metrics.reservedMinutes },
+    { id: "weekly.balance-gap", label: "Workload balance gap minutes", value: metrics.dailyFlexibleLoadSpreadMinutes },
+    { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
+    { id: "weekly.busiest-day", label: "Busiest planned day", value: busiestDay },
+    { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiestMinutes },
+    { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
+    { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: metrics.scheduledMinutes },
+    ...(isUnderWay
+      ? [{ id: "weekly.work-ahead", label: "Flexible work still ahead minutes", value: metrics.scheduledMinutes - minutesOf(rest.started) }]
+      : []),
+    { id: "weekly.unscheduled-must", label: "Unscheduled Must minutes", value: metrics.unscheduledMustMinutes },
+    { id: "weekly.unscheduled-should", label: "Unscheduled Should minutes", value: metrics.unscheduledShouldMinutes },
+    { id: "weekly.unscheduled-could", label: "Unscheduled Could minutes", value: metrics.unscheduledCouldMinutes },
+    ...(waiting > 0
+      ? [{ id: "weekly.can-wait", label: "Unscheduled minutes that can wait until the week after", value: waiting }]
+      : []),
+    { id: "weekly.issue-codes", label: "Plan issue codes", value: problemsOf({ issues }).map((issue) => issue.code).sort() },
+  ];
   return {
     planner: "weekly",
-    stateFingerprint: coachStateFingerprint(fingerprintValue),
+    stateFingerprint: weeklyStateFingerprint(state),
     timezone: state.settings.timezone,
+    ...currentTimeField(state.settings, now),
     horizonStartAt: state.settings.horizonStartAt,
     horizonEndAt: state.settings.horizonEndAt,
-    items,
+    items: weeklyCoachItems(state),
     facts,
   };
 }
@@ -281,7 +304,6 @@ function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
 }
 
 export function buildCourseCoachContext(state: CourseCoachState): CourseCoachContext {
-  assertContextItemLimit(state.selectedCourses.length + state.commitments.length);
   const selectedCourses = sortById(state.selectedCourses).map((course) => ({
     ...structuredClone(course),
     meetings: sortedMeetings(course.meetings),

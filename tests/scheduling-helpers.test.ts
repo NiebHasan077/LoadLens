@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  localDayKey,
   MAX_SPLIT_BLOCK_MINUTES,
   overlaps,
   roundUpToSlot,
   SLOT_MINUTES,
   SLOT_MS,
+  slotStarts,
   stableHash,
 } from "../lib/loadlens/scheduling-helpers.ts";
 
@@ -26,10 +26,11 @@ test("intervals that only touch do not overlap", () => {
   assert.equal(overlaps(5, 6, 0, 10), true);
 });
 
-test("the day key is the student's local date, not the UTC date", () => {
-  const lateEvening = Date.parse("2026-09-15T03:30:00Z");
-  assert.equal(localDayKey(lateEvening, "America/Chicago"), "2026-09-14");
-  assert.equal(localDayKey(lateEvening, "UTC"), "2026-09-15");
+test("each quarter hour of overlapping ranges counts once, and only when all of it fits", () => {
+  const minutes = (...values: number[]) => values.map((value) => value * 60_000);
+  const range = (from: number, to: number) => ({ start: from * 60_000, end: to * 60_000 });
+  assert.deepEqual(slotStarts([range(30, 75), range(0, 50), range(10, 40)]), minutes(0, 15, 30, 45, 60));
+  assert.deepEqual(slotStarts([range(1, 29), range(60, 60), range(90, 30)]), []);
 });
 
 test("the hash stays the same, so plan and Coach fingerprints do not change", () => {
@@ -40,12 +41,12 @@ test("the hash stays the same, so plan and Coach fingerprints do not change", ()
 });
 
 test("the scheduler, the AI planning context and the Coach context keep no copies", () => {
-  for (const file of ["scheduler.ts", "claude-schedule.ts", "coach-context.ts"]) {
+  for (const file of ["scheduler.ts", "planning-context.ts", "claude-schedule.ts", "coach-context.ts"]) {
     const source = readFileSync(new URL(`../lib/loadlens/${file}`, import.meta.url), "utf8");
     assert.match(source, /from "\.\/scheduling-helpers\.ts"/, file);
     assert.doesNotMatch(
       source,
-      /const SLOT_MINUTES =|const SLOT_MS =|const MAX_SPLIT_BLOCK_MINUTES =|function (overlaps|dayKey|localDayKey|stableHash|candidateHash|roundUpToSlot)\(/,
+      /const SLOT_MINUTES =|const SLOT_MS =|const MAX_SPLIT_BLOCK_MINUTES =|function (overlaps|dayKey|localDayKey|localMinuteOfDay|stableHash|candidateHash|roundUpToSlot)\(/,
       file,
     );
   }

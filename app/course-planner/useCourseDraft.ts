@@ -4,7 +4,6 @@ import {
   defaultSelectedCourseIds,
   demoCourseSections,
   demoWeeklyCommitments,
-  type WeeklyCommitment,
 } from "@/lib/loadlens/course-planner";
 import {
   isCoursePlannerSnapshot,
@@ -14,18 +13,20 @@ import type { CourseCoachState } from "@/lib/loadlens/coach-context";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import { timeToMinute, type WeeklyTaskDraft } from "./task-draft";
 
+/** What the planner shows a student who has saved nothing yet. */
+const SAMPLE_DRAFT: CoursePlannerSnapshot = {
+  selectedIds: [...defaultSelectedCourseIds],
+  commitments: demoWeeklyCommitments,
+};
+
 /**
  * The Course Planner's draft semester: the chosen sections, the weekly
  * tasks around them, what they add up to, and their saving. Every change
  * calls `onChange` first, which the caller uses to drop the Coach's undo.
  */
 export function useCourseDraft({ onChange }: { onChange: () => void }) {
-  const [selectedIds, setSelectedIds] = useState<string[]>([
-    ...defaultSelectedCourseIds,
-  ]);
-  const [commitments, setCommitments] = useState<WeeklyCommitment[]>(
-    demoWeeklyCommitments.map((commitment) => ({ ...commitment })),
-  );
+  const [selectedIds, setSelectedIds] = useState(SAMPLE_DRAFT.selectedIds);
+  const [commitments, setCommitments] = useState(SAMPLE_DRAFT.commitments);
 
   function restoreSavedDraft(saved: CoursePlannerSnapshot) {
     setSelectedIds(saved.selectedIds);
@@ -36,7 +37,7 @@ export function useCourseDraft({ onChange }: { onChange: () => void }) {
     () => ({ selectedIds, commitments }),
     [commitments, selectedIds],
   );
-  const { reset: resetSavedDraft, status: persistenceStatus } = usePlannerPersistence({
+  const { ready, reset: resetSavedDraft, status: persistenceStatus } = usePlannerPersistence({
     isSnapshot: isCoursePlannerSnapshot,
     restore: restoreSavedDraft,
     scope: "courses",
@@ -106,6 +107,12 @@ export function useCourseDraft({ onChange }: { onChange: () => void }) {
     setCommitments(nextState.commitments);
   }
 
+  /** Shows the draft from a student's file in place of the one on screen. */
+  function loadCopy(saved: CoursePlannerSnapshot) {
+    onChange();
+    restoreSavedDraft(saved);
+  }
+
   function resetDraft() {
     onChange();
     return resetSavedDraft();
@@ -117,8 +124,12 @@ export function useCourseDraft({ onChange }: { onChange: () => void }) {
     commitments,
     currentCourseCoachState,
     deleteTask,
+    hasOwnWork: JSON.stringify(savedDraft) !== JSON.stringify(SAMPLE_DRAFT),
+    loadCopy,
     persistenceStatus,
+    ready,
     resetDraft,
+    savedDraft,
     saveTask,
     selectedCourses,
     selectedIds,
