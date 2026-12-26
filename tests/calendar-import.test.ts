@@ -7,6 +7,7 @@ import {
   changePlan,
   daysToRead,
   decidedAfter,
+  importMessage,
   offersFrom,
   offersIn,
   problemWith,
@@ -222,6 +223,21 @@ test("a deadline alone leaves the plan as it is, since a draft is in no plan", (
   assert.equal(plans(offersOf(moved, { coreFixedEvents, drafts, tasks: [] }).offers, ["change"]), false);
   const tasks = drafts.map((draft) => estimated(draft));
   assert.equal(plans(offersOf(moved, { coreFixedEvents, drafts: [], tasks }).offers, ["change"]), true);
+});
+
+test("an import says how much it has added and moved, and nothing of what the student left out", () => {
+  const messageOn = (items: ImportedItem[], current = EMPTY) => importMessage(offersOf(items, current).offers);
+  const lab = lesson("Organic Lab", THURSDAY, "13:00", "15:50");
+  const classes = [lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"), lesson("CHEM 101", FRIDAY, "09:00", "09:50")];
+  const holiday = due("Christmas Day", FRIDAY, "23:59", "all-day");
+  assert.equal(messageOn([lab]), "LoadLens added 1 event.");
+  assert.equal(messageOn([...classes, lab, due("Survey", FRIDAY), holiday]), "LoadLens added 3 events and 1 deadline.");
+
+  const current = importing([...classes, due("Survey", FRIDAY)]);
+  const moved = [lesson("CHEM 101", WEDNESDAY, "10:00", "10:50"), due("Survey", SATURDAY)];
+  assert.equal(messageOn(moved, current), "LoadLens moved 1 event and 1 deadline.");
+  assert.equal(messageOn([...moved, due("Essay", FRIDAY), due("Reading", FRIDAY)], current),
+    "LoadLens added 2 deadlines, and moved 1 event and 1 deadline.");
 });
 
 test("reading the same calendar again offers nothing twice, whatever the student has changed since", () => {

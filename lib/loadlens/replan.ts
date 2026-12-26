@@ -86,6 +86,44 @@ export function blocksAhead({ started }: RestOfWeek, { blocks }: Plan) {
   return blocks.filter((block) => !kept.has(blockKey(block)));
 }
 
+/**
+ * The plan in which a started block ends at `endAt`, because the student does
+ * not do the rest, or without the block when that is all of it. A replan then
+ * plans those minutes again.
+ */
+export function withBlockEnding(plan: Plan, block: ScheduledTaskBlock, endAt: string): Plan {
+  const done = Date.parse(endAt) > Date.parse(block.startAt) ? [{ ...block, endAt }] : [];
+  return { ...plan, blocks: plan.blocks.flatMap((other) => blockKey(other) === blockKey(block) ? done : [other]) };
+}
+
+/** The block up to where work that has started since took its place, or nothing if that took all of it. */
+function untilReplaced(block: ScheduledTaskBlock, startedSince: ScheduledTaskBlock[]): ScheduledTaskBlock[] {
+  const start = Date.parse(block.startAt);
+  const endAt = startedSince
+    .filter((other) => Date.parse(other.endAt) > start)
+    .map((other) => other.startAt)
+    .reduce((first, next) => Date.parse(next) < Date.parse(first) ? next : first, block.endAt);
+  return Date.parse(endAt) > start ? [{ ...block, endAt }] : [];
+}
+
+/**
+ * The plan at `now` with started blocks back in it that a change had taken out or
+ * cut short. They count as done again, up to the moment other work took their place.
+ */
+export function withBlocksBack(
+  input: SchedulingInput,
+  plan: Plan,
+  takenOut: ScheduledTaskBlock[],
+  now: number,
+): Plan {
+  const isCutShort = (block: ScheduledTaskBlock) =>
+    takenOut.some(({ startAt, taskId }) => taskId === block.taskId && startAt === block.startAt);
+  const others = { ...plan, blocks: plan.blocks.filter((block) => !isCutShort(block)) };
+  const { started } = restOfWeek(input, others, now);
+  const returning = takenOut.flatMap((block) => untilReplaced(block, started));
+  return { ...plan, blocks: [...others.blocks, ...returning].sort(byStart) };
+}
+
 /** Puts the started blocks back into a plan for the rest of the week, and counts them in its numbers. */
 export function withStarted({ input, started }: RestOfWeek, plan: Plan): Plan {
   if (started.length === 0) return plan;

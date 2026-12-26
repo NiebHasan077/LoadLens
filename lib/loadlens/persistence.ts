@@ -1,4 +1,5 @@
 import type { WeeklyCommitment } from "./course-planner.ts";
+import type { PlannerWeek } from "./planner-week.ts";
 import type { RoutineExceptions } from "./routines.ts";
 import type {
   FixedEvent,
@@ -36,6 +37,16 @@ export function isPlannerStateScope(value: unknown): value is PlannerStateScope 
  */
 export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed" | "outdated";
 
+/** Whether the planner on screen is the one that is stored for the student, with their latest changes. */
+export function showsStoredPlanner(status: PersistenceStatus) {
+  return status !== "load-failed" && status !== "outdated";
+}
+
+/** Whether a page may say that it saves what the student does, or has to say that it does not. */
+export function savesChanges(status: PersistenceStatus) {
+  return status !== "error" && showsStoredPlanner(status);
+}
+
 /** Which save a stored state comes from: the page that sent it, and that page's count of its saves. */
 export type Revision = { page: string; save: number };
 
@@ -68,6 +79,23 @@ export type PlannedWeek = {
   wishes?: string;
 };
 
+/** What came along into a new week and what stayed behind, each by title. */
+export type Handover = {
+  endedWeek: PlannerWeek;
+  /** Whether the student had planned the new week before it started. */
+  isPlanned: boolean;
+  /** Classes and work shifts, on the same weekday at the same time. */
+  repeated: string[];
+  /** Tasks with work left and time before their deadline. */
+  stillToDo: string[];
+  /** Tasks that are still due, but whose planned time has all gone by. */
+  done: string[];
+  /** Tasks and drafts with work left and no time before their deadline. */
+  tooLate: string[];
+  /** Events that happened once. */
+  oneOff: string[];
+};
+
 /**
  * The current week and, once the student has changed something in it, the week
  * after. A draft has no estimate yet, so it belongs to no week before it has.
@@ -75,6 +103,8 @@ export type PlannedWeek = {
 export type WeeklyPlannerSnapshot = PlannedWeek & {
   drafts: ImportedTaskDraft[];
   nextWeek?: PlannedWeek;
+  /** How the current week took the place of the one before it, until the student has read that. */
+  handover?: Handover;
   /** What the student has decided about items of their Canvas calendar, from `decidedAfter` in calendar-import.ts. */
   calendarDecisions?: string[];
 };
@@ -117,6 +147,7 @@ export function isWeeklyPlannerSnapshot(value: unknown): value is WeeklyPlannerS
     isRecord(value) &&
     Array.isArray(value.drafts) &&
     (value.nextWeek === undefined || isPlannedWeek(value.nextWeek)) &&
+    (value.handover === undefined || isRecord(value.handover)) &&
     (value.calendarDecisions === undefined || Array.isArray(value.calendarDecisions)) &&
     isPlannedWeek(value)
   );
@@ -139,7 +170,10 @@ async function readResponse<T>(response: Response) {
   return result;
 }
 
-/** The stored state, null when there is none, the save it comes from, and the mark of its owner. */
+/**
+ * The stored state, null when there is none, whether this version of LoadLens can
+ * read it, the save it comes from, and the mark of its owner.
+ */
 export async function loadPlannerState<T>(scope: PlannerStateScope) {
   const response = await fetch(`/api/planner-state?scope=${scope}`, {
     cache: "no-store",
@@ -147,7 +181,8 @@ export async function loadPlannerState<T>(scope: PlannerStateScope) {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const { owner, revision, schemaVersion, state } = await readResponse<T>(response);
-  return { owner, revision, state: schemaVersion === PLANNER_STATE_SCHEMA_VERSION ? state : null };
+  const isReadable = state === null || schemaVersion === PLANNER_STATE_SCHEMA_VERSION;
+  return { isReadable, owner, revision, state };
 }
 
 /** Whether the server did what was asked, or "outdated" when something newer is stored. */

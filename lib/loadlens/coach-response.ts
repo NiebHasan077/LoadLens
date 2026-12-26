@@ -1,4 +1,5 @@
 import {
+  CoachChangeProblem,
   validateCourseCoachIntent,
   validateWeeklyCoachIntent,
   type CourseCoachAction,
@@ -322,7 +323,13 @@ export function buildCoachResponse(
   const proposalId = options.createId("coach-proposal");
 
   if (request.planner === "weekly") {
-    const action = validateWeeklyCoachIntent(request.state, output, { newItemId });
+    let action: WeeklyCoachAction;
+    try {
+      action = validateWeeklyCoachIntent(request.state, output, { newItemId });
+    } catch (error) {
+      if (error instanceof CoachChangeProblem) return { type: "clarification", message: error.message };
+      throw error;
+    }
     const comparison = compareWeeklyCoachImpact(request.state, action, options.now);
     const displayName = action.before?.title ?? action.after?.title ?? "New item";
     return {

@@ -110,8 +110,8 @@ semester and **Course planner** for start-of-semester section selection.
 - Every imported item carries a visible source label
 - When the saved week is over, the planner opens on the current week instead,
   with the classes, the work shifts and what is left of each task that is still
-  due; a card names what came along and what stayed behind, until the student
-  closes it or leaves the page
+  due; a card names what came along and what stayed behind, and stays, also after
+  a reload, until the student closes it
 - **This week** and **Next week** above the dates switch between the current week
   and the one after it, which has everything that the planner does for a week. It
   begins with the classes, the work shifts and the work that the current week has
@@ -119,6 +119,11 @@ semester and **Course planner** for start-of-semester section selection.
   task. Looking at it saves nothing; the first change does, and the
   current week keeps its plan. Once that week is over, the planned one opens as
   the student left it. The demo week and a week that is over have no switch
+- A class or work shift that comes into this week once next week is planned goes
+  into next week too, whether the student adds it, imports it or has the Coach add
+  it. A notice says so. Its **Undo** takes it out of next week again, and after an
+  import out of both. An event that the student only changes or deletes stays as it
+  is in the other week
 - A student who left from the Course planner comes back to it, and the week that
   is over waits in the Weekly planner until they choose **Start the new week**
 - No week shows until the saved one has loaded, turned out not to exist, or
@@ -156,7 +161,9 @@ semester and **Course planner** for start-of-semester section selection.
   for the week: events by title with their kind and place, deadlines, all-day
   entries, and what has moved since the last import. Only what the student ticks
   enters the week. The dialog says why something is not ticked at first, such as
-  an overlap, and in the demo week or a week that is over it says what to do first
+  an overlap, and in the demo week or a week that is over it says what to do first.
+  Once the student has added something, a notice at the bottom of the window says how
+  much came in and what moved. Its **Undo** takes all of that back until the next change
 - **Read a syllabus** shows only where an AI model is set up. The student chooses
   a PDF or text file, or pastes the text. A file fills the same field, so the
   student sees what the AI will get and can take parts out of it. The AI then
@@ -166,7 +173,8 @@ semester and **Course planner** for start-of-semester section selection.
   work, and a note says which. A time that the syllabus gives in another zone is
   shown in the student's own, and a note says what it was. A date of another year
   shows its year, here and in the planner. What the student adds waits for an
-  estimate. **Change the text** goes back with the text as it was
+  estimate, and can be taken back as after an import. **Change the text** goes back
+  with the text as it was
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
   the rest of the link is private. **Disconnect** deletes it. What the student left
@@ -192,8 +200,10 @@ semester and **Course planner** for start-of-semester section selection.
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
-  when the saved plan does not load, the indicator says so, the planner shows
-  the week it starts with, and nothing is saved until a later load succeeds.
+  when the saved plan does not load, or another version of LoadLens saved it, the
+  indicator says so, the planner shows the week it starts with, and nothing is
+  saved until a later load succeeds. While changes are not saved, for this or any
+  other reason, no sentence on the page says that they are.
   Until a saved week or draft has loaded, its planner offers nothing to change
 - When another tab, or another browser with the same account, has saved a newer
   week, a notice that stays in view says that changes here are not saved and offers
@@ -203,7 +213,9 @@ semester and **Course planner** for start-of-semester section selection.
   student's plans open in every browser they sign in with. **Sign in** in the top bar
   leads to it, and so does the Setup Guide for a student whose week is in an account
   already. Once signed in, the top bar shows the account's address and the card has
-  **Sign out**, **Sign out everywhere** and **Delete account**, which asks first.
+  **Sign out**, **Sign out everywhere** and **Delete account**, which asks first. A
+  student whose last changes could not be saved is asked before signing in or out,
+  and told which planner to save a copy of.
   Where no client for Google is set up, none of this shows
 - At the end of both planners, **Save a copy** puts the week, with the next one
   once that is planned, or the course draft in a file, and **Load a copy** opens
@@ -248,6 +260,8 @@ events leave no time for, which does not count against the plan.
   and meeting details because their times come from registration data
 - Student-added tasks take part in conflict, occupied-time, lunch, and transition analysis
 - The Monday-to-Friday draft updates immediately
+- **Reset course draft** goes back to the sample, and asks first when that would delete
+  the student's own draft
 - Schedule and workload-heatmap views use the same weekday-column/time-row axes
 - Conflicts appear both on the schedule and in a text explanation
 - Daily occupied-hour bars reveal the busiest day
@@ -328,7 +342,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   calendar rather than a tall right rail. The review and the student's
   decision are prominent; preference, estimates, and tradeoffs form a balanced
   second row.
-- **Save schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
+- **Choose this schedule** records the displayed proposal as the student's chosen schedule so later replans can be compared with it. It does not register courses or update Canvas.
+  The card speaks of choosing and not of saving, because LoadLens saves every change by itself.
   Future edits and replans remain separate proposals until the student chooses
   a replacement.
 - **Inputs changed:** Accepted plan remains intact; replanning is available.
@@ -362,7 +377,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   that was on screen. What this browser had saved is then in the account. When the
   account has a week or a draft of its own, that one opens, and a card says that this
   browser has another, when it last changed, and offers to use it or delete it, each
-  after a question. An account that is connected to Canvas stays connected to the
+  after a question. The card is gone while the account's own plan does not load or is
+  behind. An account that is connected to Canvas stays connected to the
   same calendar. **Cancel** at Google changes nothing, and a sign-in that fails is
   said once, with the button to try again.
 - **Signed out:** Nothing of the account stays in the browser. The planner opens as
@@ -370,10 +386,16 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   turns it on, and other open tabs load again.
 - **Week under way:** A replan, an AI plan, a Coach change and its Undo move
   only work that has not started. Started work stays where it was and counts
-  as done, which the plan review says for both kinds of plan.
+  as done, which the plan review says for both kinds of plan. In the calendar, a
+  block that is over has a check mark.
   **Plan with AI** is off once no work is left. The verdict, the numbers, the
   card beside the title and the Coach describe the rest of the week and follow
   the clock while the page stays open, without saving anything.
+- **Work that was not done:** A started block opens the task's editor with a line that
+  LoadLens counts it as done, and **I did not do it** puts its minutes back into the
+  week. A notice at the bottom of the window says so and offers **Undo** until the next
+  change. An event on top of a block in progress is named under "What needs attention",
+  where one press ends the work in time for it.
 - **Week over:** A week that ends while the page is open stays on screen, and
   nothing changes or is saved until the student chooses **Start the new week**.
   An AI plan request that is still running and the Coach's Undo belong to the
@@ -389,9 +411,15 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   whole, because LoadLens checks it before it shows any of it.
 - **Enter in the Coach:** It sends the message, but not while it ends a word in an
   input method, as for Chinese or Japanese. Shift and Enter start a new line.
-- **Buttons that go away when pressed:** The keyboard focus moves on: to the
-  week's title from the cards above the week, to the messages from **Retry**, to
-  the message field from **Stop**, and to the estimates from the guide's last step.
+- **Week by keyboard:** Each week grid is one stop of the Tab key, at the item where
+  the student was last. The arrow keys go up and down through a day, and left and
+  right to the same time of another day. Enter does what a click does. While the
+  focus is in a week, a line at the bottom of the window names the arrow keys.
+- **Buttons that go away when pressed:** The keyboard focus moves on to the closest
+  part around them that is still there: in a week to the item that is at this time
+  now, from a row to its card, in the Coach to the messages, and otherwise to the
+  title of the planner. A notice with **Undo** comes first. **Stop** leads to the
+  message field, and the guide's last step to the estimates.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20
@@ -423,6 +451,9 @@ The student confirms or edits these fields before scheduling.
 - Do not communicate feasibility or occupancy through color alone.
 - Heatmap blocks must have readable labels and keyboard focus.
 - Provide a list representation of the proposed plan.
+- Give every button of a page a name of its own, which for a block of a week says
+  its day and its times.
+- Make everything in a week grid at least 24 pixels wide and high.
 - Use text and icons for Feasible, At Risk, and Infeasible.
 - Maintain sufficient contrast and visible focus states.
 

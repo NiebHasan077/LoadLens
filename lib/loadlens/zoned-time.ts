@@ -1,19 +1,31 @@
 /**
  * Dates and times on a wall clock in one IANA time zone. A local date is
  * "YYYY-MM-DD", a local time "HH:MM", and an instant an ISO string or
- * milliseconds. Only Intl knows the zones' rules, so every offset is read
- * from it for the moment in question.
+ * milliseconds. Only Intl knows the zones' rules, so every offset comes from it.
  */
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
-const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+/** A zone's clock, and how far it is ahead of UTC at the start of the UTC days that were asked for. */
+type ZoneClock = { formatter: Intl.DateTimeFormat; dayStarts: Map<number, number> };
 
-function clockFormatter(timeZone: string) {
-  let formatter = clockFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
+const clocks = new Map<string, ZoneClock>();
+
+// A request names its zone and its dates, and a server that kept all of them would
+// run out of memory. One week needs one zone and nine days.
+const MOST_CLOCKS = 50;
+const MOST_DAYS = 1_000;
+
+function remember<Key, Value>(kept: Map<Key, Value>, key: Key, value: Value, most: number) {
+  if (kept.size >= most) kept.clear();
+  kept.set(key, value);
+  return value;
+}
+
+function clockOf(timeZone: string): ZoneClock {
+  return clocks.get(timeZone) ?? remember(clocks, timeZone, {
+    formatter: new Intl.DateTimeFormat("en-US", {
       timeZone,
       hourCycle: "h23",
       year: "numeric",
@@ -22,32 +34,52 @@ function clockFormatter(timeZone: string) {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
-    });
-    clockFormatters.set(timeZone, formatter);
-  }
-  return formatter;
+    }),
+    dayStarts: new Map(),
+  }, MOST_CLOCKS);
 }
 
 function toMs(instant: string | number) {
   return typeof instant === "number" ? instant : Date.parse(instant);
 }
 
-/** The instant's wall-clock reading in the zone, written as if it were UTC. */
-function wallClockMs(instant: string | number, timeZone: string) {
-  const ms = toMs(instant);
-  const parts = clockFormatter(timeZone).formatToParts(new Date(ms));
+/** How far the clock is ahead of UTC at an instant, read from Intl. */
+function readOffsetMs(ms: number, { formatter }: ZoneClock) {
+  const parts = formatter.formatToParts(new Date(ms));
   const get = (type: Intl.DateTimeFormatPartTypes) =>
     Number(parts.find((part) => part.type === type)?.value ?? 0);
-  return Date.UTC(
+  const wall = Date.UTC(
     get("year"), get("month") - 1, get("day"),
     get("hour"), get("minute"), get("second"),
   );
+  return wall - Math.floor(ms / 1_000) * 1_000;
+}
+
+/**
+ * How far the zone's clock is ahead of UTC at an instant. Intl is slow, and a plan
+ * asks for each quarter hour of a week. No zone changes its clock twice within a day,
+ * so a day that starts and ends with the same offset has it throughout, and only on
+ * a day with a change is Intl asked for the instant itself.
+ */
+function offsetMs(ms: number, timeZone: string) {
+  const clock = clockOf(timeZone);
+  const atStartOf = (day: number) =>
+    clock.dayStarts.get(day) ?? remember(clock.dayStarts, day, readOffsetMs(day * DAY_MS, clock), MOST_DAYS);
+  const day = Math.floor(ms / DAY_MS);
+  const offset = atStartOf(day);
+  return offset === atStartOf(day + 1) ? offset : readOffsetMs(ms, clock);
+}
+
+/** The instant's wall-clock reading in the zone, written as if it were UTC. */
+function wallClockMs(instant: string | number, timeZone: string) {
+  const ms = toMs(instant);
+  return ms + offsetMs(ms, timeZone);
 }
 
 /** Whether Intl knows a time zone by this name. */
 export function isTimeZone(name: string) {
   try {
-    clockFormatter(name);
+    clockOf(name);
     return true;
   } catch {
     return false;
@@ -66,8 +98,7 @@ export function browserTimeZone() {
 
 /** The zone's offset from UTC at an instant, in minutes, east positive. */
 export function offsetMinutes(instant: string | number, timeZone: string) {
-  const ms = toMs(instant);
-  return Math.round((wallClockMs(ms, timeZone) - ms) / MINUTE_MS);
+  return Math.round(offsetMs(toMs(instant), timeZone) / MINUTE_MS);
 }
 
 /** An instant written as the zone's local date and time with its offset. */

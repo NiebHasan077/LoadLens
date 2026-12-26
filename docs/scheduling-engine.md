@@ -35,26 +35,29 @@ This is constraint-aware scheduling, not academic-outcome prediction.
 5. **Rank tasks**
    - Sort by Must, Should, Could; then earliest deadline; then least scheduling slack.
 6. **Place work with reserve protected**
-   - Minimize projected Daily Flexible Load first so movable work is not
-     concentrated on one or two days.
-   - Prefer preferred windows over merely allowed windows. They run from 9 AM to 8 PM
+   - Use preferred windows while one before the deadline has room, and merely allowed
+     windows only after that. The preferred ones run from 9 AM to 8 PM
      and take in the hours that the Work Rhythm asks for: from 8 AM for an Early Bird,
      until 10 PM for a Night Owl (`PREFERRED_HOURS` in `lib/loadlens/planner-week.ts`).
+   - Then minimize projected Daily Flexible Load so movable work is not
+     concentrated on one or two days.
    - Within similarly balanced choices, prefer starts matching the student's
      Work Rhythm.
    - For splittable tasks, create blocks no smaller than the confirmed minimum.
    - For non-splittable tasks, require one contiguous segment.
 7. **Must-task reserve pass**
    - If a Must task cannot fit, allow it to consume reserve capacity and record `capacity-reserve-consumed`.
+   - What can wait for the weeks after (see Waiting Work) leaves the reserve alone.
 8. **Record unscheduled work**
    - Never shorten a task to make the plan appear feasible.
 9. **Classify feasibility**
    - Derive the state from issues and metrics using the rules below.
-10. **Try again without the Work Rhythm**
-    - A rhythm is a wish, and the scheduler places one task after the other. In the
-      hours of a rhythm the first tasks can take the room that a later one needs. So a
-      week that is not Feasible with the rhythm is planned without it as well.
-    - That plan counts when it leaves out less Must work or, with the same Must work,
+10. **Try again without what the student likes**
+    - The preferred windows and the rhythm may not cost the student work that fits, and
+      the scheduler places one task after the other, so the first ones can take the room
+      that a later one needs. A week that is not Feasible is therefore planned again
+      without the windows, without the rhythm, and without both, until it is.
+    - Such a plan counts when it leaves out less Must work or, with the same Must work,
       less Should work, or else when it needs less of the reserve.
 
 ## How an AI Plan is made
@@ -149,11 +152,12 @@ plans for words such as "one", and the text said nothing about the other plan.
 Candidate slots receive deterministic penalties. Choose the lowest-penalty
 valid placement, with stable timestamp ordering as the final tie-breaker.
 Hard constraints and task deadlines are eligibility rules, not weighted goals.
+A placement within the preferred windows goes before every other one. As a penalty
+this once lost to a shorter block: an hour at 8 AM cost no more than two from 9 AM on.
 
 Suggested penalties:
 
 - Projected Daily Flexible Load on the candidate date (dominant penalty)
-- Placement outside a preferred window
 - Distance from the selected Work Rhythm's preferred time range
 - Creation of a very short unusable gap
 - Long uninterrupted occupied periods
@@ -226,6 +230,12 @@ plan and causes no issue, but the planner still shows it.
   rest is planned from the next quarter hour on, or from the end of a block in
   progress: what is left of each task, around the events and study hours still
   ahead. A finished task is neither planned again nor reported as missed.
+- When the student says that a started block was not done, the block leaves the plan
+  (`withBlockEnding`), or ends early for an event that lies on top of it. A replan then
+  finds those minutes among what is left of the task, so the plan's numbers, what is
+  saved and the next week follow without a record of their own. Undo puts the block back
+  up to the moment other work took its place (`withBlocksBack`). The plan from before the
+  change, also an AI plan, returns as it was as long as no other work has started since.
 - What is left of a task, or its part in a planned next week, may no longer divide
   into the student's shortest block. Then the blocks get shorter: 150 minutes are
   not two blocks of 90 to 120, so they become two of 75.

@@ -4,7 +4,6 @@ import {
   applyCourseCoachAction,
   applyWeeklyCoachAction,
   invertCoachAction,
-  resolveCoachTarget,
   validateCourseCoachIntent,
   validateWeeklyCoachIntent,
 } from "../lib/loadlens/coach-actions.ts";
@@ -41,19 +40,6 @@ function proposal(overrides: Partial<CoachProposalIntent>): CoachProposalIntent 
     ...overrides,
   } as CoachProposalIntent;
 }
-
-test("resolves only explicit, selected, or uniquely named targets", () => {
-  const targets = [
-    { id: "one", title: "Study", editable: true },
-    { id: "two", title: "Study", editable: true },
-    { id: "three", title: "Groceries", editable: true },
-  ];
-  assert.equal(resolveCoachTarget(targets, { targetId: "one" }).id, "one");
-  assert.equal(resolveCoachTarget(targets, { selectedTargetId: "two" }).id, "two");
-  assert.equal(resolveCoachTarget(targets, { requestedName: "groceries" }).id, "three");
-  assert.throws(() => resolveCoachTarget(targets, { requestedName: "study" }), /ambiguous/i);
-  assert.throws(() => resolveCoachTarget(targets, { requestedName: "unknown" }), /not found/i);
-});
 
 test("applies one Weekly task update immutably and its inverse restores state", () => {
   const state = weeklyState();

@@ -19,6 +19,8 @@ const SAMPLE_DRAFT: CoursePlannerSnapshot = {
   commitments: demoWeeklyCommitments,
 };
 
+const RESET_QUESTION = "Delete your saved course draft and start again? This cannot be undone.";
+
 /**
  * The Course Planner's draft semester: the chosen sections, the weekly
  * tasks around them, what they add up to, and their saving. Every change
@@ -43,6 +45,8 @@ export function useCourseDraft({ onChange }: { onChange: () => void }) {
     scope: "courses",
     snapshot: savedDraft,
   });
+
+  const hasOwnWork = JSON.stringify(savedDraft) !== JSON.stringify(SAMPLE_DRAFT);
 
   const selectedCourses = useMemo(
     () => demoCourseSections.filter((course) => selectedIds.includes(course.id)),
@@ -114,8 +118,10 @@ export function useCourseDraft({ onChange }: { onChange: () => void }) {
   }
 
   function resetDraft() {
+    const mayHoldMore = persistenceStatus === "load-failed";
+    if ((hasOwnWork || mayHoldMore) && !window.confirm(RESET_QUESTION)) return;
     onChange();
-    return resetSavedDraft();
+    resetSavedDraft();
   }
 
   return {
@@ -124,7 +130,7 @@ export function useCourseDraft({ onChange }: { onChange: () => void }) {
     commitments,
     currentCourseCoachState,
     deleteTask,
-    hasOwnWork: JSON.stringify(savedDraft) !== JSON.stringify(SAMPLE_DRAFT),
+    hasOwnWork,
     loadCopy,
     persistenceStatus,
     ready,

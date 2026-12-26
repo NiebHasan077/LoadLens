@@ -3,6 +3,7 @@ import test from "node:test";
 import { CLEANUP_BATCH_SIZE, UNUSED_RETENTION_DAYS } from "../db/unused-rows.ts";
 import { ownerMark } from "../lib/server/owner.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
+import { brokenUpload } from "./helpers/broken-upload.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 
 // These tests call the planner-state route of the built worker, so run
@@ -229,37 +230,33 @@ test("planner state: a save whose body is null is refused as invalid, not logged
   assert.deepEqual(warnings.lines.filter((line) => /storage failed/.test(line)), []);
 });
 
-test("planner state: an upload that breaks off is refused, not logged as a storage failure", async () => {
+test("planner state: an upload that breaks off changes nothing, and is not logged as a storage failure", async () => {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   const { default: worker } = await import(workerUrl.href);
-  const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(new TextEncoder().encode('{"schemaVersion":1,'));
-      controller.error(new Error("connection reset"));
-    },
-  });
+  const database = createFakeD1();
+  const cookie = "loadlens_owner=0123456789abcdef-valid";
+  assert.equal((await call(database, "PUT", { cookie, body: saved })).status, 200);
   const warnings = captureWarnings();
-  let response: Response;
   try {
-    response = await worker.fetch(
-      new Request("http://localhost/api/planner-state?scope=weekly", {
-        method: "PUT",
-        headers: { "content-type": "application/json", cookie: "loadlens_owner=0123456789abcdef-valid" },
-        body,
-        duplex: "half",
-      } as RequestInit),
-      {
-        ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
-        DB: createFakeD1(),
-      },
-      { waitUntil() {}, passThroughOnException() {} },
-    );
+    // A reset without a body deletes what is there, so one that broke off must not pass for it.
+    for (const [method, start] of [["PUT", '{"schemaVersion":1,'], ["DELETE", ""]]) {
+      const response: Response = await worker.fetch(
+        new Request("http://localhost/api/planner-state?scope=weekly", {
+          method,
+          headers: { "content-type": "application/json", cookie },
+          ...brokenUpload(start),
+        }),
+        { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) }, DB: database },
+        { waitUntil() {}, passThroughOnException() {} },
+      );
+      assert.equal(response.status, 400, method);
+      assert.equal(((await response.json()) as Record<string, unknown>).code, "request_incomplete", method);
+    }
   } finally {
     warnings.restore();
   }
-  assert.equal(response.status, 400);
-  assert.equal(((await response.json()) as Record<string, unknown>).message, "Planner state did not arrive in full.");
-  assert.deepEqual(warnings.lines.filter((line) => /storage failed/.test(line)), []);
+  assert.deepEqual(warnings.lines, []);
+  assert.deepEqual((await call(database, "GET", { cookie })).body?.state, saved.state);
 });
 
 // Every save says which page sent it, how many saves that page has sent, and

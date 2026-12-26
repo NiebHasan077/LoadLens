@@ -78,6 +78,7 @@ test("Claude routes fail safely when the server key is absent", async () => {
         horizonEndAt: "2026-09-20T21:00:00-05:00",
         capacityReservePercent: 20,
         defaultTravelBufferMinutes: 30,
+        workRhythm: "flexible",
       },
     } }),
   });

@@ -1,5 +1,10 @@
 # Tools used
 
+> **A record of the challenge entry.** This page was written in August 2026 for the
+> Pathfinders Challenge, whose judging is over. It describes the LoadLens of that time,
+> so some of its steps no longer exist. The [README](../../README.md) describes LoadLens
+> today.
+
 Paste the concise list below into the form, then add any recording or design
 tools used after this file was prepared.
 

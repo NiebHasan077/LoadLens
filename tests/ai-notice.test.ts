@@ -17,6 +17,9 @@ test("the providers that receive a student's data are the one that answers and i
   assert.deepEqual(aiReceivers(both), ["claude"], "a key alone turns no fallback on");
   assert.deepEqual(aiReceivers({ ...both, AI_FALLBACK_PROVIDER: "openrouter" }), ["claude", "openrouter"]);
   assert.deepEqual(aiReceivers({ ...CLAUDE_KEY, AI_FALLBACK_PROVIDER: "openrouter" }), ["claude"], "a fallback without a key receives nothing");
+  assert.deepEqual(aiReceivers({ ...both, AI_FALLBACK_PROVIDER: "other" }), ["claude"]);
+  const forTheCoachOnly = { ...both, AI_FALLBACK_PROVIDER: "openrouter", OPENROUTER_MODEL: "no model" };
+  assert.deepEqual(aiReceivers(forTheCoachOnly), ["claude", "openrouter"], "a fallback of one feature receives its data");
 });
 
 test("nobody receives anything while the AI cannot answer", () => {
@@ -24,7 +27,6 @@ test("nobody receives anything while the AI cannot answer", () => {
   assert.deepEqual(aiReceivers({ ANTHROPIC_API_KEY: "replace_with_your_key" }), []);
   assert.deepEqual(aiReceivers(OPENROUTER_KEY), [], "the key of a provider that is not selected");
   assert.deepEqual(aiReceivers({ ...CLAUDE_KEY, AI_PROVIDER: "claud" }), []);
-  assert.deepEqual(aiReceivers({ ...CLAUDE_KEY, AI_FALLBACK_PROVIDER: "other" }), []);
 });
 
 test("another provider makes another notice, and each notice names all who receive the data", () => {

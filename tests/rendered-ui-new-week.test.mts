@@ -6,7 +6,7 @@ import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
 import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import type { FlexibleTask } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
-import { type OpenApp, openApp, speedUpIntervals } from "./helpers/browser-app.ts";
+import { type OpenApp, openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
@@ -43,8 +43,7 @@ function screen({ page }: OpenApp) {
     dates: planner.locator(".intro-row .eyebrow"),
     ended: planner.getByRole("region", { name: "Go on to the new week when you are ready" }),
     startNewWeek: planner.getByRole("button", { name: "Start the new week" }),
-    openCoach: () =>
-      planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click(),
+    openCoach: () => planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click(),
     drawer: page.getByRole("dialog", { name: "LoadLens Coach" }),
     async askCoach(message: string) {
       await this.openCoach();
@@ -66,9 +65,10 @@ function saves(app: OpenApp) {
   return app.requests.filter((request) => request.method === "PUT").length;
 }
 
-/** The week that follows `saved`, as JSON has it once it is saved. */
+/** The week that follows `saved`, with what the card says about it, as JSON has it once it is saved. */
 function weekAfter(saved: WeeklyPlannerSnapshot, now: string) {
-  return JSON.parse(JSON.stringify(newWeekAfter(saved, Date.parse(now)).week)) as WeeklyPlannerSnapshot;
+  const { handover, week } = newWeekAfter(saved, Date.parse(now));
+  return JSON.parse(JSON.stringify({ ...week, handover })) as WeeklyPlannerSnapshot;
 }
 
 test("a student who returns after their week finds the new one, with their classes and what is left to do", async () => {
@@ -94,29 +94,36 @@ test("a student who returns after their week finds the new one, with their class
       await view.planner.locator(".day-heading strong").allTextContents(),
       ["28", "29", "30", "31", "1", "2", "3"],
     );
-    assert.deepEqual(await view.notice.getByRole("listitem").allTextContents(), [
+    const lines = [
       "At their usual times: Data Structures, Algorithms, TA office hours, Database Systems, Human–Computer Interaction",
       "Still to do: Term paper",
       "Counted as done, since their planned time has passed: Reading for January",
       "Left behind, with no time before the deadline: HCI interface analysis",
       "Left behind, as events that happen once: Project team meeting, Database Systems exam, Research lab meeting, Community volunteering",
-    ]);
+    ];
+    assert.deepEqual(await view.notice.getByRole("listitem").allTextContents(), lines);
     const oneOff = /^(Project team meeting|Database Systems exam|Research lab meeting|Community volunteering),/;
     assert.deepEqual(await view.events(), eventsBefore.map((day) => day.filter((label) => !oneOff.test(label))));
     assert.equal((await view.events()).flat().length, 10);
     assert.ok(await view.planner.getByRole("button", { name: /^Term paper, .* task$/ }).count() > 0);
     assert.equal(await view.planner.locator(".calendar-block.task").filter({ hasNotText: "Term paper" }).count(), 0);
     assert.equal(await view.ended.count(), 0);
-    assert.deepEqual(await lastSavedWeek(app), weekAfter(before, NEXT_WEDNESDAY));
+    const { handover, ...begun } = weekAfter(before, NEXT_WEDNESDAY);
+    assert.deepEqual(await lastSavedWeek(app), { ...begun, handover });
+
+    // The new week is the saved one now, and what came along is still there to read.
+    await page.reload();
+    await waitUntilLoaded(page);
+    assert.equal(await view.dates.textContent(), NEXT);
+    assert.deepEqual(await view.notice.getByRole("listitem").allTextContents(), lines);
 
     await view.notice.getByRole("button", { name: "Got it" }).click();
     await view.notice.waitFor({ state: "detached" });
-    // The new week is now the saved one, so the next visit has nothing to say.
+    assert.deepEqual(await lastSavedWeek(app), begun);
     await page.reload();
-    await page.getByText("Changes saved").waitFor();
+    await waitUntilLoaded(page);
     assert.equal(await view.dates.textContent(), NEXT);
     assert.equal(await view.notice.count(), 0);
-    assert.deepEqual(await lastSavedWeek(app), weekAfter(before, NEXT_WEDNESDAY));
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -145,10 +152,17 @@ test("a week that ends while the page is open stays, and saves nothing, until th
   const app = await openApp({ now: BEFORE });
   try {
     const view = screen(app);
-    const before = savedWeek(WEEK, { tasks: [task("term-paper", "Term paper", { estimatedMinutes: 90 })] });
+    // This one began with a week that the student had come back to, and they never closed the card about it.
+    const { handover } = newWeekAfter(savedWeek({ ...WEEK, dates: weekDates("2026-12-14") }), Date.parse(BEFORE));
+    const before = {
+      ...savedWeek(WEEK, { tasks: [task("term-paper", "Term paper", { estimatedMinutes: 90 })] }),
+      handover,
+    };
+    const card = view.planner.getByRole("region", { name: "Your week of December 14–20 is over, so here is a new one to plan" });
     await speedUpIntervals(app);
     await openSavedWeek(app, before, "2026-12-27T20:40:00-06:00");
     assert.equal(await view.ended.count(), 0);
+    assert.equal(await card.count(), 1);
     const savesBefore = saves(app);
     const eventsBefore = await view.events();
 
@@ -157,6 +171,7 @@ test("a week that ends while the page is open stays, and saves nothing, until th
     await view.ended.waitFor();
     assert.equal(await view.dates.textContent(), ENDED);
     assert.deepEqual(await view.events(), eventsBefore);
+    assert.equal(await card.count(), 0, "a week that is over is called a new one");
     // An autosave would come 350 ms after a change.
     await new Promise((resolve) => setTimeout(resolve, 800));
     await app.idle();

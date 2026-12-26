@@ -44,14 +44,18 @@ type OpenRouterContent =
   | null
   | undefined;
 
+type OpenRouterError = { code?: unknown; type?: unknown; message?: unknown };
+
 type OpenRouterMessageResponse = {
   model?: unknown;
+  error?: OpenRouterError;
   usage?: {
     prompt_tokens?: unknown;
     completion_tokens?: unknown;
     prompt_tokens_details?: { cached_tokens?: unknown } | null;
   } | null;
   choices?: Array<{
+    error?: OpenRouterError;
     finish_reason?: string | null;
     message?: { content?: OpenRouterContent };
   }>;
@@ -67,30 +71,29 @@ function structuredText(value: OpenRouterContent) {
   return text || null;
 }
 
-async function providerFailure(response: Response, fallbackMessage: string) {
-  const retryable = isRetryableStatus(response.status);
-  let providerCode: string | undefined;
-  let providerMessage = fallbackMessage;
-  try {
-    const body = (await response.json()) as {
-      error?: { code?: unknown; type?: unknown; message?: unknown };
-    };
-    const rawCode = body.error?.code ?? body.error?.type;
-    if (typeof rawCode === "string" || typeof rawCode === "number") {
-      providerCode = String(rawCode);
-    }
-    if (typeof body.error?.message === "string") {
-      providerMessage = body.error.message;
-    }
-  } catch {
-    // Keep the generic message when the provider body is not JSON.
-  }
+/** A header takes plain characters only. With any other in it, no request could be sent. */
+function headerText(text: string) {
+  return text.replace(/[^\x20-\x7e]/g, "");
+}
+
+function serviceError(error: OpenRouterError | undefined, status: number | undefined) {
+  const code = error?.code ?? error?.type;
   return new ClaudeServiceError(
-    providerMessage,
-    retryable,
-    response.status,
-    providerCode,
+    typeof error?.message === "string" ? error.message : "OpenRouter request failed",
+    status === undefined || isRetryableStatus(status),
+    status,
+    typeof code === "string" || typeof code === "number" ? String(code) : undefined,
   );
+}
+
+async function refusedRequest(response: Response) {
+  let error: OpenRouterError | undefined;
+  try {
+    error = ((await response.json()) as { error?: OpenRouterError }).error;
+  } catch {
+    // Not every error comes with JSON. The status says enough.
+  }
+  return serviceError(error, response.status);
 }
 
 async function send(
@@ -110,8 +113,8 @@ async function send(
     headers: {
       authorization: `Bearer ${request.apiKey}`,
       "content-type": "application/json",
-      "HTTP-Referer": request.siteUrl,
-      "X-OpenRouter-Title": request.appName,
+      "HTTP-Referer": headerText(request.siteUrl),
+      "X-OpenRouter-Title": headerText(request.appName),
     },
     body: JSON.stringify({
       model: request.model,
@@ -140,12 +143,7 @@ async function send(
     signal,
   });
 
-  if (!response.ok) {
-    const failure = await providerFailure(response, "OpenRouter request failed");
-    usage.status = response.status;
-    usage.error = failure.name;
-    throw failure;
-  }
+  if (!response.ok) throw await refusedRequest(response);
 
   let message: OpenRouterMessageResponse;
   try {
@@ -156,6 +154,9 @@ async function send(
     throw new ClaudeOutputError("OpenRouter returned an unreadable response");
   }
   const choice = message.choices?.[0];
+  // When a model fails after OpenRouter has begun to answer, the status is 200 and the body holds the error.
+  const error = message.error ?? choice?.error;
+  if (error) throw serviceError(error, typeof error.code === "number" ? error.code : undefined);
   usage.servedModel = replyName(message.model);
   usage.stopReason = replyName(choice?.finish_reason);
   usage.inputTokens = tokenCount(message.usage?.prompt_tokens);
@@ -198,13 +199,12 @@ export async function callOpenRouterChat(
       usage.error = "ClaudeCancelledError";
       throw new ClaudeCancelledError();
     }
-    if (
-      error instanceof ClaudeServiceError ||
-      error instanceof ClaudeOutputError
-    ) {
+    if (error instanceof ClaudeOutputError) throw error;
+    usage.error = "ClaudeServiceError";
+    if (error instanceof ClaudeServiceError) {
+      usage.status = error.status ?? null;
       throw error;
     }
-    usage.error = "ClaudeServiceError";
     if (error instanceof Error && error.name === "AbortError") {
       throw new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
     }

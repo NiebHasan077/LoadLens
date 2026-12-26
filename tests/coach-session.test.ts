@@ -3,9 +3,7 @@ import test from "node:test";
 import {
   appendCoachSessionMessages,
   coachTargetAfterAction,
-  clearPlannerCoachSession,
   createCoachSessions,
-  getCoachFixtureReply,
   newCoachRequest,
   reconcileCoachSelectedTarget,
   resolveCoachConversationTarget,
@@ -13,6 +11,7 @@ import {
 } from "../lib/loadlens/coach-session.ts";
 import type { CoachRequest, CoachSessionMessage } from "../lib/loadlens/coach-session.ts";
 import type { ValidatedCoachAction } from "../lib/loadlens/coach-actions.ts";
+import type { CoachChangeProposal } from "../lib/loadlens/coach-response.ts";
 
 test("keeps separate nonpersistent Weekly and Course Coach sessions", () => {
   const sessions = createCoachSessions();
@@ -37,7 +36,7 @@ test("keeps separate nonpersistent Weekly and Course Coach sessions", () => {
   assert.equal(withBoth.weekly.messages.length, 1);
   assert.equal(withBoth.courses.messages.length, 1);
 
-  const cleared = clearPlannerCoachSession(withBoth, "weekly");
+  const cleared = { ...withBoth, weekly: reduceCoachSession(withBoth.weekly, { type: "new-conversation" }) };
   assert.equal(cleared.weekly.messages.length, 0);
   assert.equal(cleared.courses.messages[0].text, "Explain this conflict.");
 });
@@ -60,28 +59,29 @@ test("reconciles selected targets against the authoritative current calendar", (
   }]), null);
 });
 
+const ACTION = {
+  planner: "courses",
+  itemKind: "weekly-commitment",
+  operation: "update",
+  targetId: "research-shift",
+  originalIndex: 0,
+  before: null,
+  after: {
+    id: "research-shift",
+    title: "Lab research",
+    meetings: [{ day: 4, startMinute: 780, endMinute: 960 }],
+    effort: "high",
+    source: "student",
+  },
+} as ValidatedCoachAction;
+
 test("derives the selected target from the result of a validated action", () => {
-  const action = {
-    planner: "courses",
-    itemKind: "weekly-commitment",
-    operation: "update",
-    targetId: "research-shift",
-    originalIndex: 0,
-    before: null,
-    after: {
-      id: "research-shift",
-      title: "Lab research",
-      meetings: [{ day: 4, startMinute: 780, endMinute: 960 }],
-      effort: "high",
-      source: "student",
-    },
-  } as ValidatedCoachAction;
-  assert.deepEqual(coachTargetAfterAction(action), {
+  assert.deepEqual(coachTargetAfterAction(ACTION), {
     id: "research-shift",
     kind: "weekly-commitment",
     name: "Lab research",
   });
-  assert.equal(coachTargetAfterAction({ ...action, after: null }), null);
+  assert.equal(coachTargetAfterAction({ ...ACTION, after: null }), null);
 });
 
 test("resolves one safe conversational pronoun target from recent messages", () => {
@@ -172,52 +172,37 @@ test("stores draft, selection, pending proposal, request, and undo only in sessi
   const base = createCoachSessions().weekly;
   const selected = reduceCoachSession(base, {
     type: "select-target",
-    target: { id: "groceries", kind: "flexible-task", name: "Groceries" },
+    target: { id: "research-shift", kind: "weekly-commitment", name: "Lab research" },
   });
   const request = newCoachRequest();
   const waiting = reduceCoachSession(selected, { type: "ask", request, question: null });
   const drafted = reduceCoachSession(waiting, { type: "set-draft", draft: "Move it later" });
-  const proposed = reduceCoachSession(drafted, {
-    type: "set-proposal",
-    proposal: {
-      id: "fixture-proposal",
-      requestedSummary: "Move it later",
-      targetName: "Groceries",
-      currentValue: "Tuesday afternoon",
-      proposedValue: "Thursday afternoon",
-      impact: "No new conflicts; Thursday becomes moderately busier.",
-    },
-  });
-  const applied = reduceCoachSession(proposed, {
-    type: "set-undo",
-    undo: { id: "fixture-undo", label: "Undo Grocery preview" },
-  });
-  assert.equal(applied.selectedTarget?.name, "Groceries");
+  const proposal: CoachChangeProposal = {
+    type: "change_proposal",
+    message: "Friday from 1 PM to 4 PM.",
+    id: "proposal-research-shift",
+    planner: "courses",
+    baseStateFingerprint: "before",
+    requestedSummary: "Move it later",
+    target: { id: "research-shift", kind: "weekly-commitment", displayName: "Lab research" },
+    operation: "update",
+    action: ACTION,
+    before: [],
+    after: [],
+    impact: [],
+    warnings: [],
+  };
+  const proposed = reduceCoachSession(drafted, { type: "set-proposal", proposal });
+  const undo = { id: "undo-research-shift", label: "Undo the change of Lab research" };
+  const applied = reduceCoachSession(proposed, { type: "set-undo", undo });
+  assert.equal(applied.selectedTarget?.name, "Lab research");
   assert.equal(applied.draft, "Move it later");
   assert.equal(applied.request, request);
-  const pending = applied.pendingProposal;
-  assert.ok(pending && "targetName" in pending, "expected the fixture proposal to be stored");
-  assert.equal(pending.targetName, "Groceries");
-  assert.equal(applied.undoOpportunity?.id, "fixture-undo");
+  assert.equal(applied.pendingProposal, proposal);
+  assert.equal(applied.undoOpportunity, undo);
 
   const fresh = createCoachSessions().weekly;
   assert.equal(fresh.messages.length, 0);
   assert.equal(fresh.pendingProposal, null);
   assert.equal(fresh.undoOpportunity, null);
-});
-
-test("fixture interpreter covers Answer, Clarification, Proposal, Limitation, and Error", () => {
-  assert.equal(getCoachFixtureReply("What is my busiest day?", "weekly", null).type, "answer");
-  assert.equal(getCoachFixtureReply("Move it later", "weekly", null).type, "clarification");
-  assert.equal(getCoachFixtureReply("Move groceries later", "weekly", null).type, "change_proposal");
-  assert.equal(getCoachFixtureReply("Change all my courses", "courses", null).type, "limitation");
-  assert.equal(getCoachFixtureReply("Simulate an error", "weekly", null).type, "error");
-  assert.equal(
-    getCoachFixtureReply(
-      "Move it later",
-      "weekly",
-      { id: "groceries", kind: "flexible-task", name: "Groceries" },
-    ).type,
-    "change_proposal",
-  );
 });

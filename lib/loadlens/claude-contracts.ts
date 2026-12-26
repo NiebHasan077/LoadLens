@@ -8,7 +8,8 @@ import {
   string,
   type Infer,
 } from "./contract.ts";
-import type { LocationKind, Priority } from "./types.ts";
+import { modelTime } from "./planner-items.ts";
+import type { LocationKind, PlanningSettings, Priority } from "./types.ts";
 
 const PRIORITIES = ["must", "should", "could"] as const satisfies readonly Priority[];
 const LOCATIONS = [
@@ -61,29 +62,13 @@ const TASK_DRAFT_CONTRACT = object({
 export const TASK_DRAFT_SCHEMA = TASK_DRAFT_CONTRACT.schema;
 
 // The planning context a task draft request carries, checked by the route.
-const TASK_DRAFT_CONTEXT = object({
-  timezone: string(),
-  horizonStartAt: string(),
-  horizonEndAt: string(),
-});
-
-export type TaskDraftContext = Infer<typeof TASK_DRAFT_CONTEXT>;
+export type TaskDraftContext = Pick<PlanningSettings, "horizonEndAt" | "horizonStartAt" | "timezone">;
 
 export type ParsedTaskDraft = {
   draft: ClaudeTaskDraft;
   explicitFields: TaskDraftField[];
   missingFields: TaskDraftField[];
 };
-
-export function parseTaskDraftContext(value: unknown): TaskDraftContext {
-  const context = TASK_DRAFT_CONTEXT.check(value);
-  const start = Date.parse(context.horizonStartAt);
-  const end = Date.parse(context.horizonEndAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-    throw new Error("Planning horizon is invalid");
-  }
-  return { ...context, timezone: context.timezone.slice(0, 80) };
-}
 
 function nullableString(value: string | null, maximum: number) {
   return value === null || (value.trim().length > 0 && value.length <= maximum);
@@ -93,19 +78,19 @@ function nullableInteger(value: number | null, minimum: number, maximum: number)
   return value === null || (value >= minimum && value <= maximum);
 }
 
-function nullableIsoDate(value: string | null) {
-  return value === null || Number.isFinite(Date.parse(value));
-}
-
 export function parseTaskDraftOutput(
   value: unknown,
   context: TaskDraftContext,
 ): ParsedTaskDraft {
   const output = TASK_DRAFT_CONTRACT.check(value);
-  const raw = output.draft;
+  const timeOf = (value: string | null, field: string) =>
+    value === null ? null : modelTime(value, context.timezone, field);
+  const raw = {
+    ...output.draft,
+    earliestStartAt: timeOf(output.draft.earliestStartAt, "Earliest start"),
+    deadlineAt: timeOf(output.draft.deadlineAt, "Deadline"),
+  };
   if (!nullableString(raw.title, 120)) throw new Error("Invalid task title");
-  if (!nullableIsoDate(raw.earliestStartAt)) throw new Error("Invalid earliest start");
-  if (!nullableIsoDate(raw.deadlineAt)) throw new Error("Invalid deadline");
   if (!nullableInteger(raw.estimatedMinutes, 1, 1440)) {
     throw new Error("Invalid task duration");
   }
@@ -127,16 +112,16 @@ export function parseTaskDraftOutput(
   ) {
     draft.earliestStartAt = context.horizonStartAt;
   }
+  // The task has to be able to start in the week. It may be due after it.
   if (
     draft.earliestStartAt &&
-    Date.parse(draft.earliestStartAt) > Date.parse(context.horizonEndAt)
+    Date.parse(draft.earliestStartAt) >= Date.parse(context.horizonEndAt)
   ) {
     throw new Error("Earliest start is outside the planning horizon");
   }
   if (
     draft.deadlineAt &&
-    (Date.parse(draft.deadlineAt) < Date.parse(context.horizonStartAt) ||
-      Date.parse(draft.deadlineAt) > Date.parse(context.horizonEndAt))
+    Date.parse(draft.deadlineAt) <= Date.parse(context.horizonStartAt)
   ) {
     throw new Error("Deadline is outside the planning horizon");
   }

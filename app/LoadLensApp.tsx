@@ -17,6 +17,7 @@ import { useWeeklyPlanner } from "./weekly-planner/useWeeklyPlanner";
 import { useWeeklyCoach } from "./weekly-planner/useWeeklyCoach";
 import { AppHeader } from "./AppHeader";
 import { OutdatedNotice } from "./OutdatedNotice";
+import { useFocusKeeper } from "./useFocusKeeper";
 import { useWorkspaceView } from "./useWorkspaceView";
 
 /**
@@ -43,12 +44,12 @@ export function LoadLensApp() {
     onReplan: () => dispatchCoach("weekly", { type: "set-undo", undo: null }),
   });
   const coach = useWeeklyCoach({
-    commitWeeklyCoachAction: planner.commitWeeklyCoachAction,
-    currentWeeklyCoachState: planner.currentWeeklyCoachState,
     dispatch: (action) => dispatchCoach("weekly", action),
+    planner,
     weeklySession: coachSessions.weekly,
   });
   const canvas = useCanvasCalendar({ isShown: workspaceView === "week", planner });
+  useFocusKeeper();
 
   return (
     <main>

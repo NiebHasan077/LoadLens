@@ -8,11 +8,15 @@ import type {
   WeeklyEffort,
   WeekdayIndex,
 } from "./course-planner.ts";
-import type { FixedEvent, FlexibleTask } from "./types.ts";
+import type { FixedEvent, FlexibleTask, PlanningSettings } from "./types.ts";
 import {
   CALENDAR_START_MINUTE,
   LATEST_EDITABLE_MINUTE,
+  weekDatesLabel,
 } from "./calendar-display.ts";
+import { weekOf } from "./planner-week.ts";
+import { problemWithTask } from "./task-form.ts";
+import { localDate } from "./zoned-time.ts";
 
 type WeeklyFixedEventAction = {
   planner: "weekly";
@@ -47,18 +51,6 @@ type CourseCommitmentAction = {
 export type WeeklyCoachAction = WeeklyFixedEventAction | WeeklyFlexibleTaskAction;
 export type CourseCoachAction = CourseCommitmentAction;
 export type ValidatedCoachAction = WeeklyCoachAction | CourseCoachAction;
-
-export type CoachTarget = {
-  id: string;
-  title: string;
-  editable: boolean;
-};
-
-export type CoachTargetQuery = {
-  targetId?: string | null;
-  selectedTargetId?: string | null;
-  requestedName?: string | null;
-};
 
 const FIXED_EVENT_FIELDS = new Set<keyof CoachChanges>([
   "title",
@@ -149,41 +141,38 @@ function assertUniqueId(id: string | undefined, existingIds: readonly string[]) 
   return id;
 }
 
-function assertIsoRange(startAt: string, endAt: string, horizon?: { startAt: string; endAt: string }) {
-  const start = Date.parse(startAt);
-  const end = Date.parse(endAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) {
-    throw new Error("Start time must be before end time");
+/** A change that LoadLens understood and cannot make. Its message tells the student why. */
+export class CoachChangeProblem extends Error {}
+
+function weekOnScreen(settings: PlanningSettings) {
+  return `${weekDatesLabel(weekOf(settings))}, the week on screen`;
+}
+
+/** An event may take place at any hour of the week's seven days, and end after them. */
+function assertEvent({ endAt, startAt }: FixedEvent, settings: PlanningSettings) {
+  if (Date.parse(startAt) >= Date.parse(endAt)) {
+    throw new CoachChangeProblem("The event must end after it starts.");
   }
-  if (horizon) {
-    const horizonStart = Date.parse(horizon.startAt);
-    const horizonEnd = Date.parse(horizon.endAt);
-    if (start < horizonStart || end > horizonEnd) {
-      throw new Error("The proposed time is outside this planning week");
-    }
+  if (!weekOf(settings).dates.includes(localDate(startAt, settings.timezone))) {
+    throw new CoachChangeProblem(
+      `That time is outside ${weekOnScreen(settings)}. Which day and time in it should I use?`,
+    );
   }
 }
 
-function assertTask(task: FlexibleTask, state: WeeklyCoachState) {
-  assertIsoRange(task.earliestStartAt, task.deadlineAt, {
-    startAt: state.settings.horizonStartAt,
-    endAt: state.settings.horizonEndAt,
-  });
-  if (!Number.isInteger(task.estimatedMinutes) || task.estimatedMinutes < 15 || task.estimatedMinutes > 1_440) {
-    throw new Error("Estimated minutes must be between 15 and 1440");
+/** A task keeps to the rules of the task form and can start in the week. It may be due after it. */
+function assertTask(task: FlexibleTask, settings: PlanningSettings) {
+  const problem = problemWithTask(task);
+  if (problem) throw new CoachChangeProblem(problem);
+  if (Date.parse(task.earliestStartAt) >= Date.parse(settings.horizonEndAt)) {
+    throw new CoachChangeProblem(
+      `This task could only start after ${weekOnScreen(settings)}. Which earlier start should I use?`,
+    );
   }
-  if (task.estimatedMinutes % 15 !== 0) {
-    throw new Error("Estimated minutes must use 15-minute increments");
-  }
-  if (task.splitting.allowed) {
-    if (
-      !Number.isInteger(task.splitting.minimumBlockMinutes) ||
-      task.splitting.minimumBlockMinutes < 15 ||
-      task.splitting.minimumBlockMinutes > task.estimatedMinutes ||
-      task.splitting.minimumBlockMinutes % 15 !== 0
-    ) {
-      throw new Error("Minimum block minutes are invalid");
-    }
+  if (Date.parse(task.deadlineAt) <= Date.parse(settings.horizonStartAt)) {
+    throw new CoachChangeProblem(
+      `That deadline is before the first study hour of ${weekOnScreen(settings)}. Which later one should I use?`,
+    );
   }
 }
 
@@ -203,10 +192,7 @@ function buildFixedEvent(
   };
   const location = changes.location ?? previous?.location;
   if (location) next.location = location;
-  assertIsoRange(next.startAt, next.endAt, {
-    startAt: state.settings.horizonStartAt,
-    endAt: state.settings.horizonEndAt,
-  });
+  assertEvent(next, state.settings);
   return next;
 }
 
@@ -243,7 +229,7 @@ function buildFlexibleTask(
   };
   const preferredLocation = changes.preferredLocation ?? previous?.preferredLocation;
   if (preferredLocation) next.preferredLocation = preferredLocation;
-  assertTask(next, state);
+  assertTask(next, state.settings);
   return next;
 }
 
@@ -280,27 +266,6 @@ function buildCommitment(
     effort: effort as WeeklyEffort,
     source: previous?.source ?? "student",
   };
-}
-
-export function resolveCoachTarget<T extends CoachTarget>(
-  targets: readonly T[],
-  query: CoachTargetQuery,
-): T {
-  let matches: T[] = [];
-  if (query.targetId) {
-    matches = targets.filter((target) => target.id === query.targetId);
-  } else if (query.selectedTargetId) {
-    matches = targets.filter((target) => target.id === query.selectedTargetId);
-  } else if (query.requestedName?.trim()) {
-    const normalized = query.requestedName.trim().toLocaleLowerCase();
-    matches = targets.filter((target) => target.title.trim().toLocaleLowerCase() === normalized);
-  } else {
-    throw new Error("The requested item is ambiguous");
-  }
-  if (matches.length === 0) throw new Error("The requested item was not found");
-  if (matches.length > 1) throw new Error("The requested item is ambiguous");
-  if (!matches[0].editable) throw new Error("The requested item is read-only");
-  return matches[0];
 }
 
 export function validateWeeklyCoachIntent(

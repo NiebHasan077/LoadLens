@@ -22,7 +22,11 @@ export function ContextualCoachCard({
         <span className="section-kicker">{card.eyebrow}</span>
         <h2 id={headingId}>{card.title}</h2>
         <p>{card.body}</p>
-        <button onClick={(event) => onAsk(event.currentTarget, card.prompt)} type="button">
+        <button
+          aria-label={`Ask LoadLens: ${card.prompt}`}
+          onClick={(event) => onAsk(event.currentTarget, card.prompt)}
+          type="button"
+        >
           Ask LoadLens <span aria-hidden="true">→</span>
         </button>
       </div>

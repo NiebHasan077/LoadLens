@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
@@ -19,6 +18,7 @@ import { verdictOn } from "./plan-text";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { SetupGuide } from "./SetupGuide";
 import { EmptyNextWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
+import { UndoNotice } from "./UndoNotice";
 import type { CanvasCalendar } from "./useCanvasCalendar";
 import { useSetupGuide } from "./useSetupGuide";
 import type { WeeklyCoach } from "./useWeeklyCoach";
@@ -44,7 +44,6 @@ export function WeeklyPlanner({
   const [dialog, setDialog] = useState<WeekDialog | null>(null);
   const estimatesRef = useRef<HTMLElement>(null);
   const planWithAiRef = useRef<HTMLButtonElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
   const { isAvailable: hasAi, withConsent } = useAiConsent();
   const guide = useSetupGuide(planner, canvas.school !== null);
   const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
@@ -64,21 +63,14 @@ export function WeeklyPlanner({
     if (news) canvas.endNews();
   }
 
-  /** For a button that goes away with what it does: the focus goes on from the week's title. */
-  function fromTheTitle(change: () => void) {
-    return () => {
-      flushSync(change);
-      titleRef.current?.focus();
-    };
+  function planWithAi() {
+    if (!aiPlan.isWaiting) withConsent(aiPlan.request);
   }
 
-  /**
-   * The button for this goes away with the AI plan, so the focus moves on to
-   * the one that asks for an AI plan. That is off until a request has ended.
-   */
+  /** The button for this goes away with the AI plan, so the focus moves on to the one that asks for an AI plan. */
   function showLocalPlan() {
-    flushSync(aiPlan.returnToLocalPlan);
     planWithAiRef.current?.focus();
+    aiPlan.returnToLocalPlan();
   }
 
   const weeklyContextualCard = useMemo(
@@ -123,7 +115,7 @@ export function WeeklyPlanner({
             />
           )}
           <p className="eyebrow">{weekRangeLabel(week)}</p>
-          <h1 ref={titleRef} tabIndex={-1}>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
+          <h1 tabIndex={-1}>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
           <p className="intro-copy">
             {planner.isNextWeek
               ? "It begins with your classes, your work shifts, and the work that this week has no time for. Whatever you change here, this week’s plan stays as it is."
@@ -141,25 +133,25 @@ export function WeeklyPlanner({
         </div>
       </div>
 
-      <AccountNews planner="weekly" />
-      {planner.handover && !planner.isNextWeek && (
-        <NewWeekCard handover={planner.handover} onClose={fromTheTitle(planner.hideHandover)} />
+      <AccountNews planner="weekly" status={planner.persistenceStatus} />
+      {planner.handover && !planner.isNextWeek && !planner.isCurrentWeekOver && (
+        <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
       )}
       <div role="status">
         {canvas.news && <CanvasNewsCard news={canvas.news} onClose={canvas.endNews} onShow={openImport} />}
       </div>
       {planner.isCurrentWeekOver ? (
-        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={fromTheTitle(planner.startNewWeek)} />
+        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={planner.startNewWeek} />
       ) : canvas.news ? null : guide.isOpen ? (
         <SetupGuide
           estimatesNeeded={draftsByDeadline(planner.drafts, settings).soon.length}
           guide={guide}
           onAddClass={() => setDialog({ kind: "event" })}
           onAddTask={() => setDialog({ kind: "task" })}
-          onClose={planner.isEmpty ? null : fromTheTitle(guide.close)}
+          onClose={planner.isEmpty ? null : guide.close}
           onEstimate={() => estimatesRef.current?.focus()}
           onImport={openImport}
-          onLoadDemoWeek={planner.hasOwnWork ? null : fromTheTitle(planner.loadDemoWeek)}
+          onLoadDemoWeek={planner.hasOwnWork ? null : planner.loadDemoWeek}
         />
       ) : planner.isNextWeek && planner.isEmpty && (
         <EmptyNextWeekCard onAddTask={() => setDialog({ kind: "task" })} onImport={openImport} />
@@ -187,14 +179,15 @@ export function WeeklyPlanner({
           onCreateAt={(date, startMinute) =>
             setDialog({ kind: "task", seed: taskAtSlot(newTaskContext, date, startMinute) })}
           onEditEvent={(event) => edit({ kind: "event", event })}
-          onEditTask={(task) => edit({ kind: "task", task })}
+          onEditTask={(task, startedBlock) => edit({ kind: "task", task, startedBlock })}
           onImport={openImport}
-          onPlanWithAi={() => withConsent(aiPlan.request)}
+          onPlanWithAi={planWithAi}
           onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
           onUseLocalPlan={showLocalPlan}
           onWorkRhythmChange={guide.chooseRhythm}
           plan={plan}
           planWithAiRef={planWithAiRef}
+          startedBefore={planner.startedBefore}
           tasks={tasks}
           week={week}
           workRhythm={settings.workRhythm}
@@ -231,8 +224,10 @@ export function WeeklyPlanner({
           />
           <TradeoffsCard
             events={fixedEvents}
+            interruptions={planner.interruptions}
             mealsMissed={planner.mealsMissed}
             onEdit={edit}
+            onEndBlock={planner.endBlockAt}
             plan={planNow}
             settings={settings}
             tasks={tasks}
@@ -240,7 +235,7 @@ export function WeeklyPlanner({
         </section>
       </div>
 
-      <AccountCard />
+      <AccountCard status={planner.persistenceStatus} />
       <PlannerCopy
         contents={planner.hasNextWeek ? "week and the next one" : "week"}
         hasOwnWork={planner.hasOwnWork}
@@ -253,6 +248,11 @@ export function WeeklyPlanner({
         status={planner.persistenceStatus}
       />
       <AiConsentCard />
+      <div role="status">
+        {planner.undo && planner.persistenceStatus !== "outdated" && (
+          <UndoNotice onClose={planner.dropUndo} onUndo={planner.undoLastChange} undo={planner.undo} />
+        )}
+      </div>
 
       <section className="source-strip">
         <div>

@@ -14,7 +14,7 @@ import { formatDuration } from "./calendar";
 export const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
 export const REST_PLAN_MESSAGE =
-  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it is and counts as done, so only the rest is planned again.`;
+  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it is and counts as done, so only the rest is planned again. If you did not do it, open it in the calendar and say so.`;
 const TOO_MUCH_WORK_MESSAGE =
   "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
 const CLASH_MESSAGE =
@@ -32,6 +32,20 @@ export const PLANNED_AGAIN_MESSAGE =
 const KINDS_OF_WISHES = "light or free days, hours without work, and a time of day for a task";
 export const WISHES_HINT =
   `LoadLens can plan for ${KINDS_OF_WISHES}, such as “Keep Friday light” or “No work after 8 PM”. Only an AI plan follows your wishes, and it may make your busiest day up to ${formatDuration(BUSIER_DAY_MINUTES)} busier for them. Deadlines and your protected reserve come first.`;
+
+/** Says that work which has started does not count as done, or no longer all of it. */
+export function notDoneMessage(title: string, minutes: number) {
+  return `LoadLens no longer counts ${formatDuration(minutes)} of ${title} as done.`;
+}
+
+/** Says that what came into the current week is in a next week too that was planned already. */
+export function addedNextWeekMessage(titles: string[]) {
+  return `LoadLens added ${new Intl.ListFormat("en-US").format(titles)} to next week too and planned that week again, because classes and work shifts repeat.`;
+}
+
+/** The same for an import, after what it has added to the current week. */
+export const IMPORTED_NEXT_WEEK_MESSAGE =
+  "It added the classes and work shifts to next week too and planned that week again.";
 
 export function engineLabel(isAiPlan: boolean) {
   return `${isAiPlan ? "AI-generated" : "Local scheduler"} · constraints validated`;

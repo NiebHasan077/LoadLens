@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { AI_CONSENT_HEADER, AI_FEATURES, aiNoticeId } from "../lib/loadlens/ai-notice.ts";
 import { CLAUDE_SCHEDULE_SCHEMA } from "../lib/loadlens/claude-schedule.ts";
-import { buildClaudePlanningContext } from "../lib/loadlens/planning-context.ts";
 import { demoCourseSections, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
@@ -23,10 +22,11 @@ import { aiReceivers } from "../lib/server/ai-provider.ts";
 import { EXAMPLE_ANSWER, EXAMPLE_CONTEXT } from "../lib/server/claude-schedule-example.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { hashOf } from "../lib/server/sign-in.ts";
+import { brokenUpload } from "./helpers/broken-upload.ts";
 import { at, event, FRIDAY, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
-import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
+import { scheduleRequest, validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
 
 // These tests call the AI routes of the built worker, so run `pnpm build`
 // first. The model provider is replaced by a stub, and no request leaves the
@@ -150,12 +150,28 @@ test("task draft: rejects bad input before any model call", async () => {
     const emptyText = await post("/api/claude/task-draft", { ...taskDraftRequest, text: " " });
     assert.equal(emptyText.status, 400);
 
-    const badContext = await post("/api/claude/task-draft", {
-      ...taskDraftRequest,
-      context: { ...taskDraftRequest.context, horizonEndAt: "2026-09-01T00:00:00-05:00" },
-    });
-    assert.equal(badContext.status, 400);
+    for (const horizonEndAt of ["2026-09-01T00:00:00-05:00", "2026-09-31T21:00:00-05:00", "2027-09-20T21:00:00-05:00"]) {
+      const context = { ...taskDraftRequest.context, horizonEndAt };
+      const refused = await post("/api/claude/task-draft", { ...taskDraftRequest, context });
+      assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], horizonEndAt);
+    }
     assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("task draft: a deadline after the week, written without its offset, is one on the student's clock", async () => {
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({
+    draft: { ...validTaskDraft.draft, deadlineAt: "2026-09-22T23:59" },
+    explicitFields: ["title", "deadlineAt"],
+  }));
+  try {
+    const { status, body } = await post("/api/claude/task-draft", taskDraftRequest);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal((body.draft as { deadlineAt: string }).deadlineAt, "2026-09-22T23:59:00-05:00");
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -653,7 +669,7 @@ test("schedule proposal: two different weeks get the same output format, and the
         assert.equal(result.status, 200);
         const call = fetchStub.calls[0];
         sentSchemas.push((call.body.output_config as { format: { schema: unknown } }).format.schema);
-        const firstBlock = buildClaudePlanningContext(input).tasks[0].requiredBlocks[0];
+        const firstBlock = scheduleRequest(input).context.tasks[0].requiredBlocks[0];
         const prompt = (call.body.messages as Array<{ content: string }>)[0].content;
         assert.ok(prompt.includes(firstBlock.candidateStartAts[0]));
       } finally {
@@ -751,6 +767,61 @@ test("schedule proposal: a part of a plan that no page sends is refused before a
       assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], name);
     }
     assert.equal(fetchStub.calls.length, 0);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: a week with a time that is no time, or that runs backwards, is refused before any model call", async () => {
+  const input = week([task("essay", 120)], [event("lab", at(MONDAY, "10:00"), at(MONDAY, "11:00"))]);
+  const { availability: [window], fixedEvents: [lab], settings, tasks: [essay] } = input;
+  const wrong: Record<string, object> = {
+    "a week that begins with a word": { settings: { ...settings, horizonStartAt: "Monday" } },
+    "a week that begins at no zone's time": { settings: { ...settings, horizonStartAt: "2026-12-21T08:00:00" } },
+    "a week that ends before it begins": { settings: { ...settings, horizonEndAt: at("2026-12-20", "21:00") } },
+    "an event on a day that no month has": { fixedEvents: [{ ...lab, endAt: "2026-12-32T11:00:00-06:00" }] },
+    "an event on a day that this month does not have": { fixedEvents: [{ ...lab, startAt: "2026-11-31T10:00:00-06:00" }] },
+    "an event that ends before it begins": { fixedEvents: [{ ...lab, endAt: at(MONDAY, "09:00") }] },
+    "a task that is due before it can start": { tasks: [{ ...essay, deadlineAt: at(MONDAY, "07:00") }] },
+    "a task that is due some day": { tasks: [{ ...essay, deadlineAt: "soon" }] },
+    "a task that can start some day": { tasks: [{ ...essay, earliestStartAt: "2026" }] },
+    "study hours that end before they begin": { availability: [{ ...window, endAt: at("2026-12-20", "21:00") }] },
+    "study hours at no time": { availability: [{ ...window, startAt: "" }] },
+    "two items with one id": { fixedEvents: [{ ...lab, id: essay.id }] },
+  };
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply(validSchedule(input)));
+  try {
+    for (const [name, parts] of Object.entries(wrong)) {
+      const refused = await post("/api/claude/plan-proposal", { input: { ...input, ...parts } });
+      assert.deepEqual([refused.status, refused.body.code], [400, "invalid_input"], name);
+      assert.equal(refused.body.message, "Scheduling input is invalid.", name);
+    }
+    assert.equal(fetchStub.calls.length, 0);
+    assert.equal((await post("/api/claude/plan-proposal", { input })).status, 200);
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("schedule proposal: a week with more items than the route plans is refused before any model call", async () => {
+  const input = week([task("essay", 120)], [event("lab", at(MONDAY, "10:00"), at(MONDAY, "11:00"))]);
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({}));
+  try {
+    for (const [list, most] of [["fixedEvents", 200], ["tasks", 100], ["availability", 200]] as const) {
+      const tooMany = Array.from({ length: most + 1 }, (_, index) => ({ ...input[list][0], id: `${list}-${index}` }));
+      const answers = [];
+      for (const items of [tooMany, tooMany.slice(1)]) {
+        const calls = fetchStub.calls.length;
+        const { body } = await post("/api/claude/plan-proposal", { input: { ...input, [list]: items } });
+        answers.push([body.message === "Scheduling input is invalid.", fetchStub.calls.length > calls]);
+      }
+      assert.deepEqual(answers[0], [true, false], `${most + 1} ${list}`);
+      assert.equal(answers[1][0], false, `${most} ${list}`);
+    }
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -1033,11 +1104,38 @@ test("coach: answers 503 and calls no model when AI_PROVIDER is not a known prov
   try {
     const result = await post("/api/claude/coach", coachRequest());
     assert.equal(result.status, 503);
-    assert.equal(result.body.code, "coach_misconfigured");
+    assert.equal(result.body.code, "claude_unavailable");
     assert.equal(fetchStub.calls.length, 0);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
+  }
+});
+
+test("settings: a model name that cannot be one turns off what would use it, and those requests are not counted", async () => {
+  const wrong = [
+    ["ANTHROPIC_COACH_MODEL", (path: string) => path === "/api/claude/coach"],
+    ["ANTHROPIC_MODEL", (path: string) => path !== "/api/claude/coach"],
+  ] as const;
+  for (const [setting, isOff] of wrong) {
+    const restoreEnvironment = withEnvironment({ ...claudeKey, [setting]: "claude opus" });
+    try {
+      for (const [path, body, reply] of aiRouteCalls()) {
+        const database = createFakeD1();
+        const fetchStub = stubFetch(reply);
+        try {
+          const { body: { code }, status } = await post(path, body, { database });
+          const label = `${setting}: ${path}`;
+          assert.deepEqual([status, code], isOff(path) ? [503, "claude_unavailable"] : [200, undefined], label);
+          assert.equal(fetchStub.calls.length, isOff(path) ? 0 : 1, label);
+          assert.equal(storedRateCount(database, DEFAULT_ADDRESS), isOff(path) ? 0 : 1, label);
+        } finally {
+          fetchStub.restore();
+        }
+      }
+    } finally {
+      restoreEnvironment();
+    }
   }
 });
 
@@ -1851,6 +1949,43 @@ test("origin: each AI route refuses a request from another site before any model
         fetchStub.restore();
       }
     }
+  } finally {
+    restoreEnvironment();
+  }
+});
+
+test("an upload that breaks off is refused by each AI route before any model call or count, and is no error of the server", async (t) => {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  const { default: worker } = await import(workerUrl.href);
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const logged = [t.mock.method(console, "warn", () => {}), t.mock.method(console, "error", () => {})];
+  try {
+    for (const [path, body, reply] of aiRouteCalls()) {
+      const database = createFakeD1();
+      const fetchStub = stubFetch(reply);
+      try {
+        const response: Response = await worker.fetch(
+          new Request(`http://localhost${path}`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "cf-connecting-ip": DEFAULT_ADDRESS,
+              [AI_CONSENT_HEADER]: aiNoticeId(["claude"]) ?? "",
+            },
+            ...brokenUpload(JSON.stringify(body)),
+          }),
+          workerEnv(database),
+          { waitUntil() {}, passThroughOnException() {} },
+        );
+        assert.equal(response.status, 400, path);
+        assert.equal(((await response.json()) as Json).code, "request_incomplete", path);
+        assert.equal(fetchStub.calls.length, 0, path);
+        assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0, path);
+      } finally {
+        fetchStub.restore();
+      }
+    }
+    assert.deepEqual(logged.flatMap(({ mock }) => mock.calls.map((call) => call.arguments)), []);
   } finally {
     restoreEnvironment();
   }

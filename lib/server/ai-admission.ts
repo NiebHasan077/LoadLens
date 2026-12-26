@@ -4,8 +4,9 @@ import {
   spendDailyAiRequest,
 } from "./ai-allowance.ts";
 import { consentRefusal } from "./ai-consent.ts";
-import { aiReceivers } from "./ai-provider.ts";
+import { aiProvidersFor, aiReceivers } from "./ai-provider.ts";
 import { limitAiRequestRate } from "./ai-rate-limit.ts";
+import type { AiRoute } from "./ai-route-settings.ts";
 
 /**
  * The check every AI route makes just before its first model call, after its
@@ -29,15 +30,18 @@ import { limitAiRequestRate } from "./ai-rate-limit.ts";
  * others on a shared network for that minute. A request refused for its
  * address's day still uses its browser's allowance, and one refused for the
  * app's budget still uses both, which all reset at the same midnight. None of
- * this costs a model call. Without a configured provider nobody has to agree
- * and nothing is counted: the model call then answers "not configured" and
- * sends nothing.
+ * this costs a model call. While the settings give the route no provider, nobody
+ * has to agree and nothing is counted: the model call then answers "not
+ * configured" and sends nothing.
  */
-export async function admitAiRequest(request: Request, ownerId: string): Promise<Response | null> {
-  const receivers = aiReceivers(process.env);
-  if (receivers.length === 0) return null;
+export async function admitAiRequest(
+  request: Request,
+  ownerId: string,
+  route: AiRoute,
+): Promise<Response | null> {
+  if (aiProvidersFor(route, process.env).length === 0) return null;
   return (
-    consentRefusal(request, receivers) ??
+    consentRefusal(request, aiReceivers(process.env)) ??
     (await limitAiRequestRate(request)) ??
     (await spendDailyAiRequest(ownerId)) ??
     (await spendAddressDailyAiRequest(request)) ??

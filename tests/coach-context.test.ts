@@ -14,8 +14,20 @@ import {
 } from "../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { planAsOf } from "../lib/loadlens/replan.ts";
+import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
-import { at, event, FRIDAY, MONDAY, THURSDAY, task, WEDNESDAY, week } from "./helpers/december-week.ts";
+import type { FixedEvent, FlexibleTask } from "../lib/loadlens/types.ts";
+import {
+  at,
+  DECEMBER_WEEK,
+  event,
+  FRIDAY,
+  MONDAY,
+  THURSDAY,
+  task,
+  WEDNESDAY,
+  week,
+} from "./helpers/december-week.ts";
 
 const NOW = Date.parse("2026-12-23T21:07:20Z");
 
@@ -82,7 +94,7 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
   };
 
   const before = factsAt(Date.parse(at(MONDAY, "07:30")));
-  assert.deepEqual([before("weekly.busiest-day"), before("weekly.busiest-day-minutes")], ["Monday", 720]);
+  assert.deepEqual([before("weekly.busiest-day"), before("weekly.busiest-day-minutes")], [["Monday"], 720]);
   assert.deepEqual([before("weekly.conflict-count"), before("weekly.feasibility")], [1, "infeasible"]);
   assert.equal(before("weekly.work-ahead"), undefined);
 
@@ -91,7 +103,7 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
   const now = factsAt(NOW);
   const { metrics } = planAsOf(input, state.plan, NOW);
   assert.equal(context.currentTime, "2026-12-23T15:07:00-06:00");
-  assert.deepEqual([now("weekly.busiest-day"), now("weekly.busiest-day-minutes")], ["Thursday", 180]);
+  assert.deepEqual([now("weekly.busiest-day"), now("weekly.busiest-day-minutes")], [["Thursday"], 180]);
   assert.deepEqual([now("weekly.conflict-count"), now("weekly.feasibility")], [0, "feasible"]);
   assert.equal(now("weekly.breathing-room"), metrics.reservedMinutes);
   assert.ok(metrics.reservedMinutes < state.plan.metrics.reservedMinutes);
@@ -103,6 +115,21 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
   assert.deepEqual(later.items, context.items);
   assert.equal(context.stateFingerprint, weeklyStateFingerprint(state));
   assert.equal(later.stateFingerprint, context.stateFingerprint);
+});
+
+test("the busiest day is every day that ties for it, and none in a week that holds only its meals", () => {
+  const busiest = (fixedEvents: FixedEvent[], ...tasks: FlexibleTask[]) => {
+    const input = week(tasks, withRoutines(fixedEvents, {}, DECEMBER_WEEK));
+    const { facts } = buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, Date.parse(at(MONDAY, "07:00")));
+    return ["weekly.busiest-day", "weekly.busiest-day-minutes"].map((id) => facts.find((fact) => fact.id === id)?.value);
+  };
+  assert.deepEqual(busiest([]), [[], 0]);
+  const shifts = [THURSDAY, MONDAY, FRIDAY].map((date) => event(`shift ${date}`, at(date, "15:00"), at(date, "17:00")));
+  assert.deepEqual(busiest(shifts), [["Monday", "Thursday", "Friday"], 120]);
+  assert.deepEqual(
+    busiest(shifts, task("lab", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at(FRIDAY, "11:00") })),
+    [["Friday"], 180],
+  );
 });
 
 test("the Coach reads what puts a week at risk among its issues, and work at less liked hours not", () => {
@@ -138,7 +165,11 @@ test("builds a Course context with read-only sections and editable commitments",
   assert.equal(context.planner, "courses");
   assert.ok(context.items.filter((item) => item.kind === "course-section").every((item) => !item.editable));
   assert.ok(context.items.filter((item) => item.kind === "weekly-commitment").every((item) => item.editable));
-  assert.ok(context.facts.some((fact) => fact.id === "courses.busiest-day"));
+  // Monday and Wednesday hold five hours each.
+  assert.deepEqual(
+    ["courses.busiest-day", "courses.busiest-day-minutes"].map((id) => context.facts.find((fact) => fact.id === id)?.value),
+    [["Monday", "Wednesday"], 300],
+  );
   assert.ok(context.facts.some((fact) => fact.id === "courses.conflict-count"));
 });
 

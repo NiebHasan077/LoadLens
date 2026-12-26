@@ -5,6 +5,7 @@ import type { D1Database, ScheduledController } from "@cloudflare/workers-types"
 import { setLoadLensRuntimeEnv } from "../db/runtime-env";
 import { storageFailure } from "../db/storage-error";
 import { CLEANUP_BATCH_SIZE, deleteUnusedRows } from "../db/unused-rows";
+import { reportAiSettings } from "../lib/server/ai-settings-report";
 import { runWithIncomingRequest } from "../lib/server/request-signal";
 
 interface Env {
@@ -41,6 +42,7 @@ const CLEANUPS = [
 const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     setLoadLensRuntimeEnv(env);
+    reportAiSettings();
     const url = new URL(request.url);
 
     if (url.pathname === "/_vinext/image") {

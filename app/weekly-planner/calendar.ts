@@ -1,19 +1,8 @@
-// Layout constants and formatting shared by the Weekly Planner's week views.
+// Labels and formatting shared by the Weekly Planner's week views.
 
-import {
-  CALENDAR_END_MINUTE,
-  CALENDAR_START_MINUTE,
-  CALENDAR_VISIBLE_MINUTES,
-  formatCalendarMinute,
-} from "@/lib/loadlens/calendar-display";
+import { formatCalendarMinute } from "@/lib/loadlens/calendar-display";
 import type { SourceReference } from "@/lib/loadlens/types";
 
-export const DISPLAY_START_MINUTES = CALENDAR_START_MINUTE;
-export const DISPLAY_END_MINUTES = CALENDAR_END_MINUTE;
-export const PIXELS_PER_MINUTE = 0.78;
-const CALENDAR_HEADER_HEIGHT = 62;
-export const CALENDAR_VIEWPORT_HEIGHT =
-  CALENDAR_HEADER_HEIGHT + CALENDAR_VISIBLE_MINUTES * PIXELS_PER_MINUTE;
 export const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export const sourceLabels = {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { dayAndTimes } from "@/lib/loadlens/calendar-display";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
@@ -9,6 +10,7 @@ import type {
   FixedEvent,
   FlexibleTask,
   Priority,
+  ScheduledTaskBlock,
 } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
 import { isSample } from "./calendar";
@@ -16,13 +18,15 @@ import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
 export type CalendarEditTarget =
   | { kind: "event"; event: FixedEvent }
-  | { kind: "task"; task: FlexibleTask };
+  /** `startedBlock` is the block that the student opened the task from, when its time has started. */
+  | { kind: "task"; task: FlexibleTask; startedBlock?: ScheduledTaskBlock };
 
 export function CalendarItemEditor({
   target,
   onClose,
   onDelete,
   onDiscuss,
+  onNotDone,
   onSaveEvent,
   onSaveTask,
   timeZone,
@@ -31,6 +35,7 @@ export function CalendarItemEditor({
   onClose: () => void;
   onDelete: (target: CalendarEditTarget) => void;
   onDiscuss: (target: CalendarEditTarget) => void;
+  onNotDone: (startedBlock: ScheduledTaskBlock) => void;
   onSaveEvent: (event: FixedEvent) => void;
   onSaveTask: (task: FlexibleTask) => void;
   timeZone: string;
@@ -110,6 +115,7 @@ export function CalendarItemEditor({
 
   const routine = target.kind === "event" && isRoutineEvent(target.event);
   const canDelete = !isSample(item.source) && !routine;
+  const startedBlock = target.kind === "task" ? target.startedBlock : undefined;
   return (
     <Dialog
       closeLabel="Close editor"
@@ -126,6 +132,16 @@ export function CalendarItemEditor({
       onClose={onClose}
       title={target.kind === "event" ? "Edit calendar event" : "Edit task and replan"}
     >
+      {startedBlock && (
+        <div className="started-block">
+          <p>
+            {dayAndTimes(startedBlock, timeZone)}: LoadLens counts this block as done, because its time has started.
+          </p>
+          <button className="ghost-button" onClick={() => onNotDone(startedBlock)} type="button">
+            I did not do it
+          </button>
+        </div>
+      )}
       <form className="calendar-editor-form" onSubmit={submit}>
         <label className="editor-wide">
           Title

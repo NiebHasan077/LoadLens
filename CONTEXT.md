@@ -137,7 +137,7 @@ A placement of all or part of a flexible task at a specific time in a proposed o
 _Avoid_: Event
 
 **Started Work**:
-The Scheduled Task Blocks that have already begun. They count as done, and a replan leaves them where they are and plans only the rest of each task.
+The Scheduled Task Blocks that have already begun. They count as done until the student says that a block was not, and a replan leaves them where they are and plans only the rest of each task.
 _Avoid_: Completed task, progress, past plan
 
 **Unscheduled Work**:
@@ -209,5 +209,5 @@ One of five bounded outcomes: Answer, Clarification, Coach Change Proposal, Limi
 _Avoid_: Free-form response
 
 **Undo Opportunity**:
-The temporary ability to reverse the most recently confirmed Coach Change Proposal before another modification is applied.
+The temporary ability to reverse the last change before another modification is applied: a confirmed Coach Change Proposal, an import, or work that the student said was not done.
 _Avoid_: Version history, persistent undo

@@ -100,17 +100,12 @@ export async function PUT(request: Request) {
 
   try {
     const owner = await ownerOf(request, { renew: true });
-    let body: string | null;
-    try {
-      body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerState);
-    } catch {
-      // The upload broke off, usually because the browser went away. Nothing
-      // was stored, and storage did not fail.
-      return Response.json({ message: "Planner state did not arrive in full." }, { status: 400 });
-    }
-    if (body === null) {
-      return Response.json({ message: "Planner state is too large to save." }, { status: 413 });
-    }
+    const body = await readBodyText(
+      request,
+      REQUEST_BODY_LIMITS.plannerState,
+      "Planner state is too large to save.",
+    );
+    if (typeof body !== "string") return body;
     const save: unknown = JSON.parse(body);
     const basis = saveBasis(save);
     if (!isRecord(save) || !basis || save.schemaVersion !== 1 || !isRecord(save.state)) {
@@ -143,10 +138,11 @@ export async function DELETE(request: Request) {
 
   try {
     const owner = await ownerOf(request, { renew: true });
-    const body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerReset);
+    const body = await readBodyText(request, REQUEST_BODY_LIMITS.plannerReset, "The reset is invalid.");
+    if (typeof body !== "string") return body;
     // A page whose plan did not load sends no body, and deletes what is there.
     const basis = body ? saveBasis(JSON.parse(body)) : null;
-    if (body !== "" && !basis) {
+    if (body && !basis) {
       return Response.json({ message: "The reset is invalid." }, { status: 400 });
     }
     if (basis && isUnknown(request)) return noCookiesResponse();

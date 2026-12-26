@@ -1,5 +1,10 @@
 # Preparing the working prototype URL
 
+> **A record of the challenge entry.** This page was written in August 2026 for the
+> Pathfinders Challenge, whose judging is over. It describes the LoadLens of that time,
+> so some of its steps no longer exist. The [README](../../README.md) describes LoadLens
+> today.
+
 ## Recommended route: publish LoadLens with Sites
 
 LoadLens already uses the Sites-compatible Vinext/Cloudflare architecture and a

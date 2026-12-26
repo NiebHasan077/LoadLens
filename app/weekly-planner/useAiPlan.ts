@@ -20,7 +20,7 @@ import {
 import { requestAiPlanForWeek } from "./request-ai-plan";
 
 /** Where the plan on screen comes from and, for an AI plan, the local plan that it took the place of. */
-type PlanOrigin = Pick<PlannedWeek, "localPlan" | "planSource">;
+export type PlanOrigin = Pick<PlannedWeek, "localPlan" | "planSource">;
 
 /**
  * The AI plan of a week. `input` and `plan` are the week on screen. `plan`

@@ -5,8 +5,8 @@ import { createDemoScenario } from "../../lib/loadlens/fixtures.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../../lib/loadlens/persistence.ts";
 import { studyHours, weekOf, type PlannerWeek } from "../../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../../lib/loadlens/routines.ts";
-import { buildPlan } from "../../lib/loadlens/scheduler.ts";
-import type { FixedEvent, FlexibleTask, SchedulingInput } from "../../lib/loadlens/types.ts";
+import { buildPlan, measurePlan } from "../../lib/loadlens/scheduler.ts";
+import type { FixedEvent, FlexibleTask, Plan, SchedulingInput } from "../../lib/loadlens/types.ts";
 import { weekDates, zonedIso } from "../../lib/loadlens/zoned-time.ts";
 
 export const DECEMBER_WEEK: PlannerWeek = {
@@ -52,6 +52,15 @@ export function week(tasks: FlexibleTask[], fixedEvents: FixedEvent[] = []): Sch
       horizonEndAt: at(SUNDAY, "21:00"),
     },
   };
+}
+
+/** The plan with its last block an hour later, as valid as before and not what the scheduler would make now. */
+export function withLastBlockLater(input: SchedulingInput, plan: Plan): Plan {
+  const later = (time: string) => new Date(Date.parse(time) + 3_600_000).toISOString();
+  const last = plan.blocks[plan.blocks.length - 1];
+  const blocks = plan.blocks.map((block) =>
+    block === last ? { ...block, startAt: later(block.startAt), endAt: later(block.endAt) } : block);
+  return { ...plan, blocks, ...measurePlan(input, { blocks, unscheduled: plan.unscheduled }) };
 }
 
 /** A week as the planner saves it when it is planned before it begins. */

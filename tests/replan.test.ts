@@ -9,8 +9,11 @@ import {
   planAt,
   planRest,
   restOfWeek,
+  withBlockEnding,
+  withBlocksBack,
 } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
 import { localDate, localMinuteOfDay } from "../lib/loadlens/zoned-time.ts";
 import {
@@ -25,6 +28,7 @@ import {
   TUESDAY,
   WEDNESDAY,
   week,
+  withLastBlockLater,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded, SLOT } from "./helpers/generated-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
@@ -125,6 +129,41 @@ test("replans all through a week keep what has started and plan only the rest, f
   assert.ok(keptBlocks > 200 && movedBlocks > 50, `${keptBlocks} kept, ${movedBlocks} moved`);
 });
 
+test("work that was not done is planned again from now on, and can be taken back", () => {
+  let plannedAgain = 0;
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const input = generatedWeek(seed);
+    const plan = buildPlan(input);
+    const next = seeded(2_000 + seed);
+    const [start, end] = [input.settings.horizonStartAt, input.settings.horizonEndAt].map(Date.parse);
+    const now = start + Math.floor(next() * (end - start));
+    const { started } = restOfWeek(input, plan, now);
+    if (started.length === 0) continue;
+    const label = `seed ${seed} at ${new Date(now).toISOString()}`;
+    const skipped = started[Math.floor(next() * started.length)];
+    // Some students did nothing of the block, and others the first part of it.
+    const doneUntil = Date.parse(skipped.startAt) + Math.floor(next() * minutesOf([skipped]) / 15) * SLOT;
+    const followed = withBlockEnding(plan, skipped, new Date(doneUntil).toISOString());
+    const replanned = planAt(input, followed, now);
+
+    // Only that part of the block has left the past, and all of its minutes are still there.
+    const kept = started.map((block) => block === skipped ? { ...block, endAt: new Date(doneUntil).toISOString() } : block)
+      .filter((block) => minutesOf([block]) > 0);
+    assert.deepEqual(placements(replanned, -Infinity, now), placements({ ...plan, blocks: kept }), label);
+    for (const own of input.tasks) {
+      const unscheduled = replanned.unscheduled.find((work) => work.taskId === own.id)?.remainingMinutes ?? 0;
+      assert.equal(minutes(replanned, own.id) + unscheduled, own.estimatedMinutes, `${label}: minutes of ${own.id}`);
+    }
+    plannedAgain += Number(minutes(replanned, skipped.taskId) >= minutes(plan, skipped.taskId));
+
+    const back = withBlocksBack(input, replanned, [skipped], now);
+    assert.ok(haveSameStart(input, plan, back, now), label);
+    assert.deepEqual(planAt(input, back, now), planAt(input, plan, now), label);
+  }
+  // Many of the weeks still have room for the work, so the checks above are not vacuous.
+  assert.ok(plannedAgain > 10, `${plannedAgain} planned again`);
+});
+
 test("finished work is neither planned again nor missed after its deadline", () => {
   const input = week([task("essay", 240, { deadlineAt: at(TUESDAY, "22:00") }), task("reading", 300)]);
   const plan = buildPlan(input);
@@ -194,7 +233,7 @@ test("today's started work counts in today's load, so replanning all day does no
   };
   let plan = planAt(input, null, Date.parse(at(WEDNESDAY, "08:00")));
   const morning = dailyMinutes(plan);
-  assert.deepEqual(morning, [0, 0, 300, 240, 180, 240, 240]);
+  assert.deepEqual(morning, [0, 0, 240, 240, 240, 240, 240]);
   for (let hour = 9; hour <= 21; hour += 1) {
     plan = planAt(input, plan, Date.parse(at(WEDNESDAY, `${String(hour).padStart(2, "0")}:01`)));
     // Without today's started work, Wednesday would hold 13 hours by the evening.
@@ -305,7 +344,7 @@ test("the local plan of a moment is the one that the student has had, unless it 
     task("essay", 240, { deadlineAt: at(THURSDAY, "20:00") }),
     task("reading", 300, { priority: "should", deadlineAt: at(FRIDAY, "20:00") }),
   ]);
-  const had = buildPlan(input);
+  const had = withLastBlockLater(input, buildPlan(input));
   const now = Date.parse(at(TUESDAY, "13:05"));
   const replanned = planAt(input, had, now);
   assert.notDeepEqual(placements(replanned), placements(had));

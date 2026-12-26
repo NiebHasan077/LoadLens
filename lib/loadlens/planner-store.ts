@@ -1,5 +1,6 @@
 import {
   clearPlannerState,
+  isPlannerStateScope,
   loadPlannerState,
   savePlannerState,
   type PersistenceStatus,
@@ -16,7 +17,7 @@ let pageName = "";
 let savesSent = 0;
 
 /** A state, whose it is, and the save that is stored: what a load finds, or what a save could not bring to the server. */
-type Known = Awaited<ReturnType<typeof loadPlannerState<unknown>>>;
+type Known = { owner: string; revision: Revision | null; state: unknown };
 
 /**
  * What becomes of the saves of this page: the state that has not reached the
@@ -26,8 +27,8 @@ type Known = Awaited<ReturnType<typeof loadPlannerState<unknown>>>;
  */
 const onTheWay: Partial<Record<PlannerStateScope, Promise<Known | null>>> = {};
 
-/** Saves at once what a planner still holds back, for the last store of each planner of this page. */
-const saveNows: Partial<Record<PlannerStateScope, () => void>> = {};
+/** What `saveAll` asks of the last store of each planner of this page, also of one that is closed. */
+const stores: Partial<Record<PlannerStateScope, { holdsUnsaved: () => boolean; saveNow: () => void }>> = {};
 
 /**
  * The latest load of this page. A browser that is new here gets its owner cookie
@@ -36,20 +37,23 @@ const saveNows: Partial<Record<PlannerStateScope, () => void>> = {};
  */
 let lastLoad: Promise<unknown> = Promise.resolve();
 
-function loadInTurn<T>(scope: PlannerStateScope) {
-  const loading = lastLoad.then(() => loadPlannerState<T>(scope));
+async function loadInTurn(scope: PlannerStateScope): Promise<Known> {
+  const loading = lastLoad.then(() => loadPlannerState<unknown>(scope));
   lastLoad = loading.catch(() => undefined);
-  return loading;
+  const { isReadable, ...known } = await loading;
+  if (!isReadable) throw new Error("Another version of LoadLens saved this state.");
+  return known;
 }
 
 /**
- * Saves at once what the planners of this page still hold back, and returns when
- * the server has answered. For a student who signs out, after which nothing more
- * reaches the account.
+ * Saves at once what the planners of this page still hold back. Once the server
+ * has answered, it returns the planners with changes that are still not saved.
+ * For a student who signs out, after which nothing more reaches the account.
  */
 export async function saveAll() {
-  Object.values(saveNows).forEach((saveNow) => saveNow());
+  Object.values(stores).forEach(({ saveNow }) => saveNow());
   await Promise.all(Object.values(onTheWay));
+  return Object.keys(stores).filter(isPlannerStateScope).filter((scope) => stores[scope]?.holdsUnsaved());
 }
 
 function latestRevision(): Revision {
@@ -117,6 +121,11 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
       .then(([unsaved]) => unsaved);
   }
 
+  /** Whether the planner shows something that is not stored, also when nothing is saved any more. */
+  function holdsUnsaved() {
+    return JSON.stringify(current) !== settled;
+  }
+
   /** Takes the state that the planner shows now, and saves it in a moment, unless it changes again before. */
   function save(state: T) {
     clearTimeout(timer);
@@ -142,7 +151,7 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
   async function comeBack() {
     await onTheWay[scope];
     if (!savesChanges) return;
-    if (JSON.stringify(current) !== settled) {
+    if (holdsUnsaved()) {
       saveNow();
       return;
     }
@@ -158,17 +167,18 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
 
   /**
    * Loads the stored state and passes it to `show`, or null when there is none.
-   * When it does not load, or `show` throws, nothing is saved from then on,
-   * since a save would put what the planner shows instead over it.
+   * When it does not load, this version of LoadLens cannot read it, or `show`
+   * throws, nothing is saved from then on, since a save would put what the
+   * planner shows instead over it.
    *
    * When the planner was closed with changes that did not reach the server, it
    * shows those instead, and sends them again.
    */
   async function load(show: (state: T | null) => void) {
-    saveNows[scope] = saveNow;
+    stores[scope] = { holdsUnsaved, saveNow };
     try {
       const unsaved = await onTheWay[scope];
-      const known = unsaved ?? await loadInTurn<T>(scope);
+      const known = unsaved ?? await loadInTurn(scope);
       const state = known.state as T | null;
       show(state);
       owner = known.owner;

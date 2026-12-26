@@ -109,6 +109,21 @@ test("midweek, the balance card is about the work still ahead", () => {
   assert.equal(weeklyCardAt(evening, at(WEDNESDAY, "21:30")).id, "weekly-healthy-buffer");
 });
 
+test("a card names every day that ties for the busiest", () => {
+  const evening = (date: string, minutes: number) =>
+    task(`essay ${date}`, minutes, { earliestStartAt: at(date, "16:00"), deadlineAt: at(date, "22:00") });
+  const card = weeklyCardAt(week([evening(MONDAY, 240), evening(FRIDAY, 240)]), at(MONDAY, "07:30"));
+  assert.equal(card.title, "Monday and Friday are carrying the week.");
+  assert.equal(card.prompt, "Why are Monday and Friday my busiest days, and where could I rebalance flexible work?");
+
+  const section = demoCourseSections.find(({ id }) => id === "cs-2500-a")!;
+  const pair = selectCourseContextualPrompt(buildCourseCoachContext({ selectedCourses: [section], commitments: [] }));
+  assert.equal(pair.title, "Monday and Wednesday carry the most scheduled time.");
+  assert.equal(pair.prompt, "Why are Monday and Wednesday my busiest days, and how balanced is this course draft?");
+  const empty = selectCourseContextualPrompt(buildCourseCoachContext({ selectedCourses: [], commitments: [] }));
+  assert.equal(empty.title, "Nothing is scheduled yet.");
+});
+
 test("the small-margin card allows for the days that are over", () => {
   const input = week([]);
   // From 1 PM on Sunday, 105 of 480 free minutes stay open, which is plenty for one afternoon.

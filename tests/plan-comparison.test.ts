@@ -17,6 +17,7 @@ import {
   TUESDAY,
   WEDNESDAY,
   week,
+  withLastBlockLater,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
 import { validSchedule } from "./helpers/schedule-reply.ts";
@@ -112,26 +113,14 @@ test("where the local plan divides a task's work differently, a move says no tim
 });
 
 test("a move says what it does to the preferred hours", () => {
-  // Monday has only early morning left, and Tuesday already holds two hours.
-  const input = week(
-    [task("a", 120, { earliestStartAt: at(TUESDAY, "08:00"), deadlineAt: at(TUESDAY, "20:00") }),
-      task("quiz", 60, { deadlineAt: at(TUESDAY, "22:00") })],
-    [event("trip", at(MONDAY, "09:30"), at(MONDAY, "22:00"))],
-  );
+  const input = week([task("quiz", 60)]);
   const local = buildPlan(input);
-  assert.deepEqual(timesIn(local).quiz, [utc(MONDAY, "08:00")]);
-  const into = withBlocks(input, local, {
-    a: [hour(TUESDAY, "09:00", "11:00")],
-    quiz: [hour(TUESDAY, "14:00", "15:00")],
-  });
-  assert.deepEqual(comparePlans(input, into).moves.map(({ effects }) => effects), [["into-preferred-hours"]]);
-
-  const free = week([task("quiz", 60)]);
-  const outOf = withBlocks(free, buildPlan(free), { quiz: [hour(TUESDAY, "08:00", "09:00")] });
-  assert.deepEqual(
-    comparePlans(free, outOf).moves.map(({ effects }) => effects),
-    [["off-busiest-day", "out-of-preferred-hours"]],
-  );
+  assert.deepEqual(timesIn(local), { quiz: [utc(MONDAY, "09:00")] });
+  const early = (date: string) => withBlocks(input, local, { quiz: [hour(date, "08:00", "09:00")] });
+  const effects = (plan: Plan, had: Plan) => comparePlans(input, plan, had).moves.map((move) => move.effects);
+  assert.deepEqual(effects(early(MONDAY), local), [["out-of-preferred-hours"]]);
+  assert.deepEqual(effects(early(TUESDAY), local), [["off-busiest-day", "out-of-preferred-hours"]]);
+  assert.deepEqual(effects(local, early(MONDAY)), [["into-preferred-hours"]]);
 });
 
 test("a move says what it does to the work rhythm, and nothing for a flexible one", () => {
@@ -303,7 +292,7 @@ test("an AI plan is held against the plan that it took the place of, also where 
     task("essay", 240, { deadlineAt: at(THURSDAY, "20:00") }),
     task("reading", 300, { priority: "should", deadlineAt: at(FRIDAY, "20:00") }),
   ]);
-  const had = buildPlan(input);
+  const had = withLastBlockLater(input, buildPlan(input));
   const now = Date.parse(at(TUESDAY, "13:05"));
   const replanned = planAt(input, had, now);
   assert.notDeepEqual(timesIn(replanned), timesIn(had));

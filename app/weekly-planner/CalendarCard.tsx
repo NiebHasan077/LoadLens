@@ -4,6 +4,7 @@ import type {
   FixedEvent,
   FlexibleTask,
   Plan,
+  ScheduledTaskBlock,
   WorkRhythm,
 } from "@/lib/loadlens/types";
 import { AiPlanMarker } from "./AiPlanMarker";
@@ -44,6 +45,7 @@ export function CalendarCard({
   onWorkRhythmChange,
   plan,
   planWithAiRef,
+  startedBefore,
   tasks,
   week,
   workRhythm,
@@ -61,8 +63,9 @@ export function CalendarCard({
   onCalendarViewChange: (view: CalendarView) => void;
   onCreateAt: (date: string, startMinute: number) => void;
   onEditEvent: (event: FixedEvent) => void;
-  onEditTask: (task: FlexibleTask) => void;
+  onEditTask: (task: FlexibleTask, startedBlock?: ScheduledTaskBlock) => void;
   onImport: () => void;
+  /** Does nothing while an AI plan is on its way. */
   onPlanWithAi: () => void;
   /** Null where no AI is set up, without which nothing reads a syllabus. */
   onReadSyllabus: (() => void) | null;
@@ -70,6 +73,7 @@ export function CalendarCard({
   onWorkRhythmChange: (workRhythm: WorkRhythm) => void;
   plan: Plan;
   planWithAiRef: RefObject<HTMLButtonElement | null>;
+  startedBefore: number;
   tasks: FlexibleTask[];
   week: PlannerWeek;
   workRhythm: WorkRhythm;
@@ -99,9 +103,11 @@ export function CalendarCard({
             <div className="calendar-action-row">
               <WorkRhythmSelect onChange={onWorkRhythmChange} value={workRhythm} />
               <button
+                // While the AI works it only looks turned off, so that it keeps the keyboard focus.
+                aria-disabled={isWaiting}
                 aria-label={isAiPlan ? "Try another AI plan" : "Plan with AI"}
                 className="ghost-button"
-                disabled={isWaiting || !hasWorkLeft}
+                disabled={!hasWorkLeft}
                 onClick={onPlanWithAi}
                 ref={planWithAiRef}
                 type="button"
@@ -205,11 +211,19 @@ export function CalendarCard({
           onEditEvent={onEditEvent}
           onEditTask={onEditTask}
           plan={plan}
+          startedBefore={startedBefore}
           tasks={tasks}
           week={week}
         />
       )}
-      <ScheduleList events={events} moved={moved} tasks={tasks} plan={plan} timeZone={week.timeZone} />
+      <ScheduleList
+        events={events}
+        moved={moved}
+        plan={plan}
+        startedBefore={startedBefore}
+        tasks={tasks}
+        timeZone={week.timeZone}
+      />
     </section>
   );
 }

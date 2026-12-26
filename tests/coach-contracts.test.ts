@@ -16,7 +16,11 @@ import {
 // These tests write responses in the readable branch form; the model sends
 // the envelope, so each one is written as the envelope before it is checked.
 function parseBranch(value: unknown) {
-  return parseCoachStructuredModelOutput(asCoachEnvelope(value));
+  return parseEnvelope(asCoachEnvelope(value));
+}
+
+function parseEnvelope(value: unknown) {
+  return parseCoachStructuredModelOutput(value, "America/Chicago");
 }
 
 test("parses the four model-generated Coach response branches", () => {
@@ -66,7 +70,7 @@ test("parses the four model-generated Coach response branches", () => {
 
 test("normalizes the provider-compatible complete envelope into strict branches", () => {
   assert.deepEqual(
-    parseCoachStructuredModelOutput({
+    parseEnvelope({
       type: "answer",
       message: "Monday carries the highest flexible load.",
       citedFactIds: ["weekly.busiest-day"],
@@ -82,7 +86,7 @@ test("normalizes the provider-compatible complete envelope into strict branches"
     },
   );
   assert.equal(
-    parseCoachStructuredModelOutput({
+    parseEnvelope({
       type: "change_proposal",
       message: "Rename Groceries.",
       citedFactIds: [],
@@ -93,7 +97,7 @@ test("normalizes the provider-compatible complete envelope into strict branches"
     }).type,
     "change_proposal",
   );
-  assert.throws(() => parseCoachStructuredModelOutput({
+  assert.throws(() => parseEnvelope({
     type: "limitation",
     message: "I cannot do that.",
     citedFactIds: [],
@@ -157,7 +161,7 @@ function proposalEnvelope(changes: unknown, operation = "update") {
 }
 
 test("a change list becomes the same proposal, and each field keeps its checks", () => {
-  const proposal = parseCoachStructuredModelOutput(proposalEnvelope([
+  const proposal = parseEnvelope(proposalEnvelope([
     { field: "title", value: "Weekly groceries" },
     { field: "estimatedMinutes", value: 120 },
     { field: "priority", value: "must" },
@@ -173,7 +177,7 @@ test("a change list becomes the same proposal, and each field keeps its checks",
     splittingAllowed: false,
   });
 
-  const course = parseCoachStructuredModelOutput({
+  const course = parseEnvelope({
     ...proposalEnvelope([{ field: "days", value: [0, 2] }, { field: "startMinute", value: 540 }]),
     itemKind: "weekly-commitment",
     targetId: "ta-hours",
@@ -193,12 +197,30 @@ test("a change list becomes the same proposal, and each field keeps its checks",
     [[], /no changes/i],
   ];
   for (const [changes, message] of rejected) {
-    assert.throws(() => parseCoachStructuredModelOutput(proposalEnvelope(changes)), message, JSON.stringify(changes));
+    assert.throws(() => parseEnvelope(proposalEnvelope(changes)), message, JSON.stringify(changes));
   }
   assert.throws(
-    () => parseCoachStructuredModelOutput(proposalEnvelope([{ field: "title", value: "Gone" }], "delete")),
+    () => parseEnvelope(proposalEnvelope([{ field: "title", value: "Gone" }], "delete")),
     /cannot contain changes/,
   );
+});
+
+test("a time that the model writes without an offset is one on the student's own clock", () => {
+  const times = (changes: unknown) => {
+    const proposal = parseEnvelope(proposalEnvelope(changes));
+    assert.equal(proposal.type, "change_proposal");
+    return proposal.type === "change_proposal" ? proposal.changes : null;
+  };
+  const changes = times([
+    { field: "earliestStartAt", value: "2026-12-21T17:00" },
+    { field: "deadlineAt", value: "2026-12-22T23:59:00Z" },
+  ]);
+  assert.equal(changes?.earliestStartAt, "2026-12-21T17:00:00-06:00");
+  assert.equal(changes?.deadlineAt, "2026-12-22T23:59:00Z");
+  for (const value of ["2026-12-32T17:00:00-06:00", "2026-11-31T17:00", "2026-12-21", "Monday at 5"]) {
+    assert.throws(() => times([{ field: "deadlineAt", value }]), /Coach task window is invalid/, value);
+    assert.throws(() => times([{ field: "startAt", value }]), /Coach event time is invalid/, value);
+  }
 });
 
 test("rejects malformed, extra-key, batch, and incomplete model output", () => {
@@ -207,7 +229,7 @@ test("rejects malformed, extra-key, batch, and incomplete model output", () => {
     message: "Monday is busiest.",
     citedFactIds: [],
   }), /citation/i);
-  assert.throws(() => parseCoachStructuredModelOutput({
+  assert.throws(() => parseEnvelope({
     type: "answer",
     message: "Monday is busiest.",
     citedFactIds: [],
@@ -301,9 +323,9 @@ test("the Coach check accepts only the envelope and names each wrong shape", () 
     citedFactIds: ["weekly.busiest-day"],
   };
   // The older branch form is no longer a second way in.
-  assert.throws(() => parseCoachStructuredModelOutput(answer), /unexpected shape: operation is missing$/);
+  assert.throws(() => parseEnvelope(answer), /unexpected shape: operation is missing$/);
   const envelope = asCoachEnvelope(answer) as Record<string, unknown>;
-  assert.equal(parseCoachStructuredModelOutput(envelope).type, "answer");
+  assert.equal(parseEnvelope(envelope).type, "answer");
   const cases: Array<[unknown, RegExp]> = [
     [{ ...envelope, extra: true }, /unexpected shape: extra is not part of the contract$/],
     [{ ...envelope, targetId: 5 }, /unexpected shape: targetId must be a string$/],
@@ -317,6 +339,6 @@ test("the Coach check accepts only the envelope and names each wrong shape", () 
   ];
   for (const [value, message] of cases) {
     // assert.throws matches a RegExp against the error's name and message together.
-    assert.throws(() => parseCoachStructuredModelOutput(value), message);
+    assert.throws(() => parseEnvelope(value), message);
   }
 });

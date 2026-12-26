@@ -10,6 +10,7 @@ import {
   type Contract,
   type Infer,
 } from "./contract.ts";
+import { modelTime } from "./planner-items.ts";
 import type { FixedEvent, LocationKind, Priority } from "./types.ts";
 import type { WeeklyEffort, WeekdayIndex } from "./course-planner.ts";
 
@@ -215,15 +216,20 @@ function setChange<K extends CoachChangeKey>(changes: CoachChanges, field: K, va
   }
 }
 
-// The checks the output format cannot express: lengths, dates and ranges.
-function checkChangeRanges(changes: CoachChanges) {
+// The checks the output format cannot express: lengths, times and ranges.
+function checkChangeRanges(changes: CoachChanges, timeZone: string) {
   const problem = (field: CoachChangeKey) => new Error(CHANGE_PROBLEMS[field]);
   if (changes.title !== null && (changes.title.trim().length === 0 || changes.title.length > 120)) {
     throw problem("title");
   }
   for (const field of ["startAt", "endAt", "earliestStartAt", "deadlineAt"] as const) {
     const value = changes[field];
-    if (value !== null && !Number.isFinite(Date.parse(value))) throw problem(field);
+    if (value === null) continue;
+    try {
+      changes[field] = modelTime(value, timeZone, field);
+    } catch {
+      throw problem(field);
+    }
   }
   const minutes = changes.estimatedMinutes;
   if (minutes !== null && (minutes < 15 || minutes > 1_440)) throw problem("estimatedMinutes");
@@ -239,7 +245,7 @@ function checkChangeRanges(changes: CoachChanges) {
   }
 }
 
-function changesFromList(entries: CoachEnvelope["changes"]): CoachChanges {
+function changesFromList(entries: CoachEnvelope["changes"], timeZone: string): CoachChanges {
   const changes = emptyCoachChanges();
   const named = new Set<CoachChangeKey>();
   for (const entry of entries) {
@@ -247,7 +253,7 @@ function changesFromList(entries: CoachEnvelope["changes"]): CoachChanges {
     named.add(entry.field);
     setChange(changes, entry.field, entry.value);
   }
-  checkChangeRanges(changes);
+  checkChangeRanges(changes, timeZone);
   return changes;
 }
 
@@ -261,8 +267,11 @@ function checkEnvelope(value: unknown): CoachEnvelope {
   }
 }
 
-/** Checks the model's envelope and turns it into one strict response branch. */
-export function parseCoachStructuredModelOutput(value: unknown): CoachModelOutput {
+/**
+ * Checks the model's envelope and turns it into one strict response branch,
+ * with its times as instants. `timeZone` is the student's.
+ */
+export function parseCoachStructuredModelOutput(value: unknown, timeZone: string): CoachModelOutput {
   const envelope = checkEnvelope(value);
   const message = parseMessage(envelope.message);
   const citedFactIds = envelope.citedFactIds;
@@ -273,7 +282,7 @@ export function parseCoachStructuredModelOutput(value: unknown): CoachModelOutpu
     throw new Error("Coach target is invalid");
   }
   const targetId = envelope.targetId === "none" ? null : envelope.targetId;
-  const changes = changesFromList(envelope.changes);
+  const changes = changesFromList(envelope.changes, timeZone);
   const changed = envelope.changes.length > 0;
   const { type, operation, itemKind } = envelope;
 

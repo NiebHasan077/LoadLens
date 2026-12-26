@@ -4,7 +4,7 @@ import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
 import { deadlinesLeftOut, draftsByDeadline, workThatCanWait } from "../lib/loadlens/later-work.ts";
 import { planAsOf } from "../lib/loadlens/replan.ts";
-import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { buildPlan, reserveConsumedMinutes } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, ImportedTaskDraft, SchedulingInput } from "../lib/loadlens/types.ts";
 import { at, DECEMBER_WEEK, event, MONDAY, SUNDAY, task, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
@@ -35,6 +35,23 @@ test("work that is due after the week can wait, and the week still fits", () => 
   // Together they need more than the week after.
   const far = ["a", "b", "c"].map((id) => task(id, 1_440, { deadlineAt: at("2027-01-15", "23:59") }));
   assert.deepEqual(sorted(far).waiting, ["a", "b", "c"]);
+});
+
+test("must-do work leaves the reserve alone when it can wait, and takes it otherwise", () => {
+  // Monday has 14 study hours, and the reserve keeps 3 of them.
+  const planned = (...tasks: FlexibleTask[]) => {
+    const plan = buildPlan(week(tasks, retreat.slice(1)));
+    return [plan.feasibility, plan.metrics.scheduledMinutes, reserveConsumedMinutes(plan), plan.metrics.unscheduledMustMinutes];
+  };
+  const paper = (deadlineAt: string, minutes = 780) => task("paper", minutes, { deadlineAt });
+  assert.deepEqual(planned(paper(at("2027-01-08", "17:00"))), ["feasible", 660, 0, 0]);
+  // The week after has one free hour until 10 AM, which cannot hold the two that are left.
+  assert.deepEqual(planned(paper(at(NEXT_MONDAY, "10:00"))), ["at-risk", 780, 120, 0]);
+  const noon = at(NEXT_MONDAY, "12:00");
+  assert.deepEqual(planned(paper(noon)), ["feasible", 660, 0, 0]);
+  assert.deepEqual(planned(paper(at(SUNDAY, "21:00"))), ["at-risk", 780, 120, 0]);
+  // An hour of the paper waits for one of the two hours until noon, so the slides cannot wait for both.
+  assert.deepEqual(planned(paper(noon, 720), task("slides", 120, { deadlineAt: noon })), ["at-risk", 780, 120, 0]);
 });
 
 test("work that is due in the week cannot wait, not even until its last minute", () => {
@@ -118,7 +135,7 @@ test("the AI can plan a week whose other must-do work can wait", () => {
   ]);
   const plan = prepared.validate(validSchedule(input));
   assert.deepEqual(plan.unscheduled, [{ ...baseline.unscheduled[0], remainingMinutes }]);
-  assert.notEqual(plan.feasibility, "infeasible");
+  assert.equal(plan.feasibility, "feasible");
   assert.equal(plan.metrics.unscheduledMustMinutes, 0);
 });
 

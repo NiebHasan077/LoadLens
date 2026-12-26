@@ -184,7 +184,9 @@ export async function openApp(options: {
           return;
         }
       }
-      const body = await bodyOf(message);
+      const body = await bodyOf(message).catch(() => null);
+      // A page that loads again gives up the requests that it still waits for.
+      if (!body) return;
       requests.push({ method, path: `${url.pathname}${url.search}`, body: body.toString("utf8") });
       const response = await worker.fetch(
         new Request(url, {
@@ -265,6 +267,17 @@ export async function openApp(options: {
 export async function waitUntilLoaded(page: Page) {
   // Each planner shows only its own save status.
   await page.getByText("Changes saved").or(page.getByText("Draft saved")).waitFor();
+}
+
+/** The name of what has the keyboard focus: a control, or a part of the page that its heading names. */
+export function focusedName(page: Page) {
+  return page.evaluate(() => {
+    const element = document.activeElement!;
+    const heading = document.getElementById(element.getAttribute("aria-labelledby") ?? "");
+    return element === document.body
+      ? "nothing"
+      : (element.getAttribute("aria-label") ?? (heading ?? element).textContent ?? "").trim();
+  });
 }
 
 /** Makes each answer take this long to reach the page, as on a slow network. */

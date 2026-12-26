@@ -6,20 +6,18 @@ import type {
   Priority,
 } from "@/lib/loadlens/types";
 import {
+  CALENDAR_END_MINUTE,
+  CALENDAR_START_MINUTE,
   calendarHourMarks,
+  dayName,
   formatCalendarHour,
   rangeEndMinute,
   zoneLabel,
 } from "@/lib/loadlens/calendar-display";
 import { localDate, localMinuteOfDay } from "@/lib/loadlens/zoned-time";
-import {
-  DISPLAY_START_MINUTES,
-  DISPLAY_END_MINUTES,
-  PIXELS_PER_MINUTE,
-  CALENDAR_VIEWPORT_HEIGHT,
-  DAY_LABELS,
-  formatMinuteOfDay,
-} from "./calendar";
+import { DAY_HEIGHT, placeInDay, topOf } from "../week-layout";
+import { WeekWindow } from "../WeekWindow";
+import { DAY_LABELS, formatMinuteOfDay } from "./calendar";
 
 const HEAT_SLOT_MINUTES = 30;
 
@@ -130,8 +128,8 @@ export function WorkloadHeatmap({
   const { dates, timeZone } = week;
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const heatSlots = Array.from(
-    { length: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) / HEAT_SLOT_MINUTES },
-    (_, index) => DISPLAY_START_MINUTES + index * HEAT_SLOT_MINUTES,
+    { length: (CALENDAR_END_MINUTE - CALENDAR_START_MINUTE) / HEAT_SLOT_MINUTES },
+    (_, index) => CALENDAR_START_MINUTE + index * HEAT_SLOT_MINUTES,
   );
   const hours = calendarHourMarks();
   const cells = dates.flatMap((date, dayIndex) =>
@@ -158,44 +156,33 @@ export function WorkloadHeatmap({
 
   return (
     <div className="heatmap-aligned">
-      <div
-        className="week-scroll calendar-scroll-window"
-        aria-label="Weekly workload intensity by weekday and time"
-        style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
-      >
-        <div className="week-grid heatmap-week-grid" role="grid">
-          <div className="corner-label">{zoneLabel(week)}</div>
+      <WeekWindow className="week-scroll" label="Weekly workload intensity by weekday and time">
+        {/* Each day is a row here, whose name is the day. Its heading on the screen is above it. */}
+        <div aria-label={`Workload of each half hour, ${zoneLabel(week)}`} className="week-grid heatmap-week-grid" role="grid">
+          <div aria-hidden="true" className="corner-label">{zoneLabel(week)}</div>
           {dates.map((date, index) => (
-            <div className="day-heading" key={date} role="columnheader">
+            <div aria-hidden="true" className="day-heading" key={date}>
               <span>{DAY_LABELS[index]}</span>
               <strong>{Number(date.slice(-2))}</strong>
             </div>
           ))}
-          <div className="time-rail" style={{ height: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}>
+          <div aria-hidden="true" className="time-rail" style={{ height: DAY_HEIGHT }}>
             {hours.map((hour) => (
-              <span
-                className="time-label"
-                key={hour}
-                style={{ top: (hour * 60 - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}
-              >
+              <span className="time-label" key={hour} style={{ top: topOf(hour * 60) }}>
                 {formatCalendarHour(hour)}
               </span>
             ))}
           </div>
           {dates.map((date, dayIndex) => (
             <div
+              aria-label={dayName(date)}
               className="day-track heatmap-track"
               key={date}
               role="row"
-              style={{ height: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}
+              style={{ height: DAY_HEIGHT }}
             >
               {hours.map((hour) => (
-                <span
-                  aria-hidden="true"
-                  className="hour-line"
-                  key={hour}
-                  style={{ top: (hour * 60 - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}
-                />
+                <span aria-hidden="true" className="hour-line" key={hour} style={{ top: topOf(hour * 60) }} />
               ))}
               {cells
                 .filter((cell) => cell.date === date)
@@ -213,10 +200,9 @@ export function WorkloadHeatmap({
                       role="gridcell"
                       style={{
                         backgroundColor: heatColor(workload.intensity),
-                        height: HEAT_SLOT_MINUTES * PIXELS_PER_MINUTE,
-                        top: (slotStart - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE,
+                        ...placeInDay(slotStart, slotStart + HEAT_SLOT_MINUTES),
                       }}
-                      tabIndex={workload.intensity > 0 ? 0 : undefined}
+                      tabIndex={-1}
                       title={accessibleLabel}
                     />
                   );
@@ -224,7 +210,7 @@ export function WorkloadHeatmap({
             </div>
           ))}
         </div>
-      </div>
+      </WeekWindow>
       <p className="heatmap-insight">
         <strong>Peak:</strong> {DAY_LABELS[peak.dayIndex]} at {formatMinuteOfDay(peak.slotStart)} · {peak.workload.intensity}/255
         <span>{peak.workload.labels.join(", ")}</span>

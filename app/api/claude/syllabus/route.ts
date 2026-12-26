@@ -17,14 +17,10 @@ Give each time as the syllabus gives it, with the time zone that it names for it
 Never guess a day, a time or a piece of work. For midnight at the end of a day, write 23:59 of that day.
 When the text holds no deadlines or is no syllabus, return an empty list.`;
 
-function syllabusProblem(status: number) {
-  return jsonResponse(
-    {
-      code: status === 413 ? "request_too_large" : "invalid_input",
-      message: `Give the text of a syllabus, up to ${LONGEST_SYLLABUS.toLocaleString("en-US")} characters.`,
-    },
-    status,
-  );
+const EXPECTED = `Give the text of a syllabus, up to ${LONGEST_SYLLABUS.toLocaleString("en-US")} characters.`;
+
+function notASyllabus() {
+  return jsonResponse({ code: "invalid_input", message: EXPECTED }, 400);
 }
 
 export async function POST(request: Request) {
@@ -35,19 +31,19 @@ export async function POST(request: Request) {
 }
 
 async function findDeadlines(request: Request, ownerId: string): Promise<Response> {
-  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.syllabus);
-  if (raw === null) return syllabusProblem(413);
+  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.syllabus, EXPECTED);
+  if (typeof raw !== "string") return raw;
   let body: { text?: unknown; timezone?: unknown } | null;
   try {
     body = JSON.parse(raw);
   } catch {
-    return syllabusProblem(400);
+    return notASyllabus();
   }
   const text = typeof body?.text === "string" ? body.text.trim() : "";
-  if (!text || text.length > LONGEST_SYLLABUS) return syllabusProblem(400);
+  if (!text || text.length > LONGEST_SYLLABUS) return notASyllabus();
   const timeZone = knownTimeZone(typeof body?.timezone === "string" ? body.timezone : undefined);
 
-  const refusal = await admitAiRequest(request, ownerId);
+  const refusal = await admitAiRequest(request, ownerId, "syllabus");
   if (refusal) return refusal;
 
   const now = Date.now();

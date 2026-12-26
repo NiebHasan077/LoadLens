@@ -1,3 +1,5 @@
+import { jsonResponse } from "./json-response.ts";
+
 // Checks a route makes on a request before it does any work (H9).
 
 /**
@@ -16,11 +18,12 @@
  * - Syllabus: at most 50,000 characters of text (150 KB in Chinese or Hindi,
  *   whose characters take three bytes, and more for each line break).
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
- *   437 KB when all is full: two weeks of 100 tasks with an AI plan and the
- *   local plan it took the place of, 100 deadlines without an estimate and 500
- *   decisions about a Canvas calendar, with the longest ids, titles and wishes,
- *   in Chinese (345 KB in English). Saving gets the most room, because a
- *   refused save loses the student's work.
+ *   502 KB when all is full: two weeks of 100 tasks with an AI plan and the
+ *   local plan it took the place of, the titles of what came along from the week
+ *   before, 100 deadlines without an estimate and 500 decisions about a Canvas
+ *   calendar, with the longest titles and wishes, in Chinese (398 KB in
+ *   English). tests/fullest-week.test.ts builds it. Saving gets the most room,
+ *   because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  * - Account: a form with the names of an action and a planner.
@@ -30,7 +33,7 @@ export const REQUEST_BODY_LIMITS = {
   schedule: 120_000,
   taskDraft: 8_000,
   syllabus: 200_000,
-  plannerState: 450_000,
+  plannerState: 600_000,
   plannerReset: 1_000,
   canvasFeed: 1_000,
   account: 1_000,
@@ -46,40 +49,55 @@ export const REQUEST_BODY_LIMITS = {
 export function crossSiteRefusal(request: Request): Response | null {
   const origin = request.headers.get("origin");
   if (origin === null || origin === new URL(request.url).origin) return null;
-  return Response.json(
-    {
-      type: "error",
-      code: "cross_site_request",
-      message: "This request did not come from LoadLens, so it was refused.",
-      retryable: false,
-    },
-    { status: 403, headers: { "cache-control": "no-store" } },
-  );
+  return refusal(403, {
+    code: "cross_site_request",
+    message: "This request did not come from LoadLens, so it was refused.",
+    retryable: false,
+  });
+}
+
+function refusal(status: number, body: { code: string; message: string; retryable: boolean }) {
+  return jsonResponse({ type: "error", ...body }, status);
 }
 
 /**
- * The request body as text, or null when it is larger than `maxBytes`. It
- * stops reading at the limit, whatever Content-Length says, so an oversized
- * body costs no more than the limit to refuse.
+ * The request body as text, or the refusal to answer with. It refuses a body
+ * larger than `maxBytes`, in the words of `tooLarge`, and one that breaks off on
+ * its way. It stops reading at the limit, whatever Content-Length says, so an
+ * oversized body costs no more than the limit to refuse.
  */
-export async function readBodyText(request: Request, maxBytes: number): Promise<string | null> {
+export async function readBodyText(
+  request: Request,
+  maxBytes: number,
+  tooLarge: string,
+): Promise<string | Response> {
+  const refuseSize = () =>
+    refusal(413, { code: "request_too_large", message: tooLarge, retryable: false });
   const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) return null;
+  if (Number.isFinite(declared) && declared > maxBytes) return refuseSize();
   if (!request.body) return "";
 
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
   let size = 0;
   let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        return refuseSize();
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
+  } catch {
+    // Mostly the browser has gone away, and nobody reads this answer.
+    return refusal(400, {
+      code: "request_incomplete",
+      message: "The request did not arrive in full. Try again.",
+      retryable: true,
+    });
   }
-  return text + decoder.decode();
 }

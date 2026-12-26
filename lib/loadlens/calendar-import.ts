@@ -24,9 +24,9 @@ import { addDays, localDate } from "./zoned-time.ts";
  * AI plan and the saved week each have a limit of their own, and a week of this
  * size stays under all of them.
  */
-const MOST_WEEK_ITEMS = 100;
+export const MOST_WEEK_ITEMS = 100;
 /** The most drafts that an import may bring the planner to. A syllabus holds those of a whole term. */
-const MOST_DRAFTS = 100;
+export const MOST_DRAFTS = 100;
 /** The most decisions about calendar items that a saved week holds, so that it always has room for its items. */
 export const MOST_DECISIONS = 500;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
@@ -314,6 +314,28 @@ export function withOffers(
     ],
     tasks: current.tasks.map(changedTask),
   };
+}
+
+/** Says how much the offers that the student takes have added to the planner, and how much they have moved in it. */
+export function importMessage(offers: readonly Offer[]) {
+  const added = { deadlines: 0, events: 0 };
+  const moved = { deadlines: 0, events: 0 };
+  for (const offer of offers.filter(({ isTaken }) => isTaken)) {
+    if (offer.kind === "events") added.events += offer.events.length;
+    else if (offer.kind !== "change") added.deadlines += 1;
+    else if (offer.item.kind === "event") moved.events += 1;
+    else moved.deadlines += 1;
+  }
+  const parts = [["added", amountOf(added)], ["moved", amountOf(moved)]].filter(([, amount]) => amount);
+  return `LoadLens ${parts.map((part) => part.join(" ")).join(", and ")}.`;
+}
+
+/** How many events and deadlines, in words. Nothing for none. */
+export function amountOf({ deadlines, events = 0 }: { deadlines: number; events?: number }) {
+  const amounts = [[events, "event"], [deadlines, "deadline"]] as const;
+  return new Intl.ListFormat("en-US").format(amounts
+    .filter(([count]) => count > 0)
+    .map(([count, noun]) => `${count} ${noun}${count === 1 ? "" : "s"}`));
 }
 
 /** Whether the offers change what a plan is made from. A draft is in no plan before it has an estimate. */

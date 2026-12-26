@@ -1,4 +1,5 @@
-/* The LoadLens Coach: its drawer (LoadLensCoach.tsx) and the contextual card (ContextualCoachCard.tsx). */
+/* The LoadLens Coach: its drawer (LoadLensCoach.tsx, with its parts in coach/) and the contextual card
+   (ContextualCoachCard.tsx). */
 
 .contextual-coach-card {
   background:

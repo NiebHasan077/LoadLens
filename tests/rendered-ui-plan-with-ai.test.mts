@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
-import { eventually, type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { eventually, focusedName, type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { chemistry, importScreen, TUESDAY_MORNING } from "./helpers/calendar-import.ts";
+import { at, event, FRIDAY, MONDAY, saved, task, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
-import { lastSavedWeek } from "./helpers/saved-week.ts";
+import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
 import { answerToPage, planRequests } from "./helpers/schedule-reply.ts";
 
 // These tests click through the Weekly Planner's Plan with AI button in the
@@ -17,10 +19,10 @@ const AI = "AI-generated · constraints validated";
 
 /** Two blocks of the demo week at other times that every rule allows. */
 const MOVES = {
-  "2026-09-17T08:00:00-05:00": "2026-09-17T16:00:00-05:00",
+  "2026-09-18T09:00:00-05:00": "2026-09-18T08:00:00-05:00",
   "2026-09-19T12:00:00-05:00": "2026-09-19T15:00:00-05:00",
 };
-const MOVED = "This is the AI plan. 2 of 13 blocks start at another time than in the local plan.";
+const MOVED = "This is the AI plan. 2 of 12 blocks start at another time than in the local plan.";
 const FAILED = "The AI could not make a plan this time, and nothing on your calendar has changed. You can try again.";
 
 function planner(page: Page) {
@@ -124,7 +126,9 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
     await view.status.getByText("An AI plan is on its way.").waitFor();
     assert.equal(await view.engine(), "local");
     assert.deepEqual(await view.blocks(), localBlocks);
+    // The button is off now, and keeps the focus for the student who used the keyboard.
     assert.equal(await view.planWithAi.isDisabled(), true);
+    assert.equal(await focusedName(page), "Plan with AI");
 
     release();
     await view.status.getByText("This is the AI plan.").waitFor();
@@ -134,8 +138,8 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
     // The blocks that moved say so in the calendar, and in the list of the week.
     const aiBlocks = await view.blocks();
     assert.deepEqual(aiBlocks.filter((block) => !localBlocks.includes(block)), [
-      "Grade weekly lab submissions, 4:00 PM to 5:00 PM, moved from Thu 8:00 AM, must task",
-      "Groceries, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, should task",
+      "Grade weekly lab submissions, Friday, 8:00 AM to 9:00 AM, moved from Fri 9:00 AM, must task",
+      "Groceries, Saturday, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, should task",
     ]);
     assert.equal(await view.calendar.locator(".calendar-block.moved").count(), 2);
     await view.calendar.getByText("Moved by the AI").waitFor();
@@ -148,12 +152,12 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
       (rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)),
     ), [
       ["", "AI plan", "Local plan"],
-      ["Blocks outside 9 AM to 8 PM", "2", "3"],
+      ["Blocks outside 9 AM to 8 PM", "3", "2"],
       ["Work on the busiest day", "4h", "4h"],
       ["Gap between the busiest and the lightest day", "2h 30m", "2h 30m"],
     ]);
     assert.deepEqual(await comparison.getByRole("listitem").allInnerTexts(), [
-      "Grade weekly lab submissions (1h): Thu 4:00 PM instead of Thu 8:00 AM. Now within 9 AM to 8 PM.",
+      "Grade weekly lab submissions (1h): Fri 8:00 AM instead of Fri 9:00 AM. Now outside 9 AM to 8 PM.",
       "Groceries (1h 30m): Sat 3:00 PM instead of Sat 12:00 PM. Comes later.",
     ]);
     // With less motion the page jumps, so the place where it lands can be read at once.
@@ -225,13 +229,42 @@ test("an AI plan is held against the hours that the chosen rhythm prefers", asyn
   }
 });
 
+test("an AI plan can bring work within the preferred hours where the local scheduler found no room", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app, {
+    [at(MONDAY, "08:00")]: at(MONDAY, "19:00"),
+    [at(MONDAY, "19:00")]: at(TUESDAY, "09:00"),
+  })));
+  try {
+    app = await openApp({ now: at(MONDAY, "07:00"), start: "new" });
+    const view = planner(app.page);
+    // Beside the shift Monday has one preferred hour, and the essay is planned first and takes it.
+    await openSavedWeek(app, saved(week([
+      task("Essay", 60, { deadlineAt: at(FRIDAY, "20:00") }),
+      task("Quiz review", 60, { priority: "should", deadlineAt: at(MONDAY, "21:00") }),
+    ], [event("Work shift", at(MONDAY, "09:00"), at(MONDAY, "18:00"))])));
+    await view.planWithAi.click();
+    await view.status.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await view.review.locator("#plan-comparison").getByRole("listitem").allInnerTexts(), [
+      "Quiz review (1h): Mon 7:00 PM instead of Mon 8:00 AM. Now within 9 AM to 8 PM.",
+      "Essay (1h): Tue 9:00 AM instead of Mon 7:00 PM. Takes work off Monday, the busiest day.",
+    ]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("going back to the local plan and to the AI plan again asks the model once", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   let app: OpenApp | null = null;
   const fetchStub = stubFetch(() => claudeReply(answerToPage(app, {
     ...MOVES,
     "2026-09-14T12:45:00-05:00": "2026-09-14T19:00:00-05:00",
-    "2026-09-18T16:00:00-05:00": "2026-09-18T09:00:00-05:00",
+    "2026-09-17T14:45:00-05:00": "2026-09-17T16:30:00-05:00",
     "2026-09-20T09:00:00-05:00": "2026-09-20T10:15:00-05:00",
     "2026-09-20T19:00:00-05:00": "2026-09-20T15:00:00-05:00",
   })));
@@ -241,7 +274,7 @@ test("going back to the local plan and to the AI plan again asks the model once"
     const last = view.review.getByText("Sun 3:00 PM instead of Sun 7:00 PM. Comes sooner.");
     for (let round = 1; round <= 2; round += 1) {
       await view.planWithAi.click();
-      await view.status.getByText("This is the AI plan. 6 of 13 blocks start at another time").waitFor();
+      await view.status.getByText("This is the AI plan. 6 of 12 blocks start at another time").waitFor();
       // Only the first five are in view, so that the review stays short.
       assert.equal(await last.isVisible(), false);
       await view.review.getByText("1 more", { exact: true }).click();
@@ -250,6 +283,31 @@ test("going back to the local plan and to the AI plan again asks the model once"
       await view.status.getByText("You are back on the local plan.").waitFor();
     }
     assert.equal(fetchStub.calls.length, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a plan that the AI makes after an import ends the offer to take that import back", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app)));
+  try {
+    app = await openApp(TUESDAY_MORNING);
+    await openSavedWeek(app, saved(week([task("Essay", 60, { earliestStartAt: at(WEDNESDAY, "08:00") })])));
+    const view = planner(app.page);
+    const calendar = importScreen(app);
+    await calendar.bringIn(chemistry("09"));
+    await calendar.undo.waitFor();
+
+    // Undo would take the AI plan away too, together with the class.
+    await view.planWithAi.click();
+    await view.calendar.getByText(AI, { exact: true }).waitFor();
+    assert.equal(await calendar.undo.count(), 0);
+    assert.ok((await lastSavedWeek(app)).coreFixedEvents.some(({ title }) => title === "CHEM 101"));
     assert.deepEqual(app.errors, []);
   } finally {
     await app?.close();

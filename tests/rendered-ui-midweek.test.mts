@@ -38,10 +38,10 @@ test("a task added on Wednesday is planned from then on, and the work that has s
     const before = savedWeek(WEEK);
     await openSavedWeek(app, before, WEDNESDAY);
 
-    // Free slots start after now, and so does the task form.
+    // Free slots start after now, and so does the task form. The rest of Wednesday is full until 9 PM.
     const slots = (day: number) => planner.locator(".day-track").nth(day).locator(".weekly-slot-button");
     assert.deepEqual([await slots(0).count(), await slots(1).count()], [0, 0]);
-    assert.equal(await slots(2).first().getAttribute("aria-label"), "Add a flexible task on Wednesday at 3:30 PM");
+    assert.equal(await slots(2).first().getAttribute("aria-label"), "Add a flexible task on Wednesday at 9:00 PM");
     await planner.getByRole("button", { name: "+ Add task" }).click();
     const start = dialog.getByLabel("Earliest start");
     assert.equal(await start.inputValue(), "2026-12-23T15:15");
@@ -60,6 +60,109 @@ test("a task added on Wednesday is planned from then on, and the work that has s
     const planned = plan.blocks.filter((block) => block.taskId === report?.id);
     assert.equal(planned.reduce((sum, block) => sum + (Date.parse(block.endAt) - Date.parse(block.startAt)) / 60_000, 0), 360);
     assert.ok(planned.every((block) => Date.parse(block.startAt) >= Date.parse(WEDNESDAY)));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("work that was not done is planned again, until the student takes that back", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const planner = page.getByTestId("weekly-planner");
+    const [first] = savedWeek(WEEK).tasks;
+    const essay: FlexibleTask = {
+      ...first, id: "essay", title: "Essay", estimatedMinutes: 240, deadlineAt: "2027-01-15T17:00:00-06:00",
+    };
+    // The AI made this plan, which the student would lose if Undo only planned the week again.
+    const planned = savedWeek(WEEK, { tasks: [essay] });
+    const before = { ...planned, planSource: "claude" as const, localPlan: planned.plan };
+    await openSavedWeek(app, before, WEDNESDAY);
+    const essays = planner.getByRole("button", { name: /^Essay, / });
+    const names = () => essays.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
+    assert.deepEqual(await names(), [
+      "Essay, Monday, 12:45 PM to 2:00 PM, counts as done, must task",
+      "Essay, Tuesday, 2:45 PM to 4:30 PM, counts as done, must task",
+      "Essay, Saturday, 9:00 AM to 10:00 AM, must task",
+    ]);
+    assert.equal(await essays.first().innerText(), "✓ Essay\n12:45 PM");
+
+    const dialog = page.getByRole("dialog");
+    const skipFirst = async () => {
+      await essays.first().click();
+      await dialog.getByText("Monday, 12:45 PM to 2:00 PM: LoadLens counts this block as done, because its time has started.").waitFor();
+      await dialog.getByRole("button", { name: "I did not do it" }).click();
+      await dialog.waitFor({ state: "detached" });
+    };
+    await skipFirst();
+    const notice = planner.getByRole("status").getByText("LoadLens no longer counts 1h 15m of Essay as done.");
+    await notice.waitFor();
+    const { plan, planSource } = await lastSavedWeek(app);
+    assert.deepEqual(blocks(plan, null, WEDNESDAY), blocks(before.plan, null, WEDNESDAY).slice(1));
+    assert.deepEqual([planSource, plan.metrics.scheduledMinutes, plan.unscheduled], ["deterministic", 240, []]);
+
+    // The block is gone with its button, so the focus is where the student can take this back.
+    const undo = planner.getByRole("button", { name: "Undo", exact: true });
+    assert.ok(await undo.evaluate((button) => button === document.activeElement));
+    await undo.click();
+    await notice.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), before);
+    await planner.getByText("AI-generated · constraints validated").first().waitFor();
+
+    // It lasts until the next change, and what the student said stays after a reload.
+    await skipFirst();
+    await notice.waitFor();
+    await planner.getByLabel("Preferred work rhythm").selectOption("early-bird");
+    await notice.waitFor({ state: "detached" });
+    await app.idle();
+    await page.reload();
+    await essays.first().waitFor();
+    assert.deepEqual(
+      (await names()).filter((name) => name?.includes("counts as done")),
+      ["Essay, Tuesday, 2:45 PM to 4:30 PM, counts as done, must task"],
+    );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("an event on top of a block in progress is named, and one press lets the work end for it", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const planner = page.getByTestId("weekly-planner");
+    const before = savedWeek(WEEK);
+    const call: FixedEvent = {
+      ...before.coreFixedEvents[0],
+      id: "call",
+      title: "Advisor call",
+      startAt: "2026-12-23T18:00:00-06:00",
+      endAt: "2026-12-23T18:30:00-06:00",
+    };
+    // At 5:10 PM the exam study is running, until 6:30 PM.
+    await openSavedWeek(app, { ...before, coreFixedEvents: [...before.coreFixedEvents, call] }, "2026-12-23T17:10:00-06:00");
+    const named = planner.locator(".tradeoffs-review-card article")
+      .filter({ hasText: "Advisor call and Study for Database Systems exam overlap" });
+    assert.match(
+      await named.innerText(),
+      /Wednesday, 6:00 PM to 6:30 PM\. The work has started, so LoadLens leaves it where it is\./,
+    );
+    await named.getByRole("button", { name: "Edit Advisor call" }).click();
+    await page.getByRole("dialog", { name: "Edit calendar event" }).getByRole("button", { name: "Close editor" }).click();
+    await named.getByRole("button", { name: "End the work at 6:00 PM" }).click();
+    await named.waitFor({ state: "detached" });
+    await planner.getByText("LoadLens no longer counts 30m of Study for Database Systems exam as done.").waitFor();
+    // The half hour is planned again that evening, before the exam on Thursday morning.
+    const { plan } = await lastSavedWeek(app);
+    const cutShort = plan.blocks.find((block) => Date.parse(block.endAt) === Date.parse(call.startAt));
+    assert.equal(cutShort?.taskId, "db-exam-study");
+    assert.deepEqual([plan.metrics.scheduledMinutes, plan.unscheduled], [before.plan.metrics.scheduledMinutes, []]);
+
+    await planner.getByRole("button", { name: "Undo", exact: true }).click();
+    await named.waitFor();
+    assert.deepEqual((await lastSavedWeek(app)).plan, before.plan);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -103,7 +206,7 @@ test("Plan with AI on Wednesday sends only what is left, and the AI plan keeps t
     assert.equal(await marker.innerText(), compared);
     await openSavedWeek(app, await lastSavedWeek(app), "2026-12-26T16:00:00-06:00");
     assert.equal(await marker.innerText(), compared);
-    await planner.getByRole("button", { name: /^Groceries, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, / }).waitFor();
+    await planner.getByRole("button", { name: /^Groceries, Saturday, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, / }).waitFor();
     await openSavedWeek(app, await lastSavedWeek(app), now);
 
     // Another AI plan has to differ only in what can still move. The stub
@@ -178,7 +281,7 @@ test("Undo brings back the started work of a task that the Coach deleted", async
       planner.locator(".day-track").nth(day).getByRole("button", { name: /^Study for Database Systems exam, .* task$/ });
     assert.equal(await study(1).count(), 1);
 
-    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete Study for Database Systems exam.");
     await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
@@ -257,7 +360,7 @@ test("the week's numbers cover what is still ahead and move on with the clock, w
     await card.getByText("Thursday is carrying the rest of the week.").waitFor();
     const status = planner.locator(".status-panel");
     const review = page.getByTestId("plan-review-card");
-    assert.match(await status.innerText(), /\n2 blocks are outside 9 AM to 8 PM\.$/);
+    assert.match(await status.innerText(), /\n1 block is outside 9 AM to 8 PM\.$/);
     assert.match(await review.innerText(), /Flexible-work peak 4h; daily spread 2h 30m/);
     const saves = () => app.requests.filter((request) => request.method === "PUT").length;
     const savesOnWednesday = saves();
@@ -331,7 +434,7 @@ test("a Coach change in the middle of the week starts from the numbers on the sc
     const before = savedWeek(WEEK);
     await speedUpIntervals(app);
     await openSavedWeek(app, before, WEDNESDAY);
-    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete the groceries.");
     await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();

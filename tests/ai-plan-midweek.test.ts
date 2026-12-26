@@ -11,7 +11,7 @@ import {
   restOfWeek,
   withStarted,
 } from "../lib/loadlens/replan.ts";
-import { buildPlan, schedulerRunCount } from "../lib/loadlens/scheduler.ts";
+import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import type { Plan, SchedulingInput } from "../lib/loadlens/types.ts";
 import { BUSIER_DAY_MINUTES } from "../lib/loadlens/wishes.ts";
@@ -26,7 +26,7 @@ import {
   week,
 } from "./helpers/december-week.ts";
 import { generatedWeek, seeded } from "./helpers/generated-week.ts";
-import { validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
+import { schedulerRuns, validSchedule, wishEntry } from "./helpers/schedule-reply.ts";
 
 // An AI plan that a student asks for in the middle of a week: what the page
 // asks, what the server accepts, and what the page then says about it.
@@ -56,9 +56,9 @@ test("in any week and at any moment, an AI plan is held against the plan that th
     const { local, request, rest } = asking(input, onScreen, now);
     assert.equal(local, onScreen, label);
     if (request.localPlan.blocks.length === 0) continue;
-    const runs = schedulerRunCount();
+    const runs = schedulerRuns(rest.input, (week) => void prepareClaudeSchedule(week, request));
+    assert.equal(runs, 0, `${label}: the server has no plan of its own`);
     const prepared = prepareClaudeSchedule(rest.input, request);
-    assert.equal(schedulerRunCount(), runs, `${label}: the server has no plan of its own`);
     if (!prepared.feasible) continue;
 
     // Every block stays where the calendar has it, so nothing has moved.
@@ -129,7 +129,7 @@ test("blocks that are left of a task may be shorter than the scheduler would now
 });
 
 test("work that has started counts in the busiest day that an AI plan may have", () => {
-  // Three hours of lab are over by Wednesday 1:05 PM, and the essay goes on that afternoon.
+  // Three hours of lab are over by Wednesday 1:05 PM.
   const input = week([
     task("lab", 180, { earliestStartAt: at(WEDNESDAY, "08:00"), deadlineAt: at(WEDNESDAY, "13:00") }),
     task("essay", 240, { earliestStartAt: at(WEDNESDAY, "13:00"), deadlineAt: at(FRIDAY, "20:00") }),
@@ -144,14 +144,14 @@ test("work that has started counts in the busiest day that an AI plan may have",
   assert.equal(loadBalance.maximumPeakMinutes, local.metrics.peakDailyFlexibleMinutes);
   assert.equal(wishes?.maximumPeakMinutes, local.metrics.peakDailyFlexibleMinutes + BUSIER_DAY_MINUTES);
 
-  // Friday has two hours of the essay and one of the reading. Wednesday has room for the essay's.
+  // Friday has two hours of the essay, and Thursday two of the reading. Wednesday has room for either.
   const freeFriday = (essay: string, reading: string) => prepared.validate({
-    ...validSchedule(rest.input, { [at(FRIDAY, "09:00")]: essay, [at(FRIDAY, "11:00")]: reading }, request),
+    ...validSchedule(rest.input, { [at(FRIDAY, "09:00")]: essay, [at(THURSDAY, "11:00")]: reading }, request),
     wishes: [wishEntry("Keep Friday free", "free-day", { dates: [FRIDAY] })],
   });
   assert.throws(
     () => freeFriday(at(WEDNESDAY, "13:15"), at(WEDNESDAY, "15:15")),
-    { reason: "balance", message: new RegExp(`${WEDNESDAY}=360`) },
+    { reason: "balance", message: new RegExp(`${WEDNESDAY}=420`) },
   );
   const accepted = withStarted(rest, freeFriday(at(WEDNESDAY, "13:15"), at(THURSDAY, "11:00")));
   assert.equal(accepted.metrics.peakDailyFlexibleMinutes, 300);

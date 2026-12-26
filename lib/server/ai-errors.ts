@@ -3,10 +3,10 @@
 // a truncated answer are output errors with their own class, so a route can
 // say what happened and can keep them out of any retry or repair loop.
 
-/** No provider is configured, so no call was made. */
+/** The settings name no provider that can answer, so no call was made. */
 export class ClaudeUnavailableError extends Error {
-  constructor(message = "Claude is not configured") {
-    super(message);
+  constructor() {
+    super("No AI provider is configured");
     this.name = "ClaudeUnavailableError";
   }
 }

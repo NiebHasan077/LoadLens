@@ -35,9 +35,9 @@ test("a saved week shows its own dates and local times, across a clock change an
     assert.equal(await planner.locator(".corner-label").textContent(), "EDT/EST");
     const columns = planner.locator(".day-track");
     const on = (day: number, name: string) => columns.nth(day).getByRole("button", { name });
-    await on(0, "Data Structures, 9:00 AM to 10:15 AM, fixed University item").waitFor();
-    await on(6, "Brunch, 10:00 AM to 11:00 AM, fixed Personal item").waitFor();
-    await on(6, "Dinner, 6:30 PM to 7:00 PM, fixed Personal item").waitFor();
+    await on(0, "Data Structures, Monday, 9:00 AM to 10:15 AM, fixed University item").waitFor();
+    await on(6, "Brunch, Sunday, 10:00 AM to 11:00 AM, fixed Personal item").waitFor();
+    await on(6, "Dinner, Sunday, 6:30 PM to 7:00 PM, fixed Personal item").waitFor();
     await planner.getByText("View an accessible schedule list").click();
     const listed = planner.getByRole("listitem").filter({ hasText: "Brunch" }).locator("time");
     assert.equal(await listed.textContent(), "Sun · 10:00 AM–11:00 AM");
@@ -53,15 +53,15 @@ test("a saved week shows its own dates and local times, across a clock change an
     assert.deepEqual(await values(), ["2026-11-01T14:00", "2026-11-01T21:00"]);
     await dialog.getByLabel("Task name").fill("Read chapter");
     await dialog.getByRole("button", { name: "Confirm task and replan" }).click();
-    await on(6, "Read chapter, 2:00 PM to 3:00 PM, should task").waitFor();
+    await on(6, "Read chapter, Sunday, 2:00 PM to 3:00 PM, should task").waitFor();
 
     // An evening event stays on its day, although it ends the next day in UTC.
-    await on(6, "Brunch, 10:00 AM to 11:00 AM, fixed Personal item").click();
+    await on(6, "Brunch, Sunday, 10:00 AM to 11:00 AM, fixed Personal item").click();
     assert.deepEqual(await values(), ["2026-11-01T10:00", "2026-11-01T11:00"]);
     await fields.nth(0).fill("2026-11-01T19:00");
     await fields.nth(1).fill("2026-11-01T20:30");
     await dialog.getByRole("button", { name: "Save" }).click();
-    await on(6, "Brunch, 7:00 PM to 8:30 PM, fixed Personal item").waitFor();
+    await on(6, "Brunch, Sunday, 7:00 PM to 8:30 PM, fixed Personal item").waitFor();
 
     await page.locator(".estimate-card").first().getByRole("button", { name: "Confirm estimate and replan" }).click();
     await page.getByText("Changes saved").waitFor();

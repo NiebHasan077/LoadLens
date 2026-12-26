@@ -849,9 +849,15 @@ stay todo.
 
 ### S8. Validate input dates
 
-- **Status:** todo. P1f did the oversized horizon.
+- **Status:** done, on `loop/phase-6-polish`. P1f did the oversized horizon.
 - **Done when:** scheduling input with a malformed date, an end before its
   start or an oversized horizon is rejected with a 400. Tests cover each.
+- **Result:** the schedule route had a looser check of its own, so a week that
+  ended before it began, or a date such as "soon", went on to the paid call. It
+  now uses the checks of the Coach and of a saved copy
+  (`parseSchedulingInput` in `lib/loadlens/planner-items.ts`), and the task
+  draft uses the one for the week's start and end. Both refuse a day that its
+  month does not have, which `Date.parse` reads as a day of the next month.
 
 ### S9. Re-run the evaluations
 
@@ -1597,8 +1603,8 @@ expect more gates.
 
 ### P5. Disclosure and opt-in
 
-- **Status:** done, and the wording waits for the owner's approval. An AI Notice
-  and an AI Consent in the glossary.
+- **Status:** done. The owner approved the wording on December 25, 2026. An AI
+  Notice and an AI Consent in the glossary.
 - **Why:** a student's own week can hold their classes, shifts and Canvas
   deadlines. Until now the first press of an AI button sent them to a model
   without a word about it.
@@ -2394,34 +2400,253 @@ expect more gates.
   22 deliberate breaks are caught, two of them only after a test got two more cases.
 - **Second reviewer:** no. It changes the local scheduler and words on the screen.
 
+## Phase 6. Polish
+
+Branch `loop/phase-6-polish`. The findings of the earlier phases that a student notices
+most come first, then what the first deployment (H14) needs, then tidying up. S8 of
+phase 3 is done here too. S9 stays a gate.
+
+### Q1. Screens that fit
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** at 390, 700 and 1,280 px no screen of either planner scrolls sideways, and the
+  course grid scrolls inside its own box. The course grid names no time zone. The hour
+  labels of both planners have a contrast of at least 4.5:1. The sentence of the verdict
+  has room beside or under a long label. The rules of the old task form are gone.
+- **Result:** the Course Planner's column takes the width of the page instead of its
+  widest content, and its week needs 690 px instead of 790, so at 1,280 px it shows all
+  five days. Its corner is empty. The hours beside each week, the note of the heat scale
+  and the Course Planner's heatmap note use the muted colour, which has 5.4:1 on white.
+  The verdict's sentence stands under a label that leaves it less than 220 px. The 118
+  lines of the old task form are gone. `tests/rendered-ui-screens-fit.test.mts` checks
+  all but the last. `pnpm test:rendered` now runs every `tests/rendered-*` file, so a new
+  one cannot be left out of the list by mistake.
+
+### Q2. The AI features take what the planner takes
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** a task that can start in the week may be due after it, for the task parser and the
+  Coach as in the task form. The Coach takes an event at any hour of the seven days. A
+  split that never gets any time comes back as a sentence that says why. A tie for the
+  busiest day names every day, and a week without work names none.
+- **Result:** a task has to be able to start in the week, and may be due after it, for the
+  task parser and the Coach alike. An event of the Coach may take place at any hour of
+  the seven days and end after them, as in the event form. When LoadLens understood a
+  change and cannot make it, the Coach now answers with the task form's own sentence, or
+  with one that names the week on screen, where the student used to read "could not
+  validate that response" after a paid request. The busiest day is a list: every day that
+  ties for it, and none when nothing but meals is planned. The Course Planner's card and
+  the two cards beside the titles say it the same way, since Monday and Wednesday tie in
+  the sample draft. A model's time without an offset is one on the student's clock, and a
+  day that its month does not have is refused (`modelTime` in
+  `lib/loadlens/planner-items.ts`). The Coach's prompt is `loadlens-coach-v10`.
+
+### Q3. Say that a block was not done
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** a student can say of a work block whose time has started that it was not done, and
+  can take that back. Its minutes then go back into the plan from now on, and the
+  numbers, a reload and the next week follow. Without a word from the student, started
+  work counts as done as before. An event on top of a block in progress is named.
+- **Result:** a started block opens the task's editor with a line that LoadLens counts it as
+  done, and **I did not do it** takes the block out of the plan. A replan then finds its
+  minutes among what is left of the task, so the numbers, a reload and the next week follow
+  without a new field in what is saved (`withBlockEnding` in `lib/loadlens/replan.ts`). A
+  notice at the bottom of the window offers Undo until the next change. It brings back the
+  plan from before, also an AI plan, unless other work has started since. An event on top of a
+  block in progress is named under "What needs attention", and one press ends the work at the
+  last quarter hour before it. Blocks that are over have a check mark in the calendar, so the
+  student sees what LoadLens counts as done.
+
+### Q4. Take an import back
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** one press after a calendar import or a syllabus takes back everything that it added
+  or changed, and nothing else.
+- **Result:** a calendar import and a syllabus end with the notice of Q3. It says how much came
+  in and what moved, such as "LoadLens added 3 events and 1 deadline, and moved 1 deadline."
+  Undo brings back the events, the tasks, the deadlines that wait for an estimate, what was
+  decided about Canvas, and the plan from before, also an AI plan. An import of deadlines alone
+  is in no plan, so taking it back leaves the plan alone, also one that has come since. Undo
+  lasts until the next change, so it never brings back what the student has removed.
+
+### Q5. Words about saving are true
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** nothing on a page says that work was saved while saving is off or failing. A saved
+  plan that this version cannot read stays in the database, and the page treats it as a
+  load that failed.
+- **Result:** the card of the plan review speaks of choosing ("Go with this schedule?", "Choose
+  this schedule", "✓ Chosen"), since LoadLens saves every change by itself. The Coach no longer
+  says that it saved a change, and the Course Planner's note and the text about saving beside
+  **Save a copy** follow the status (`savesChanges` in `lib/loadlens/persistence.ts`). A browser
+  test lists every sentence about saving while a save fails and after a failed load. A saved plan
+  of another version, or one that is no plan, stays in the database: the page says that it did
+  not load and saves nothing, and a reset is the way out.
+
+### Q6. The week by keyboard
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** each week grid is one tab stop, arrow keys move between days and half hours, and
+  Enter does what a click does. The focus goes to a useful place when what held it
+  vanishes. Every button of a page has a name of its own.
+- **Result:** each week grid is one stop of the Tab key (`app/WeekWindow.tsx`), so the demo week has
+  21 stops where it had 313, and the Course Planner 30 where it had 221. The arrow keys go
+  through a day and to the same time of the next one, and scroll to what they reach. Half
+  hours under a class or a task are no buttons any more, and everything in a grid is at least
+  24 pixels wide and high. When a press removes what held the focus, `app/useFocusKeeper.ts`
+  moves it to the closest part that is still there: the item now at that time, the card of a
+  row, the messages of the Coach, or the title. A block says its day, and each button of both
+  planners has a name of its own. The outline of the focus has a contrast of 3.6 to 1 with
+  white, where it had 1.6. No screen reader has been tried.
+
+### Q7. Fewer hours where a student does not want them
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** must-do work that is due after the week uses the reserve only when next week cannot
+  hold it. A free preferred hour wins against one outside. On the made-up weeks of P32
+  no week that fits today stops fitting, and the blocks outside the preferred hours are
+  counted before and after.
+- **Result:** a free preferred hour before the deadline now goes before every hour outside, on
+  any day (`placeTask` in `lib/loadlens/scheduler.ts`). A week that does not fit that way is
+  planned again without the preferred hours, without the work rhythm and without both, and the
+  plan with the most room counts. On 1,800 made-up weeks, 600 for each rhythm, 420 blocks are
+  outside the preferred hours where 1,471 were, and 190 weeks have one where 666 had. 1,672
+  weeks fit where 1,668 did, and none stopped fitting. The busiest day has 4 minutes more on
+  average. Must-do work that can wait for next week leaves the reserve alone: in 900 full
+  weeks with most deadlines after the week, the plans use 4 hours of it where they used 24.
+
+### Q8. Next week follows this week
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** a class or shift that comes into this week also reaches a next week that is planned
+  already. The card about a new week stays until the student closes it, also after a
+  reload.
+- **Result:** `withNewRepeats` in `lib/loadlens/new-week.ts` copies a class or shift that comes
+  into this week, by hand, from a calendar or from the Coach, into a next week that is planned
+  already, and plans that week again. It adds nothing that next week holds, by its id, its
+  calendar id, or its title and times. An event that turns into a class counts as one that
+  comes in. A notice at the bottom of the window says so. Its Undo takes the class out of next
+  week again, and after an import out of both weeks. The Coach's Undo covers both weeks too, and
+  brings an AI plan of next week back. The titles of what came along into a new week are saved
+  with it (`handover` in the snapshot and in a Planner Copy) until the student closes the card.
+  The card also goes when its week is over.
+
+### Q9. Planning takes less time
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** the plans of the generated weeks stay the same to the minute, `planAt` for a full
+  week takes at most two thirds of its time today, and a schedule request computes its
+  free slots once.
+- **Result:** a week with twelve tasks, classes, shifts and meals is planned in 1.1 ms where it
+  took 6.1, one that does not fit in 2.0 ms (8.4), and the local part of a schedule request takes
+  1.7 ms (12.5), all measured here on Node once warm. The plans of 400 generated weeks in six
+  time zones are the same to the byte, as are their routines and what a schedule request sends.
+  Three things cost the time. `lib/loadlens/zoned-time.ts` asks `Intl` for a zone's offset at the
+  start of each UTC day and once more for an instant only when the offset changes that day. All
+  420 zones that Node knows were checked for 1975 to 2037: none changes twice within a day.
+  `buildSlots` reads the times of the events once and not for each quarter hour. That was over
+  half of the time, and no finding had named it. A schedule request divides its week once. A
+  server also drops the zones and days it remembers once that is a lot, since a request can name
+  any: before, each spelling of a zone's name kept a formatter of its own for good.
+
+### Q10. Wrong AI settings say so
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** a setting that LoadLens cannot use is named in the log, by name and without its
+  value, and a wrong fallback does not turn the primary off. The two providers are
+  checked in the same way. A broken fallback is reported as such.
+- **Result:** with the first request after a start, the server's log names each AI setting that
+  LoadLens cannot use and what follows from it, such as "AI_FALLBACK_PROVIDER names no provider,
+  so there is no fallback", and never the value. That covers the names of the providers, the
+  keys, the models, the efforts and the four limits. One module, `lib/server/ai-provider.ts`,
+  reads the settings of both providers, and the gateway, the AI Notice and the report ask it. So
+  the Coach's model is no longer chosen apart from the others, and both are checked alike.
+  A wrong fallback leaves the first provider as it is. A model name that cannot be one turns off
+  only what would use it, and those requests are not counted. The default model does not step in,
+  because it could cost many times what the owner meant to pay. When a fallback fails too, the
+  log has a line of its own with its provider and status. OpenRouter's overload and time limits
+  (408, 503 and 504) and Claude's 504 now go on to the fallback, also when OpenRouter reports
+  them in an answer with the status 200, which passed for an invalid answer before. An upload
+  that breaks off gets a 400 from every route. One finding stays as it is: the Claude SDK has no
+  option to leave out `ANTHROPIC_CUSTOM_HEADERS`. They go to the Claude API only, and the adapter
+  says so.
+
+### Q11. Tidy up
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** nothing in `lib/` serves only the tests, no component is over 400 lines, a test run
+  prints no usage lines, and the documents of the challenge entry say what they are.
+- **Result:** nothing in `lib/` is there for the tests alone any more. The mock adapters, the
+  replies of the Coach's old preview, `validateClaudeSchedule`, `buildClaudePlanningContext` and
+  the scheduler's counter of its runs are gone, and the tests use what the routes use. No
+  component is over 400 lines. The Coach drawer, which had 531, is a frame of 146 lines in
+  `app/LoadLensCoach.tsx`. Its messages, proposal card, composer and waiting line are in
+  `app/coach/`, and `useCoachConversation.ts` there holds what a student can do in it. Its markup,
+  focus and scroll position were the same before and after at 33 steps, in both planners. A test
+  run prints no usage lines, where it printed 140. The pages in `docs/submission/`, the demo
+  handoff and the implementation plan say on top that they are records, and the handoff describes
+  Plan with AI. In a heatmap a screen reader finds a row for each day, with the day as its name.
+  Two findings needed no change: later tests already reload a changed event, an AI plan and a wish,
+  and `generatedAt` keeps its name, because saved weeks hold it. Its comment says what it is.
+
+### Q12. What the closing checks found
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** a student's work is not replaced or deleted without fair warning, also while it
+  does not load or cannot be saved. No AI setting brings a key into a request or the log. The
+  fullest week that the planner can hold is saved. A test fails for each deliberate break of phase
+  6.
+- **Result:** the card that offers the plan of this browser shows only while the account's own is on
+  screen. After a failed load, or when another browser has saved since, nothing can take the place
+  of that one. A student who signs in or out with changes that could not be saved is asked first,
+  and the question names the planner to save a copy of. The account's card says that nothing is
+  saved, too. **Reset course draft** asks as the week's reset does. A model name must have the form
+  of its provider's models, so a key in its place is reported without its value and goes nowhere.
+  A save may have 600 KB. `tests/fullest-week.test.ts` builds the fullest two weeks (502 KB in
+  Chinese), with a type that makes a new field of a snapshot an error until it is part of them. The
+  five breaks that no test had noticed are caught now. A request that a page gives up when it loads
+  again is no failure of the server in the browser tests any more. That had failed one run in 40.
+
 ## Findings not yet scheduled
 
-- **An hour outside the preferred hours can win against two within them.** `candidateScore`
-  in `lib/loadlens/scheduler.ts` compares blocks of different lengths by their whole cost.
-  So an hour at 8 AM costs as much as two hours from 9 AM on, and wins because it is
-  earlier. In 612 of 1,040 ordinary Flexible weeks at least one block is outside 9 AM to
-  8 PM, and the note under the verdict says so. A cost for each hour would change most
-  plans, so it needs its own measurement. Found in P32.
-- **The verdict card grows tall beside a long label.** At a width of 1,280 px the label
-  **Feasible so far** leaves about 150 px for the sentence. With the note on preferred
-  hours the text then takes ten lines. The card is still readable, but it pushes the
-  numbers down. Setting the sentence under a long label would help. Found in P32.
+- **After a reset that failed, the page says "Storage unavailable" for too long.** The label and
+  the sentences about saving stay until the next change, although everything is stored. Found in
+  the review for Q12.
+- **The Weekly Planner's hook is 512 lines.** `app/weekly-planner/useWeeklyPlanner.ts` holds the
+  whole state of the week. The 400 lines of Q11 are for components, but it is the next file to
+  split. Found in Q11.
+- **Both heatmaps have their own `heatColor`.** The two functions do the same and could be one.
+  Found in Q11.
+- **The fallback does not step in for a provider that is down.** OpenRouter's 502 and Claude's
+  500 stay with the first provider, because the AI Notice says that data goes to the second one
+  when the first "is too busy". Stepping in there too needs other words in the notice, which are
+  the owner's to approve, and every student is then asked again. Found in Q10.
+- **A daily limit of 0 is no way to turn the AI off.** `AI_DAILY_REQUESTS_TOTAL=0` keeps the
+  default of 50, and since Q10 the log says so. An owner who means "none" has to take the key
+  out. Found in Q10.
+- **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
+  cannot tell a corrected time from a class that moves once, so each week keeps its own, and
+  the student has to change both. A notice could offer the same change for next week. Found
+  in Q8.
+- **Work that was half done counts as all or nothing.** In the editor of a started block a
+  student can only say that they did none of it. Whoever did an hour of two has to lower the
+  estimate as well. `withBlockEnding` can end a block at any quarter hour, so only the choice
+  on the screen is missing. Found in Q3.
+- **The card of a new week lists what counts as done, and cannot be corrected.** A student who
+  comes back on Monday reads "Counted as done, since their planned time has passed", and can
+  only add a skipped task again by hand. A button beside each task could bring its work into
+  the new week. Found in Q3.
 - **The Coach does not know of deadlines without an estimate.** What it is told about the
   week holds the plan and its numbers, so it can answer that the week is feasible while
   the planner says **Feasible so far**. Telling it means one more field for the model, and
   the AI Notice has to cover that. Found in P31.
-- **A wrong import is taken back one item at a time.** Neither a calendar import nor a
-  syllabus has an Undo. A student who picked the wrong file deletes each event and removes
-  each draft by hand. Found in P4.
 - **A class that the student renamed can be offered again after a week.** Some calendars
   give each date of a class an ID of its own. A new week copies the class with last week's
   ID, so the import knows the copy by its title and time only. Found in P14.
 - **A calendar does not notice the study time for its exam.** A syllabus turns an exam into
   work that ends the evening before. The note on possible doubles compares the work of one
   day, so an exam that a calendar brings in later comes without it. Found in P30.
-- **Two functions serve only the tests.** Since P29 nothing in the app calls
-  `validateClaudeSchedule` and `buildClaudePlanningContext`. The tests could use what the
-  route calls. Found in P29.
 - **Google asks for its own logo and font on the sign-in button.** The button keeps
   to Google's colours, sizes and words, but has the older flat logo and the page's
   font. The files to use are in the download on Google's
@@ -2444,16 +2669,6 @@ expect more gates.
   same task and length repeat of each other. Naming only the starts that do *not*
   fit, and one list for equal blocks, would make a plan cheaper and faster. The
   prompt changes with it, so it belongs into the live run (S9). Found in P9.
-- **Reading a time zone's clock takes about half of the planning time.**
-  `wallClockMs` in `lib/loadlens/zoned-time.ts` asks `Intl` for every quarter
-  hour. An offset changes at most a few times a year, so one per quarter hour
-  can be remembered: a trial brought `planAt` for a full week from 7.3 to 4.6 ms
-  and `withRoutines` from 2.0 to 0.5 ms. The 10 ms of CPU per request on Workers
-  Free (H14) are the reason to do it. Found in P7.
-- **A class added to this week stays out of a next week that is planned
-  already.** Next week copies the classes and work shifts when the student first
-  changes something in it. What comes into the current week after that, by hand
-  or from a calendar, has to be added there too. Found in P14.
 - **What disappears from a calendar stays in the planner.** An import offers
   what is new or has moved, and says nothing about a class that was cancelled or
   a deadline that the teacher removed. Found in P3.
@@ -2463,51 +2678,12 @@ expect more gates.
   event cannot tell this from a shift that always ends at 3, so the fix is a
   repeating event that keeps its local times. Found by the second review of
   P1.
-- **The notice about a new week is gone after a reload.** The card that names
-  what came along and what stayed behind shows once, and the new week is saved
-  by then. It could be saved with the week until the student closes it. Found
-  by the second review of P1.
-- **A deadline after Sunday 9 PM is refused by the AI features only.** The
-  planning week ends at 9 PM on Sunday. The task form and the scheduler accept
-  a deadline of 11:59 PM, but the task parser refuses it after a paid request
-  ("Deadline is outside the planning horizon"), and the Coach can delete such a
-  task but not change it, which also shows only after a paid request. Since P1c
-  this is common, because work that comes along into a new week is often due
-  after it. A task should only need to start in the week. Found in P1e.
-- **Must-do work that could wait takes the reserve first.** When a week is
-  full, the scheduler puts must-do work into the protected reserve, also when it
-  is due only weeks later (P24). Leaving the reserve alone would keep the week
-  from reading "At risk", and would leave more for the week after. Found in P24.
 - **A deleted meal or commute stays deleted.** The Coach can delete one, and
   once its Undo is gone, only Reset brings it back. Since P1c it stays away in
   every new week too. Found in P1c.
 - **A saved week keeps its time zone.** A student who moves, or first opened
   LoadLens while travelling, stays in the old zone from week to week, and only
   Reset changes it. Found in P1c.
-- **Started work always counts as done.** A student who skipped a block, or
-  needed longer, can only raise the task's estimate, which is then planned
-  from now on. A way to say "I did not do this" would put the block's minutes
-  back. Moving an event onto a block in progress leaves the two overlapping.
-  Found in P1d.
-- **The Coach accepts a split that never gets any time.** Split blocks last at
-  most 120 minutes, so 150 minutes cannot be blocks of 90 or more, and all of
-  the task's time is then unscheduled with no hint why. The task form and the
-  editor refuse this since P23. The Coach should say it in its answer, since a
-  refusal after the paid request says only that it "could not validate that
-  response". Found in P1d.
-- **The Coach refuses events outside study hours at the ends of the week.** It
-  takes the study hours, Monday 8 AM to Sunday 9 PM, for the whole week, so an
-  early Monday class or a late Sunday shift is "outside this planning week".
-  Found in P1d.
-- **The Coach names one busiest day when several tie.** Fixed Events count
-  towards it, meals included, and a tie goes to the first name in the
-  alphabet, so on a new, empty week "What is my busiest day?" gets "Friday"
-  with the hour that its lunch and dinner take. The fact should name every
-  tied day, or none when no work is planned. Found in P1b.
-- **The Course Planner says "CDT" all year.** The corner of its grid and its
-  heatmap is a fixed "CDT", which is wrong from November to March and for a
-  student outside Chicago. Its times are weekdays and minutes with no zone,
-  so the corner could stay empty. Found in P1a.
 - **The AI limit tables keep their rows forever.** `ai_usage` gains a row for
   each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
   row for each network address, and nothing deletes them, although only the
@@ -2515,58 +2691,10 @@ expect more gates.
   counts from earlier days, with the same batch limit. A script that drops its
   cookie adds a row to `ai_usage` with every admitted request, but the rows are
   small. It deletes data, so it needs the owner's go-ahead. Found in H8 and T10.
-- **The keyboard focus is lost with what vanishes when pressed.** It goes to the
-  top of the page after an item is deleted in its editor, a draft is removed,
-  **See what is new** closes its card, and the Coach's **Apply**, **Cancel** and
-  **Undo**. P11 made the cards above the week hand it to the week's title. Found in
-  P1c, P13 and P11.
-- **The week grids take hundreds of Tab presses.** Every empty half hour is a
-  button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
-  its first task block is the 44th stop; the Course Planner has 221, 180 of
-  them slots. One tab stop per grid, with arrow keys moving between days and
-  hours, or a link that skips the grid, would fix it. The slots are also 23
-  pixels tall on a phone, one under the 24-pixel minimum target size of
-  WCAG 2.2. Found in T11.
-- **The hour labels are below the contrast minimum.** `.time-label` is
-  rgb(138, 145, 139) on white, 3.2:1 at 9 pixels, in both planners; WCAG AA
-  asks for 4.5:1. The muted text colour, `#626d66`, gives about 5.4:1. Found
-  in T11.
 - **Much of the text is very small on a phone.** At 390 pixels, 581 pieces of
   text in the Weekly Planner are under 12 pixels: block details at 8, hour
   labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
   this is a readability call for the owner. Found in T11.
-- **The Course Planner scrolls sideways on narrow screens.** At 700 and 400
-  pixels wide, every captured Course Planner screen is about 875 pixels wide,
-  so the whole page scrolls sideways; the Weekly Planner fits. T11 found the
-  cause: `.course-plan-main` sizes its one column to the schedule card's
-  content, and the card's row of controls (Ask LoadLens, + Add weekly task,
-  the view toggle and the legend) does not wrap, so the column is 853 pixels
-  wide in a 390-pixel window. Letting that row wrap and giving the column
-  `minmax(0, 1fr)` should keep the grid scrolling inside its own box, as in
-  the Weekly Planner. Found in T8. T13's checks saw it at 1280 pixels too:
-  the schedule and insights cards end 10 pixels past the window.
-- **Three rule sets in the stylesheet style nothing.** `.weekly-task-form`,
-  `.weekly-task-form-heading` and `.weekly-task-submit` match no component;
-  they are left from an older task form. T8 moved them unchanged into
-  `app/course-planner/course-planner.css`, where they were. Delete them with
-  a check that the screens still match. Found in T8.
-- **The weekly saving test leaves the events and the Claude fields as
-  they are.** It changes the rhythm and confirms an estimate before its
-  reload, but changes no fixed event and no Claude review field, so a
-  restore that dropped those would still pass it. Changing an event
-  before the reload would cover the events; the Claude fields need the
-  AI stub. Found by the second review of T6 and T7.
-- **`app/LoadLensCoach.tsx` is 531 lines.** The Coach drawer is over the
-  400-line size that T6 and T7 hold the planners to. Its transcript, its
-  proposal card and its composer could be components of their own, in the
-  same way, with the browser tests from T5 as the check. Found in T6.
-
-- **Two Weekly Planner buttons share the name "Ask LoadLens".** The
-  planner's own button opens the Coach, and the contextual card's button
-  sends the card's suggested question. A screen reader that lists buttons
-  shows two identical names. Give the card's button a name that says what
-  it asks. Found in T5.
-
 - **An IPv6 network can still use up the whole day's AI budget.** H19 caps
   each address at 20 a day, but IPv6 counts by /64, and one /56 or /48 holds
   hundreds or thousands of /64 networks; tunnel brokers give out /48s for
@@ -2587,10 +2715,6 @@ expect more gates.
   or preview proxy that ends TLS may send an https Origin to an http URL, so
   every AI call gets 403. An optional `ALLOWED_ORIGINS` setting would fix it.
   Found in the second review of H9.
-- **The AI routes answer a broken-off upload with vinext's generic 500.**
-  `readBodyText` throws when the request stream fails, and those routes call
-  it outside any `try`. The browser is gone by then, so only the log sees it.
-  Found while fixing the planner route after the second review.
 - **The build copies `.env.local` into `dist/server/.dev.vars`.** The
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
@@ -2601,47 +2725,18 @@ expect more gates.
 - **The SDK adds about 290 KB to the compressed worker.** Server code went
   from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
   startup limits in H14.
-- **The SDK still reads `ANTHROPIC_CUSTOM_HEADERS` from the environment.** The
-  adapter fixes the key, base URL, log level and tracing, but not this one.
 - **The schedule call is not streamed.** It works within the current
   timeouts. Revisit with the live latency numbers from G10 and the time
   budget in H2.
 - **The default OpenRouter referer is the address of the old public demo.** It
   is hard-coded in `lib/server/structured-provider.ts` and should follow the
   deployment when the app moves in H14.
-- **`generatedAt` is the horizon start, not the real time.** Use the real time
-  or rename the field.
-- **The Coach and the gateway each read the provider setting.** The Coach
-  picks its model for the primary from the environment it is handed, and the
-  gateway picks the provider from `process.env`. Both are the same object in
-  production, so they agree today. Since G7 the fallback resolves its own
-  model, so only the primary depends on this. Move the Coach's model choice
-  into the gateway to remove it.
-- **A mistyped `AI_FALLBACK_PROVIDER` turns all AI off.** It fails closed, as
-  `AI_PROVIDER` does, and nothing tells the owner why. H14 should report bad
-  settings at startup. Since H7 each such request also uses a
-  place in the daily allowance, because only the primary provider is checked
-  before counting.
-- **A broken fallback hides behind the primary's error.** A fallback with a
-  bad key is reported as the primary's rate limit. Only the usage log shows
-  it.
-- **Settings on the fallback path are checked less than on the primary.** The
-  Coach's fallback model is not matched against the model-name pattern, and
-  `OPENROUTER_EFFORT` is case-sensitive: `Medium` quietly becomes `low`.
-- **OpenRouter's own overload statuses are not fallback triggers.** With
-  OpenRouter as the primary, only 429, 529 and a timeout reach Claude. A 502
-  or 503 from OpenRouter does not.
 - **After a refusal fallback the usage line counts one model only.** The
   top-level token counts cover the model that answered. The declined
   attempt's tokens are in `usage.iterations` and are not added in. Revisit if
   the live numbers in G10 show fallbacks happening.
-- **Tests that do not capture the usage log print its lines.** The unit run
-  now shows about 60 `ai_call` lines. They are harmless but noisy.
 - **The first CI run on GitHub is unconfirmed.** It can only run after the
   first push of a loop branch.
-- **The submission documents still describe the Planning method switch.**
-  `docs/submission/` and `docs/demo-handoff.md` are records of the challenge
-  entry and were left as written in H1. Archive or update them in T1.
 - **A brief provider error fails the request at once.** With SDK retries off
   and no fallback configured, one 500 or a dropped connection means the
   student has to ask again. One quick retry inside the time budget would hide
@@ -2650,25 +2745,6 @@ expect more gates.
   components' source to see that each AI request uses the shared waiting
   time, and one runs the attempt loop on a fake clock. T9's browser flows
   should cover the waiting time for real.
-- **Free slots are rebuilt for every validation.** `buildFreeSlots` in
-  `lib/loadlens/claude-schedule.ts` runs once for the planning context and
-  once per model attempt. Found in H6. A prepared schedule request could
-  compute them once, which lowers CPU time on Cloudflare further.
 - **A schedule request costs several times a Coach message, but both count
   as one AI request.** Found in H7. If the daily allowance turns out to be
   too loose or too tight, count a schedule request as more than one.
-- **Some messages say a change was saved when saving is off or failing.**
-  The plan review says "Current schedule saved" and "✓ Saved"
-  (`app/weekly-planner/ReviewRail.tsx`), the Coach says it "saved the
-  confirmed commitment change" (`app/LoadLensCoach.tsx`), and the Course
-  Planner's note says changes are "kept after refresh" when the status is
-  `error`. After a failed load (T13) or a failed save nothing was saved.
-  Found in T13's second review.
-- **A saved plan the app cannot read counts as empty and is saved over.**
-  `loadPlannerState` returns nothing for a saved state with another schema
-  version, and the hook skips one that `isSnapshot` rejects, so the planner
-  saves its sample over it, since P16 with the first change for another version
-  and still at once for a rejected one. It cannot happen today, since the
-  server accepts only version 1, but it could after a version change or a
-  rollback. Treat an unreadable plan like a failed load. Found in T13's
-  second review.

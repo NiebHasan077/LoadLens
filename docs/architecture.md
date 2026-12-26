@@ -3,19 +3,17 @@
 ## Recommended MVP shape
 
 Use a single TypeScript web application with a pure scheduling and validation
-library plus server-only structured-model endpoints. Keep external sources behind adapters
-so mock data can later be replaced without changing the planning domain.
+library plus server-only structured-model endpoints. What comes from outside, such as
+a calendar or a syllabus, reaches the planning state only as offers that the student ticks.
 
 ```mermaid
 flowchart LR
-    A["Mock university schedule adapter"] --> D["Normalization layer"]
-    B["Mock Canvas adapter"] --> D
+    A["Demo week: made-up classes and Canvas deadlines"] --> E["Planning state"]
     S["Canvas calendar link or calendar file"] --> T["Offers that the student ticks"]
     U["Text of a syllabus"] --> V["Server-only AI syllabus reader"]
     V -->|"Deadlines checked against the text"| T
     T --> E
-    C["Student input"] --> D
-    D --> E["Planning state"]
+    C["Student input"] --> E
     E --> F["Local plan, required blocks, and legal starts"]
     F --> G["Server-only AI placements"]
     G --> H["Deterministic schedule validator"]
@@ -45,7 +43,7 @@ flowchart LR
 
 ### Application layer
 
-- Loads adapters and normalizes imported items
+- Turns a calendar or a syllabus into offers for the student to tick
 - Validates task drafts
 - Creates planning-engine inputs
 - Maintains proposed and accepted plan state separately
@@ -73,9 +71,18 @@ flowchart LR
   the official SDK, with `claude-opus-5-5`. A key that is present never
   selects a provider by itself.
 - Can use a second provider, named by `AI_FALLBACK_PROVIDER`, only after the
-  first was rate limited, overloaded or timed out. It is off by default. A
-  validation failure, a refusal or a truncated answer never goes to the other
-  provider.
+  first was rate limited, overloaded or timed out (status 408, 429, 503, 504 or
+  529). It is off by default. A provider that is down is not too busy, and the AI
+  Notice speaks of no other case. A validation failure, a refusal or a truncated
+  answer never goes to the other provider. When the fallback fails too, the log
+  names it, and the route reports the first provider's failure.
+- Reads all of these settings in one place, `lib/server/ai-provider.ts`. A wrong
+  fallback leaves the first provider as it is, a wrong model name turns off what
+  would use it, and a wrong effort or limit leaves the default. A name must have the
+  form of its provider's models, `claude-...` or `maker/model`: a key that is put
+  there by mistake goes neither to the provider nor into the log (Q12). After each start
+  the server's log names every such setting, without its value
+  (`lib/server/ai-settings-report.ts`).
 - Sets effort and output limit per route in `lib/server/ai-route-settings.ts`.
   On Claude the Coach and the task draft run at low effort, and a syllabus and
   schedule generation at medium.
@@ -159,11 +166,11 @@ The AI routes refuse, with status 403, a request whose `Origin` is not the
 app's own, so another site cannot make its visitors' browsers spend the AI
 budget. Every route that takes a body reads at most a measured number of bytes
 of it (`REQUEST_BODY_LIMITS` in `lib/server/request-guards.ts`) and answers
-413 past that, without reading the rest. The Coach and schedule routes answer
-400 to a planning horizon of more than seven days (`isWithinAWeek` in
-`lib/loadlens/planner-week.ts`): they go through each quarter hour of it before
-they check any limit below, so a tiny request for five years of planning would
-cost seconds of CPU time.
+413 past that, without reading the rest, or 400 when the upload breaks off. The
+Coach and schedule routes answer 400 to a planning horizon of more than seven
+days (`isWithinAWeek` in `lib/loadlens/planner-week.ts`): they go through each
+quarter hour of it before they check any limit below, so a tiny request for five
+years of planning would cost seconds of CPU time.
 
 An AI request names, in the header `x-loadlens-ai-notice`, the AI Notice that
 the student agreed to. The text and its version are in
@@ -297,6 +304,13 @@ of a page run one after the other: two at once would make it two owners (P27). A
 save from a browser that still has no cookie is refused with 400 instead of 409. It
 keeps none, so nobody would find again what it saves, and nothing newer is saved.
 
+A snapshot that this version of LoadLens cannot read, because another version saved
+it or it lacks what a snapshot has, counts as one that did not load (Q5). It stays
+stored, the page saves nothing over it, and only a reset deletes it. A student
+chooses between the plan of their Account and the one that this browser kept only
+while the page shows the Account's, so not after a failed load or when it is
+outdated (Q12).
+
 A page saves 350 ms after the last change, and at once when the student leaves the
 planner or the page goes out of view, which is also the last thing that a closing
 page hears of (P26). That request outlives the page. Browsers allow 64 KiB for it,
@@ -305,7 +319,9 @@ stays open. When the page is in view again, or the network is back, it sends aga
 what has failed. If nothing is left to save it reads the stored revision, and says
 at once when it is outdated. A planner that is closed keeps what did not reach the
 server until it opens again, and then shows it and sends it once more. The forms of
-the account end what the page can save, so they wait for `saveAll` first (P27).
+the account end what the page can save, so they wait for `saveAll` first (P27). It
+returns the planners with changes that are still not saved, and the forms ask before
+those are lost (Q12).
 
 The weekly snapshot holds up to two weeks (P14): the current one and, in
 `nextWeek`, the one after it, once the student has changed something in it. One
@@ -314,10 +330,17 @@ the other cannot be lost or doubled between two saves. `weekAhead` in
 `lib/loadlens/new-week.ts` works out what next week holds, with the same code
 that starts a new week after an old one, and `savedWithNext` what to save while
 it is on screen: the stored snapshot itself until something changes. The two
-weeks have their own tasks and plans, so a change in one never replans the
-other. A task that goes on into next week has one ID in both, each with its part
-of the minutes. Drafts have no estimate and are in no plan, so both weeks show
-one list of them.
+weeks have their own tasks and plans, so a change in one replans the other only
+when it brings a class or work shift into the current week: `withNewRepeats` copies
+that into a next week that is planned already, unless it holds the same one (Q8). A
+task that goes on into next week has one ID in both, each with its part of the
+minutes, and so has a class. Drafts have no estimate and are in no plan, so both
+weeks show one list of them.
+
+When a week takes the place of one that is over, the snapshot also keeps the
+`handover`, the titles of what came along and what stayed behind, until the student
+closes the card that shows them (Q8). The ended week is gone by then, so they could
+not be found again.
 
 A student can keep a Planner Copy (P7): both planners put what they save in a
 file and load it again, in the same browser or another one. The browser writes
@@ -458,8 +481,9 @@ the current state fingerprint immediately before an explicitly confirmed Apply
 and preserve the inverse action for one Undo. Weekly changes trigger a new plan
 proposal; Course changes update only personal weekly commitments and flow into
 the existing course snapshot. Official section meetings remain read-only. The
-shared drawer and separate twenty-message Coach Sessions remain client-memory-
-only and are excluded from D1 snapshots.
+shared drawer (`app/LoadLensCoach.tsx`, with its parts in `app/coach/`) and
+separate twenty-message Coach Sessions remain client-memory-only and are
+excluded from D1 snapshots.
 
 Applying a proposal is a browser-to-application action, not a model action. The
 planner first rebuilds the current authoritative context, compares its

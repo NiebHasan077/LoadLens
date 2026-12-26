@@ -16,7 +16,7 @@ import {
   TUESDAY_MORNING,
   UNDATED,
 } from "./helpers/calendar-import.ts";
-import { at, DECEMBER_WEEK, FRIDAY, WEDNESDAY } from "./helpers/december-week.ts";
+import { at, DECEMBER_WEEK, FRIDAY, saved as savedAs, task, THURSDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests bring a calendar file into the Weekly Planner of the built app
@@ -122,7 +122,7 @@ test("an imported deadline is planned once it has an estimate, and what is impor
     await confirm.click();
     await view.planner.getByRole("button", { name: /^Problem set 9 .* task$/ }).waitFor();
 
-    await view.planner.getByRole("button", { name: "Remove Course survey" }).click();
+    await view.planner.getByRole("button", { name: "Remove, I will not plan this: Course survey" }).click();
     await view.planner.getByText("All estimates confirmed").waitFor();
     for (const [title, kind] of [["Organic Lab", "event"], ["Problem set 9", "task"]]) {
       await view.block(title).first().click();
@@ -184,6 +184,62 @@ test("a second import offers what is new or has moved since, and leaves the plan
     assert.equal(third.coreFixedEvents[1].startAt, at(WEDNESDAY, "10:00"));
     const wednesday = view.planner.locator(".day-track").nth(2);
     await wednesday.locator(".calendar-block", { hasText: "Commute to campus · 9:30 AM" }).waitFor();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("one press takes an import back, and nothing else", async () => {
+  const app = await openApp(TUESDAY_MORNING);
+  try {
+    const { page } = app;
+    const view = importScreen(app);
+    await view.bringIn(chemistry("09"), problemSet("20261223"));
+    await view.told("LoadLens added 3 events and 1 deadline.").waitFor();
+    assert.ok(await view.start.evaluate((button) => button === document.activeElement), "the focus is not back where it was");
+    const first = await lastSavedWeek(app);
+    // By now there is an essay, which the AI plans a day later than the local scheduler.
+    const planFrom = (date: string) => savedAs(
+      week([task("Essay", 60, { earliestStartAt: at(date, "08:00") })], first.coreFixedEvents),
+    );
+    const { plan: localPlan, tasks } = planFrom(WEDNESDAY);
+    const planned = { ...first, tasks, plan: planFrom(THURSDAY).plan, localPlan, planSource: "claude" as const };
+    await openSavedWeek(app, planned);
+
+    // Deadlines wait outside the plan, so a plan that the student chooses in the meantime stays.
+    await view.bringIn(chemistry("09"), problemSet("20261225"), SURVEY);
+    await view.told("LoadLens added 1 deadline, and moved 1 deadline.").waitFor();
+    assert.deepEqual((await lastSavedWeek(app)).drafts.map(({ title }) => title), ["Problem set 9 [CHEM 101]", "Course survey"]);
+    await view.planner.getByRole("button", { name: "Use the local plan" }).first().click();
+    await view.undo.click();
+    await view.undo.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), { ...first, tasks, plan: localPlan });
+
+    // A class that moves ends the AI plan, and Undo brings both back.
+    await openSavedWeek(app, planned);
+    await view.bringIn(chemistry("10"), problemSet("20261223"), SURVEY);
+    await view.told("LoadLens added 1 deadline, and moved 3 events.").waitFor();
+    assert.equal((await lastSavedWeek(app)).planSource, "deterministic");
+    await view.undo.click();
+    await view.planner.getByText("This is the AI plan.").waitFor();
+    assert.deepEqual(await lastSavedWeek(app), planned);
+
+    // Next week is as unplanned as before, so it keeps following this one.
+    await page.getByRole("button", { name: "Next week" }).click();
+    await view.bringIn(["UID:tour@school", "DTSTART:20261229T190000Z", "DTEND:20261229T200000Z", "SUMMARY:Museum tour"]);
+    await view.told("LoadLens added 1 event.").waitFor();
+    assert.equal((await lastSavedWeek(app)).nextWeek?.coreFixedEvents.at(-1)?.title, "Museum tour");
+    await view.undo.click();
+    assert.deepEqual(await lastSavedWeek(app), planned);
+    await page.getByRole("button", { name: "This week" }).click();
+
+    // What the student does next ends it, or Undo would bring back what they have removed.
+    await view.bringIn(chemistry("09"), problemSet("20261223"), SURVEY);
+    await view.told("LoadLens added 1 deadline.").waitFor();
+    await view.planner.getByRole("button", { name: "Remove, I will not plan this: Problem set 9 [CHEM 101]" }).click();
+    await view.undo.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).drafts.map(({ title }) => title), ["Course survey"]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

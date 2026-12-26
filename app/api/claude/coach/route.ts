@@ -10,8 +10,7 @@ export async function POST(request: Request) {
   const browser = browserOf(request);
   const response = await handleCoachRequest(request, {
     callClaude: callClaudeStructured,
-    env: process.env,
-    admitAiRequest: () => admitAiRequest(request, browser.ownerId),
+    admitAiRequest: () => admitAiRequest(request, browser.ownerId, "coach"),
     warn: (message, details) => console.warn(message, details),
   });
   return withOwnerCookies(response, browser);

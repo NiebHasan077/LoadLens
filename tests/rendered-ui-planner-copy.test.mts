@@ -170,7 +170,7 @@ test("a loaded copy drops the AI plan request and the Coach's Undo of the week b
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     const undo = page.getByRole("button", { name: "↶ Undo last change" });
     const openCoach = () =>
-      page.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+      page.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     answerQuestions(page, "accept");
     await openSavedWeek(app, savedWeek(DECEMBER_WEEK, { tasks: [task("thesis", 120), task("groceries", 60)] }));
     await openCoach();
@@ -297,6 +297,7 @@ test("a course draft comes back from its file after a reset", async () => {
     await reloaded;
     await page.getByText("Draft saved").waitFor();
     assert.ok(await dataStructures.isChecked());
+    assert.equal(questions.splice(0).length, 1, "the reset asks");
     await loadCopy(page, copy.text, copy.name);
     await copyCard(page).status.filter({ hasText: "Loaded. What you see above now comes from your file." }).waitFor();
     assert.equal(await dataStructures.isChecked(), false);

@@ -14,13 +14,10 @@ import {
   assertUniqueIds,
   isRecord,
   oneOf,
-  parseAvailability,
   parseCommitment,
   parseCourse,
-  parseFixedEvent,
-  parseFlexibleTask,
   parsePlan,
-  parseSettings,
+  parseSchedulingInput,
   text,
 } from "./planner-items.ts";
 
@@ -56,26 +53,18 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]) {
 function parseWeeklyState(value: unknown): WeeklyCoachState {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ["fixedEvents", "tasks", "availability", "settings", "plan"]) ||
-    !Array.isArray(value.fixedEvents) ||
-    !Array.isArray(value.tasks) ||
-    !Array.isArray(value.availability) ||
-    value.availability.length > COACH_MAX_CONTEXT_ITEMS
+    !hasExactKeys(value, ["fixedEvents", "tasks", "availability", "settings", "plan"])
   ) {
     throw new Error("Weekly planner state is invalid");
   }
-  const state: WeeklyCoachState = {
-    fixedEvents: value.fixedEvents.map(parseFixedEvent),
-    tasks: value.tasks.map(parseFlexibleTask),
-    availability: value.availability.map(parseAvailability),
-    settings: parseSettings(value.settings),
-    plan: parsePlan(value.plan),
-  };
-  if (state.fixedEvents.length + state.tasks.length + state.plan.blocks.length > COACH_MAX_CONTEXT_ITEMS) {
+  const state: WeeklyCoachState = { ...parseSchedulingInput(value), plan: parsePlan(value.plan) };
+  const { availability, fixedEvents, plan, tasks } = state;
+  if (
+    fixedEvents.length + tasks.length + plan.blocks.length > COACH_MAX_CONTEXT_ITEMS ||
+    availability.length > COACH_MAX_CONTEXT_ITEMS
+  ) {
     throw new Error("Weekly planner state is too large");
   }
-  assertUniqueIds([...state.fixedEvents, ...state.tasks], "Weekly planner items");
-  assertUniqueIds(state.availability, "Availability windows");
   return state;
 }
 

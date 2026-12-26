@@ -40,9 +40,12 @@ export function importScreen({ page }: OpenApp) {
   const dialog = page.getByRole("dialog", { name: "Import a calendar" });
   const rows = (section: string) => dialog.locator("section.import-section", { has: page.getByRole("heading", { name: section, exact: true }) })
     .getByRole("listitem");
+  const start = planner.getByRole("button", { name: "Import calendar", exact: true });
   return {
     planner,
     dialog,
+    /** The button that opens the dialog. */
+    start,
     file: dialog.getByLabel("Calendar file (.ics)"),
     summary: dialog.getByRole("status"),
     problem: dialog.getByRole("alert"),
@@ -51,6 +54,9 @@ export function importScreen({ page }: OpenApp) {
     fields: (title: string) => dialog.getByRole("group", { name: `Kind and place of ${title}` }),
     block: (title: string) => planner.locator(".calendar-block", { hasText: title }),
     drafts: planner.locator(".estimate-card"),
+    /** What the planner says of the last change, and the button that takes it back. */
+    told: (message: string) => planner.getByRole("status").getByText(message, { exact: true }),
+    undo: planner.getByRole("button", { name: "Undo", exact: true }),
     /** The rows of a section, each with its tick. */
     offers: async (section: string) => Promise.all((await rows(section).all()).map(async (row) => [
       await row.getByRole("checkbox").isChecked(),
@@ -58,8 +64,15 @@ export function importScreen({ page }: OpenApp) {
       (await row.locator(".import-choice > span > *").allInnerTexts()).join(" | "),
     ])),
     async open() {
-      await planner.getByRole("button", { name: "Import calendar", exact: true }).click();
+      await start.click();
       await dialog.waitFor();
+    },
+    /** Adds what has a tick in a file with these events. */
+    async bringIn(...events: string[][]) {
+      await this.open();
+      await this.file.setInputFiles(icsFile(...events));
+      await this.add.click();
+      await dialog.waitFor({ state: "detached" });
     },
   };
 }

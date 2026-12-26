@@ -173,7 +173,7 @@ test("a student's own event can be deleted, and only that one goes", async () =>
     assert.equal(await view.block("Library shift").count(), 1);
     assert.deepEqual((await lastSavedWeek(app)).coreFixedEvents.map(({ id }) => id), ["shift"]);
 
-    await view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     await coach.waitFor();
     assert.equal(await discussing.count(), 0);
     assert.deepEqual(app.errors, []);

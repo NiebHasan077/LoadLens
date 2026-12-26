@@ -77,17 +77,19 @@ function toGoogle(request: Request, env: Environment) {
   );
 }
 
+const NO_SUCH_FORM = "LoadLens has no such form.";
+
 function unknownForm() {
-  return Response.json({ message: "LoadLens has no such form." }, { status: 400 });
+  return Response.json({ message: NO_SUCH_FORM }, { status: 400 });
 }
 
 /** Does what one of the page's forms asks for. */
 export async function handleAccountAction(request: Request, env: Environment = process.env): Promise<Response> {
   const crossSite = crossSiteRefusal(request);
   if (crossSite) return crossSite;
-  // A form that is too large, or that breaks off, asks for nothing.
-  const body = await readBodyText(request, REQUEST_BODY_LIMITS.account).catch(() => null);
-  const form = new URLSearchParams(body ?? "");
+  const body = await readBodyText(request, REQUEST_BODY_LIMITS.account, NO_SUCH_FORM);
+  if (typeof body !== "string") return body;
+  const form = new URLSearchParams(body);
   const action = form.get("action");
   if (!isAccountAction(action)) return unknownForm();
   if (action === "sign-in") return toGoogle(request, env);

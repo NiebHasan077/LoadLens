@@ -211,6 +211,12 @@ test("a syllabus without years and with the times of another zone shows what Loa
     assert.deepEqual(await view.drafts(), ["Midterm [HIST 202]", "Essay 1 [HIST 202]", "Essay 2 [HIST 202]"]);
     await view.waiting.getByText("2 more due after Sun, Oct 18").click();
     await view.waiting.getByText("Due Mon, Jan 11, 2027 · 10:59 PM").waitFor();
+
+    // The wrong syllabus is gone with one press, and what came from the calendar stays.
+    await calendar.told("LoadLens added 2 deadlines.").waitFor();
+    await calendar.undo.click();
+    await calendar.undo.waitFor({ state: "detached" });
+    assert.deepEqual(await view.drafts(), ["Midterm [HIST 202]"]);
     assert.deepEqual(app.errors, []);
   } finally {
     fetchStub.restore();

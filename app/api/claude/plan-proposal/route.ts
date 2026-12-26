@@ -4,8 +4,7 @@ import {
   type ScheduleRequest,
 } from "@/lib/loadlens/claude-schedule";
 import { AI_REQUEST_BUDGET_MS } from "@/lib/loadlens/ai-time-budgets";
-import { parsePlanBlock, parseUnscheduled } from "@/lib/loadlens/planner-items";
-import { isWithinAWeek } from "@/lib/loadlens/planner-week";
+import { isRecord, parsePlanBlock, parseSchedulingInput, parseUnscheduled } from "@/lib/loadlens/planner-items";
 import type { SchedulingInput } from "@/lib/loadlens/types";
 import { LONGEST_WISHES } from "@/lib/loadlens/wishes";
 import { admitAiRequest } from "@/lib/server/ai-admission";
@@ -24,76 +23,12 @@ import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 /** The quarter hours of a week. No plan can have more blocks. */
 const MOST_BLOCKS = 7 * 24 * 4;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseSchedulingInput(value: unknown): SchedulingInput {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.fixedEvents) ||
-    !Array.isArray(value.tasks) ||
-    !Array.isArray(value.availability) ||
-    !isRecord(value.settings) ||
-    value.fixedEvents.length > 200 ||
-    value.tasks.length > 100 ||
-    value.availability.length > 200
-  ) {
-    throw new Error("Scheduling input is incomplete or too large");
+/** The week, with no more items than a planner holds. */
+function parseWeek(value: unknown): SchedulingInput {
+  const input = parseSchedulingInput(value);
+  if (input.fixedEvents.length > 200 || input.tasks.length > 100 || input.availability.length > 200) {
+    throw new Error("Scheduling input is too large");
   }
-
-  const input = value as SchedulingInput;
-  const validPriorities = new Set(["must", "should", "could"]);
-  const validPreferences = new Set(["allowed", "preferred"]);
-  const validCategories = new Set([
-    "class",
-    "work",
-    "exam",
-    "meeting",
-    "personal",
-    "travel",
-  ]);
-  const validWorkRhythms = new Set(["early-bird", "flexible", "night-owl"]);
-  const hasRequiredStrings = (item: Record<string, unknown>, keys: string[]) =>
-    keys.every((key) => typeof item[key] === "string" && item[key].length > 0);
-
-  if (
-    !hasRequiredStrings(value.settings, ["timezone", "horizonStartAt", "horizonEndAt"]) ||
-    typeof value.settings.capacityReservePercent !== "number" ||
-    typeof value.settings.defaultTravelBufferMinutes !== "number" ||
-    (value.settings.workRhythm !== undefined &&
-      !validWorkRhythms.has(value.settings.workRhythm as string)) ||
-    !value.fixedEvents.every(
-      (item) =>
-        isRecord(item) &&
-        hasRequiredStrings(item, ["id", "title", "startAt", "endAt", "category"]) &&
-        validCategories.has(item.category as string),
-    ) ||
-    !value.availability.every(
-      (item) =>
-        isRecord(item) &&
-        hasRequiredStrings(item, ["id", "startAt", "endAt", "preference"]) &&
-        validPreferences.has(item.preference as string),
-    ) ||
-    !value.tasks.every(
-      (item) =>
-        isRecord(item) &&
-        hasRequiredStrings(item, ["id", "title", "earliestStartAt", "deadlineAt", "priority"]) &&
-        typeof item.estimatedMinutes === "number" &&
-        typeof item.estimateConfirmed === "boolean" &&
-        isRecord(item.splitting) &&
-        typeof item.splitting.allowed === "boolean" &&
-        validPriorities.has(item.priority as string),
-    )
-  ) {
-    throw new Error("Scheduling input contains invalid records");
-  }
-  if (!isWithinAWeek(input.settings)) {
-    throw new Error("Planning horizon is longer than a week");
-  }
-
-  input.settings.workRhythm ??= "flexible";
-
   return input;
 }
 
@@ -134,16 +69,12 @@ export async function POST(request: Request) {
 }
 
 async function proposePlan(request: Request, ownerId: string): Promise<Response> {
-  const raw = await readBodyText(request, REQUEST_BODY_LIMITS.schedule);
-  if (raw === null) {
-    return jsonResponse(
-      {
-        code: "request_too_large",
-        message: "This week is too large to plan with AI. The local plan still works.",
-      },
-      413,
-    );
-  }
+  const raw = await readBodyText(
+    request,
+    REQUEST_BODY_LIMITS.schedule,
+    "This week is too large to plan with AI. The local plan still works.",
+  );
+  if (typeof raw !== "string") return raw;
   let body: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -157,7 +88,7 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
   let asked: ScheduleRequest;
   let alternativeRequest: number;
   try {
-    input = parseSchedulingInput(body.input);
+    input = parseWeek(body.input);
     asked = parseScheduleRequest(body);
     alternativeRequest = parseAlternativeRequest(body.alternativeRequest);
   } catch {
@@ -183,7 +114,7 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
   }
   const { context } = prepared;
 
-  const refusal = await admitAiRequest(request, ownerId);
+  const refusal = await admitAiRequest(request, ownerId, "schedule");
   if (refusal) return refusal;
 
   try {

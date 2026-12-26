@@ -1,4 +1,4 @@
-import { tooMuchIn, type ImportTarget, type WeekItems } from "./calendar-import.ts";
+import { amountOf, tooMuchIn, type ImportTarget, type WeekItems } from "./calendar-import.ts";
 import { arrayOf, nullable, object, oneOf, string, type Infer } from "./contract.ts";
 import { namesOtherZone, settlesDate, yearsIn } from "./dates-in-text.ts";
 import { newImportedIds } from "./new-ids.ts";
@@ -208,6 +208,11 @@ export function withSyllabus(
     source: { kind: "syllabus" as const, label: "Syllabus" },
     confirmationState: "estimate-needed" as const,
   }))];
+}
+
+/** Says how much the offers that the student takes have added to the planner. */
+export function syllabusMessage(offers: readonly SyllabusOffer[]) {
+  return `LoadLens added ${amountOf({ deadlines: offers.filter(({ isTaken }) => isTaken).length })}.`;
 }
 
 /** Why the offers cannot enter the planner as they are ticked, or null when they can. */

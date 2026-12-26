@@ -1,12 +1,17 @@
 import { useRef, useState, type ChangeEvent } from "react";
-import type { PersistenceStatus, PlannerStateScope } from "@/lib/loadlens/persistence";
+import {
+  savesChanges,
+  showsStoredPlanner,
+  type PersistenceStatus,
+  type PlannerStateScope,
+} from "@/lib/loadlens/persistence";
 import {
   LARGEST_PLANNER_FILE,
   plannerFile,
   readPlannerFile,
   type PlannerStates,
 } from "@/lib/loadlens/planner-file";
-import { useAccount } from "./Account";
+import { NOT_SAVING, useAccount } from "./Account";
 import { ActionCard } from "./ActionCard";
 
 /** How long the browser has to take the file before its address stops working. */
@@ -38,7 +43,6 @@ export function PlannerCopy<S extends PlannerStateScope>({
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const canLoad = status !== "load-failed" && status !== "outdated";
 
   function show({ notice = "", problem = "" }: { notice?: string; problem?: string }) {
     setNotice(notice);
@@ -88,7 +92,7 @@ export function PlannerCopy<S extends PlannerStateScope>({
     <ActionCard
       actions={
         <>
-          {canLoad && (
+          {showsStoredPlanner(status) && (
             <button className="ghost-button" onClick={() => fileRef.current?.click()} type="button">
               Load a copy
             </button>
@@ -104,9 +108,11 @@ export function PlannerCopy<S extends PlannerStateScope>({
       titleId="planner-copy-title"
     >
       <p>
-        {isSignedIn
-          ? `LoadLens saves your ${contents} in your account. With a copy in a file you can come back to it later.`
-          : `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`}
+        {!savesChanges(status)
+          ? `${NOT_SAVING} A copy in a file keeps what you see.`
+          : isSignedIn
+            ? `LoadLens saves your ${contents} in your account. With a copy in a file you can come back to it later.`
+            : `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`}
       </p>
       <p role="status">{notice}</p>
       {problem && <p className="form-error" role="alert">{problem}</p>}

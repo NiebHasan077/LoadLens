@@ -37,7 +37,7 @@ function hoursAfter(settings: PlanningSettings, minutes: number) {
  */
 export function workThatCanWait(
   { settings, tasks }: Pick<SchedulingInput, "settings" | "tasks">,
-  unscheduled: readonly UnscheduledWork[],
+  unscheduled: ReadonlyArray<Omit<UnscheduledWork, "reason">>,
 ): Set<string> {
   const hours = hoursAfter(settings, minutesLeft(unscheduled) / FREE_SHARE);
   const freeUntil = (deadline: number) => FREE_SHARE * hours.reduce((minutes, { end, start }) =>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
-import { createFakeD1 } from "./helpers/fake-d1.ts";
+import { eventually, openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
+import { createFakeD1, quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { createGoogle, GOOGLE_SETTINGS, SAM, showGoogleTo, ZOE, type Student } from "./helpers/google.ts";
 import { setFetchResponder } from "./helpers/network-guard.ts";
 import { withEnvironment } from "./helpers/provider-harness.ts";
@@ -175,6 +175,95 @@ test("a browser with a plan of its own keeps it until the student has decided", 
       "Delete the course draft that this browser kept? This cannot be undone.",
       ...Array(2).fill("Replace the week in your account with the one that this browser kept? To go back later, cancel and save a copy of the week below first."),
     ]);
+  });
+});
+
+test("a browser's own week is offered in place of the account's only while that one is on screen", async () => {
+  const database = withFailingPlanReads();
+  const restoreWarnings = quietServerWarnings();
+  try {
+    await withBrowsers(async (open) => {
+      const laptop = await open({ database });
+      await laptop.rhythm.selectOption("early-bird");
+      await laptop.signIn();
+      const phone = await open({ database });
+      await phone.rhythm.selectOption("night-owl");
+      await phone.signIn();
+      const offer = phone.twoPlans("week");
+      await offer.waitFor();
+
+      // The account's week does not load, so what is on screen instead is not "the week of your account".
+      database.failing.add("weekly");
+      await phone.page.reload();
+      await phone.page.getByText("Saved week did not load.").waitFor();
+      assert.equal(await offer.count(), 0);
+      database.failing.clear();
+      await phone.reload();
+      await offer.waitFor();
+
+      // Another browser has changed it since.
+      await laptop.rhythm.selectOption("flexible");
+      await laptop.app.idle();
+      await phone.rhythm.selectOption("night-owl");
+      await phone.page.getByRole("alert").filter({ hasText: "Changes here are not saved." }).waitFor();
+      assert.equal(await offer.count(), 0);
+      await phone.andBack(() => phone.page.getByRole("button", { name: "Load the newer week" }).click());
+      await offer.waitFor();
+    });
+  } finally {
+    restoreWarnings();
+  }
+});
+
+test("who signs out while changes cannot be saved is asked first, and deleting the account asks once", async () => {
+  await withBrowsers(async (open) => {
+    const { andBack, app, asked, card, link, page, rhythm, signIn, student } = await open();
+    await signIn();
+    let isDown = true;
+    await page.route("**/api/planner-state?*", (route) =>
+      isDown && route.request().method() === "PUT" ? route.fulfill({ status: 500, json: {} }) : route.continue());
+    const signOut = card.getByRole("button", { name: "Sign out", exact: true });
+    const lost = (plan: string) =>
+      `LoadLens could not save your last changes to your ${plan}. They are lost when you go on. To keep them, cancel and save a copy of your ${plan} first.`;
+
+    // The question names the planner, also when it is not the one on screen.
+    await page.getByRole("button", { name: "Course planner", exact: true }).click();
+    await page.getByText("Draft saved").waitFor();
+    await page.locator("label.course-option").filter({ hasText: "CS 2500" }).click();
+    await page.getByText("Storage unavailable").waitFor();
+    assert.match(await card.innerText(), /LoadLens is not saving your changes here at the moment\. .* what it has saved is there too\./);
+    await page.getByRole("button", { name: "Weekly planner", exact: true }).click();
+    await waitUntilLoaded(page);
+    student.agrees = false;
+    await signOut.click();
+    await eventually(() => asked.length > 0, "nothing asked before the change was lost");
+    await app.idle();
+    assert.deepEqual(asked.splice(0), [lost("course draft")]);
+    assert.equal(await link.textContent(), ZOE.email);
+
+    student.agrees = true;
+    await rhythm.selectOption("night-owl");
+    await andBack(() => signOut.click());
+    assert.deepEqual(asked.splice(0), [lost("week and your course draft")]);
+    assert.equal(await link.textContent(), "Sign in");
+
+    // Once they can be saved there is nothing to ask.
+    isDown = false;
+    await signIn();
+    isDown = true;
+    await rhythm.selectOption("early-bird");
+    await page.getByText("Storage unavailable").waitFor();
+    isDown = false;
+    await andBack(() => signOut.click());
+    assert.deepEqual(asked, []);
+
+    await signIn();
+    assert.equal(await rhythm.inputValue(), "early-bird");
+    isDown = true;
+    await rhythm.selectOption("flexible");
+    await andBack(() => card.getByRole("button", { name: "Delete account" }).click());
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /^Delete your account\?/);
   });
 });
 

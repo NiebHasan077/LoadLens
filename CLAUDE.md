@@ -82,15 +82,23 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   queries after its other rules. Tailwind supplies only the reset.
 - A dialog uses `app/Dialog.tsx`, which holds the keyboard focus and closes on
   Escape or a press beside it. The Coach drawer has its own frame.
+- A week grid scrolls in `app/WeekWindow.tsx`, which makes it one stop of the Tab
+  key, with the arrow keys inside. When a press removes what held the focus,
+  `app/useFocusKeeper.ts` moves it to the closest part around it that can take it,
+  so give such a part, as a card with rows, a name and `tabIndex={-1}`.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface
   the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
   fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
   Check the current API documentation before changing provider code.
+- `lib/server/ai-provider.ts` alone reads the settings of the providers, and
+  `lib/server/ai-settings-report.ts` names in the server's log each AI setting that
+  cannot be used, never its value. A new setting needs its check there.
 - Every route reads its body with `readBodyText` and a limit from
-  `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and the AI routes
-  and the Canvas calendar route call `crossSiteRefusal` before anything else.
+  `REQUEST_BODY_LIMITS` (`lib/server/request-guards.ts`), and answers with the
+  refusal that it may return. The AI routes and the Canvas calendar route call
+  `crossSiteRefusal` before anything else.
 - The link to a student's Canvas calendar is a secret. The database holds it only
   as `lib/server/canvas-link-key.ts` has encrypted it. Never put it in a URL, a
   snapshot, a log line or an answer of the server.
@@ -120,7 +128,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   the server refuses it when another page has saved since or the browser has signed
   in or out. Keep out of a snapshot what is not the student's work,
   such as the view on screen: changing it would outdate every other open page.
-  A form that changes whom the browser is signed in as waits for `saveAll` first.
+  A form that changes whom the browser is signed in as waits for `saveAll` first,
+  and asks before it loses the changes of the planners that this returns.
   A new field of a snapshot also needs its check in
   `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.
 - What a browser keeps outside the saved work, such as the AI Notice that the

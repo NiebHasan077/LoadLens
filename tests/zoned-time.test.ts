@@ -3,9 +3,11 @@ import test from "node:test";
 import {
   addDays,
   daysBetween,
+  isTimeZone,
   localDate,
   localMinuteOfDay,
   mondayOf,
+  offsetMinutes,
   weekDates,
   weekdayIndex,
   zoneAbbreviation,
@@ -102,6 +104,69 @@ test("an instant's local date and minute follow the zone, not the computer", () 
   assert.equal(localMinuteOfDay(instant, CHICAGO), 23 * 60 + 30);
   assert.equal(localDate(instant, "Asia/Tokyo"), "2026-12-22");
   assert.equal(localMinuteOfDay(instant, "Asia/Tokyo"), 14 * 60 + 30);
+});
+
+/** The zone's offset in minutes, asked from Intl for this instant alone. */
+function offsetFromIntl(instant: number, timeZone: string) {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+    .formatToParts(instant).find(({ type }) => type === "timeZoneName")?.value ?? "";
+  const [, sign, hours, minutes] = /^GMT(?:([+-])(\d\d):(\d\d))?$/.exec(name) ?? assert.fail(name);
+  return (sign === "-" ? -1 : 1) * (Number(hours ?? 0) * 60 + Number(minutes ?? 0)) + 0;
+}
+
+test("the offset is Intl's own, also on the days around a change and for zones with rules of their own", () => {
+  for (const [change, zone] of [
+    ["2026-11-01T07:00Z", CHICAGO],
+    ["2027-03-14T08:00Z", CHICAGO],
+    ["2026-10-25T01:00Z", "Europe/Berlin"], // an hour after the day begins in UTC
+    ["2026-10-03T15:30Z", "Australia/Lord_Howe"], // half an hour
+    ["2010-03-14T03:31Z", "America/St_Johns"], // one minute past midnight there
+    ["2011-12-30T10:00Z", "Pacific/Apia"], // a whole day
+    ["2025-02-23T02:00Z", "Africa/Casablanca"], // for the month of Ramadan
+    ["2026-12-21T00:00Z", "Asia/Kathmandu"], // 5 hours 45 minutes, and no change
+  ] as const) {
+    const at = Date.parse(change);
+    const minutes = [-1441, -1440, -720, -31, -30, -15, -1, 0, 1, 15, 29, 30, 31, 60, 720, 1439, 1440, 1441];
+    for (const instant of minutes.map((minute) => at + minute * 60_000)) {
+      assert.equal(offsetMinutes(instant, zone), offsetFromIntl(instant, zone), `${zone} ${new Date(instant).toISOString()}`);
+    }
+    if (zone !== "Asia/Kathmandu") {
+      assert.notEqual(offsetMinutes(at - 60_000, zone), offsetMinutes(at, zone), `${zone} changes at ${change}`);
+    }
+  }
+});
+
+test("Intl, which is slow, is asked for a zone's clock once a day and not once a quarter hour", (t) => {
+  const reads = t.mock.method(Intl.DateTimeFormat.prototype, "formatToParts");
+  const monday = Date.parse("2026-12-21T00:00Z");
+  const week = Array.from({ length: 7 * 24 * 4 }, (_, index) => monday + index * 15 * 60_000);
+  // No other test asks for this zone.
+  assert.equal(new Set(week.map((instant) => localDate(instant, "America/Denver"))).size, 8);
+  const asked = reads.mock.callCount();
+  assert.ok(asked <= 8, `${asked} times`);
+  week.forEach((instant) => localMinuteOfDay(instant, "America/Denver"));
+  assert.equal(reads.mock.callCount(), asked);
+});
+
+test("what Intl said about a zone or a day is dropped once that is a lot, since a request can name any", (t) => {
+  const formatters = t.mock.method(Intl, "DateTimeFormat");
+  const reads = t.mock.method(Intl.DateTimeFormat.prototype, "formatToParts");
+  const times = ({ mock }: typeof formatters | typeof reads, run: () => unknown) => {
+    const before = mock.callCount();
+    run();
+    return mock.callCount() - before;
+  };
+  const [zone, ...others] = Intl.supportedValuesOf("timeZone");
+  const readFirstDay = () => offsetMinutes(0, zone);
+
+  assert.equal(times(formatters, readFirstDay), 1);
+  assert.equal(times(reads, readFirstDay), 0);
+  for (let day = 1; day <= 2_000; day += 1) offsetMinutes(day * 86_400_000, zone);
+  assert.equal(times(reads, readFirstDay), 2);
+
+  assert.equal(times(formatters, readFirstDay), 0);
+  others.slice(0, 100).forEach(isTimeZone);
+  assert.equal(times(formatters, readFirstDay), 1);
 });
 
 test("a zone's short name follows daylight saving time", () => {

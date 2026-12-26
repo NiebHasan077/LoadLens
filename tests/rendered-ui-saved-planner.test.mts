@@ -3,7 +3,9 @@ import test from "node:test";
 import type { Page } from "playwright";
 import { eventually, openApp, slowDown, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
-import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
+import { createFakeD1, quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
+import { GOOGLE_SETTINGS } from "./helpers/google.ts";
+import { withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek, storedWeek } from "./helpers/saved-week.ts";
 
 // This test clicks through the Weekly Planner of the built app in Chromium,
@@ -87,28 +89,27 @@ test("the Weekly Planner saves a change, restores it after a reload, and Reset w
   }
 });
 
-test("Save schedule keeps the plan as the student's choice after a reload, and a replan offers a replacement", async () => {
+test("the schedule that a student chose is still their choice after a reload, and a new plan only offers to replace it", async () => {
   const app = await openApp();
   try {
     const { page } = app;
     const choice = page.locator(".accept-card");
     await app.idle();
-    assert.equal(await choice.locator("h2").textContent(), "Save this schedule?");
+    assert.equal(await choice.locator("h2").textContent(), "Go with this schedule?");
 
-    await choice.getByRole("button", { name: "Save schedule" }).click();
-    assert.equal(await choice.locator("h2").textContent(), "Current schedule saved");
-    const saved = choice.getByRole("button", { name: "✓ Saved" });
-    assert.ok(await saved.isDisabled());
+    await choice.getByRole("button", { name: "Choose this schedule" }).click();
+    assert.equal(await choice.locator("h2").textContent(), "You chose this schedule");
+    assert.ok(await choice.getByRole("button", { name: "✓ Chosen" }).isDisabled());
     await waitForSave(app, 0, (state) => state.acceptedPlan !== null);
 
     await page.reload();
     await page.getByText("Changes saved").waitFor();
-    assert.equal(await choice.locator("h2").textContent(), "Current schedule saved");
+    assert.equal(await choice.locator("h2").textContent(), "You chose this schedule");
 
-    // A new plan does not replace the saved one until the student says so.
+    // A new plan does not replace the chosen one until the student says so.
     await page.getByLabel("Preferred work rhythm").selectOption("night-owl");
-    assert.equal(await choice.locator("h2").textContent(), "Save this replacement?");
-    await choice.getByRole("button", { name: "Save replacement" }).waitFor();
+    assert.equal(await choice.locator("h2").textContent(), "Go with this schedule instead?");
+    await choice.getByRole("button", { name: "Choose this one instead" }).waitFor();
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -211,6 +212,128 @@ test("after its saved week fails to load, a Reset that fails too still says that
   }
 });
 
+test("a saved week that this version cannot read counts as one that did not load, and stays until a Reset", async () => {
+  const database = createFakeD1();
+  const app = await openApp({ database });
+  try {
+    const { page } = app;
+    const rhythm = page.getByLabel("Preferred work rhythm");
+    await app.idle();
+    await rhythm.selectOption("night-owl");
+    await waitForSave(app, 0, nightOwl);
+    const stored = () => database.sqlite.prepare("SELECT * FROM planner_states WHERE scope = 'weekly'").get();
+    const unreadable = {
+      "another version of LoadLens saved it": "UPDATE planner_states SET schema_version = 2",
+      "it is no week": "UPDATE planner_states SET schema_version = 1, payload = '{\"tasks\":[]}'",
+    };
+    for (const [why, change] of Object.entries(unreadable)) {
+      database.sqlite.exec(change);
+      const before = stored();
+      await page.reload();
+      await page.getByText("Saved week did not load. Changes are not saved; reload to try again.").waitFor();
+      await rhythm.selectOption("early-bird");
+      await app.idle(1_000);
+      assert.deepEqual(stored(), before, why);
+    }
+
+    page.on("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Reset weekly data" }).click();
+    await page.getByText("Changes saved").waitFor();
+    await rhythm.selectOption("night-owl");
+    await app.idle();
+    assert.equal((await lastSavedWeek(app)).settings.workRhythm, "night-owl");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+/** Every sentence on the page about saving, so that a new one has to be looked at here. */
+async function onSaving(page: Page) {
+  const text = await page.locator("body").innerText();
+  return text.split(/\n+|(?<=[.?!])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => /\b(sav|stor|kept|keeps? (your|what|it|them))/i.test(sentence));
+}
+
+test("while nothing can be saved, neither planner says that something is", async () => {
+  const database = withFailingPlanReads();
+  const restoreEnvironment = withEnvironment(GOOGLE_SETTINGS);
+  const app = await openApp({ database });
+  const restoreWarnings = quietServerWarnings();
+  try {
+    const { page } = app;
+    const goTo = (planner: string) => page.getByRole("button", { name: planner, exact: true }).click();
+    // What the cards of the account and of the planner's copy say.
+    const cardsOf = (plan: string) => [
+      "Keep your planners in an account",
+      "LoadLens is not saving your changes here at the moment.",
+      "Sign in, and what it has saved for this browser moves to your account.",
+      "LoadLens stores the ID of your Google account.",
+      `Keep your ${plan} in a file`,
+      "LoadLens is not saving your changes here at the moment.",
+      "A copy in a file keeps what you see.",
+      "Save a copy",
+    ];
+    await app.idle();
+    await goTo("Course planner");
+    await waitUntilLoaded(page);
+    await goTo("Weekly planner");
+    await waitUntilLoaded(page);
+
+    // The connection is gone.
+    await page.context().setOffline(true);
+    await page.getByRole("button", { name: "Choose this schedule" }).click();
+    await page.getByText("Storage unavailable").waitFor();
+    assert.deepEqual(await onSaving(page), ["Storage unavailable", ...cardsOf("week")]);
+    await page.context().setOffline(false);
+    await page.getByText("Changes saved").waitFor();
+
+    await goTo("Course planner");
+    await waitUntilLoaded(page);
+    await page.context().setOffline(true);
+    await page.locator("label.course-option").filter({ hasText: "CS 2500" }).click();
+    await page.getByText("Storage unavailable").waitFor();
+    assert.deepEqual(await onSaving(page), ["Storage unavailable", ...cardsOf("course draft")]);
+    await page.context().setOffline(false);
+    await page.getByText("Draft saved").waitFor();
+
+    // Another tab has saved something newer.
+    const other = await app.openTab();
+    await other.locator("label.course-option").filter({ hasText: "CS 2500" }).click();
+    await app.idle();
+    await page.locator("label.course-option").filter({ hasText: "CS 2500" }).click();
+    await page.getByText("Changes not saved").waitFor();
+    assert.deepEqual(await onSaving(page), ["Changes here are not saved.", "Changes not saved", ...cardsOf("course draft")]);
+    await other.close();
+
+    // What is saved does not load.
+    for (const scope of ["weekly", "courses"]) database.failing.add(scope);
+    await page.reload();
+    const didNotLoad = (plan: string) => [`Saved ${plan} did not load.`, "Changes are not saved; reload to try again."];
+    await page.getByText("Saved draft did not load.").waitFor();
+    assert.deepEqual(await onSaving(page), [...didNotLoad("draft"), ...cardsOf("course draft")]);
+
+    // What is stored may be more than the sample on screen, so the reset of the draft asks as well.
+    const asked: string[] = [];
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void dialog.dismiss();
+    });
+    await page.getByRole("button", { name: "Reset course draft" }).click();
+    await app.idle();
+    assert.deepEqual(asked, ["Delete your saved course draft and start again? This cannot be undone."]);
+    await page.getByText("Saved draft did not load.").waitFor();
+    await goTo("Weekly planner");
+    await page.getByText("Saved week did not load.").waitFor();
+    assert.deepEqual(await onSaving(page), [...didNotLoad("week"), ...cardsOf("week")]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    restoreWarnings();
+    await app.close();
+    restoreEnvironment();
+  }
+});
 
 // Every tab holds its own copy of the week, so one that was left open must not
 // put its old copy over what another tab has saved since (P16).

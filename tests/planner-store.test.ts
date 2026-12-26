@@ -16,10 +16,10 @@ const ok = () => Response.json({ saved: true });
 const outdated = () => Response.json({ message: "A newer version is saved." }, { status: 409 });
 const unavailable = () => Response.json({ message: "Storage is down." }, { status: 500 });
 const cleared = () => new Response(null, { status: 204 });
-const loadedNote = (note: string | null, { owner = OWNER, revision = LOADED } = {}) => () =>
+const loadedNote = (note: string | null, { owner = OWNER, revision = LOADED, schemaVersion = 1 } = {}) => () =>
   Response.json(note === null
     ? { owner, state: null, schemaVersion: null, revision: null }
-    : { owner, state: { note }, schemaVersion: 1, revision });
+    : { owner, state: { note }, schemaVersion, revision });
 
 /** An answer that is given when the test says so. */
 function awaited() {
@@ -338,10 +338,22 @@ test("a planner that saves nothing sends nothing when the student leaves or come
   });
 });
 
+test("a state that another version of LoadLens saved stays stored, and counts as one that did not load", async (t) => {
+  const { pass, sent, shown, statuses, store } = await openStore(t, loadedNote("stored", { schemaVersion: 2 }), [cleared]);
+  assert.deepEqual([shown, statuses], [[], ["load-failed"]]);
+  store.save({ note: "changed" });
+  await pass();
+  assert.deepEqual(sent(), []);
+
+  assert.equal(await store.reset(), true);
+  assert.deepEqual(sent(), [{}]);
+});
+
 test("a student who comes back learns at once that something else is stored", async (t) => {
   const elsewhere: Record<string, () => Response> = {
     "another page has saved": loadedNote("newer", { revision: { page: "third-page", save: 1 } }),
     "the page that this one loaded has saved again": loadedNote("newer", { revision: { ...LOADED, save: 5 } }),
+    "a page of a later version has saved": loadedNote("newer", { revision: { page: "third-page", save: 1 }, schemaVersion: 2 }),
     "another page has reset the planner": loadedNote(null),
     "the browser belongs to someone else": loadedNote("stored", { owner: "mark-of-another" }),
   };
@@ -570,4 +582,40 @@ test("before a student signs out, the changes of every planner of the page are s
   assert.equal(isAnswered, false);
   last.give(ok());
   await saved;
+});
+
+test("a student who signs out learns which planners have changes that the server did not take", async (t) => {
+  const { asked, open, saveAll, store } = await openStore(t, loadedNote("stored"), [
+    loadedNote("draft"), unavailable, unavailable, outdated, ok,
+  ]);
+  const draft = open("courses");
+  await draft.loaded;
+  assert.deepEqual(await saveAll(), [], "nothing has changed");
+  store.save({ note: "new week" });
+  assert.deepEqual(await saveAll(), ["weekly"]);
+  draft.store.save({ note: "new draft" });
+  draft.store.leave();
+  await settle();
+  assert.deepEqual(await saveAll(), ["weekly"], "the draft, which was closed, has arrived now");
+  // The week is outdated, so it is not even sent any more.
+  assert.deepEqual(await saveAll(), ["weekly"]);
+  assert.deepEqual(asked().slice(2), ["PUT weekly", "PUT courses", "PUT weekly", "PUT courses"]);
+});
+
+test("a planner that did not load holds nothing to save until the student changes what it shows instead", async (t) => {
+  const { saveAll, store } = await openStore(t, unavailable);
+  assert.deepEqual(await saveAll(), []);
+  store.save({ note: "new" });
+  assert.deepEqual(await saveAll(), ["weekly"]);
+});
+
+test("a planner that is behind holds nothing to save until the student changes it", async (t) => {
+  const { saveAll, statuses, store } = await openStore(t, loadedNote("stored"), [
+    loadedNote("newer", { revision: { page: "another-page", save: 5 } }),
+  ]);
+  await store.comeBack();
+  assert.equal(statuses.at(-1), "outdated");
+  assert.deepEqual(await saveAll(), []);
+  store.save({ note: "new" });
+  assert.deepEqual(await saveAll(), ["weekly"]);
 });

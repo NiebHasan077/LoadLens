@@ -59,9 +59,6 @@ const CLAUDE_API_URL = "https://api.anthropic.com";
  */
 export const CLAUDE_SDK_RETRIES = 0;
 
-/** The first request, and one larger request after a truncated answer. */
-export const CLAUDE_MAX_REQUESTS_PER_CALL = 2;
-
 function toLoadLensError(error: unknown) {
   if (error instanceof Anthropic.APIUserAbortError) return new ClaudeCancelledError();
   if (error instanceof Anthropic.APIConnectionTimeoutError) {
@@ -108,6 +105,8 @@ async function sendOnce(
     // Every setting is passed explicitly. Left alone, the SDK would take its
     // key, base URL, log level and tracing from ANTHROPIC_* environment
     // variables, which could redirect the request or log the student's data.
+    // It has no option to leave out the headers in ANTHROPIC_CUSTOM_HEADERS,
+    // which go with the request, and so to the Claude API only.
     const client = new Anthropic({
       apiKey: request.apiKey,
       baseURL: CLAUDE_API_URL,

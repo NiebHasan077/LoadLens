@@ -7,10 +7,10 @@ import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import { applyWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
-import { weekDates } from "../lib/loadlens/zoned-time.ts";
-import { at, event, MONDAY, task, week } from "./helpers/december-week.ts";
+import { addDays, weekDates } from "../lib/loadlens/zoned-time.ts";
+import { at, event, MONDAY, SUNDAY, task, TUESDAY, week } from "./helpers/december-week.ts";
 import { demoWeekMovedTo } from "./helpers/moved-week.ts";
-import { emptyCoachChanges } from "../lib/loadlens/coach-contracts.ts";
+import { emptyCoachChanges, type CoachChanges } from "../lib/loadlens/coach-contracts.ts";
 import {
   defaultSelectedCourseIds,
   demoCourseSections,
@@ -18,8 +18,6 @@ import {
 } from "../lib/loadlens/course-planner.ts";
 import { ClaudeRefusalError, ClaudeTruncatedError } from "../lib/server/ai-errors.ts";
 import {
-  COACH_DEFAULT_EFFORT,
-  COACH_DEFAULT_MODEL,
   COACH_MAX_OUTPUT_TOKENS,
   handleCoachRequest,
   type CoachClaudeCall,
@@ -86,7 +84,6 @@ async function run(
   value: unknown,
   output: unknown,
   options: {
-    env?: Record<string, string | undefined>;
     inspectCall?: (call: Parameters<CoachClaudeCall>[0]) => void;
     now?: number;
     warn?: (message: string, details: Record<string, unknown>) => void;
@@ -101,7 +98,6 @@ async function run(
   };
   const response = await handleCoachRequest(request(value), {
     callClaude,
-    env: options.env ?? {},
     admitAiRequest: async () => null,
     createId: (prefix) => `${prefix}-test-id`,
     now: () => options.now ?? Date.now(),
@@ -321,6 +317,73 @@ test("answers about an empty week and proposes its first task", async () => {
   assert.ok(proposal.result.impact.some((item: { id: string }) => item.id === "weekly.balance-gap"));
 });
 
+test("the Coach takes an event at any hour of the week, and a task that is due after it", async () => {
+  const now = Date.parse(at(MONDAY, "06:00"));
+  const reading = task("reading", 120, { deadlineAt: at(addDays(SUNDAY, 3), "17:00") });
+  const input = week([reading], [event("shift", at(MONDAY, "09:00"), at(MONDAY, "10:00"))]);
+  const state = { ...input, plan: buildPlan(input) };
+  const propose = async (message: string, itemKind: string, targetId: string, changes: Partial<CoachChanges>) => {
+    const { response, result } = await run(body({ state, message }), {
+      type: "change_proposal",
+      message: "I can propose that.",
+      operation: "update",
+      itemKind,
+      targetId,
+      changes: { ...emptyCoachChanges(), ...changes },
+    }, { now });
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.type, "change_proposal", result.message);
+    return result.action.after;
+  };
+
+  // Before the first study hour of the week, and past midnight after the last one.
+  for (const [startAt, endAt] of [
+    [at(MONDAY, "00:30"), at(MONDAY, "06:30")],
+    [at(SUNDAY, "22:00"), at(addDays(SUNDAY, 1), "01:00")],
+  ]) {
+    const after = await propose("Move shift to that day, from 10 PM to 1 AM.", "fixed-event", "shift", { startAt, endAt });
+    assert.deepEqual([after.startAt, after.endAt], [startAt, endAt]);
+  }
+  const renamed = await propose("Rename reading to Chapter 5.", "flexible-task", "reading", { title: "Chapter 5" });
+  assert.deepEqual([renamed.title, renamed.deadlineAt], ["Chapter 5", reading.deadlineAt]);
+  const sunday = at(SUNDAY, "23:59");
+  assert.equal((await propose("Make reading due Sunday at 11:59 PM.", "flexible-task", "reading", { deadlineAt: sunday })).deadlineAt, sunday);
+});
+
+test("a change that LoadLens cannot make comes back as a sentence that says why", async () => {
+  const input = week(
+    [task("essay", 120, { splitting: { allowed: true, minimumBlockMinutes: 60 } })],
+    [event("dentist", at(TUESDAY, "09:00"), at(TUESDAY, "10:00"))],
+  );
+  const state = { ...input, plan: buildPlan(input) };
+  const nextTuesday = addDays(TUESDAY, 7);
+  const cases: Array<[string, string, Partial<CoachChanges>, RegExp]> = [
+    ["flexible-task", "essay", { estimatedMinutes: 150, minimumBlockMinutes: 90 },
+      /^LoadLens splits a task into blocks of at most 120 minutes\. This one needs a minimum block of 75 minutes or less/],
+    ["flexible-task", "essay", { estimatedMinutes: 100 }, /^Duration must be a positive multiple of 15 minutes\.$/],
+    ["flexible-task", "essay", { earliestStartAt: at(nextTuesday, "09:00"), deadlineAt: at(nextTuesday, "17:00") },
+      /^This task could only start after December 21–27, the week on screen\./],
+    ["flexible-task", "essay", { earliestStartAt: at(MONDAY, "05:00"), deadlineAt: at(MONDAY, "07:00") },
+      /^That deadline is before the first study hour of December 21–27, the week on screen\./],
+    ["fixed-event", "dentist", { startAt: at(nextTuesday, "09:00"), endAt: at(nextTuesday, "10:00") },
+      /^That time is outside December 21–27, the week on screen\./],
+    ["fixed-event", "dentist", { startAt: at(TUESDAY, "11:00"), endAt: at(TUESDAY, "10:00") },
+      /^The event must end after it starts\.$/],
+  ];
+  for (const [itemKind, targetId, changes, sentence] of cases) {
+    const { response, result } = await run(body({ state, message: "Change it, from 9 AM to 10 AM." }), {
+      type: "change_proposal",
+      message: "I can propose that.",
+      operation: "update",
+      itemKind,
+      targetId,
+      changes: { ...emptyCoachChanges(), ...changes },
+    }, { now: Date.parse(at(MONDAY, "07:00")) });
+    assert.deepEqual([response.status, result.type], [200, "clarification"], JSON.stringify(result));
+    assert.match(result.message, sentence);
+  }
+});
+
 test("asks for an end time instead of accepting an inferred fixed-event duration", async () => {
   const result = await run(body({
     message: "Move it to Sunday at 11 AM.",
@@ -443,120 +506,16 @@ test("allows an explicit end-only fixed-event resize", async () => {
   assert.equal(result.result.type, "change_proposal");
 });
 
-test("uses the Coach's own OpenRouter defaults for exactly one call when OpenRouter is selected", async () => {
+test("asks the gateway once, as the Coach and with its limit on output", async () => {
   let captured: Parameters<CoachClaudeCall>[0] | undefined;
   const result = await run(body(), {
     type: "answer",
     message: "Monday is the busiest flexible-work day.",
     citedFactIds: ["weekly.busiest-day"],
-  }, {
-    env: {
-      AI_PROVIDER: "openrouter",
-      OPENROUTER_API_KEY: "test-openrouter-key",
-      ANTHROPIC_MODEL: "claude-opus-5",
-      ANTHROPIC_EFFORT: "max",
-    },
-    inspectCall: (call) => { captured = call; },
-  });
+  }, { inspectCall: (call) => { captured = call; } });
   assert.equal(result.calls, 1);
-  assert.equal(captured?.model, COACH_DEFAULT_MODEL);
-  assert.equal(captured?.effort, COACH_DEFAULT_EFFORT);
-  assert.equal(captured?.openRouterMaxTokens, COACH_MAX_OUTPUT_TOKENS);
-  assert.equal(captured?.model, "google/gemini-3.7-flash");
-  assert.equal(captured?.effort, "medium");
-});
-
-test("uses claude-opus-5-5 at low effort for the Coach when Claude is the provider", async () => {
-  let captured: Parameters<CoachClaudeCall>[0] | undefined;
-  await run(body(), {
-    type: "answer",
-    message: "Monday is the busiest flexible-work day.",
-    citedFactIds: ["weekly.busiest-day"],
-  }, {
-    env: { ANTHROPIC_MODEL: "claude-sonnet-5-5", ANTHROPIC_EFFORT: "max" },
-    inspectCall: (call) => { captured = call; },
-  });
   assert.equal(captured?.route, "coach");
-  assert.equal(captured?.model, "claude-opus-5-5");
-  assert.equal(captured?.effort, "low");
-});
-
-test("an OpenRouter key does not move the Coach off Claude", async () => {
-  const environments: Array<Record<string, string>> = [
-    { OPENROUTER_API_KEY: "test-openrouter-key" },
-    { OPENROUTER_API_KEY: "test-openrouter-key", ANTHROPIC_API_KEY: "test-claude-key" },
-    {
-      AI_PROVIDER: "claude",
-      OPENROUTER_API_KEY: "test-openrouter-key",
-      OPENROUTER_COACH_MODEL: "z-ai/glm-5",
-      OPENROUTER_COACH_EFFORT: "high",
-    },
-  ];
-  for (const env of environments) {
-    const captured: Array<Parameters<CoachClaudeCall>[0]> = [];
-    await run(body(), {
-      type: "answer",
-      message: "Monday is the busiest flexible-work day.",
-      citedFactIds: ["weekly.busiest-day"],
-    }, { env, inspectCall: (call) => { captured.push(call); } });
-    assert.equal(captured.length, 1);
-    assert.equal(captured[0].model, "claude-opus-5-5");
-    assert.equal(captured[0].effort, "low");
-  }
-});
-
-test("the Coach takes OpenRouter settings only when AI_PROVIDER selects OpenRouter", async () => {
-  let captured: Parameters<CoachClaudeCall>[0] | undefined;
-  await run(body(), {
-    type: "answer",
-    message: "Monday is the busiest flexible-work day.",
-    citedFactIds: ["weekly.busiest-day"],
-  }, {
-    env: {
-      AI_PROVIDER: " OpenRouter ",
-      ANTHROPIC_API_KEY: "test-claude-key",
-      ANTHROPIC_COACH_MODEL: "claude-sonnet-5-5",
-      OPENROUTER_COACH_MODEL: "z-ai/glm-5",
-      OPENROUTER_COACH_EFFORT: "high",
-    },
-    inspectCall: (call) => { captured = call; },
-  });
-  assert.equal(captured?.model, "z-ai/glm-5");
-  assert.equal(captured?.effort, "high");
-});
-
-test("answers 503 without calling a model when AI_PROVIDER is not a known provider", async () => {
-  const result = await run(body(), {
-    type: "answer",
-    message: "Monday is the busiest flexible-work day.",
-    citedFactIds: ["weekly.busiest-day"],
-  }, {
-    env: {
-      AI_PROVIDER: "gemini",
-      ANTHROPIC_API_KEY: "test-claude-key",
-      OPENROUTER_API_KEY: "test-openrouter-key",
-    },
-  });
-  assert.equal(result.calls, 0);
-  assert.equal(result.response.status, 503);
-  assert.equal(result.result.code, "coach_misconfigured");
-});
-
-test("lets the Coach's own Claude settings override its defaults", async () => {
-  let captured: Parameters<CoachClaudeCall>[0] | undefined;
-  await run(body(), {
-    type: "answer",
-    message: "Monday is the busiest flexible-work day.",
-    citedFactIds: ["weekly.busiest-day"],
-  }, {
-    env: {
-      ANTHROPIC_COACH_MODEL: "claude-sonnet-5-5",
-      ANTHROPIC_COACH_EFFORT: "medium",
-    },
-    inspectCall: (call) => { captured = call; },
-  });
-  assert.equal(captured?.model, "claude-sonnet-5-5");
-  assert.equal(captured?.effort, "medium");
+  assert.equal(captured?.openRouterMaxTokens, COACH_MAX_OUTPUT_TOKENS);
 });
 
 test("rejects malformed, oversized, wrong-planner, and mixed-state requests before Claude", async () => {

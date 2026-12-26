@@ -12,12 +12,16 @@ import type {
   Plan,
   PlanningSettings,
 } from "./types.ts";
+import { DAY_NAMES } from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { waitingMinutes } from "./later-work.ts";
+import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
+import { isCommute, isRoutineEvent } from "./routines.ts";
 import { problemsOf } from "./scheduler.ts";
 import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
+import { localDate } from "./zoned-time.ts";
 
 export type WeeklyCoachState = {
   fixedEvents: FixedEvent[];
@@ -142,30 +146,20 @@ export function assertCoachStateFingerprint(expected: string, current: string) {
   }
 }
 
-function localDay(value: string, timezone: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone,
-    weekday: "long",
-  }).format(new Date(value));
-}
-
-/** The day with the most planned time after `from`. */
-function weeklyBusiestDay(
-  fixedEvents: readonly FixedEvent[],
-  plan: Plan,
-  timezone: string,
-  from: number,
-) {
-  const minutesByDay = new Map<string, number>();
-  [...fixedEvents, ...plan.blocks].forEach((item) => {
-    const day = localDay(item.startAt, timezone);
-    const minutes = (Date.parse(item.endAt) - Math.max(Date.parse(item.startAt), from)) / 60_000;
-    if (minutes > 0) minutesByDay.set(day, (minutesByDay.get(day) ?? 0) + minutes);
-  });
-  return [...minutesByDay.entries()].sort(
-    ([leftDay, leftMinutes], [rightDay, rightMinutes]) =>
-      rightMinutes - leftMinutes || leftDay.localeCompare(rightDay),
-  )[0] ?? ["None", 0];
+/**
+ * The days with the most planned time after `from`, and how long that is. A
+ * tie names them all. Meals take up every day, so they do not count, and a
+ * week that holds nothing else has no busiest day.
+ */
+function weeklyBusiestDays({ fixedEvents, plan, settings }: WeeklyCoachState, from: number) {
+  const { dates, timeZone } = weekOf(settings);
+  const events = fixedEvents.filter((event) => !isRoutineEvent(event) || isCommute(event));
+  const minutes = dates.map((date) => [...events, ...plan.blocks]
+    .filter(({ startAt }) => localDate(startAt, timeZone) === date)
+    .reduce((sum, { endAt, startAt }) =>
+      sum + Math.max(0, Date.parse(endAt) - Math.max(Date.parse(startAt), from)) / 60_000, 0));
+  const most = Math.max(...minutes);
+  return { days: DAY_NAMES.filter((_, day) => most > 0 && minutes[day] === most), minutes: most };
 }
 
 export function weeklyFixedEventEditable(event: FixedEvent) {
@@ -249,10 +243,8 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
   const isUnderWay = rest.input !== state;
   const { feasibility, issues, metrics, unscheduled } = planAsOf(state, state.plan, now);
   const waiting = waitingMinutes({ metrics, unscheduled });
-  const [busiestDay, busiestMinutes] = weeklyBusiestDay(
-    state.fixedEvents,
-    state.plan,
-    state.settings.timezone,
+  const busiest = weeklyBusiestDays(
+    state,
     isUnderWay ? Date.parse(rest.input.settings.horizonStartAt) : -Infinity,
   );
   const conflictCount = issues.filter(
@@ -263,8 +255,8 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     { id: "weekly.breathing-room", label: "Weekly breathing room minutes", value: metrics.reservedMinutes },
     { id: "weekly.balance-gap", label: "Workload balance gap minutes", value: metrics.dailyFlexibleLoadSpreadMinutes },
     { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
-    { id: "weekly.busiest-day", label: "Busiest planned day", value: busiestDay },
-    { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiestMinutes },
+    { id: "weekly.busiest-day", label: "Busiest planned day", value: busiest.days },
+    { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiest.minutes },
     { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
     { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: metrics.scheduledMinutes },
     ...(isUnderWay
@@ -295,8 +287,8 @@ function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
     { id: "courses.selected-count", label: "Selected courses", value: analysis.selectedCourseCount },
     { id: "courses.selected-credits", label: "Selected credits", value: analysis.selectedCredits },
     { id: "courses.conflict-count", label: "Schedule conflicts", value: analysis.conflicts.length },
-    { id: "courses.busiest-day", label: "Busiest day", value: WEEKDAY_NAMES[analysis.busiestDay.day] },
-    { id: "courses.busiest-day-minutes", label: "Busiest day occupied minutes", value: analysis.busiestDay.occupiedMinutes },
+    { id: "courses.busiest-day", label: "Busiest day", value: analysis.busiestDays.map((day) => WEEKDAY_NAMES[day]) },
+    { id: "courses.busiest-day-minutes", label: "Busiest day occupied minutes", value: analysis.busiestDayMinutes },
     { id: "courses.lunch-pressure-days", label: "Lunch pressure days", value: analysis.lunchPressureDays.map((day) => WEEKDAY_NAMES[day]) },
     { id: "courses.tight-transitions", label: "Tight transitions", value: analysis.tightTransitions },
     { id: "courses.daily-load", label: "Daily occupied minutes", value: analysis.dailyLoad.map((day) => day.occupiedMinutes) },
