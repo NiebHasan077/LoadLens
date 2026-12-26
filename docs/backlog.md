@@ -223,13 +223,17 @@ changed across model generations.
 
 ### G10. Live check on the Claude API
 
-- **Status:** gate. It spends money and needs a key.
+- **Status:** done. It passed on December 26, on this phase's code.
 - **Goal:** confirm the gateway against the real API before the phase closes.
 - **Done when:** the owner has approved a budget and a way to supply a key. The
   30-case Coach evaluation and one schedule request run live on
   `claude-opus-5-5`. Pass rate, latency and token cost from the usage log are
   recorded. The run also confirms that the live API accepts the request as
   G5 sends it: structured output together with `fallbacks: "default"`. The estimate is 1 to 2 US dollars for one Coach run.
+- **Result:** the task draft, the schedule and 30 of 30 Coach cases passed in one run, so the API
+  accepts structured output together with `fallbacks: "default"`. It cost about 1.42 US dollars.
+  `docs/evals/live-check-2026-12-26.md` has the times, the tokens and the costs. The script is
+  `scripts/live-check.ts`, brought up to the code of phase 7, and a test runs it without the API.
 
 ## Phase 2. Guardrails
 

@@ -200,6 +200,17 @@ another setup, name its providers, for example
 
 Live evaluation sends billable model requests. Fixture evaluation does not.
 
+One command checks every AI feature against the Claude API. It needs no running
+server, and it stops before the total could pass the budget that you give it:
+
+```bash
+pnpm build
+node --env-file=.env.local --experimental-strip-types \
+  scripts/live-check.ts --budget-usd=2 --out=live-check-report.json
+```
+
+With `--dry-run` it answers in place of Claude and costs nothing.
+
 ## 7. Production configuration
 
 LoadLens runs as a Cloudflare Worker with a D1 database, and Workers Free is enough to

@@ -39,9 +39,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
 2. **Never read out, print, commit or use the values in `.env.local`.** View it
    only with values hidden. Keys stay on the server. `.env.example` holds names
    and placeholders only.
-3. **Live model calls cost money.** `pnpm eval:coach -- --mode=live` and
-   `scripts/evaluate-claude-schedule-prompts.ts` run only with the owner's
-   approval and a budget.
+3. **Live model calls cost money.** `pnpm eval:coach -- --mode=live`,
+   `scripts/live-check.ts` and `scripts/evaluate-claude-schedule-prompts.ts`
+   run only with the owner's approval and a budget.
 4. **No deploys, account changes or data deletion** without the owner's
    go-ahead.
 5. **Do not silence a check.** No `any`, `@ts-ignore`, lint suppression or
