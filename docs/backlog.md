@@ -2574,36 +2574,29 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q11. Tidy up
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** nothing in `lib/` serves only the tests, no component is over 400 lines, a test run
   prints no usage lines, and the documents of the challenge entry say what they are.
-- **Findings:**
-  - **Two functions serve only the tests.** Since P29 nothing in the app calls
-    `validateClaudeSchedule` and `buildClaudePlanningContext`. The tests could use what the
-    route calls. Found in P29.
-  - **`app/LoadLensCoach.tsx` is 531 lines.** The Coach drawer is over the
-    400-line size that T6 and T7 hold the planners to. Its transcript, its
-    proposal card and its composer could be components of their own, in the
-    same way, with the browser tests from T5 as the check. Found in T6.
-  - **Tests that do not capture the usage log print its lines.** The unit run
-    now shows about 60 `ai_call` lines. They are harmless but noisy.
-  - **The submission documents still describe the Planning method switch.**
-    `docs/submission/` and `docs/demo-handoff.md` are records of the challenge
-    entry and were left as written in H1. Archive or update them in T1.
-  - **The weekly saving test leaves the events and the Claude fields as
-    they are.** It changes the rhythm and confirms an estimate before its
-    reload, but changes no fixed event and no Claude review field, so a
-    restore that dropped those would still pass it. Changing an event
-    before the reload would cover the events; the Claude fields need the
-    AI stub. Found by the second review of T6 and T7.
-  - **`generatedAt` is the horizon start, not the real time.** Use the real time
-    or rename the field.
-  - **The workload heatmaps are no proper grid for a screen reader.** Each day is a row there,
-    but its heading is a column header, and one outside of any row. A row could carry its day
-    as its name. Found in Q6.
+- **Result:** nothing in `lib/` is there for the tests alone any more. The mock adapters, the
+  replies of the Coach's old preview, `validateClaudeSchedule`, `buildClaudePlanningContext` and
+  the scheduler's counter of its runs are gone, and the tests use what the routes use. No
+  component is over 400 lines. The Coach drawer, which had 531, is a frame of 146 lines in
+  `app/LoadLensCoach.tsx`. Its messages, proposal card, composer and waiting line are in
+  `app/coach/`, and `useCoachConversation.ts` there holds what a student can do in it. Its markup,
+  focus and scroll position were the same before and after at 33 steps, in both planners. A test
+  run prints no usage lines, where it printed 140. The pages in `docs/submission/`, the demo
+  handoff and the implementation plan say on top that they are records, and the handoff describes
+  Plan with AI. In a heatmap a screen reader finds a row for each day, with the day as its name.
+  Two findings needed no change: later tests already reload a changed event, an AI plan and a wish,
+  and `generatedAt` keeps its name, because saved weeks hold it. Its comment says what it is.
 
 ## Findings not yet scheduled
 
+- **The Weekly Planner's hook is 512 lines.** `app/weekly-planner/useWeeklyPlanner.ts` holds the
+  whole state of the week. The 400 lines of Q11 are for components, but it is the next file to
+  split. Found in Q11.
+- **Both heatmaps have their own `heatColor`.** The two functions do the same and could be one.
+  Found in Q11.
 - **The fallback does not step in for a provider that is down.** OpenRouter's 502 and Claude's
   500 stay with the first provider, because the AI Notice says that data goes to the second one
   when the first "is too busy". Stepping in there too needs other words in the notice, which are

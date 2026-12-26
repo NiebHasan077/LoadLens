@@ -474,8 +474,9 @@ the current state fingerprint immediately before an explicitly confirmed Apply
 and preserve the inverse action for one Undo. Weekly changes trigger a new plan
 proposal; Course changes update only personal weekly commitments and flow into
 the existing course snapshot. Official section meetings remain read-only. The
-shared drawer and separate twenty-message Coach Sessions remain client-memory-
-only and are excluded from D1 snapshots.
+shared drawer (`app/LoadLensCoach.tsx`, with its parts in `app/coach/`) and
+separate twenty-message Coach Sessions remain client-memory-only and are
+excluded from D1 snapshots.
 
 Applying a proposal is a browser-to-application action, not a model action. The
 planner first rebuilds the current authoritative context, compares its
