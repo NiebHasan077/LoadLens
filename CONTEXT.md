@@ -161,7 +161,7 @@ A concise account of how a Proposed Plan fits the student's week, including feas
 _Avoid_: Why this plan, scheduling decision, approval
 
 **Plan Comparison**:
-What LoadLens finds when it holds an AI Plan against the Local Plan that it took the place of: the numbers of both, how far each meets the student's Wishes, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
+What LoadLens finds when it holds an AI Plan against the Local Plan that it took the place of: the numbers of both, how far each meets the student's Wishes, whether LoadLens finds a plan that comes nearer to them, and each Scheduled Task Block that starts at another time, with what that changes. No model writes any of it.
 _Avoid_: AI explanation, rationale, quality score
 
 ## Data and AI

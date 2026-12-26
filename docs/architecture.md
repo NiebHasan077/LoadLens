@@ -56,7 +56,8 @@ flowchart LR
 - Optimizes Daily Flexible Load before applying Work Rhythm preferences
 - Enumerates legal start timestamps for every required block
 - Validates model-generated blocks and measures their plan itself before display
-- Measures a plan against the student's Wishes (`lib/loadlens/wishes.ts`)
+- Measures a plan against the student's Wishes (`lib/loadlens/wishes.ts`), and looks
+  for one that comes nearer to them than an AI Plan (`lib/loadlens/nearest-plan.ts`)
 - Compares an AI Plan with the Local Plan that it took the place of and says what
   moved and why (`lib/loadlens/plan-comparison.ts`)
 - Produces an identical Local Plan for identical input

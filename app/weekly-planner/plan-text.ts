@@ -33,6 +33,9 @@ const KINDS_OF_WISHES = "light or free days, hours without work, and a time of d
 export const WISHES_HINT =
   `LoadLens can plan for ${KINDS_OF_WISHES}, such as “Keep Friday light” or “No work after 8 PM”. Only an AI plan follows your wishes, and it may make your busiest day up to ${formatDuration(BUSIER_DAY_MINUTES)} busier for them. Deadlines and your protected reserve come first.`;
 
+export const FOUND_NO_CLOSER_PLAN_MESSAGE =
+  "LoadLens finds no plan that comes closer to your wishes: the work that goes against them has no better time before its deadline. A shorter estimate, a later deadline or one event less can make room.";
+
 /** Says that work which has started does not count as done, or no longer all of it. */
 export function notDoneMessage(title: string, minutes: number) {
   return `LoadLens no longer counts ${formatDuration(minutes)} of ${title} as done.`;
@@ -201,17 +204,18 @@ export function moveReasons(
  * How far an AI plan does what the student has wished for. `written` is what
  * they have written by now, and the plan may be older than that.
  */
-export function wishesSummary({ wishes }: PlanComparison, plan: Plan, written: string) {
+export function wishesSummary({ isNearest, wishes }: PlanComparison, plan: Plan, written: string) {
   if ((plan.wishes?.inWords ?? "") !== written.trim()) return "You have changed your wishes since it was made.";
   if (!plan.wishes) return "";
   const count = plan.wishes.read.length;
   if (count === 0) return "The AI found no wish in what you wrote.";
   if (wishes.length === 0) return `LoadLens cannot plan for ${count === 1 ? "your wish" : "any of your wishes"}.`;
   const met = wishes.filter(({ minutes }) => minutes === 0).length;
-  if (count === 1) return `Your wish is ${met === 1 ? "met" : "not fully met"}.`;
-  if (met === 0) return `None of your ${count} wishes is fully met.`;
+  const end = isNearest ? ", and LoadLens finds no plan that comes closer." : ".";
+  if (count === 1) return `Your wish is ${met === 1 ? "met" : "not fully met"}${end}`;
+  if (met === 0) return `None of your ${count} wishes is fully met${end}`;
   if (met === count) return `Your ${count} wishes are met.`;
-  return `${met} of your ${count} wishes ${met === 1 ? "is" : "are"} met.`;
+  return `${met} of your ${count} wishes ${met === 1 ? "is" : "are"} met${end}`;
 }
 
 /** The wishes of an AI plan that LoadLens has no measure for, or nothing when there are none. */

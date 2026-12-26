@@ -2695,17 +2695,27 @@ evaluation is needed.
 
 ### R3. A wish that cannot be met says so
 
-- **Status:** not started
+- **Status:** done, on `loop/phase-8-live-findings`.
 - **Why:** with "Keep Friday free, and no work after 8 PM" the demo week has no other place for 2
-  hours. The page said "1 of your 2 wishes is met" and "2h against it", as if the AI had missed them.
-- **Done when:** LoadLens also plans the week without the hours that the student does not want, and
-  counts the work that then has no place. When an AI plan goes no further against the wishes than
-  that, the page says that LoadLens finds no other place for this work, above the calendar and beside
-  the wish. When there is another place, it says nothing of the kind. The same holds for the rest of
-  a week under way.
+  hours. The page said "1 of your 2 wishes is met" and "2h against it", as if the AI had missed
+  them.
+- **Done when:** LoadLens looks for a plan of the same work that comes nearer to the wishes than the
+  AI plan. When it finds none, the page says so above the calendar, and beside the wishes with what
+  can make room. When it finds one, it says nothing of the kind. The same holds for the rest of a
+  week under way.
+- **Result:** of the plan that the live site made, the page now says "1 of your 2 wishes is met, and
+  LoadLens finds no plan that comes closer." My first design planned the week without the hours that
+  a wish rules out and counted what was left over. I tried it on 1,000 made-up student weeks. A far
+  longer search found a nearer plan for 59 of the 334 plans that it called the nearest. Now the task
+  with the least room goes first, and each block also tries every other start: 8 of 281. It runs in
+  the browser. In Node it took about 7 ms for a plan, and 74 ms at most. 24 deliberate breaks of it
+  each fail a test.
 
 ## Findings not yet scheduled
 
+- **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
+  that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
+  that it finds no nearer plan. Found in R3.
 - **The Coach calls an empty week feasible.** The planner says "Not known yet" while a week holds no
   work, or only deadlines that wait for an estimate. The Coach does not get the number of those
   deadlines. Found in R2.

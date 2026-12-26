@@ -196,7 +196,8 @@ semester and **Course planner** for start-of-semester section selection.
   written in it. Each week has its own wishes
 - A marker above the calendar for an AI plan: that it is on its way, then how many
   blocks start at another time than in the local plan and how many of the
-  student's wishes are met, with **See what moved** and **Use the local plan**
+  student's wishes are met, with **See what moved** and **Use the local plan**.
+  When a wish is not met and LoadLens finds no plan that comes closer, it says so
 - Work Rhythm control with Early Bird, Flexible, and Night Owl choices
 - A compact saved/saving/error indicator and an explicit reset, which returns to
   the current week and asks first when it would delete the student's own weeks;
@@ -336,7 +337,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   two plans
 - Each wish in the student's own words, with what LoadLens measured below it, such
   as “At most 1h of work on Friday”, and “Met” or the time that goes against it. A
-  sentence names what LoadLens cannot plan for
+  sentence names what LoadLens cannot plan for. Another says when LoadLens finds no
+  plan that comes closer to the wishes, and what can make room
 - Accept Plan button
 - When an accepted plan exists, show a change summary before replacement
 

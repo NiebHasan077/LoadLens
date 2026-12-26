@@ -32,6 +32,8 @@ type WorkingSlot = {
   dayKey: string;
   preferred: boolean;
   occupied: boolean;
+  /** The tasks that a caller keeps out of it. */
+  closedTo?: readonly string[];
 };
 
 type DayCapacity = {
@@ -263,7 +265,7 @@ function contiguousSegments(
   const earliest = toMs(task.earliestStartAt);
   const deadline = toMs(task.deadlineAt);
   const eligible = state.slots.filter((slot) => {
-    if (slot.occupied || slot.start < earliest || slot.end > deadline) return false;
+    if (slot.occupied || slot.closedTo?.includes(task.id) || slot.start < earliest || slot.end > deadline) return false;
     const capacity = state.days.get(slot.dayKey);
     if (!capacity) return false;
     return allowReserve || capacity.scheduledSlots < capacity.usableSlots;
