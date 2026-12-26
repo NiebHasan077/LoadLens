@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
 import type {
   FlexibleTask,
@@ -27,6 +27,7 @@ export function EstimateCard({
   const [durationHours, setDurationHours] = useState(isSample(source) ? "5" : "");
   const [priority, setPriority] = useState<Priority>("must");
   const [durationError, setDurationError] = useState("");
+  const titleId = useId();
 
   function confirm() {
     const hours = Number(durationHours);
@@ -58,7 +59,7 @@ export function EstimateCard({
   }
 
   return (
-    <article className="estimate-card">
+    <article aria-labelledby={titleId} className="estimate-card">
       <div className="source-row">
         <span className={`source-pill ${source.kind}`}>{sourceLabels[source.kind]}</span>
         {deadlineAt && (
@@ -67,7 +68,7 @@ export function EstimateCard({
           </span>
         )}
       </div>
-      <h3>{draft.title}</h3>
+      <h3 id={titleId}>{draft.title}</h3>
       <p>{supplier} supplied the deadline. Confirm how much time you expect to need.</p>
       <div className="compact-fields">
         <label>
@@ -100,12 +101,17 @@ export function EstimateCard({
         </label>
       </div>
       {durationError && <p className="form-error" role="alert">{durationError}</p>}
-      <button className="primary-button full" onClick={confirm} type="button">
+      <button
+        aria-label={`Confirm estimate and replan: ${draft.title}`}
+        className="primary-button full"
+        onClick={confirm}
+        type="button"
+      >
         Confirm estimate and replan
       </button>
       {!isSample(source) && (
         <button
-          aria-label={`Remove ${draft.title}`}
+          aria-label={`Remove, I will not plan this: ${draft.title}`}
           className="remove-draft full"
           onClick={() => onRemove(draft.id)}
           type="button"

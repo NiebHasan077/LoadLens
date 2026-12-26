@@ -8,33 +8,88 @@ import type {
 import {
   calendarHourMarks,
   DAY_NAMES,
+  dayAndTimes,
+  drawnRange,
   formatCalendarHour,
   formatTime,
+  openHalfHours,
   rangeEndMinute,
   zoneLabel,
 } from "@/lib/loadlens/calendar-display";
 import { localDate, localMinuteOfDay } from "@/lib/loadlens/zoned-time";
-import {
-  DISPLAY_START_MINUTES,
-  DISPLAY_END_MINUTES,
-  PIXELS_PER_MINUTE,
-  CALENDAR_VIEWPORT_HEIGHT,
-  DAY_LABELS,
-  sourceLabels,
-  formatMinuteOfDay,
-} from "./calendar";
+import { DAY_HEIGHT, placeInDay, topOf } from "../week-layout";
+import { WeekWindow } from "../WeekWindow";
+import { DAY_LABELS, formatMinuteOfDay, sourceLabels } from "./calendar";
 
-function itemPosition(startAt: string, endAt: string, timeZone: string) {
-  const start = Math.max(localMinuteOfDay(startAt, timeZone), DISPLAY_START_MINUTES);
-  const end = Math.min(rangeEndMinute(startAt, endAt, timeZone), DISPLAY_END_MINUTES);
-  return {
-    top: (start - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE,
-    height: Math.max(24, (end - start) * PIXELS_PER_MINUTE),
-  };
+/** The text on a block, on one line where there is room for no more. */
+function BlockText({ isCompact, start, title }: { isCompact: boolean; start: string; title: string }) {
+  return isCompact
+    ? <span className="compact-line">{title} · {start}</span>
+    : <><strong>{title}</strong><span>{start}</span></>;
 }
 
-function isCompactBlock(startAt: string, endAt: string) {
+function isCompactBlock({ endAt, startAt }: { startAt: string; endAt: string }) {
   return (Date.parse(endAt) - Date.parse(startAt)) / 60000 <= 45;
+}
+
+type Style = { height: number; top: number };
+
+function EventBlock({ event, onEdit, style, timeZone }: {
+  event: FixedEvent;
+  onEdit: (event: FixedEvent) => void;
+  style: Style;
+  timeZone: string;
+}) {
+  const [start, end] = [event.startAt, event.endAt].map((time) => formatTime(time, timeZone));
+  const isCompact = isCompactBlock(event);
+  return (
+    <button
+      aria-label={`${event.title}, ${dayAndTimes(event, timeZone)}, fixed ${sourceLabels[event.source.kind]} item`}
+      className={`calendar-block fixed ${event.category} ${isCompact ? "compact" : ""}`}
+      onClick={() => onEdit(event)}
+      style={style}
+      tabIndex={-1}
+      title={`${event.title}, ${start}–${end}. Click to edit.`}
+      type="button"
+    >
+      <BlockText isCompact={isCompact} start={start} title={event.title} />
+    </button>
+  );
+}
+
+function TaskBlock({ block, move, onEdit, startedBefore, style, task, timeZone }: {
+  block: ScheduledTaskBlock;
+  /** Words for where the AI moved it from, when it did. */
+  move: string | undefined;
+  onEdit: (task: FlexibleTask, startedBlock?: ScheduledTaskBlock) => void;
+  startedBefore: number;
+  style: Style;
+  task: FlexibleTask;
+  timeZone: string;
+}) {
+  const hasStarted = Date.parse(block.startAt) < startedBefore;
+  const isOver = Date.parse(block.endAt) < startedBefore;
+  const isCompact = isCompactBlock(block);
+  const name = `${task.title}, ${dayAndTimes(block, timeZone)}${move ? `, ${move}` : ""}`;
+  return (
+    <button
+      aria-label={`${name}${hasStarted ? ", counts as done" : ""}, ${task.priority} task`}
+      className={`calendar-block task ${task.priority} ${isCompact ? "compact" : ""} ${move ? "moved" : ""}`}
+      onClick={() => onEdit(task, hasStarted ? block : undefined)}
+      style={style}
+      tabIndex={-1}
+      title={hasStarted
+        ? `${name}. It counts as done. Click to say that you did not do it, or to edit the task.`
+        : `${name}. Click to edit task constraints.`}
+      type="button"
+    >
+      <BlockText
+        isCompact={isCompact}
+        start={formatTime(block.startAt, timeZone)}
+        title={isOver ? `✓ ${task.title}` : task.title}
+      />
+    </button>
+  );
 }
 
 export function WeekGrid({
@@ -66,16 +121,68 @@ export function WeekGrid({
   const { dates, timeZone } = week;
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const hours = calendarHourMarks();
-  const clickableSlots = Array.from(
-    { length: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) / 30 },
-    (_, index) => DISPLAY_START_MINUTES + index * 30,
-  );
+
+  /** What a day shows, in the order of time, which is that of the arrow keys and of a screen reader. */
+  function itemsOn(date: string, day: number) {
+    const isOnDay = ({ startAt }: { startAt: string }) => localDate(startAt, timeZone) === date;
+    const drawn = ({ endAt, startAt }: { startAt: string; endAt: string }) => drawnRange({
+      startMinute: localMinuteOfDay(startAt, timeZone),
+      endMinute: rangeEndMinute(startAt, endAt, timeZone),
+    });
+    const blocks = [
+      ...events.filter(isOnDay).map((event) => {
+        const { endMinute, startMinute } = drawn(event);
+        const style = placeInDay(startMinute, endMinute);
+        return {
+          element: <EventBlock event={event} key={event.id} onEdit={onEditEvent} style={style} timeZone={timeZone} />,
+          endMinute,
+          startMinute,
+        };
+      }),
+      ...plan.blocks.filter(isOnDay).flatMap((block) => {
+        const task = taskById.get(block.taskId);
+        if (!task) return [];
+        const { endMinute, startMinute } = drawn(block);
+        return [{
+          element: (
+            <TaskBlock
+              block={block}
+              key={block.id}
+              move={moved.get(block.id)}
+              onEdit={onEditTask}
+              startedBefore={startedBefore}
+              style={placeInDay(startMinute, endMinute)}
+              task={task}
+              timeZone={timeZone}
+            />
+          ),
+          endMinute,
+          startMinute,
+        }];
+      }),
+    ];
+    const halfHours = openHalfHours(blocks).filter((start) => canCreateAt(date, start)).map((startMinute) => ({
+      element: (
+        <button
+          aria-label={`Add a flexible task on ${DAY_NAMES[day]} at ${formatMinuteOfDay(startMinute)}`}
+          className="weekly-slot-button"
+          key={startMinute}
+          onClick={() => onCreateAt(date, startMinute)}
+          style={placeInDay(startMinute, startMinute + 30)}
+          tabIndex={-1}
+          title={`Add flexible task · ${DAY_NAMES[day]} at ${formatMinuteOfDay(startMinute)}`}
+          type="button"
+        />
+      ),
+      startMinute,
+    }));
+    return [...halfHours, ...blocks]
+      .sort((left, right) => left.startMinute - right.startMinute)
+      .map(({ element }) => element);
+  }
+
   return (
-    <div
-      className="week-scroll calendar-scroll-window"
-      aria-label="Proposed weekly plan"
-      style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
-    >
+    <WeekWindow className="week-scroll" label="Proposed weekly plan">
       <div className="week-grid">
         <div className="corner-label">{zoneLabel(week)}</div>
         {dates.map((date, index) => (
@@ -85,106 +192,23 @@ export function WeekGrid({
           </div>
         ))}
 
-        <div className="time-rail" style={{ height: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}>
+        <div className="time-rail" style={{ height: DAY_HEIGHT }}>
           {hours.map((hour) => (
-            <span
-              className="time-label"
-              key={hour}
-              style={{ top: (hour * 60 - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}
-            >
+            <span className="time-label" key={hour} style={{ top: topOf(hour * 60) }}>
               {formatCalendarHour(hour)}
             </span>
           ))}
         </div>
 
-        {dates.map((date, day) => {
-          const dayEvents = events.filter((event) => localDate(event.startAt, timeZone) === date);
-          const dayBlocks = plan.blocks.filter((block) => localDate(block.startAt, timeZone) === date);
-          return (
-            <div
-              className="day-track"
-              key={date}
-              style={{ height: (DISPLAY_END_MINUTES - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}
-            >
-              {hours.map((hour) => (
-                <span
-                  aria-hidden="true"
-                  className="hour-line"
-                  key={hour}
-                  style={{ top: (hour * 60 - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE }}
-                />
-              ))}
-              {clickableSlots
-                .filter((slotStart) => canCreateAt(date, slotStart))
-                .map((slotStart) => (
-                  <button
-                    aria-label={`Add a flexible task on ${DAY_NAMES[day]} at ${formatMinuteOfDay(slotStart)}`}
-                    className="weekly-slot-button"
-                    key={slotStart}
-                    onClick={() => onCreateAt(date, slotStart)}
-                    style={{
-                      height: 30 * PIXELS_PER_MINUTE,
-                      top: (slotStart - DISPLAY_START_MINUTES) * PIXELS_PER_MINUTE,
-                    }}
-                    title={`Add flexible task · ${DAY_NAMES[day]} at ${formatMinuteOfDay(slotStart)}`}
-                    type="button"
-                  />
-                ))}
-              {dayEvents.map((event) => {
-                const position = itemPosition(event.startAt, event.endAt, timeZone);
-                const compact = isCompactBlock(event.startAt, event.endAt);
-                return (
-                  <button
-                    className={`calendar-block fixed ${event.category} ${compact ? "compact" : ""}`}
-                    key={event.id}
-                    aria-label={`${event.title}, ${formatTime(event.startAt, timeZone)} to ${formatTime(event.endAt, timeZone)}, fixed ${sourceLabels[event.source.kind]} item`}
-                    onClick={() => onEditEvent(event)}
-                    style={position}
-                    title={`${event.title}, ${formatTime(event.startAt, timeZone)}–${formatTime(event.endAt, timeZone)}. Click to edit.`}
-                    type="button"
-                  >
-                    {compact ? (
-                      <span className="compact-line">{event.title} · {formatTime(event.startAt, timeZone)}</span>
-                    ) : (
-                      <><strong>{event.title}</strong><span>{formatTime(event.startAt, timeZone)}</span></>
-                    )}
-                  </button>
-                );
-              })}
-              {dayBlocks.map((block) => {
-                const task = taskById.get(block.taskId);
-                if (!task) return null;
-                const position = itemPosition(block.startAt, block.endAt, timeZone);
-                const compact = isCompactBlock(block.startAt, block.endAt);
-                const move = moved.has(block.id) ? `, ${moved.get(block.id)}` : "";
-                const hasStarted = Date.parse(block.startAt) < startedBefore;
-                const isOver = Date.parse(block.endAt) < startedBefore;
-                const name = `${task.title}, ${formatTime(block.startAt, timeZone)} to ${formatTime(block.endAt, timeZone)}${move}`;
-                const title = isOver ? `✓ ${task.title}` : task.title;
-                return (
-                  <button
-                    className={`calendar-block task ${task.priority} ${compact ? "compact" : ""} ${move ? "moved" : ""}`}
-                    key={block.id}
-                    aria-label={`${name}${hasStarted ? ", counts as done" : ""}, ${task.priority} task`}
-                    onClick={() => onEditTask(task, hasStarted ? block : undefined)}
-                    style={position}
-                    title={hasStarted
-                      ? `${name}. It counts as done. Click to say that you did not do it, or to edit the task.`
-                      : `${name}. Click to edit task constraints.`}
-                    type="button"
-                  >
-                    {compact ? (
-                      <span className="compact-line">{title} · {formatTime(block.startAt, timeZone)}</span>
-                    ) : (
-                      <><strong>{title}</strong><span>{formatTime(block.startAt, timeZone)}</span></>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          );
-        })}
+        {dates.map((date, day) => (
+          <div className="day-track" key={date} style={{ height: DAY_HEIGHT }}>
+            {hours.map((hour) => (
+              <span aria-hidden="true" className="hour-line" key={hour} style={{ top: topOf(hour * 60) }} />
+            ))}
+            {itemsOn(date, day)}
+          </div>
+        ))}
       </div>
-    </div>
+    </WeekWindow>
   );
 }

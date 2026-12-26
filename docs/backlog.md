@@ -2486,28 +2486,19 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q6. The week by keyboard
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** each week grid is one tab stop, arrow keys move between days and half hours, and
   Enter does what a click does. The focus goes to a useful place when what held it
   vanishes. Every button of a page has a name of its own.
-- **Findings:**
-  - **The week grids take hundreds of Tab presses.** Every empty half hour is a
-    button: the Weekly Planner has 313 tab stops, 242 of them empty slots, and
-    its first task block is the 44th stop; the Course Planner has 221, 180 of
-    them slots. One tab stop per grid, with arrow keys moving between days and
-    hours, or a link that skips the grid, would fix it. The slots are also 23
-    pixels tall on a phone, one under the 24-pixel minimum target size of
-    WCAG 2.2. Found in T11.
-  - **The keyboard focus is lost with what vanishes when pressed.** It goes to the
-    top of the page after an item is deleted in its editor, a draft is removed,
-    **See what is new** closes its card, and the Coach's **Apply**, **Cancel** and
-    **Undo**. P11 made the cards above the week hand it to the week's title. Found in
-    P1c, P13 and P11.
-  - **Two Weekly Planner buttons share the name "Ask LoadLens".** The
-    planner's own button opens the Coach, and the contextual card's button
-    sends the card's suggested question. A screen reader that lists buttons
-    shows two identical names. Give the card's button a name that says what
-    it asks. Found in T5.
+- **Result:** each week grid is one stop of the Tab key (`app/WeekWindow.tsx`), so the demo week has
+  21 stops where it had 313, and the Course Planner 30 where it had 221. The arrow keys go
+  through a day and to the same time of the next one, and scroll to what they reach. Half
+  hours under a class or a task are no buttons any more, and everything in a grid is at least
+  24 pixels wide and high. When a press removes what held the focus, `app/useFocusKeeper.ts`
+  moves it to the closest part that is still there: the item now at that time, the card of a
+  row, the messages of the Coach, or the title. A block says its day, and each button of both
+  planners has a name of its own. The outline of the focus has a contrast of 3.6 to 1 with
+  white, where it had 1.6. No screen reader has been tried.
 
 ### Q7. Fewer hours where a student does not want them
 
@@ -2622,6 +2613,9 @@ phase 3 is done here too. S9 stays a gate.
     AI stub. Found by the second review of T6 and T7.
   - **`generatedAt` is the horizon start, not the real time.** Use the real time
     or rename the field.
+  - **The workload heatmaps are no proper grid for a screen reader.** Each day is a row there,
+    but its heading is a column header, and one outside of any row. A row could carry its day
+    as its name. Found in Q6.
 
 ## Findings not yet scheduled
 

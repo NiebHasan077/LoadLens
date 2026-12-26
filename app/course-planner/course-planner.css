@@ -161,7 +161,7 @@
 }
 
 .course-option:focus-within {
-  outline: 3px solid rgba(66, 116, 81, 0.35);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -409,6 +409,11 @@
   outline-offset: -1px;
 }
 
+.course-slot-button:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: -3px;
+}
+
 .course-slot-button:hover::after,
 .course-slot-button:focus-visible::after {
   color: var(--green);
@@ -435,7 +440,7 @@
 }
 
 .course-block:focus-visible {
-  outline: 3px solid rgba(23, 32, 25, 0.48);
+  outline: 3px solid var(--green);
   outline-offset: 1px;
   z-index: 5;
 }
@@ -555,14 +560,16 @@
   z-index: 2;
 }
 
-.course-heat-cell[tabindex]:hover {
+.course-heat-cell:not([data-intensity="0"]):hover {
   filter: saturate(1.14) contrast(1.06);
   transform: scaleX(1.025);
   z-index: 4;
 }
 
+/* Dark around white, so that it shows on every color of the scale. */
 .course-heat-cell:focus-visible {
-  outline: 3px solid var(--lime);
+  box-shadow: inset 0 0 0 5px white;
+  outline: 3px solid var(--ink);
   outline-offset: -3px;
   z-index: 5;
 }

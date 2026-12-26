@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
-import { eventually, type OpenApp, openApp } from "./helpers/browser-app.ts";
+import { eventually, focusedName, type OpenApp, openApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek } from "./helpers/saved-week.ts";
@@ -124,7 +124,9 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
     await view.status.getByText("An AI plan is on its way.").waitFor();
     assert.equal(await view.engine(), "local");
     assert.deepEqual(await view.blocks(), localBlocks);
+    // The button is off now, and keeps the focus for the student who used the keyboard.
     assert.equal(await view.planWithAi.isDisabled(), true);
+    assert.equal(await focusedName(page), "Plan with AI");
 
     release();
     await view.status.getByText("This is the AI plan.").waitFor();
@@ -134,8 +136,8 @@ test("the local plan stays until the AI plan is ready, and then LoadLens says wh
     // The blocks that moved say so in the calendar, and in the list of the week.
     const aiBlocks = await view.blocks();
     assert.deepEqual(aiBlocks.filter((block) => !localBlocks.includes(block)), [
-      "Grade weekly lab submissions, 4:00 PM to 5:00 PM, moved from Thu 8:00 AM, must task",
-      "Groceries, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, should task",
+      "Grade weekly lab submissions, Thursday, 4:00 PM to 5:00 PM, moved from Thu 8:00 AM, must task",
+      "Groceries, Saturday, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, should task",
     ]);
     assert.equal(await view.calendar.locator(".calendar-block.moved").count(), 2);
     await view.calendar.getByText("Moved by the AI").waitFor();

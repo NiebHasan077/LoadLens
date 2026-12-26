@@ -32,7 +32,7 @@ function dialogs(page: Page) {
   return {
     coach: feature(
       "LoadLens Coach",
-      planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }),
+      planner.getByRole("button", { name: "Ask LoadLens", exact: true }),
       async (dialog) => {
         await dialog.getByRole("textbox").fill("How busy am I?");
         await dialog.getByRole("textbox").press("Enter");
@@ -155,7 +155,7 @@ test("a dialog that closes ends what it has asked the AI, and the Coach goes on"
     await model.nextCall(coach.name);
     await page.keyboard.press("Escape");
     await coach.dialog.waitFor({ state: "detached" });
-    await app.page.getByTestId("weekly-planner").getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await app.page.getByTestId("weekly-planner").getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     await coach.dialog.locator(".coach-waiting").waitFor();
     assert.deepEqual(app.errors, []);
   } finally {

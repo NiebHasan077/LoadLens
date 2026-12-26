@@ -401,9 +401,15 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   whole, because LoadLens checks it before it shows any of it.
 - **Enter in the Coach:** It sends the message, but not while it ends a word in an
   input method, as for Chinese or Japanese. Shift and Enter start a new line.
-- **Buttons that go away when pressed:** The keyboard focus moves on: to the
-  week's title from the cards above the week, to the messages from **Retry**, to
-  the message field from **Stop**, and to the estimates from the guide's last step.
+- **Week by keyboard:** Each week grid is one stop of the Tab key, at the item where
+  the student was last. The arrow keys go up and down through a day, and left and
+  right to the same time of another day. Enter does what a click does. While the
+  focus is in a week, a line at the bottom of the window names the arrow keys.
+- **Buttons that go away when pressed:** The keyboard focus moves on to the closest
+  part around them that is still there: in a week to the item that is at this time
+  now, from a row to its card, in the Coach to the messages, and otherwise to the
+  title of the planner. A notice with **Undo** comes first. **Stop** leads to the
+  message field, and the guide's last step to the estimates.
 - **Coach unavailable:** The drawer shows a concise error, makes no calendar
   change, and leaves every local planning interaction available.
 - **Conversation target:** The Coach may resolve a pronoun from the newest 20
@@ -435,6 +441,9 @@ The student confirms or edits these fields before scheduling.
 - Do not communicate feasibility or occupancy through color alone.
 - Heatmap blocks must have readable labels and keyboard focus.
 - Provide a list representation of the proposed plan.
+- Give every button of a page a name of its own, which for a block of a week says
+  its day and its times.
+- Make everything in a week grid at least 24 pixels wide and high.
 - Use text and icons for Feasible, At Risk, and Infeasible.
 - Maintain sufficient contrast and visible focus states.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator, Page } from "playwright";
-import { eventually, openApp } from "./helpers/browser-app.ts";
+import { eventually, focusedName, openApp } from "./helpers/browser-app.ts";
 import { at, DECEMBER_WEEK, event, MONDAY } from "./helpers/december-week.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
@@ -54,13 +54,7 @@ function coach(page: Page) {
     composer: drawer.getByRole("textbox", { name: "Message LoadLens Coach" }),
     actions: page.getByRole("group", { name: "Proposal actions" }),
     async open() {
-      // The planner's own button, marked ✦; the contextual card has another
-      // "Ask LoadLens" that sends its suggested question.
-      await page
-        .getByTestId("weekly-planner")
-        .getByRole("button", { name: "Ask LoadLens", exact: true })
-        .filter({ hasText: "✦" })
-        .click();
+      await page.getByTestId("weekly-planner").getByRole("button", { name: "Ask LoadLens", exact: true }).click();
       await this.composer.waitFor();
     },
     async send(message: string) {
@@ -136,6 +130,7 @@ test("a Coach proposal opens in view and its Apply, Edit and Cancel stay usable 
     assert.equal(await blocksOf(page, "Weekly groceries").count(), 0);
     await buttons[0].click();
     await panel.actions.waitFor({ state: "detached" });
+    assert.equal(await focusedName(page), "LoadLens Coach messages");
     await blocksOf(page, "Weekly groceries").first().waitFor({ state: "attached" });
     assert.equal(await blocksOf(page, "Groceries").count(), 0);
 
@@ -169,6 +164,7 @@ test("Cancel and Edit set a Coach proposal aside without changing the week", asy
     await panel.actions.getByRole("button", { name: "Cancel", exact: true }).click();
     await panel.actions.waitFor({ state: "detached" });
     await panel.log.getByText("Proposal canceled. No calendar change was made.").waitFor();
+    assert.equal(await focusedName(page), "LoadLens Coach messages");
 
     // Edit hands the request back to the student to reword.
     await panel.send(RENAME);
@@ -230,6 +226,7 @@ test("a Coach change adds an event or deletes a routine, and Undo leaves the wee
     assert.equal(added.at(-1)?.title, "Gym");
     await undo.click();
     await gym.waitFor({ state: "detached" });
+    assert.equal(await focusedName(page), "LoadLens Coach messages");
     assert.deepEqual((await lastSavedWeek(app)).coreFixedEvents, before.coreFixedEvents);
 
     await panel.send("Delete the dinner on Wednesday.");
@@ -448,7 +445,11 @@ test("Ask LoadLens about this closes an item's editor and opens the Coach on tha
     await editor.getByRole("button", { name: "Ask LoadLens about this" }).click();
     await editor.waitFor({ state: "detached" });
     await panel.composer.waitFor();
-    await panel.drawer.getByLabel("Discussing Groceries", { exact: true }).waitFor();
+    const target = panel.drawer.getByLabel("Discussing Groceries", { exact: true });
+    await target.waitFor();
+    await panel.drawer.getByRole("button", { name: "Stop discussing Groceries" }).click();
+    await target.waitFor({ state: "detached" });
+    assert.equal(await focusedName(page), "LoadLens Coach messages");
 
     // The editor that opened the Coach is gone, so closing the Coach puts
     // focus on the planner's own Coach button.

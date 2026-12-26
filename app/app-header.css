@@ -1,5 +1,10 @@
 /* The app header (AppHeader.tsx): the brand, the workspace switcher and the actions. */
 
+/* It stays on top of the page, so what a link or the keyboard focus scrolls to stops below it. */
+html {
+  scroll-padding-top: 128px;
+}
+
 .topbar {
   align-items: center;
   background: rgba(250, 251, 247, 0.91);
@@ -124,6 +129,11 @@
 }
 
 @media (max-width: 1020px) {
+  /* It is highest on a phone. */
+  html {
+    scroll-padding-top: 216px;
+  }
+
   .topbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

@@ -49,11 +49,11 @@ export function CourseScheduleCard({
   );
   const studentTasks = commitments.filter((commitment) => commitment.source === "student");
   return (
-    <section className="course-schedule-card">
+    <section aria-labelledby="draft-schedule-title" className="course-schedule-card" tabIndex={-1}>
       <div className="section-heading">
         <div>
           <span className="section-kicker">{calendarView === "schedule" ? "Immediate visual check" : "30-minute effort signal"}</span>
-          <h2>{calendarView === "schedule" ? "Draft weekly schedule" : "Draft workload heatmap"}</h2>
+          <h2 id="draft-schedule-title">{calendarView === "schedule" ? "Draft weekly schedule" : "Draft workload heatmap"}</h2>
           <p className="section-description">
             {calendarView === "heatmap"
               ? "The axes match the schedule. Darker cells combine time occupied with task effort."

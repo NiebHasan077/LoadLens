@@ -6,11 +6,13 @@ import {
   CALENDAR_VISIBLE_MINUTES,
   LATEST_EDITABLE_MINUTE,
   calendarHourMarks,
+  drawnRange,
   formatCalendarHour,
   formatCalendarMinute,
   formatDay,
   formatTime,
   formatWeekday,
+  openHalfHours,
   rangeEndMinute,
   weekRangeLabel,
   zoneLabel,
@@ -20,6 +22,12 @@ import { weekDates } from "../lib/loadlens/zoned-time.ts";
 
 const CHICAGO = "America/Chicago";
 const week = (monday: string, timeZone = CHICAGO) => ({ dates: weekDates(monday), timeZone });
+
+/** The minute of the day of a time such as "09:15". */
+function minuteOf(time: string) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
 
 test("calendar spans 6 AM through midnight with correct boundary labels", () => {
   assert.equal(CALENDAR_START_MINUTE, 360);
@@ -32,6 +40,35 @@ test("calendar spans 6 AM through midnight with correct boundary labels", () => 
   assert.equal(formatCalendarHour(24), "12 AM");
   assert.equal(formatCalendarMinute(23 * 60 + 30), "11:30 PM");
   assert.equal(formatCalendarMinute(24 * 60), "12:00 AM");
+});
+
+test("an item is drawn inside the calendar, and at least half an hour tall", () => {
+  const drawn = (start: string, end: string) => {
+    const [startMinute, endMinute] = [start, end].map(minuteOf);
+    const range = drawnRange({ startMinute, endMinute });
+    return [range.startMinute, range.endMinute].map(formatCalendarMinute);
+  };
+  assert.deepEqual(drawn("09:00", "10:15"), ["9:00 AM", "10:15 AM"]);
+  assert.deepEqual(drawn("09:00", "09:15"), ["9:00 AM", "9:30 AM"]);
+  assert.deepEqual(drawn("05:00", "07:00"), ["6:00 AM", "7:00 AM"]);
+  assert.deepEqual(drawn("04:00", "05:00"), ["6:00 AM", "6:30 AM"]);
+  assert.deepEqual(drawn("22:00", "24:00"), ["10:00 PM", "12:00 AM"]);
+});
+
+test("a half hour can be pressed unless items cover all of it", () => {
+  const all = openHalfHours([]);
+  assert.equal(all.length, 36);
+  assert.deepEqual([all[0], all[1], all[35]].map(formatCalendarMinute), ["6:00 AM", "6:30 AM", "11:30 PM"]);
+  const covered = (...items: Array<[string, string]>) => {
+    const open = openHalfHours(items.map(([start, end]) => ({ startMinute: minuteOf(start), endMinute: minuteOf(end) })));
+    return all.filter((minute) => !open.includes(minute)).map(formatCalendarMinute);
+  };
+  // A class that ends at 10:15 leaves half of the half hour from 10:00.
+  assert.deepEqual(covered(["09:00", "10:15"]), ["9:00 AM", "9:30 AM"]);
+  assert.deepEqual(covered(["09:10", "10:00"]), ["9:30 AM"]);
+  assert.deepEqual(covered(["09:15", "10:00"], ["08:45", "09:15"]), ["9:00 AM", "9:30 AM"]);
+  assert.deepEqual(covered(["09:20", "10:00"], ["08:45", "09:15"]), ["9:30 AM"]);
+  assert.deepEqual(covered(["06:00", "24:00"], ["12:00", "13:00"]).length, 36);
 });
 
 test("times and weekdays read in the week's time zone", () => {

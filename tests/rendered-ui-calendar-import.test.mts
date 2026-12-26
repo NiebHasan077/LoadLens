@@ -122,7 +122,7 @@ test("an imported deadline is planned once it has an estimate, and what is impor
     await confirm.click();
     await view.planner.getByRole("button", { name: /^Problem set 9 .* task$/ }).waitFor();
 
-    await view.planner.getByRole("button", { name: "Remove Course survey" }).click();
+    await view.planner.getByRole("button", { name: "Remove, I will not plan this: Course survey" }).click();
     await view.planner.getByText("All estimates confirmed").waitFor();
     for (const [title, kind] of [["Organic Lab", "event"], ["Problem set 9", "task"]]) {
       await view.block(title).first().click();
@@ -237,7 +237,7 @@ test("one press takes an import back, and nothing else", async () => {
     // What the student does next ends it, or Undo would bring back what they have removed.
     await view.bringIn(chemistry("09"), problemSet("20261223"), SURVEY);
     await view.told("LoadLens added 1 deadline.").waitFor();
-    await view.planner.getByRole("button", { name: "Remove Problem set 9 [CHEM 101]" }).click();
+    await view.planner.getByRole("button", { name: "Remove, I will not plan this: Problem set 9 [CHEM 101]" }).click();
     await view.undo.waitFor({ state: "detached" });
     assert.deepEqual((await lastSavedWeek(app)).drafts.map(({ title }) => title), ["Course survey"]);
     assert.deepEqual(app.errors, []);

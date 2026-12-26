@@ -7,19 +7,27 @@ import { openApp } from "./helpers/browser-app.ts";
 
 const WIDTHS = [390, 700, 1_280];
 
-test("no screen of either planner scrolls sideways, and the week grids scroll inside their own box", async () => {
+test("no screen of either planner scrolls sideways, and the week grids hold what a finger can hit in their own box", async () => {
   const app = await openApp();
   const { page } = app;
   const tooWide: string[] = [];
   async function look(screen: string) {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
-      const { grid, over } = await page.evaluate(() => {
-        const box = document.querySelector(".calendar-scroll-window")!.getBoundingClientRect();
-        return { grid: { left: box.left, right: box.right }, over: document.documentElement.scrollWidth - innerWidth };
+      const { grid, over, smallest } = await page.evaluate(() => {
+        const week = document.querySelector(".calendar-scroll-window")!;
+        const box = week.getBoundingClientRect();
+        const items = [...week.querySelectorAll("[tabindex]")].map((item) => item.getBoundingClientRect());
+        return {
+          grid: { left: box.left, right: box.right },
+          over: document.documentElement.scrollWidth - innerWidth,
+          smallest: Math.min(...items.flatMap((item) => [item.width, item.height])),
+        };
       });
       if (over > 0) tooWide.push(`${screen} at ${width}: ${over} px`);
       assert.ok(grid.left >= 0 && (over > 0 || grid.right <= width), `the grid of ${screen} at ${width}`);
+      // WCAG 2.2 asks for 24 pixels each way.
+      assert.ok(smallest >= 24, `an item of ${screen} at ${width} is only ${smallest} px`);
     }
   }
   try {
@@ -47,7 +55,7 @@ function contrastWithWhite(color: string) {
   return 1.05 / (0.2126 * red + 0.7152 * green + 0.0722 * blue + 0.05);
 }
 
-test("the small text of both week grids can be read, and the draft schedule names no time zone", async () => {
+test("small text and the mark of the focus can be seen, and the draft schedule names no time zone", async () => {
   const app = await openApp();
   const { page } = app;
   async function readable(selector: string) {
@@ -55,6 +63,9 @@ test("the small text of both week grids can be read, and the draft schedule name
     assert.ok(contrastWithWhite(color) >= 4.5, `${selector} is ${color}`);
   }
   try {
+    await page.keyboard.press("Tab");
+    const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineColor);
+    assert.ok(contrastWithWhite(outline) >= 3, `the outline is ${outline}`);
     await readable(".time-label");
     await page.getByRole("button", { name: "Workload heatmap" }).click();
     await readable(".heat-scale small");

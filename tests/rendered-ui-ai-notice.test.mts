@@ -20,8 +20,7 @@ function screen({ page }: Pick<OpenApp, "page">) {
     turnOn: notice.getByRole("button", { name: "Turn on AI" }),
     card: page.getByRole("region", { name: /^AI is o/ }),
     coach: page.getByRole("dialog", { name: "LoadLens Coach" }),
-    // The planner's own button, marked ✦; the contextual card has another "Ask LoadLens".
-    askLoadLens: page.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }),
+    askLoadLens: page.getByRole("button", { name: "Ask LoadLens", exact: true }),
     planWithAi: page.getByRole("button", { name: "Plan with AI", exact: true }),
     planCard: page.getByTestId("plan-review-card"),
   };
@@ -36,7 +35,7 @@ test("every AI feature first shows what it sends, and Not now sends nothing and 
     const { page } = app;
     const view = screen(app);
     const planner = page.getByTestId("weekly-planner");
-    const contextualCard = page.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasNotText: "✦" });
+    const contextualCard = page.getByRole("button", { name: /^Ask LoadLens: / });
     const askAboutThis = page.getByRole("button", { name: "Ask LoadLens about this" });
 
     /** Presses a button that needs the AI, declines, and checks that all is as before. */

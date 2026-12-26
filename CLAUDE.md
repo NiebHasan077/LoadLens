@@ -82,6 +82,10 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   queries after its other rules. Tailwind supplies only the reset.
 - A dialog uses `app/Dialog.tsx`, which holds the keyboard focus and closes on
   Escape or a press beside it. The Coach drawer has its own frame.
+- A week grid scrolls in `app/WeekWindow.tsx`, which makes it one stop of the Tab
+  key, with the arrow keys inside. When a press removes what held the focus,
+  `app/useFocusKeeper.ts` moves it to the closest part around it that can take it,
+  so give such a part, as a card with rows, a name and `tabIndex={-1}`.
 - AI provider code is `lib/server/structured-provider.ts`, the one interface
   the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.

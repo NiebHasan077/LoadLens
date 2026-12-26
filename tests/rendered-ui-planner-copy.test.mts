@@ -170,7 +170,7 @@ test("a loaded copy drops the AI plan request and the Coach's Undo of the week b
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     const undo = page.getByRole("button", { name: "↶ Undo last change" });
     const openCoach = () =>
-      page.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+      page.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     answerQuestions(page, "accept");
     await openSavedWeek(app, savedWeek(DECEMBER_WEEK, { tasks: [task("thesis", 120), task("groceries", 60)] }));
     await openCoach();

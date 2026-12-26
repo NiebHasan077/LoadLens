@@ -239,7 +239,7 @@ test("switching weeks drops the AI plan request and the Coach's Undo of the week
     const undo = page.getByRole("button", { name: "↶ Undo last change" });
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     const openCoach = () =>
-      view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+      view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     const groceries = task("groceries", 60, { title: "Groceries" });
     const essay = task("essay", 300, { title: "Essay" });
     await openSavedWeek(app, savedAt(NOW, { tasks: [groceries, essay] }));

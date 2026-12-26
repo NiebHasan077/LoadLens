@@ -12,6 +12,7 @@ export const CALENDAR_START_MINUTE = 6 * 60;
 export const CALENDAR_END_MINUTE = 24 * 60;
 export const CALENDAR_VISIBLE_MINUTES = 12 * 60;
 export const LATEST_EDITABLE_MINUTE = CALENDAR_END_MINUTE - 1;
+const HALF_HOUR = 30;
 
 export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -25,6 +26,34 @@ export function calendarHourMarks() {
     { length: (CALENDAR_END_MINUTE - CALENDAR_START_MINUTE) / 60 + 1 },
     (_, index) => CALENDAR_START_MINUTE / 60 + index,
   );
+}
+
+/** A part of a day, in minutes since midnight. */
+type MinuteRange = { startMinute: number; endMinute: number };
+
+/** Where the calendar draws an item: inside its hours, and at least half an hour tall, so that it can be read and pressed. */
+export function drawnRange({ endMinute, startMinute }: MinuteRange): MinuteRange {
+  const start = Math.max(startMinute, CALENDAR_START_MINUTE);
+  return {
+    startMinute: start,
+    endMinute: Math.max(Math.min(endMinute, CALENDAR_END_MINUTE), start + HALF_HOUR),
+  };
+}
+
+/** The half hours of a day that a student can press, as nothing drawn there covers all of them. */
+export function openHalfHours(drawn: readonly MinuteRange[]) {
+  const inOrder = [...drawn].sort((left, right) => left.startMinute - right.startMinute);
+  const halfHours = Array.from(
+    { length: (CALENDAR_END_MINUTE - CALENDAR_START_MINUTE) / HALF_HOUR },
+    (_, index) => CALENDAR_START_MINUTE + index * HALF_HOUR,
+  );
+  return halfHours.filter((start) => {
+    const coveredUntil = inOrder.reduce(
+      (covered, { endMinute, startMinute }) => startMinute <= covered ? Math.max(covered, endMinute) : covered,
+      start,
+    );
+    return coveredUntil < start + HALF_HOUR;
+  });
 }
 
 export function formatCalendarMinute(minute: number) {

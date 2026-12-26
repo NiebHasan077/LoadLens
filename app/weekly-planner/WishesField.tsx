@@ -19,6 +19,7 @@ const PAUSE_MS = 400;
 export function WishesField({ isWaiting, onChange, onPlan, value }: {
   isWaiting: boolean;
   onChange: (wishes: string) => void;
+  /** Does nothing while an AI plan is on its way. */
   onPlan: () => void;
   value: string;
 }) {
@@ -68,14 +69,12 @@ export function WishesField({ isWaiting, onChange, onPlan, value }: {
         />
       </label>
       <p id={hintId}>{WISHES_HINT}</p>
-      {/* While the AI works it only looks turned off, so that it keeps the keyboard focus. */}
       <button
+        // While the AI works it only looks turned off, so that it keeps the keyboard focus.
         aria-disabled={isWaiting}
         className="ghost-button"
         disabled={text.trim() === ""}
-        onClick={() => {
-          if (!isWaiting) onPlan();
-        }}
+        onClick={onPlan}
         type="button"
       >
         Plan with these wishes

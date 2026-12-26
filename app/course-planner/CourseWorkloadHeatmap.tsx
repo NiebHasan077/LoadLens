@@ -5,17 +5,14 @@ import {
   type WeekdayIndex,
 } from "@/lib/loadlens/course-planner";
 import {
+  CALENDAR_END_MINUTE,
+  CALENDAR_START_MINUTE,
   calendarHourMarks,
   formatCalendarHour,
 } from "@/lib/loadlens/calendar-display";
-import {
-  DISPLAY_START,
-  DISPLAY_END,
-  PIXELS_PER_MINUTE,
-  CALENDAR_VIEWPORT_HEIGHT,
-  DAY_SHORT,
-  formatMinute,
-} from "./calendar";
+import { DAY_HEIGHT, placeInDay, topOf } from "../week-layout";
+import { WeekWindow } from "../WeekWindow";
+import { DAY_SHORT, formatMinute } from "./calendar";
 
 const HEAT_SLOT_MINUTES = 30;
 
@@ -50,8 +47,8 @@ export function CourseWorkloadHeatmap({
 }) {
   const hours = calendarHourMarks();
   const slots = Array.from(
-    { length: (DISPLAY_END - DISPLAY_START) / HEAT_SLOT_MINUTES },
-    (_, index) => DISPLAY_START + index * HEAT_SLOT_MINUTES,
+    { length: (CALENDAR_END_MINUTE - CALENDAR_START_MINUTE) / HEAT_SLOT_MINUTES },
+    (_, index) => CALENDAR_START_MINUTE + index * HEAT_SLOT_MINUTES,
   );
   const cells = ([0, 1, 2, 3, 4] as WeekdayIndex[]).flatMap((day) =>
     slots.map((slotStart) => ({
@@ -72,17 +69,13 @@ export function CourseWorkloadHeatmap({
 
   return (
     <div className="course-heatmap-aligned">
-      <div
-        className="course-week-scroll calendar-scroll-window"
-        aria-label="Draft semester workload heatmap"
-        style={{ maxHeight: CALENDAR_VIEWPORT_HEIGHT }}
-      >
+      <WeekWindow className="course-week-scroll" label="Draft semester workload heatmap">
         <div className="course-week-grid" role="grid">
           <div className="corner-label" />
           {DAY_SHORT.map((day) => <div className="course-day-heading" key={day} role="columnheader">{day}</div>)}
-          <div className="time-rail" style={{ height: (DISPLAY_END - DISPLAY_START) * PIXELS_PER_MINUTE }}>
+          <div className="time-rail" style={{ height: DAY_HEIGHT }}>
             {hours.map((hour) => (
-              <span className="time-label" key={hour} style={{ top: (hour * 60 - DISPLAY_START) * PIXELS_PER_MINUTE }}>
+              <span className="time-label" key={hour} style={{ top: topOf(hour * 60) }}>
                 {formatCalendarHour(hour)}
               </span>
             ))}
@@ -92,10 +85,10 @@ export function CourseWorkloadHeatmap({
               className="course-day-track course-heat-track"
               key={day}
               role="row"
-              style={{ height: (DISPLAY_END - DISPLAY_START) * PIXELS_PER_MINUTE }}
+              style={{ height: DAY_HEIGHT }}
             >
               {hours.map((hour) => (
-                <span aria-hidden="true" className="hour-line" key={hour} style={{ top: (hour * 60 - DISPLAY_START) * PIXELS_PER_MINUTE }} />
+                <span aria-hidden="true" className="hour-line" key={hour} style={{ top: topOf(hour * 60) }} />
               ))}
               {cells.filter((cell) => cell.day === day).map(({ slotStart, workload }) => {
                 const details = workload.labels.length ? workload.labels.join(", ") : "Open capacity";
@@ -104,14 +97,14 @@ export function CourseWorkloadHeatmap({
                   <div
                     aria-label={label}
                     className="course-heat-cell"
+                    data-intensity={workload.intensity}
                     key={slotStart}
                     role="gridcell"
                     style={{
                       backgroundColor: heatColor(workload.intensity),
-                      height: HEAT_SLOT_MINUTES * PIXELS_PER_MINUTE,
-                      top: (slotStart - DISPLAY_START) * PIXELS_PER_MINUTE,
+                      ...placeInDay(slotStart, slotStart + HEAT_SLOT_MINUTES),
                     }}
-                    tabIndex={workload.intensity > 0 ? 0 : undefined}
+                    tabIndex={-1}
                     title={label}
                   />
                 );
@@ -119,7 +112,7 @@ export function CourseWorkloadHeatmap({
             </div>
           ))}
         </div>
-      </div>
+      </WeekWindow>
       <p className="course-heatmap-insight">
         <strong>Peak:</strong> {DAY_SHORT[peak.day]} at {formatMinute(peak.slotStart)} · {peak.workload.intensity}/255
         <span>{peak.workload.labels.join(", ") || "Open capacity"}</span>

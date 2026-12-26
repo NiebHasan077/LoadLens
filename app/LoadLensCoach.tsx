@@ -168,10 +168,19 @@ export function LoadLensCoach({
     void ask(session.draft);
   }
 
+  /** For a button that goes away with what it does: the messages say what came of it. */
+  function goOnFromTheMessages() {
+    logRef.current?.focus();
+  }
+
   function askAgain(question: string) {
     void ask(question, true);
-    // The button for this is gone while the Coach works.
-    logRef.current?.focus();
+    goOnFromTheMessages();
+  }
+
+  function stopDiscussing() {
+    onDispatch({ type: "select-target", target: null });
+    goOnFromTheMessages();
   }
 
   function stop(request: CoachRequest) {
@@ -215,6 +224,7 @@ export function LoadLensCoach({
   function applyPreview() {
     const proposal = session.pendingProposal;
     if (!proposal) return;
+    goOnFromTheMessages();
     if (isValidatedProposal(proposal)) {
       try {
         const undo = onApplyProposal(proposal);
@@ -274,6 +284,7 @@ export function LoadLensCoach({
   }
 
   function cancelPreview() {
+    goOnFromTheMessages();
     onDispatch({ type: "set-proposal", proposal: null });
     onDispatch({
       type: "append-messages",
@@ -289,6 +300,7 @@ export function LoadLensCoach({
   function undoPreview() {
     const undo = session.undoOpportunity;
     if (!undo) return;
+    goOnFromTheMessages();
     try {
       onUndo(undo);
       onDispatch({ type: "set-undo", undo: null });
@@ -371,7 +383,7 @@ export function LoadLensCoach({
             <span>Discussing: <strong>{session.selectedTarget.name}</strong></span>
             <button
               aria-label={`Stop discussing ${session.selectedTarget.name}`}
-              onClick={() => onDispatch({ type: "select-target", target: null })}
+              onClick={stopDiscussing}
               type="button"
             >×</button>
           </div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openApp, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
+import { focusedName, openApp, waitUntilLoaded, type OpenApp } from "./helpers/browser-app.ts";
 import {
   chemistry,
   icsFile,
@@ -362,6 +362,7 @@ test("once a day the planner looks for changes in Canvas, and offers what it fin
     await view.visit("2026-12-25T15:07:00Z");
     await view.news.getByRole("button", { name: "Not now" }).click();
     await view.news.waitFor({ state: "detached" });
+    assert.equal(await focusedName(app.page), "Is this week actually doable?");
     await view.visit();
     assert.equal(calls.length, 5);
     assert.equal(await view.news.count(), 0);

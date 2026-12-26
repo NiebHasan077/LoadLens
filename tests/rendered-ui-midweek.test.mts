@@ -38,10 +38,10 @@ test("a task added on Wednesday is planned from then on, and the work that has s
     const before = savedWeek(WEEK);
     await openSavedWeek(app, before, WEDNESDAY);
 
-    // Free slots start after now, and so does the task form.
+    // Free slots start after now, and so does the task form. The rest of Wednesday is full until 9 PM.
     const slots = (day: number) => planner.locator(".day-track").nth(day).locator(".weekly-slot-button");
     assert.deepEqual([await slots(0).count(), await slots(1).count()], [0, 0]);
-    assert.equal(await slots(2).first().getAttribute("aria-label"), "Add a flexible task on Wednesday at 3:30 PM");
+    assert.equal(await slots(2).first().getAttribute("aria-label"), "Add a flexible task on Wednesday at 9:00 PM");
     await planner.getByRole("button", { name: "+ Add task" }).click();
     const start = dialog.getByLabel("Earliest start");
     assert.equal(await start.inputValue(), "2026-12-23T15:15");
@@ -82,9 +82,9 @@ test("work that was not done is planned again, until the student takes that back
     const essays = planner.getByRole("button", { name: /^Essay, / });
     const names = () => essays.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")));
     assert.deepEqual(await names(), [
-      "Essay, 12:45 PM to 2:00 PM, counts as done, must task",
-      "Essay, 2:45 PM to 4:30 PM, counts as done, must task",
-      "Essay, 9:00 AM to 10:00 AM, must task",
+      "Essay, Monday, 12:45 PM to 2:00 PM, counts as done, must task",
+      "Essay, Tuesday, 2:45 PM to 4:30 PM, counts as done, must task",
+      "Essay, Saturday, 9:00 AM to 10:00 AM, must task",
     ]);
     assert.equal(await essays.first().innerText(), "✓ Essay\n12:45 PM");
 
@@ -120,7 +120,7 @@ test("work that was not done is planned again, until the student takes that back
     await essays.first().waitFor();
     assert.deepEqual(
       (await names()).filter((name) => name?.includes("counts as done")),
-      ["Essay, 2:45 PM to 4:30 PM, counts as done, must task"],
+      ["Essay, Tuesday, 2:45 PM to 4:30 PM, counts as done, must task"],
     );
     assert.deepEqual(app.errors, []);
   } finally {
@@ -206,7 +206,7 @@ test("Plan with AI on Wednesday sends only what is left, and the AI plan keeps t
     assert.equal(await marker.innerText(), compared);
     await openSavedWeek(app, await lastSavedWeek(app), "2026-12-26T16:00:00-06:00");
     assert.equal(await marker.innerText(), compared);
-    await planner.getByRole("button", { name: /^Groceries, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, / }).waitFor();
+    await planner.getByRole("button", { name: /^Groceries, Saturday, 3:00 PM to 4:30 PM, moved from Sat 12:00 PM, / }).waitFor();
     await openSavedWeek(app, await lastSavedWeek(app), now);
 
     // Another AI plan has to differ only in what can still move. The stub
@@ -281,7 +281,7 @@ test("Undo brings back the started work of a task that the Coach deleted", async
       planner.locator(".day-track").nth(day).getByRole("button", { name: /^Study for Database Systems exam, .* task$/ });
     assert.equal(await study(1).count(), 1);
 
-    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete Study for Database Systems exam.");
     await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
@@ -434,7 +434,7 @@ test("a Coach change in the middle of the week starts from the numbers on the sc
     const before = savedWeek(WEEK);
     await speedUpIntervals(app);
     await openSavedWeek(app, before, WEDNESDAY);
-    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill("Delete the groceries.");
     await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();

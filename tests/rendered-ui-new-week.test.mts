@@ -43,8 +43,7 @@ function screen({ page }: OpenApp) {
     dates: planner.locator(".intro-row .eyebrow"),
     ended: planner.getByRole("region", { name: "Go on to the new week when you are ready" }),
     startNewWeek: planner.getByRole("button", { name: "Start the new week" }),
-    openCoach: () =>
-      planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click(),
+    openCoach: () => planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click(),
     drawer: page.getByRole("dialog", { name: "LoadLens Coach" }),
     async askCoach(message: string) {
       await this.openCoach();

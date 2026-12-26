@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
@@ -45,7 +44,6 @@ export function WeeklyPlanner({
   const [dialog, setDialog] = useState<WeekDialog | null>(null);
   const estimatesRef = useRef<HTMLElement>(null);
   const planWithAiRef = useRef<HTMLButtonElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
   const { isAvailable: hasAi, withConsent } = useAiConsent();
   const guide = useSetupGuide(planner, canvas.school !== null);
   const { aiPlan, availability, fixedEvents, nextSlot, plan, planNow, planStartAt, settings, tasks, week } = planner;
@@ -65,22 +63,14 @@ export function WeeklyPlanner({
     if (news) canvas.endNews();
   }
 
-  /**
-   * For a button that goes away with what it does: the focus goes on from the
-   * week's title. The page stays where it is for a button that is always in view.
-   */
-  function goOnFromTheTitle(change: () => void, options?: FocusOptions) {
-    flushSync(change);
-    titleRef.current?.focus(options);
+  function planWithAi() {
+    if (!aiPlan.isWaiting) withConsent(aiPlan.request);
   }
 
-  /**
-   * The button for this goes away with the AI plan, so the focus moves on to
-   * the one that asks for an AI plan. That is off until a request has ended.
-   */
+  /** The button for this goes away with the AI plan, so the focus moves on to the one that asks for an AI plan. */
   function showLocalPlan() {
-    flushSync(aiPlan.returnToLocalPlan);
     planWithAiRef.current?.focus();
+    aiPlan.returnToLocalPlan();
   }
 
   const weeklyContextualCard = useMemo(
@@ -125,7 +115,7 @@ export function WeeklyPlanner({
             />
           )}
           <p className="eyebrow">{weekRangeLabel(week)}</p>
-          <h1 ref={titleRef} tabIndex={-1}>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
+          <h1 tabIndex={-1}>Is {planner.isNextWeek ? "next" : "this"} week actually doable?</h1>
           <p className="intro-copy">
             {planner.isNextWeek
               ? "It begins with your classes, your work shifts, and the work that this week has no time for. Whatever you change here, this week’s plan stays as it is."
@@ -145,23 +135,23 @@ export function WeeklyPlanner({
 
       <AccountNews planner="weekly" />
       {planner.handover && !planner.isNextWeek && (
-        <NewWeekCard handover={planner.handover} onClose={() => goOnFromTheTitle(planner.hideHandover)} />
+        <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
       )}
       <div role="status">
         {canvas.news && <CanvasNewsCard news={canvas.news} onClose={canvas.endNews} onShow={openImport} />}
       </div>
       {planner.isCurrentWeekOver ? (
-        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={() => goOnFromTheTitle(planner.startNewWeek)} />
+        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={planner.startNewWeek} />
       ) : canvas.news ? null : guide.isOpen ? (
         <SetupGuide
           estimatesNeeded={draftsByDeadline(planner.drafts, settings).soon.length}
           guide={guide}
           onAddClass={() => setDialog({ kind: "event" })}
           onAddTask={() => setDialog({ kind: "task" })}
-          onClose={planner.isEmpty ? null : () => goOnFromTheTitle(guide.close)}
+          onClose={planner.isEmpty ? null : guide.close}
           onEstimate={() => estimatesRef.current?.focus()}
           onImport={openImport}
-          onLoadDemoWeek={planner.hasOwnWork ? null : () => goOnFromTheTitle(planner.loadDemoWeek)}
+          onLoadDemoWeek={planner.hasOwnWork ? null : planner.loadDemoWeek}
         />
       ) : planner.isNextWeek && planner.isEmpty && (
         <EmptyNextWeekCard onAddTask={() => setDialog({ kind: "task" })} onImport={openImport} />
@@ -191,7 +181,7 @@ export function WeeklyPlanner({
           onEditEvent={(event) => edit({ kind: "event", event })}
           onEditTask={(task, startedBlock) => edit({ kind: "task", task, startedBlock })}
           onImport={openImport}
-          onPlanWithAi={() => withConsent(aiPlan.request)}
+          onPlanWithAi={planWithAi}
           onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
           onUseLocalPlan={showLocalPlan}
           onWorkRhythmChange={guide.chooseRhythm}
@@ -260,11 +250,7 @@ export function WeeklyPlanner({
       <AiConsentCard />
       <div role="status">
         {planner.undo && planner.persistenceStatus !== "outdated" && (
-          <UndoNotice
-            onClose={() => goOnFromTheTitle(planner.dropUndo, { preventScroll: true })}
-            onUndo={() => goOnFromTheTitle(planner.undoLastChange, { preventScroll: true })}
-            undo={planner.undo}
-          />
+          <UndoNotice onClose={planner.dropUndo} onUndo={planner.undoLastChange} undo={planner.undo} />
         )}
       </div>
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator } from "playwright";
-import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
+import { eventually, focusedName, openApp, type OpenApp } from "./helpers/browser-app.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 
@@ -120,6 +120,7 @@ test("the Course Planner edits and removes weekly tasks, and opens the Coach on 
     const club = planner.getByRole("button", { name: "Remove Club meeting" });
     await club.click();
     await club.waitFor({ state: "detached" });
+    assert.equal(await focusedName(page), "Draft weekly schedule");
     assert.equal(await blocksOf(planner, "Club meeting").count(), 0);
 
     // A course meeting opens its details, and Ask LoadLens about this hands
@@ -171,7 +172,7 @@ test("a Coach change to the course draft applies only on Apply, and Undo puts it
   try {
     const { page } = app;
     const planner = await openCoursePlanner(app);
-    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
     const composer = drawer.getByRole("textbox", { name: "Message LoadLens Coach" });
     await composer.fill(RENAME);
@@ -202,7 +203,7 @@ test("a Coach change to the course draft applies only on Apply, and Undo puts it
     await drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
     await drawer.waitFor({ state: "detached" });
     await courseOption(planner, "CS 2500").click();
-    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).filter({ hasText: "✦" }).click();
+    await planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
     await composer.waitFor();
     assert.equal(await undo.count(), 0);
     assert.equal(fetchStub.calls.length, 2);

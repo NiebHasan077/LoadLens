@@ -6,9 +6,9 @@ import {
   type WeeklyEffort,
   type WeekdayIndex,
 } from "@/lib/loadlens/course-planner";
-import { LATEST_EDITABLE_MINUTE } from "@/lib/loadlens/calendar-display";
+import { CALENDAR_START_MINUTE, LATEST_EDITABLE_MINUTE } from "@/lib/loadlens/calendar-display";
 import { Dialog } from "../Dialog";
-import { DISPLAY_START, DAY_SHORT, formatMinute, meetingSummary } from "./calendar";
+import { DAY_SHORT, formatMinute, meetingSummary } from "./calendar";
 import {
   emptyTaskDraft,
   type WeeklyTaskDraft,
@@ -68,7 +68,7 @@ export function CourseCalendarDialog({
       setError("End time must be after start time.");
       return;
     }
-    if (startMinute < DISPLAY_START || endMinute > LATEST_EDITABLE_MINUTE) {
+    if (startMinute < CALENDAR_START_MINUTE || endMinute > LATEST_EDITABLE_MINUTE) {
       setError("Choose a time between 6:00 AM and midnight.");
       return;
     }

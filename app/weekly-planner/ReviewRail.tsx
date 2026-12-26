@@ -54,9 +54,12 @@ export function AcceptPlanCard({
         </p>
       </div>
       <button
+        // Not `disabled`, which would take the focus from a student who has just pressed it.
+        aria-disabled={proposalIsAccepted}
         className={proposalIsAccepted ? "accepted-button" : "primary-button"}
-        disabled={proposalIsAccepted}
-        onClick={onAccept}
+        onClick={() => {
+          if (!proposalIsAccepted) onAccept();
+        }}
         type="button"
       >
         {proposalIsAccepted
@@ -77,7 +80,7 @@ export function TaskEstimatesCard({
   onRemove,
   settings,
 }: {
-  /** For who sends the student here with the keyboard focus. */
+  /** For what sends the student here with the keyboard focus. */
   cardRef: RefObject<HTMLElement | null>;
   drafts: ImportedTaskDraft[];
   onConfirm: (task: FlexibleTask) => void;
@@ -153,11 +156,11 @@ export function TradeoffsCard({
     return task ? [{ canWait: canWait.has(taskId), remainingMinutes, task }] : [];
   }).sort((left, right) => Number(left.canWait) - Number(right.canWait));
   return (
-    <section className="rail-card tradeoffs-review-card">
+    <section aria-labelledby="tradeoffs-title" className="rail-card tradeoffs-review-card" tabIndex={-1}>
       <div className="section-heading compact">
         <div>
           <span className="section-kicker">Tradeoffs</span>
-          <h2>What needs attention</h2>
+          <h2 id="tradeoffs-title">What needs attention</h2>
         </div>
       </div>
       {clashes.length + interruptions.length + unscheduledTasks.length + mealsMissed.length > 0 ? (

@@ -179,7 +179,7 @@ export function CoursePlanner({
       <div className="course-intro">
         <div>
           <p className="eyebrow">Start-of-semester planning</p>
-          <h1>Build a semester that fits your life.</h1>
+          <h1 tabIndex={-1}>Build a semester that fits your life.</h1>
           <p className="intro-copy">
             Select candidate sections, add your weekly commitments, and see conflicts,
             daily load, lunch pressure, and workload intensity before registration.

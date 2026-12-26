@@ -267,6 +267,17 @@ export async function waitUntilLoaded(page: Page) {
   await page.getByText("Changes saved").or(page.getByText("Draft saved")).waitFor();
 }
 
+/** The name of what has the keyboard focus: a control, or a part of the page that its heading names. */
+export function focusedName(page: Page) {
+  return page.evaluate(() => {
+    const element = document.activeElement!;
+    const heading = document.getElementById(element.getAttribute("aria-labelledby") ?? "");
+    return element === document.body
+      ? "nothing"
+      : (element.getAttribute("aria-label") ?? (heading ?? element).textContent ?? "").trim();
+  });
+}
+
 /** Makes each answer take this long to reach the page, as on a slow network. */
 export async function slowDown(page: Page, latency: number) {
   const network = await page.context().newCDPSession(page);
