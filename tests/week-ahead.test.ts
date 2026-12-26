@@ -238,8 +238,8 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
   const { nextWeek } = planningAhead(busy, (next) => ({
     ...next,
     coreFixedEvents: [
-      ...next.coreFixedEvents,
-      // The student has taken it from their calendar there too, and moved it.
+      // The student has moved Statistics there. They have taken the lab from their calendar there too, and moved it.
+      ...next.coreFixedEvents.map((known) => ({ ...known, startAt: at("2026-12-30", "16:00"), endAt: at("2026-12-30", "17:15") })),
       { ...labNextWeek, id: "imported-1", startAt: at("2026-12-31", "15:00"), endAt: at("2026-12-31", "17:00") },
       typedIn,
     ],
@@ -247,10 +247,11 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
   const before = busy.coreFixedEvents;
   const others = before.filter(({ id }) => id !== statistics.id);
   const now = Date.parse(at(WEDNESDAY, "10:07"));
+  const moved = [...others, { ...statistics, startAt: at(WEDNESDAY, "09:00"), endAt: at(WEDNESDAY, "10:15") }];
   const changes: Array<[string, FixedEvent[], FixedEvent[]]> = [
     ["nothing", before, before],
     ["an event that happens once", before, [...before, event("Birthday", at(SATURDAY, "12:00"), at(SATURDAY, "15:00"))]],
-    ["a class at another time", before, [...others, { ...statistics, startAt: at(WEDNESDAY, "09:00"), endAt: at(WEDNESDAY, "10:15") }]],
+    ["a class at another time", before, moved],
     ["a class that is gone", before, others],
     ["a class that comes back", others, before],
     ["a class that is one again", [...others, { ...statistics, category: "personal" }], before],
@@ -260,6 +261,12 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
   for (const [name, earlier, later] of changes) {
     assert.equal(withNewRepeats(nextWeek, { after: later, before: earlier }, now), null, name);
   }
+  const withoutClasses = { ...nextWeek, coreFixedEvents: [] };
+  assert.equal(
+    withNewRepeats(withoutClasses, { after: moved, before }, now),
+    null,
+    "a class that the student has taken out of next week comes back when it moves",
+  );
 
   const seminar = { ...typedIn, id: "event-2", startAt: at("2026-12-25", "13:00"), endAt: at("2026-12-25", "14:00") };
   const asPersonal = [...before, { ...seminar, category: "personal" as const }];

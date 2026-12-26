@@ -84,15 +84,36 @@ test("the Course Planner saves its draft, restores it after a reload, and Reset 
     await app.idle();
     assert.equal(draftSaves(app).length, savesBeforeReload);
 
-    // Reset course draft deletes it and reloads the sample draft.
-    const reloaded = page.waitForEvent("load");
-    await planner.getByRole("button", { name: "Reset course draft" }).click();
-    await reloaded;
-    await planner.getByText("Draft saved").waitFor();
+    // Reset course draft asks first. Then it deletes the draft and reloads the sample.
+    const reset = planner.getByRole("button", { name: "Reset course draft" });
+    const resets = () => app.requests.filter((request) => request.method === "DELETE" && request.path === STATE).length;
+    const asked: string[] = [];
+    let agrees = false;
+    page.on("dialog", (dialog) => {
+      asked.push(dialog.message());
+      void (agrees ? dialog.accept() : dialog.dismiss());
+    });
+    const pressReset = async () => {
+      const reloaded = page.waitForEvent("load");
+      await reset.click();
+      await reloaded;
+      await planner.getByText("Draft saved").waitFor();
+      await app.idle();
+    };
+    await reset.click();
     await app.idle();
-    assert.equal(app.requests.filter((request) => request.method === "DELETE" && request.path === STATE).length, 1);
+    assert.equal(resets(), 0);
+    await club.waitFor();
+    agrees = true;
+    await pressReset();
+    assert.equal(resets(), 1);
     assert.ok(await dataStructures.isChecked());
     assert.equal(await club.count(), 0);
+    assert.deepEqual(asked, Array(2).fill("Delete your saved course draft and start again? This cannot be undone."));
+
+    // Nothing is lost with the sample.
+    await pressReset();
+    assert.equal(asked.length, 2);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

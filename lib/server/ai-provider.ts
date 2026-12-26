@@ -35,18 +35,25 @@ const PROVIDERS: Record<AiProvider, {
   /** What `.env.example` ships in place of the key. */
   placeholder: string;
   defaultModel: string;
+  /**
+   * The form of its models' names, as strict as they allow: a key that is put
+   * there by mistake would go out with every request, and into the log.
+   */
+  modelName: RegExp;
   routes: Record<AiRoute, AiRouteSettings>;
 }> = {
   claude: {
     keySetting: "ANTHROPIC_API_KEY",
     placeholder: "replace_with_your_key",
     defaultModel: DEFAULT_CLAUDE_MODEL,
+    modelName: /^claude-[a-z0-9._-]{1,150}$/i,
     routes: CLAUDE_ROUTE_SETTINGS,
   },
   openrouter: {
     keySetting: "OPENROUTER_API_KEY",
     placeholder: "replace_with_your_openrouter_key",
     defaultModel: OPENROUTER_DEFAULT_MODEL,
+    modelName: /^(?=.{1,160}$)~?[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*(?::[a-z0-9._-]+)?$/i,
     routes: OPENROUTER_ROUTE_SETTINGS,
   },
 };
@@ -54,7 +61,6 @@ const PROVIDERS: Record<AiProvider, {
 const ROUTES = Object.keys(CLAUDE_ROUTE_SETTINGS) as AiRoute[];
 const PROVIDER_NAMES = Object.keys(PROVIDERS).join(" or ");
 const EFFORTS: readonly string[] = ["disabled", "low", "medium", "high", "xhigh", "max"] satisfies AiEffortSetting[];
-const MODEL_NAME = /^(?=.{1,160}$)~?[a-z0-9][a-z0-9._/-]*(?::[a-z0-9._-]+)?$/i;
 /** What a key is made of. One that was pasted with curly quotes around it would fail every request. */
 const KEY = /^[\x21-\x7e]+$/;
 
@@ -120,14 +126,14 @@ function choiceFor(
   { apiKey, provider }: KeyedProvider,
   without: string,
 ): AiProviderChoice | null {
-  const { defaultModel, routes } = PROVIDERS[provider];
+  const { defaultModel, modelName, routes } = PROVIDERS[provider];
   const { effort, effortSetting, modelSetting } = routes[route];
   const level = effortSetting ? settings.valueOf(effortSetting).toLowerCase() : "";
   if (effortSetting && level && !isEffort(level)) {
     settings.cannotUse(effortSetting, "is no effort", `${effort} is used`, "low, medium, high, xhigh or max");
   }
   const model = settings.valueOf(modelSetting) || defaultModel;
-  if (!MODEL_NAME.test(model)) {
+  if (!modelName.test(model)) {
     // The default model does not step in: it could cost many times what the owner meant to pay.
     const features = route === "coach" ? "the Coach" : "every AI feature but the Coach";
     return settings.cannotUse(modelSetting, "is no model name", `${features} ${without}`, `a name such as ${defaultModel}`);

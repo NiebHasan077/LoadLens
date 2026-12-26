@@ -2590,8 +2590,29 @@ phase 3 is done here too. S9 stays a gate.
   Two findings needed no change: later tests already reload a changed event, an AI plan and a wish,
   and `generatedAt` keeps its name, because saved weeks hold it. Its comment says what it is.
 
+### Q12. What the closing checks found
+
+- **Status:** done, on `loop/phase-6-polish`.
+- **Done when:** a student's work is not replaced or deleted without fair warning, also while it
+  does not load or cannot be saved. No AI setting brings a key into a request or the log. The
+  fullest week that the planner can hold is saved. A test fails for each deliberate break of phase
+  6.
+- **Result:** the card that offers the plan of this browser shows only while the account's own is on
+  screen. After a failed load, or when another browser has saved since, nothing can take the place
+  of that one. A student who signs in or out with changes that could not be saved is asked first,
+  and the question names the planner to save a copy of. The account's card says that nothing is
+  saved, too. **Reset course draft** asks as the week's reset does. A model name must have the form
+  of its provider's models, so a key in its place is reported without its value and goes nowhere.
+  A save may have 600 KB. `tests/fullest-week.test.ts` builds the fullest two weeks (502 KB in
+  Chinese), with a type that makes a new field of a snapshot an error until it is part of them. The
+  five breaks that no test had noticed are caught now. A request that a page gives up when it loads
+  again is no failure of the server in the browser tests any more. That had failed one run in 40.
+
 ## Findings not yet scheduled
 
+- **After a reset that failed, the page says "Storage unavailable" for too long.** The label and
+  the sentences about saving stay until the next change, although everything is stored. Found in
+  the review for Q12.
 - **The Weekly Planner's hook is 512 lines.** `app/weekly-planner/useWeeklyPlanner.ts` holds the
   whole state of the week. The 400 lines of Q11 are for components, but it is the next file to
   split. Found in Q11.

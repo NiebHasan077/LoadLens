@@ -184,7 +184,9 @@ export async function openApp(options: {
           return;
         }
       }
-      const body = await bodyOf(message);
+      const body = await bodyOf(message).catch(() => null);
+      // A page that loads again gives up the requests that it still waits for.
+      if (!body) return;
       requests.push({ method, path: `${url.pathname}${url.search}`, body: body.toString("utf8") });
       const response = await worker.fetch(
         new Request(url, {

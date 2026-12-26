@@ -37,9 +37,14 @@ export function isPlannerStateScope(value: unknown): value is PlannerStateScope 
  */
 export type PersistenceStatus = "loading" | "saving" | "saved" | "error" | "load-failed" | "outdated";
 
+/** Whether the planner on screen is the one that is stored for the student, with their latest changes. */
+export function showsStoredPlanner(status: PersistenceStatus) {
+  return status !== "load-failed" && status !== "outdated";
+}
+
 /** Whether a page may say that it saves what the student does, or has to say that it does not. */
 export function savesChanges(status: PersistenceStatus) {
-  return status !== "error" && status !== "load-failed" && status !== "outdated";
+  return status !== "error" && showsStoredPlanner(status);
 }
 
 /** Which save a stored state comes from: the page that sent it, and that page's count of its saves. */

@@ -806,6 +806,28 @@ test("schedule proposal: a week with a time that is no time, or that runs backwa
   }
 });
 
+test("schedule proposal: a week with more items than the route plans is refused before any model call", async () => {
+  const input = week([task("essay", 120)], [event("lab", at(MONDAY, "10:00"), at(MONDAY, "11:00"))]);
+  const restoreEnvironment = withEnvironment(claudeKey);
+  const fetchStub = stubFetch(() => claudeReply({}));
+  try {
+    for (const [list, most] of [["fixedEvents", 200], ["tasks", 100], ["availability", 200]] as const) {
+      const tooMany = Array.from({ length: most + 1 }, (_, index) => ({ ...input[list][0], id: `${list}-${index}` }));
+      const answers = [];
+      for (const items of [tooMany, tooMany.slice(1)]) {
+        const calls = fetchStub.calls.length;
+        const { body } = await post("/api/claude/plan-proposal", { input: { ...input, [list]: items } });
+        answers.push([body.message === "Scheduling input is invalid.", fetchStub.calls.length > calls]);
+      }
+      assert.deepEqual(answers[0], [true, false], `${most + 1} ${list}`);
+      assert.equal(answers[1][0], false, `${most} ${list}`);
+    }
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("schedule proposal: the wishes travel as data, and the plan that meets them says how LoadLens reads them", async () => {
   const input = week(Array.from({ length: 7 }, (_, index) =>
     task(`task-${index + 1}`, 60, { splitting: { allowed: false } })));

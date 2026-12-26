@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Page } from "playwright";
 import { eventually, focusedName, type OpenApp, openApp } from "./helpers/browser-app.ts";
-import { at, event, FRIDAY, MONDAY, saved, task, TUESDAY, week } from "./helpers/december-week.ts";
+import { chemistry, importScreen, TUESDAY_MORNING } from "./helpers/calendar-import.ts";
+import { at, event, FRIDAY, MONDAY, saved, task, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
@@ -282,6 +283,31 @@ test("going back to the local plan and to the AI plan again asks the model once"
       await view.status.getByText("You are back on the local plan.").waitFor();
     }
     assert.equal(fetchStub.calls.length, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app?.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a plan that the AI makes after an import ends the offer to take that import back", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  let app: OpenApp | null = null;
+  const fetchStub = stubFetch(() => claudeReply(answerToPage(app)));
+  try {
+    app = await openApp(TUESDAY_MORNING);
+    await openSavedWeek(app, saved(week([task("Essay", 60, { earliestStartAt: at(WEDNESDAY, "08:00") })])));
+    const view = planner(app.page);
+    const calendar = importScreen(app);
+    await calendar.bringIn(chemistry("09"));
+    await calendar.undo.waitFor();
+
+    // Undo would take the AI plan away too, together with the class.
+    await view.planWithAi.click();
+    await view.calendar.getByText(AI, { exact: true }).waitFor();
+    assert.equal(await calendar.undo.count(), 0);
+    assert.ok((await lastSavedWeek(app)).coreFixedEvents.some(({ title }) => title === "CHEM 101"));
     assert.deepEqual(app.errors, []);
   } finally {
     await app?.close();

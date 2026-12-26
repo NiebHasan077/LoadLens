@@ -205,7 +205,7 @@ export function CoursePlanner({
       </div>
 
       {persistenceStatus === "outdated" && <OutdatedNotice shown="draft" />}
-      {ready && <AccountNews planner="courses" />}
+      {ready && <AccountNews planner="courses" status={persistenceStatus} />}
       <div className="planner-storage-bar">
         <span className={`storage-status ${persistenceStatus}`} role="status">
           <i /> {persistenceLabels[persistenceStatus]}
@@ -257,7 +257,7 @@ export function CoursePlanner({
             </div>
           </div>
 
-          <AccountCard />
+          <AccountCard status={persistenceStatus} />
           <PlannerCopy
             contents="course draft"
             hasOwnWork={hasOwnWork}

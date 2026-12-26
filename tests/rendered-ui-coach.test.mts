@@ -330,6 +330,31 @@ test("while the Coach works, the student sees for how long, writes on, and can t
   }
 });
 
+test("the Tab key stays in the Coach's drawer, which Escape closes", async () => {
+  const app = await openApp({ now: at(MONDAY, "09:00"), start: "new" });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+    await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
+    for (const [key, name] of [
+      ["Tab", "Send message to LoadLens Coach"],
+      ["Tab", "New conversation"],
+      ["Tab", "Close LoadLens Coach"],
+      ["Shift+Tab", "New conversation"],
+      ["Shift+Tab", "Send message to LoadLens Coach"],
+    ]) {
+      await page.keyboard.press(key);
+      assert.equal(await focusedName(page), name);
+    }
+    await page.keyboard.press("Escape");
+    await panel.drawer.waitFor({ state: "detached" });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Enter that ends a word of an input method sends nothing, and Retry shows only where asking again can help", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch(() => claudeReply(CLARIFYING, { stop_reason: "max_tokens" }));
@@ -357,6 +382,12 @@ test("Enter that ends a word of an input method sends nothing, and Retry shows o
     await panel.send("How busy am I?");
     await panel.log.getByText("could not reach the AI service").waitFor();
     assert.equal(await retry.isVisible(), true);
+
+    // It is back, and the next question gets its answer, so Retry would ask that one again.
+    await page.unroute("**/api/claude/coach");
+    await panel.send("How busy is Friday?");
+    await panel.log.getByText("was cut off").nth(1).waitFor();
+    assert.equal(await retry.count(), 0);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

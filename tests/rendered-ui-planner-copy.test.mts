@@ -297,6 +297,7 @@ test("a course draft comes back from its file after a reset", async () => {
     await reloaded;
     await page.getByText("Draft saved").waitFor();
     assert.ok(await dataStructures.isChecked());
+    assert.equal(questions.splice(0).length, 1, "the reset asks");
     await loadCopy(page, copy.text, copy.name);
     await copyCard(page).status.filter({ hasText: "Loaded. What you see above now comes from your file." }).waitFor();
     assert.equal(await dataStructures.isChecked(), false);

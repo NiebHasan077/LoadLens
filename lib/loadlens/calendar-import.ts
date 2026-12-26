@@ -24,9 +24,9 @@ import { addDays, localDate } from "./zoned-time.ts";
  * AI plan and the saved week each have a limit of their own, and a week of this
  * size stays under all of them.
  */
-const MOST_WEEK_ITEMS = 100;
+export const MOST_WEEK_ITEMS = 100;
 /** The most drafts that an import may bring the planner to. A syllabus holds those of a whole term. */
-const MOST_DRAFTS = 100;
+export const MOST_DRAFTS = 100;
 /** The most decisions about calendar items that a saved week holds, so that it always has room for its items. */
 export const MOST_DECISIONS = 500;
 const WEEK_MS = 7 * 24 * 60 * 60_000;

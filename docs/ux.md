@@ -213,7 +213,9 @@ semester and **Course planner** for start-of-semester section selection.
   student's plans open in every browser they sign in with. **Sign in** in the top bar
   leads to it, and so does the Setup Guide for a student whose week is in an account
   already. Once signed in, the top bar shows the account's address and the card has
-  **Sign out**, **Sign out everywhere** and **Delete account**, which asks first.
+  **Sign out**, **Sign out everywhere** and **Delete account**, which asks first. A
+  student whose last changes could not be saved is asked before signing in or out,
+  and told which planner to save a copy of.
   Where no client for Google is set up, none of this shows
 - At the end of both planners, **Save a copy** puts the week, with the next one
   once that is planned, or the course draft in a file, and **Load a copy** opens
@@ -258,6 +260,8 @@ events leave no time for, which does not count against the plan.
   and meeting details because their times come from registration data
 - Student-added tasks take part in conflict, occupied-time, lunch, and transition analysis
 - The Monday-to-Friday draft updates immediately
+- **Reset course draft** goes back to the sample, and asks first when that would delete
+  the student's own draft
 - Schedule and workload-heatmap views use the same weekday-column/time-row axes
 - Conflicts appear both on the schedule and in a text explanation
 - Daily occupied-hour bars reveal the busiest day
@@ -373,7 +377,8 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   that was on screen. What this browser had saved is then in the account. When the
   account has a week or a draft of its own, that one opens, and a card says that this
   browser has another, when it last changed, and offers to use it or delete it, each
-  after a question. An account that is connected to Canvas stays connected to the
+  after a question. The card is gone while the account's own plan does not load or is
+  behind. An account that is connected to Canvas stays connected to the
   same calendar. **Cancel** at Google changes nothing, and a sign-in that fails is
   said once, with the button to try again.
 - **Signed out:** Nothing of the account stays in the browser. The planner opens as

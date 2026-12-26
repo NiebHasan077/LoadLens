@@ -2,7 +2,12 @@
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import type { AccountAction, AccountState } from "@/lib/loadlens/account";
-import type { PlannerStateScope } from "@/lib/loadlens/persistence";
+import {
+  savesChanges,
+  showsStoredPlanner,
+  type PersistenceStatus,
+  type PlannerStateScope,
+} from "@/lib/loadlens/persistence";
 import { saveAll } from "@/lib/loadlens/planner-store";
 import { ActionCard } from "./ActionCard";
 import { agreedNotice } from "./agreed-notice";
@@ -52,6 +57,16 @@ export function AccountProvider({ account, children }: { account: AccountState; 
   return <AccountContext value={account}>{children}</AccountContext>;
 }
 
+const PLANS: Record<PlannerStateScope, string> = { courses: "course draft", weekly: "week" };
+
+/** Asks before the page goes away with changes that did not reach the server. */
+function agreesToLose(planners: PlannerStateScope[]) {
+  const plans = planners.map((planner) => PLANS[planner]).join(" and your ");
+  return window.confirm(
+    `LoadLens could not save your last changes to your ${plans}. They are lost when you go on. To keep them, cancel and save a copy of your ${plans} first.`,
+  );
+}
+
 /** A button that sends one of the forms of lib/server/account.ts, after a question where it cannot be undone. */
 function AccountButton({
   action,
@@ -75,7 +90,9 @@ function AccountButton({
         const form = event.currentTarget;
         if (question && !window.confirm(question)) return;
         // A change of the last moment still belongs to whom the page is open for.
-        await saveAll();
+        const unsaved = await saveAll();
+        // Whoever deletes the account has agreed to lose what is in it.
+        if (unsaved.length > 0 && action !== "delete-account" && !agreesToLose(unsaved)) return;
         form.submit();
       }}
     >
@@ -100,8 +117,10 @@ export function AccountLink() {
   );
 }
 
+export const NOT_SAVING = "LoadLens is not saving your changes here at the moment.";
+
 /** Where a student signs in and out, below both planners. */
-export function AccountCard() {
+export function AccountCard({ status }: { status: PersistenceStatus }) {
   const { canSignIn, email } = useAccount();
   if (email === null) {
     return canSignIn && (
@@ -112,7 +131,9 @@ export function AccountCard() {
         titleId="account-title"
       >
         <p>
-          LoadLens saves your week and your course draft for this browser only. Sign in, and they move to your account. Then sign in on your phone or another computer, and they are there too.
+          {savesChanges(status)
+            ? "LoadLens saves your week and your course draft for this browser only. Sign in, and they move to your account. Then sign in on your phone or another computer, and they are there too."
+            : `${NOT_SAVING} Sign in, and what it has saved for this browser moves to your account. Then sign in on your phone or another computer, and it is there too.`}
         </p>
         <p>
           LoadLens stores the ID of your Google account. Your email address stays in this browser, to show you which account is open.
@@ -140,13 +161,14 @@ export function AccountCard() {
       titleId="account-title"
     >
       <p>
-        LoadLens saves your week and your course draft in your account. Sign in to it in another browser, and they are there too. When others use this browser, sign out: nothing of your account stays here.
+        {savesChanges(status)
+          ? "LoadLens saves your week and your course draft in your account. Sign in to it in another browser, and they are there too."
+          : `${NOT_SAVING} Sign in to your account in another browser, and what it has saved is there too.`}
+        {" When others use this browser, sign out: nothing of your account stays here."}
       </p>
     </ActionCard>
   );
 }
-
-const PLANS: Record<PlannerStateScope, string> = { courses: "course draft", weekly: "week" };
 
 const FAILURES: Record<AccountAction, string> = {
   "delete-account": "LoadLens could not delete your account",
@@ -157,8 +179,11 @@ const FAILURES: Record<AccountAction, string> = {
   "use-browser-plan": "LoadLens could not move what this browser kept into your account",
 };
 
-/** What a student should know or decide about their account before they go on planning. */
-export function AccountNews({ planner }: { planner: PlannerStateScope }) {
+/**
+ * What a student should know or decide about their account before they go on
+ * planning. They choose between two plans only while they see the account's.
+ */
+export function AccountNews({ planner, status }: { planner: PlannerStateScope; status: PersistenceStatus }) {
   const { browserPlans, failed } = useAccount();
   const keptAt = browserPlans[planner];
   const plan = PLANS[planner];
@@ -176,7 +201,7 @@ export function AccountNews({ planner }: { planner: PlannerStateScope }) {
           </ActionCard>
         </div>
       )}
-      {keptAt && (
+      {keptAt && showsStoredPlanner(status) && (
         <ActionCard
           actions={
             <>

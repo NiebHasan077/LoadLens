@@ -171,8 +171,14 @@ test("a model name that cannot be one turns off what would use it, and never pic
     ["openrouter", "OPENROUTER_COACH_MODEL", ["coach"], "the Coach is off"],
     ["openrouter", "OPENROUTER_MODEL", others, "every AI feature but the Coach is off"],
   ] as const;
+  // A key would go out with every request in the place of the model, and into the log.
+  const keys = ["sk-ant-api03-", "sk-or-v1-", "GOCSPX-", ""].map((start) => start + "0a1B".repeat(12));
+  const wrong = {
+    claude: [...keys, "claude opus 5.5", "claude-opus-5-5,", `claude-${"x".repeat(160)}`, "opus-5-5", "anthropic/claude-opus-5.5"],
+    openrouter: [...keys, "google/gemini flash", "google/gemini-3.7-flash,", `google/${"x".repeat(160)}`, "gemini-3.7-flash", "claude-opus-5-5"],
+  };
   for (const [provider, setting, off, effect] of cases) {
-    for (const name of ["claude opus 5.5", "claude-opus-5-5,", "x".repeat(161)]) {
+    for (const name of wrong[provider]) {
       const env = { ...BOTH, AI_PROVIDER: provider, [setting]: name };
       for (const route of ROUTES) {
         const expected = (off as readonly AiRoute[]).includes(route) ? [] : [provider];

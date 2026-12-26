@@ -308,7 +308,7 @@ instead, delete `.wrangler/state/v3/d1` and run `pnpm db:migrate:local`.
 
 Use **Reset weekly data** or **Reset course draft** in the interface. Each reset
 affects only the selected planner, in this browser or in the account that is
-open. The Weekly Planner then opens on the current week; choose **Load demo week**
+open, and asks before it deletes work of yours. The Weekly Planner then opens on the current week; choose **Load demo week**
 for a fresh sample.
 
 ## Security check before pushing a fork

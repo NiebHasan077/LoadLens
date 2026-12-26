@@ -117,10 +117,10 @@ test("a declared Content-Length over the limit is refused before reading", async
 });
 
 test("the limits fit the measured requests with room to spare", () => {
-  // Measured with the demo week, the longest chat the Coach accepts, and two
-  // full weeks; see the comments in request-guards.ts.
+  // Measured with the demo week, the longest chat the Coach accepts, and the
+  // fullest weeks (fullest-week.test.ts); see the comments in request-guards.ts.
   assert.ok(REQUEST_BODY_LIMITS.coach >= 79_007 && REQUEST_BODY_LIMITS.coach < 200_000);
-  assert.ok(REQUEST_BODY_LIMITS.plannerState >= 437_400 && REQUEST_BODY_LIMITS.plannerState < 500_000);
+  assert.ok(REQUEST_BODY_LIMITS.plannerState >= 501_900 && REQUEST_BODY_LIMITS.plannerState < 700_000);
   assert.ok(REQUEST_BODY_LIMITS.schedule >= 115_050 && REQUEST_BODY_LIMITS.schedule < 200_000);
   assert.ok(REQUEST_BODY_LIMITS.taskDraft >= 4_500);
   assert.ok(REQUEST_BODY_LIMITS.syllabus >= 3 * LONGEST_SYLLABUS);

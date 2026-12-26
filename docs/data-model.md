@@ -410,7 +410,7 @@ type PlannerCopy = {
 ```
 
 The JSON file that a student saves and loads (`lib/loadlens/planner-file.ts`). It
-has at most 449,000 bytes, so what it holds still fits into a save. The reader
+has at most 599,000 bytes, so what it holds still fits into a save. The reader
 keeps only the fields it knows, and refuses a week that is not Monday to Sunday
 in a known time zone, a next week that does not follow it, IDs that appear twice,
 a plan of other tasks or another week, study blocks off the quarter hours, and

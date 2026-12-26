@@ -1,5 +1,6 @@
 import {
   clearPlannerState,
+  isPlannerStateScope,
   loadPlannerState,
   savePlannerState,
   type PersistenceStatus,
@@ -26,8 +27,8 @@ type Known = { owner: string; revision: Revision | null; state: unknown };
  */
 const onTheWay: Partial<Record<PlannerStateScope, Promise<Known | null>>> = {};
 
-/** Saves at once what a planner still holds back, for the last store of each planner of this page. */
-const saveNows: Partial<Record<PlannerStateScope, () => void>> = {};
+/** What `saveAll` asks of the last store of each planner of this page, also of one that is closed. */
+const stores: Partial<Record<PlannerStateScope, { holdsUnsaved: () => boolean; saveNow: () => void }>> = {};
 
 /**
  * The latest load of this page. A browser that is new here gets its owner cookie
@@ -45,13 +46,14 @@ async function loadInTurn(scope: PlannerStateScope): Promise<Known> {
 }
 
 /**
- * Saves at once what the planners of this page still hold back, and returns when
- * the server has answered. For a student who signs out, after which nothing more
- * reaches the account.
+ * Saves at once what the planners of this page still hold back. Once the server
+ * has answered, it returns the planners with changes that are still not saved.
+ * For a student who signs out, after which nothing more reaches the account.
  */
 export async function saveAll() {
-  Object.values(saveNows).forEach((saveNow) => saveNow());
+  Object.values(stores).forEach(({ saveNow }) => saveNow());
   await Promise.all(Object.values(onTheWay));
+  return Object.keys(stores).filter(isPlannerStateScope).filter((scope) => stores[scope]?.holdsUnsaved());
 }
 
 function latestRevision(): Revision {
@@ -119,6 +121,11 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
       .then(([unsaved]) => unsaved);
   }
 
+  /** Whether the planner shows something that is not stored, also when nothing is saved any more. */
+  function holdsUnsaved() {
+    return JSON.stringify(current) !== settled;
+  }
+
   /** Takes the state that the planner shows now, and saves it in a moment, unless it changes again before. */
   function save(state: T) {
     clearTimeout(timer);
@@ -144,7 +151,7 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
   async function comeBack() {
     await onTheWay[scope];
     if (!savesChanges) return;
-    if (JSON.stringify(current) !== settled) {
+    if (holdsUnsaved()) {
       saveNow();
       return;
     }
@@ -168,7 +175,7 @@ export function plannerStore<T>({ initial, onStatus, scope }: {
    * shows those instead, and sends them again.
    */
   async function load(show: (state: T | null) => void) {
-    saveNows[scope] = saveNow;
+    stores[scope] = { holdsUnsaved, saveNow };
     try {
       const unsaved = await onTheWay[scope];
       const known = unsaved ?? await loadInTurn(scope);

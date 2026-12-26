@@ -133,7 +133,7 @@ export function WeeklyPlanner({
         </div>
       </div>
 
-      <AccountNews planner="weekly" />
+      <AccountNews planner="weekly" status={planner.persistenceStatus} />
       {planner.handover && !planner.isNextWeek && !planner.isCurrentWeekOver && (
         <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
       )}
@@ -235,7 +235,7 @@ export function WeeklyPlanner({
         </section>
       </div>
 
-      <AccountCard />
+      <AccountCard status={planner.persistenceStatus} />
       <PlannerCopy
         contents={planner.hasNextWeek ? "week and the next one" : "week"}
         hasOwnWork={planner.hasOwnWork}

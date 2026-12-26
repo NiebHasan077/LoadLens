@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { offersIn } from "@/lib/loadlens/calendar-import";
+import { showsStoredPlanner } from "@/lib/loadlens/persistence";
 import { localDate } from "@/lib/loadlens/zoned-time";
 import { browserValue } from "../browser-value";
 import {
@@ -34,7 +35,7 @@ export function useCanvasCalendar({ isShown, planner }: { isShown: boolean; plan
   // The quarter hour before the next slot is the one that runs now.
   const look = `${localDate(nextSlot - 1, settings.timezone)} ${settings.horizonStartAt}`;
   const canLook = isShown && connection.school !== null && ready && !isDemo && !isNextWeek && !isOver
-    && persistenceStatus !== "load-failed" && persistenceStatus !== "outdated";
+    && showsStoredPlanner(persistenceStatus);
 
   useEffect(() => {
     let isCurrent = true;

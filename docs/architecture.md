@@ -78,7 +78,9 @@ flowchart LR
   names it, and the route reports the first provider's failure.
 - Reads all of these settings in one place, `lib/server/ai-provider.ts`. A wrong
   fallback leaves the first provider as it is, a wrong model name turns off what
-  would use it, and a wrong effort or limit leaves the default. After each start
+  would use it, and a wrong effort or limit leaves the default. A name must have the
+  form of its provider's models, `claude-...` or `maker/model`: a key that is put
+  there by mistake goes neither to the provider nor into the log (Q12). After each start
   the server's log names every such setting, without its value
   (`lib/server/ai-settings-report.ts`).
 - Sets effort and output limit per route in `lib/server/ai-route-settings.ts`.
@@ -304,7 +306,10 @@ keeps none, so nobody would find again what it saves, and nothing newer is saved
 
 A snapshot that this version of LoadLens cannot read, because another version saved
 it or it lacks what a snapshot has, counts as one that did not load (Q5). It stays
-stored, the page saves nothing over it, and only a reset deletes it.
+stored, the page saves nothing over it, and only a reset deletes it. A student
+chooses between the plan of their Account and the one that this browser kept only
+while the page shows the Account's, so not after a failed load or when it is
+outdated (Q12).
 
 A page saves 350 ms after the last change, and at once when the student leaves the
 planner or the page goes out of view, which is also the last thing that a closing
@@ -314,7 +319,9 @@ stays open. When the page is in view again, or the network is back, it sends aga
 what has failed. If nothing is left to save it reads the stored revision, and says
 at once when it is outdated. A planner that is closed keeps what did not reach the
 server until it opens again, and then shows it and sends it once more. The forms of
-the account end what the page can save, so they wait for `saveAll` first (P27).
+the account end what the page can save, so they wait for `saveAll` first (P27). It
+returns the planners with changes that are still not saved, and the forms ask before
+those are lost (Q12).
 
 The weekly snapshot holds up to two weeks (P14): the current one and, in
 `nextWeek`, the one after it, once the student has changed something in it. One
