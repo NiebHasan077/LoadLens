@@ -9,8 +9,11 @@ import {
   planAt,
   planRest,
   restOfWeek,
+  withBlockEnding,
+  withBlocksBack,
 } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
 import { localDate, localMinuteOfDay } from "../lib/loadlens/zoned-time.ts";
 import {
@@ -123,6 +126,41 @@ test("replans all through a week keep what has started and plan only the rest, f
   }
   // The weeks exercise both sides, so the checks above are not vacuous.
   assert.ok(keptBlocks > 200 && movedBlocks > 50, `${keptBlocks} kept, ${movedBlocks} moved`);
+});
+
+test("work that was not done is planned again from now on, and can be taken back", () => {
+  let plannedAgain = 0;
+  for (let seed = 1; seed <= 60; seed += 1) {
+    const input = generatedWeek(seed);
+    const plan = buildPlan(input);
+    const next = seeded(2_000 + seed);
+    const [start, end] = [input.settings.horizonStartAt, input.settings.horizonEndAt].map(Date.parse);
+    const now = start + Math.floor(next() * (end - start));
+    const { started } = restOfWeek(input, plan, now);
+    if (started.length === 0) continue;
+    const label = `seed ${seed} at ${new Date(now).toISOString()}`;
+    const skipped = started[Math.floor(next() * started.length)];
+    // Some students did nothing of the block, and others the first part of it.
+    const doneUntil = Date.parse(skipped.startAt) + Math.floor(next() * minutesOf([skipped]) / 15) * SLOT;
+    const followed = withBlockEnding(plan, skipped, new Date(doneUntil).toISOString());
+    const replanned = planAt(input, followed, now);
+
+    // Only that part of the block has left the past, and all of its minutes are still there.
+    const kept = started.map((block) => block === skipped ? { ...block, endAt: new Date(doneUntil).toISOString() } : block)
+      .filter((block) => minutesOf([block]) > 0);
+    assert.deepEqual(placements(replanned, -Infinity, now), placements({ ...plan, blocks: kept }), label);
+    for (const own of input.tasks) {
+      const unscheduled = replanned.unscheduled.find((work) => work.taskId === own.id)?.remainingMinutes ?? 0;
+      assert.equal(minutes(replanned, own.id) + unscheduled, own.estimatedMinutes, `${label}: minutes of ${own.id}`);
+    }
+    plannedAgain += Number(minutes(replanned, skipped.taskId) >= minutes(plan, skipped.taskId));
+
+    const back = withBlocksBack(input, replanned, [skipped], now);
+    assert.ok(haveSameStart(input, plan, back, now), label);
+    assert.deepEqual(planAt(input, back, now), planAt(input, plan, now), label);
+  }
+  // Many of the weeks still have room for the work, so the checks above are not vacuous.
+  assert.ok(plannedAgain > 10, `${plannedAgain} planned again`);
 });
 
 test("finished work is neither planned again nor missed after its deadline", () => {

@@ -3,6 +3,7 @@ import type {
   FixedEvent,
   FlexibleTask,
   Plan,
+  ScheduledTaskBlock,
 } from "@/lib/loadlens/types";
 import {
   calendarHourMarks,
@@ -45,6 +46,7 @@ export function WeekGrid({
   onCreateAt,
   onEditEvent,
   onEditTask,
+  startedBefore,
   week,
 }: {
   events: FixedEvent[];
@@ -55,7 +57,10 @@ export function WeekGrid({
   canCreateAt: (date: string, startMinute: number) => boolean;
   onCreateAt: (date: string, startMinute: number) => void;
   onEditEvent: (event: FixedEvent) => void;
-  onEditTask: (task: FlexibleTask) => void;
+  /** With the block that was pressed, when its time has started. */
+  onEditTask: (task: FlexibleTask, startedBlock?: ScheduledTaskBlock) => void;
+  /** A block that starts before this has started, and counts as done. */
+  startedBefore: number;
   week: PlannerWeek;
 }) {
   const { dates, timeZone } = week;
@@ -152,20 +157,26 @@ export function WeekGrid({
                 const position = itemPosition(block.startAt, block.endAt, timeZone);
                 const compact = isCompactBlock(block.startAt, block.endAt);
                 const move = moved.has(block.id) ? `, ${moved.get(block.id)}` : "";
+                const hasStarted = Date.parse(block.startAt) < startedBefore;
+                const isOver = Date.parse(block.endAt) < startedBefore;
+                const name = `${task.title}, ${formatTime(block.startAt, timeZone)} to ${formatTime(block.endAt, timeZone)}${move}`;
+                const title = isOver ? `✓ ${task.title}` : task.title;
                 return (
                   <button
                     className={`calendar-block task ${task.priority} ${compact ? "compact" : ""} ${move ? "moved" : ""}`}
                     key={block.id}
-                    aria-label={`${task.title}, ${formatTime(block.startAt, timeZone)} to ${formatTime(block.endAt, timeZone)}${move}, ${task.priority} task`}
-                    onClick={() => onEditTask(task)}
+                    aria-label={`${name}${hasStarted ? ", counts as done" : ""}, ${task.priority} task`}
+                    onClick={() => onEditTask(task, hasStarted ? block : undefined)}
                     style={position}
-                    title={`${task.title}, ${formatTime(block.startAt, timeZone)}–${formatTime(block.endAt, timeZone)}${move}. Click to edit task constraints.`}
+                    title={hasStarted
+                      ? `${name}. It counts as done. Click to say that you did not do it, or to edit the task.`
+                      : `${name}. Click to edit task constraints.`}
                     type="button"
                   >
                     {compact ? (
-                      <span className="compact-line">{task.title} · {formatTime(block.startAt, timeZone)}</span>
+                      <span className="compact-line">{title} · {formatTime(block.startAt, timeZone)}</span>
                     ) : (
-                      <><strong>{task.title}</strong><span>{formatTime(block.startAt, timeZone)}</span></>
+                      <><strong>{title}</strong><span>{formatTime(block.startAt, timeZone)}</span></>
                     )}
                   </button>
                 );

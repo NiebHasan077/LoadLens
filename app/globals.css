@@ -159,10 +159,11 @@ a:focus-visible {
 .storage-status.load-failed i,
 .storage-status.outdated i { background: #c85c4b; }
 
-.outdated-notice {
+/* A notice that stays in view, whatever part of the page is on screen. */
+.bottom-notice {
   align-items: center;
   background: white;
-  border: 1px solid #c85c4b;
+  border: 1px solid #557563;
   border-radius: 14px;
   bottom: 20px;
   box-shadow: 0 14px 40px rgba(13, 25, 17, 0.24);
@@ -176,13 +177,23 @@ a:focus-visible {
   z-index: 40;
 }
 
-.outdated-notice p {
-  color: #a64c3e;
+.bottom-notice p {
   flex: 1 1 230px;
   font-size: 14px;
   font-weight: 650;
   line-height: 1.4;
 }
+
+.bottom-notice > div {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.bottom-notice.outdated { border-color: #c85c4b; }
+
+.bottom-notice.outdated p { color: #a64c3e; }
 
 .reset-data-button {
   background: transparent;
@@ -633,6 +644,23 @@ textarea {
   line-height: 1.55;
   margin: 8px 0 18px;
   max-width: 600px;
+}
+
+.started-block {
+  align-items: center;
+  background: #f6f8f3;
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 18px;
+  padding: 12px 14px;
+}
+
+.started-block p {
+  flex: 1 1 260px;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .ai-notice .editor-description,

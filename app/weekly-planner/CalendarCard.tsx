@@ -4,6 +4,7 @@ import type {
   FixedEvent,
   FlexibleTask,
   Plan,
+  ScheduledTaskBlock,
   WorkRhythm,
 } from "@/lib/loadlens/types";
 import { AiPlanMarker } from "./AiPlanMarker";
@@ -44,6 +45,7 @@ export function CalendarCard({
   onWorkRhythmChange,
   plan,
   planWithAiRef,
+  startedBefore,
   tasks,
   week,
   workRhythm,
@@ -61,7 +63,7 @@ export function CalendarCard({
   onCalendarViewChange: (view: CalendarView) => void;
   onCreateAt: (date: string, startMinute: number) => void;
   onEditEvent: (event: FixedEvent) => void;
-  onEditTask: (task: FlexibleTask) => void;
+  onEditTask: (task: FlexibleTask, startedBlock?: ScheduledTaskBlock) => void;
   onImport: () => void;
   onPlanWithAi: () => void;
   /** Null where no AI is set up, without which nothing reads a syllabus. */
@@ -70,6 +72,7 @@ export function CalendarCard({
   onWorkRhythmChange: (workRhythm: WorkRhythm) => void;
   plan: Plan;
   planWithAiRef: RefObject<HTMLButtonElement | null>;
+  startedBefore: number;
   tasks: FlexibleTask[];
   week: PlannerWeek;
   workRhythm: WorkRhythm;
@@ -205,11 +208,19 @@ export function CalendarCard({
           onEditEvent={onEditEvent}
           onEditTask={onEditTask}
           plan={plan}
+          startedBefore={startedBefore}
           tasks={tasks}
           week={week}
         />
       )}
-      <ScheduleList events={events} moved={moved} tasks={tasks} plan={plan} timeZone={week.timeZone} />
+      <ScheduleList
+        events={events}
+        moved={moved}
+        plan={plan}
+        startedBefore={startedBefore}
+        tasks={tasks}
+        timeZone={week.timeZone}
+      />
     </section>
   );
 }

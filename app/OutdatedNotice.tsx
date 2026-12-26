@@ -6,7 +6,7 @@
  */
 export function OutdatedNotice({ shown }: { shown: "week" | "draft" }) {
   return (
-    <div className="outdated-notice" role="alert">
+    <div className="bottom-notice outdated" role="alert">
       <p>This {shown} was changed in another tab or browser. Changes here are not saved.</p>
       <button className="primary-button" onClick={() => window.location.reload()} type="button">
         Load the newer {shown}

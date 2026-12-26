@@ -1,8 +1,8 @@
 // Cards of the Weekly Planner's review rail: accepting the plan, confirming
 // task estimates, and the tradeoffs the plan discloses.
 import type { RefObject } from "react";
-import { dayName, formatDay, formatTime } from "@/lib/loadlens/calendar-display";
-import { clashesOf } from "@/lib/loadlens/clashes";
+import { dayAndTimes, dayName, formatDay, formatTime } from "@/lib/loadlens/calendar-display";
+import { clashesOf, type Interruption } from "@/lib/loadlens/clashes";
 import { draftsByDeadline, workThatCanWait } from "@/lib/loadlens/later-work";
 import type { MissedMeal } from "@/lib/loadlens/routines";
 import type {
@@ -11,8 +11,9 @@ import type {
   ImportedTaskDraft,
   Plan,
   PlanningSettings,
+  ScheduledTaskBlock,
 } from "@/lib/loadlens/types";
-import { localDate, zonedIso } from "@/lib/loadlens/zoned-time";
+import { zonedIso } from "@/lib/loadlens/zoned-time";
 import { formatDuration } from "./calendar";
 import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { EstimateCard } from "./EstimateCard";
@@ -117,22 +118,26 @@ export function TaskEstimatesCard({
 }
 
 /**
- * What is wrong with the plan, by name: events that overlap, and Unscheduled
- * Work, also what of it can wait. A task that got no time has no block in the
- * calendar to open it from, and one event can hide another there, so each one
- * can be edited here.
+ * What is wrong with the plan, by name: events that overlap, an event on top of
+ * work that has started, and Unscheduled Work, also what of it can wait. A task
+ * that got no time has no block in the calendar to open it from, and one event can
+ * hide another there, so each one can be edited here.
  */
 export function TradeoffsCard({
   events,
+  interruptions,
   mealsMissed,
   onEdit,
+  onEndBlock,
   plan,
   settings,
   tasks,
 }: {
   events: FixedEvent[];
+  interruptions: Interruption[];
   mealsMissed: MissedMeal[];
   onEdit: (target: CalendarEditTarget) => void;
+  onEndBlock: (block: ScheduledTaskBlock, endAt: string) => void;
   plan: Plan;
   settings: PlanningSettings;
   tasks: FlexibleTask[];
@@ -152,22 +157,39 @@ export function TradeoffsCard({
           <h2>What needs attention</h2>
         </div>
       </div>
-      {clashes.length + unscheduledTasks.length + mealsMissed.length > 0 ? (
+      {clashes.length + interruptions.length + unscheduledTasks.length + mealsMissed.length > 0 ? (
         <div className="attention-list">
           {clashes.map(({ endAt, events: pair, startAt }) => (
             <article key={pair.map((event) => event.id).join()}>
               <span className="priority-dot must" />
               <div>
                 <strong>{pair[0].title} and {pair[1].title} overlap</strong>
-                <p>
-                  {dayName(localDate(startAt, timeZone))}, {formatTime(startAt, timeZone)} to {formatTime(endAt, timeZone)}
-                </p>
+                <p>{dayAndTimes({ endAt, startAt }, timeZone)}</p>
                 <div className="clash-actions">
                   {pair.map((event) => (
                     <button className="ghost-button" key={event.id} onClick={() => onEdit({ kind: "event", event })} type="button">
                       Edit {event.title}
                     </button>
                   ))}
+                </div>
+              </div>
+            </article>
+          ))}
+          {interruptions.map(({ block, endAt, event, startAt, workEndAt }) => (
+            <article key={`${block.id} ${event.id}`}>
+              <span className="priority-dot must" />
+              <div>
+                <strong>{event.title} and {tasks.find(({ id }) => id === block.taskId)?.title} overlap</strong>
+                <p>
+                  {dayAndTimes({ endAt, startAt }, timeZone)}. The work has started, so LoadLens leaves it where it is.
+                </p>
+                <div className="clash-actions">
+                  <button className="ghost-button" onClick={() => onEndBlock(block, workEndAt)} type="button">
+                    {workEndAt === block.startAt ? "I did not do the work" : `End the work at ${formatTime(workEndAt, timeZone)}`}
+                  </button>
+                  <button className="ghost-button" onClick={() => onEdit({ kind: "event", event })} type="button">
+                    Edit {event.title}
+                  </button>
                 </div>
               </div>
             </article>

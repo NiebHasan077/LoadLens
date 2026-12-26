@@ -6,6 +6,7 @@ import {
   type ImportTarget,
   type Offer,
 } from "@/lib/loadlens/calendar-import";
+import { interruptionsOf } from "@/lib/loadlens/clashes";
 import { isDemoWeek } from "@/lib/loadlens/fixtures";
 import {
   newWeekAfter,
@@ -17,8 +18,16 @@ import {
 } from "@/lib/loadlens/new-week";
 import { comparePlans } from "@/lib/loadlens/plan-comparison";
 import { weekOf } from "@/lib/loadlens/planner-week";
-import { haveSameStart, planAsOf, planAt, restOfWeek } from "@/lib/loadlens/replan";
+import {
+  haveSameStart,
+  planAsOf,
+  planAt,
+  restOfWeek,
+  withBlockEnding,
+  withBlocksBack,
+} from "@/lib/loadlens/replan";
 import { changeRoutine, isRoutineEvent, missedMeals, type RoutineExceptions } from "@/lib/loadlens/routines";
+import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
 import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
 import { withSyllabus, type SyllabusOffer } from "@/lib/loadlens/syllabus";
 import { browserTimeZone } from "@/lib/loadlens/zoned-time";
@@ -27,12 +36,18 @@ import {
   type PlannedWeek,
   type WeeklyPlannerSnapshot,
 } from "@/lib/loadlens/persistence";
-import type { FixedEvent, FlexibleTask, Plan, WorkRhythm } from "@/lib/loadlens/types";
+import type {
+  FixedEvent,
+  FlexibleTask,
+  Plan,
+  ScheduledTaskBlock,
+  WorkRhythm,
+} from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { usePlannerPersistence } from "../usePlannerPersistence";
-import { BACK_TO_LOCAL_MESSAGE, PLANNED_AGAIN_MESSAGE } from "./plan-text";
-import { useAiPlan } from "./useAiPlan";
+import { BACK_TO_LOCAL_MESSAGE, notDoneMessage, PLANNED_AGAIN_MESSAGE } from "./plan-text";
+import { useAiPlan, type PlanOrigin } from "./useAiPlan";
 import { useNextSlot } from "./useNextSlot";
 import { openGuide } from "./useSetupGuide";
 
@@ -49,6 +64,16 @@ function isEmptyWeek(
 ) {
   return [tasks, drafts, coreFixedEvents, Object.keys(routineExceptions)].every((items) => items.length === 0);
 }
+
+/** The last change, while one press can take it back. */
+type Undo = {
+  /** What the change did. */
+  message: string;
+  /** The week that it changed, and the plan that was on screen for it. */
+  before: WeekContents & PlanOrigin & { plan: Plan };
+  /** The started work that it took out of the plan. */
+  takenOut: ScheduledTaskBlock[];
+};
 
 /**
  * The Weekly Planner's week: its commitments, tasks and plan, and saving. Every
@@ -90,22 +115,29 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const [nextWeek, setNextWeek] = useState<PlannedWeek>();
   // While next week is on screen: the current one, and what the two began with.
   const [ahead, setAhead] = useState<WeekAhead | null>(null);
+  const [undo, setUndo] = useState<Undo | null>(null);
   const { localPlan, planSource, showPlanFrom, ...aiPlan } = useAiPlan({ input, onPlan: setPlan, plan, wishes });
   const comparison = useMemo(
     () => planSource === "claude" ? comparePlans(input, plan, localPlan) : null,
     [input, localPlan, plan, planSource],
   );
 
-  function showWeek(shown: PlannedWeek) {
+  /** Shows a week and a plan for it. What belonged to the one before it on screen ends. */
+  function showPlanned(shown: WeekContents & PlanOrigin & { plan: Plan }) {
     onReplan();
+    setUndo(null);
     setSettings(shown.settings);
     setCoreFixedEvents(shown.coreFixedEvents);
     setRoutineExceptions(shown.routineExceptions);
     setTasks(shown.tasks);
     setPlan(shown.plan);
+    showPlanFrom(shown);
+  }
+
+  function showWeek(shown: PlannedWeek) {
+    showPlanned(shown);
     setAcceptedPlan(shown.acceptedPlan);
     setWishes(shown.wishes ?? "");
-    showPlanFrom(shown);
   }
 
   function showCurrentWeek(saved: WeeklyPlannerSnapshot) {
@@ -201,14 +233,40 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
    */
   function replan(change: Partial<WeekContents>, followed = plan) {
     const next = { coreFixedEvents, routineExceptions, settings, tasks, ...change };
-    const nextPlan = planAt(schedulingInputOf(next), followed, Date.now());
-    onReplan();
-    setCoreFixedEvents(next.coreFixedEvents);
-    setRoutineExceptions(next.routineExceptions);
-    setSettings(next.settings);
-    setTasks(next.tasks);
-    setPlan(nextPlan);
-    showPlanFrom({ planSource: "deterministic" });
+    showPlanned({
+      ...next,
+      plan: planAt(schedulingInputOf(next), followed, Date.now()),
+      localPlan: undefined,
+      planSource: "deterministic",
+    });
+  }
+
+  /**
+   * For work that has started and was not done from `endAt` on, which can be its
+   * start. Those minutes are planned again.
+   */
+  function endBlockAt(block: ScheduledTaskBlock, endAt: string) {
+    const task = tasks.find(({ id }) => id === block.taskId);
+    if (!task) return;
+    replan({}, withBlockEnding(plan, block, endAt));
+    setUndo({
+      message: notDoneMessage(task.title, minutesOf([{ startAt: endAt, endAt: block.endAt }])),
+      before: shown,
+      takenOut: [block],
+    });
+  }
+
+  /**
+   * Takes the last change back. The plan from before it returns as it was, unless
+   * other work has started since. Then the scheduler plans the rest again.
+   */
+  function undoLastChange() {
+    if (!undo) return;
+    const { before, takenOut } = undo;
+    const now = Date.now();
+    const followed = withBlocksBack(input, plan, takenOut, now);
+    if (haveSameStart(schedulingInputOf(before), followed, before.plan, now)) showPlanned(before);
+    else replan(before, followed);
   }
 
   /**
@@ -342,6 +400,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     deleteEvent,
     deleteTask,
     drafts: shownDrafts,
+    dropUndo: () => setUndo(null),
+    endBlockAt,
     fixedEvents: input.fixedEvents,
     handover,
     hasNextWeek,
@@ -350,6 +410,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     hasWorkLeft: rest.input.tasks.length > 0,
     hideHandover: () => setHandover(null),
     importTarget,
+    interruptions: interruptionsOf(rest.started, input.fixedEvents, nextSlot),
     isCurrentWeekOver,
     isDemo,
     isEmpty: isEmptyWeek({ coreFixedEvents, drafts: shownDrafts, routineExceptions, tasks }),
@@ -374,8 +435,12 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     settings,
     showNextWeek,
     showThisWeek,
+    /** A block has started when its start is before this. In the demo week, whose dates are set, none does. */
+    startedBefore: isDemo ? -Infinity : nextSlot,
     startNewWeek,
     tasks,
+    undo,
+    undoLastChange,
     week,
   };
 }

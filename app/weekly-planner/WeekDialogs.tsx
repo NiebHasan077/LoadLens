@@ -1,3 +1,4 @@
+import type { ScheduledTaskBlock } from "@/lib/loadlens/types";
 import { CalendarImportDialog } from "./CalendarImport";
 import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEditor";
 import { EventComposerDialog } from "./EventComposer";
@@ -58,6 +59,7 @@ export function WeekDialogs({
             else planner.deleteTask(target.task.id);
           })}
           onDiscuss={closingAfter(onDiscuss)}
+          onNotDone={closingAfter((block: ScheduledTaskBlock) => planner.endBlockAt(block, block.startAt))}
           onSaveEvent={closingAfter(planner.saveEvent)}
           onSaveTask={closingAfter(planner.saveTask)}
           target={dialog.target}

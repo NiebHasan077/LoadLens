@@ -226,6 +226,12 @@ plan and causes no issue, but the planner still shows it.
   rest is planned from the next quarter hour on, or from the end of a block in
   progress: what is left of each task, around the events and study hours still
   ahead. A finished task is neither planned again nor reported as missed.
+- When the student says that a started block was not done, the block leaves the plan
+  (`withBlockEnding`), or ends early for an event that lies on top of it. A replan then
+  finds those minutes among what is left of the task, so the plan's numbers, what is
+  saved and the next week follow without a record of their own. Undo puts the block back
+  up to the moment other work took its place (`withBlocksBack`). The plan from before the
+  change, also an AI plan, returns as it was as long as no other work has started since.
 - What is left of a task, or its part in a planned next week, may no longer divide
   into the student's shortest block. Then the blocks get shorter: 150 minutes are
   not two blocks of 90 to 120, so they become two of 75.

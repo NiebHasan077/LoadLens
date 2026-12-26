@@ -4,7 +4,7 @@ import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
 import { newWeekAfter, weekIsOver } from "../lib/loadlens/new-week.ts";
 import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
-import { planAt } from "../lib/loadlens/replan.ts";
+import { planAt, withBlockEnding } from "../lib/loadlens/replan.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import { minutesOf, roundUpToSlot } from "../lib/loadlens/scheduling-helpers.ts";
 import type { FixedEvent, FlexibleTask } from "../lib/loadlens/types.ts";
@@ -170,6 +170,19 @@ test("what is left of each task comes along while there is time before its deadl
     [handover.stillToDo, handover.done, handover.tooLate],
     [["thesis", "reading"], ["essay"], ["poster"]],
   );
+});
+
+test("work that was not done comes along, although its time had passed", () => {
+  const input = week([task("essay", 240, { deadlineAt: at("2027-01-15", "17:00") })]);
+  const followed = saved(input);
+  assert.deepEqual(newWeekAfter(followed, NOW).handover.done, ["essay"]);
+
+  const [skipped] = followed.plan.blocks;
+  const sunday = Date.parse(at(SUNDAY, "20:55"));
+  const plan = planAt(input, withBlockEnding(followed.plan, skipped, skipped.startAt), sunday);
+  const { handover, week: next } = newWeekAfter({ ...followed, plan }, NOW);
+  assert.deepEqual([handover.stillToDo, handover.done], [["essay"], []]);
+  assert.deepEqual(next.tasks.map(({ estimatedMinutes }) => estimatedMinutes), [minutesOf([skipped])]);
 });
 
 test("work due before the new week's first study hour stays behind", () => {

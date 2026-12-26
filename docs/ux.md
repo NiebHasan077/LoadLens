@@ -370,10 +370,16 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   turns it on, and other open tabs load again.
 - **Week under way:** A replan, an AI plan, a Coach change and its Undo move
   only work that has not started. Started work stays where it was and counts
-  as done, which the plan review says for both kinds of plan.
+  as done, which the plan review says for both kinds of plan. In the calendar, a
+  block that is over has a check mark.
   **Plan with AI** is off once no work is left. The verdict, the numbers, the
   card beside the title and the Coach describe the rest of the week and follow
   the clock while the page stays open, without saving anything.
+- **Work that was not done:** A started block opens the task's editor with a line that
+  LoadLens counts it as done, and **I did not do it** puts its minutes back into the
+  week. A notice at the bottom of the window says so and offers **Undo** until the next
+  change. An event on top of a block in progress is named under "What needs attention",
+  where one press ends the work in time for it.
 - **Week over:** A week that ends while the page is open stays on screen, and
   nothing changes or is saved until the student chooses **Start the new week**.
   An AI plan request that is still running and the Coach's Undo belong to the

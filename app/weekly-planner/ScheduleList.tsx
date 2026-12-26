@@ -11,12 +11,14 @@ export function ScheduleList({
   moved,
   tasks,
   plan,
+  startedBefore,
   timeZone,
 }: {
   events: FixedEvent[];
   moved: Map<string, string>;
   tasks: FlexibleTask[];
   plan: Plan;
+  startedBefore: number;
   timeZone: string;
 }) {
   const taskById = new Map(tasks.map((task) => [task.id, task]));
@@ -38,7 +40,8 @@ export function ScheduleList({
               startAt: block.startAt,
               endAt: block.endAt,
               kind: [
-                `${task.priority[0].toUpperCase()}${task.priority.slice(1)} · Planned`,
+                `${task.priority[0].toUpperCase()}${task.priority.slice(1)}`,
+                Date.parse(block.startAt) < startedBefore ? "Counts as done" : "Planned",
                 ...(moved.has(block.id) ? [moved.get(block.id)] : []),
               ].join(" · "),
             },

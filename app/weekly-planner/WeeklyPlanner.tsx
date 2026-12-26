@@ -19,6 +19,7 @@ import { verdictOn } from "./plan-text";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { SetupGuide } from "./SetupGuide";
 import { EmptyNextWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
+import { UndoNotice } from "./UndoNotice";
 import type { CanvasCalendar } from "./useCanvasCalendar";
 import { useSetupGuide } from "./useSetupGuide";
 import type { WeeklyCoach } from "./useWeeklyCoach";
@@ -64,12 +65,13 @@ export function WeeklyPlanner({
     if (news) canvas.endNews();
   }
 
-  /** For a button that goes away with what it does: the focus goes on from the week's title. */
-  function fromTheTitle(change: () => void) {
-    return () => {
-      flushSync(change);
-      titleRef.current?.focus();
-    };
+  /**
+   * For a button that goes away with what it does: the focus goes on from the
+   * week's title. The page stays where it is for a button that is always in view.
+   */
+  function goOnFromTheTitle(change: () => void, options?: FocusOptions) {
+    flushSync(change);
+    titleRef.current?.focus(options);
   }
 
   /**
@@ -143,23 +145,23 @@ export function WeeklyPlanner({
 
       <AccountNews planner="weekly" />
       {planner.handover && !planner.isNextWeek && (
-        <NewWeekCard handover={planner.handover} onClose={fromTheTitle(planner.hideHandover)} />
+        <NewWeekCard handover={planner.handover} onClose={() => goOnFromTheTitle(planner.hideHandover)} />
       )}
       <div role="status">
         {canvas.news && <CanvasNewsCard news={canvas.news} onClose={canvas.endNews} onShow={openImport} />}
       </div>
       {planner.isCurrentWeekOver ? (
-        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={fromTheTitle(planner.startNewWeek)} />
+        <EndedWeekCard isNextPlanned={planner.hasNextWeek} onStartNewWeek={() => goOnFromTheTitle(planner.startNewWeek)} />
       ) : canvas.news ? null : guide.isOpen ? (
         <SetupGuide
           estimatesNeeded={draftsByDeadline(planner.drafts, settings).soon.length}
           guide={guide}
           onAddClass={() => setDialog({ kind: "event" })}
           onAddTask={() => setDialog({ kind: "task" })}
-          onClose={planner.isEmpty ? null : fromTheTitle(guide.close)}
+          onClose={planner.isEmpty ? null : () => goOnFromTheTitle(guide.close)}
           onEstimate={() => estimatesRef.current?.focus()}
           onImport={openImport}
-          onLoadDemoWeek={planner.hasOwnWork ? null : fromTheTitle(planner.loadDemoWeek)}
+          onLoadDemoWeek={planner.hasOwnWork ? null : () => goOnFromTheTitle(planner.loadDemoWeek)}
         />
       ) : planner.isNextWeek && planner.isEmpty && (
         <EmptyNextWeekCard onAddTask={() => setDialog({ kind: "task" })} onImport={openImport} />
@@ -187,7 +189,7 @@ export function WeeklyPlanner({
           onCreateAt={(date, startMinute) =>
             setDialog({ kind: "task", seed: taskAtSlot(newTaskContext, date, startMinute) })}
           onEditEvent={(event) => edit({ kind: "event", event })}
-          onEditTask={(task) => edit({ kind: "task", task })}
+          onEditTask={(task, startedBlock) => edit({ kind: "task", task, startedBlock })}
           onImport={openImport}
           onPlanWithAi={() => withConsent(aiPlan.request)}
           onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
@@ -195,6 +197,7 @@ export function WeeklyPlanner({
           onWorkRhythmChange={guide.chooseRhythm}
           plan={plan}
           planWithAiRef={planWithAiRef}
+          startedBefore={planner.startedBefore}
           tasks={tasks}
           week={week}
           workRhythm={settings.workRhythm}
@@ -231,8 +234,10 @@ export function WeeklyPlanner({
           />
           <TradeoffsCard
             events={fixedEvents}
+            interruptions={planner.interruptions}
             mealsMissed={planner.mealsMissed}
             onEdit={edit}
+            onEndBlock={planner.endBlockAt}
             plan={planNow}
             settings={settings}
             tasks={tasks}
@@ -253,6 +258,15 @@ export function WeeklyPlanner({
         status={planner.persistenceStatus}
       />
       <AiConsentCard />
+      <div role="status">
+        {planner.undo && planner.persistenceStatus !== "outdated" && (
+          <UndoNotice
+            onClose={() => goOnFromTheTitle(planner.dropUndo, { preventScroll: true })}
+            onUndo={() => goOnFromTheTitle(planner.undoLastChange, { preventScroll: true })}
+            undo={planner.undo}
+          />
+        )}
+      </div>
 
       <section className="source-strip">
         <div>

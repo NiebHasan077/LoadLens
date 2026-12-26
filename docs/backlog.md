@@ -2443,17 +2443,20 @@ phase 3 is done here too. S9 stays a gate.
 
 ### Q3. Say that a block was not done
 
-- **Status:** todo.
+- **Status:** done, on `loop/phase-6-polish`.
 - **Done when:** a student can say of a work block whose time has started that it was not done, and
   can take that back. Its minutes then go back into the plan from now on, and the
   numbers, a reload and the next week follow. Without a word from the student, started
   work counts as done as before. An event on top of a block in progress is named.
-- **Findings:**
-  - **Started work always counts as done.** A student who skipped a block, or
-    needed longer, can only raise the task's estimate, which is then planned
-    from now on. A way to say "I did not do this" would put the block's minutes
-    back. Moving an event onto a block in progress leaves the two overlapping.
-    Found in P1d.
+- **Result:** a started block opens the task's editor with a line that LoadLens counts it as
+  done, and **I did not do it** takes the block out of the plan. A replan then finds its
+  minutes among what is left of the task, so the numbers, a reload and the next week follow
+  without a new field in what is saved (`withBlockEnding` in `lib/loadlens/replan.ts`). A
+  notice at the bottom of the window offers Undo until the next change. It brings back the
+  plan from before, also an AI plan, unless other work has started since. An event on top of a
+  block in progress is named under "What needs attention", and one press ends the work at the
+  last quarter hour before it. Blocks that are over have a check mark in the calendar, so the
+  student sees what LoadLens counts as done.
 
 ### Q4. Take an import back
 
@@ -2629,6 +2632,14 @@ phase 3 is done here too. S9 stays a gate.
 
 ## Findings not yet scheduled
 
+- **Work that was half done counts as all or nothing.** In the editor of a started block a
+  student can only say that they did none of it. Whoever did an hour of two has to lower the
+  estimate as well. `withBlockEnding` can end a block at any quarter hour, so only the choice
+  on the screen is missing. Found in Q3.
+- **The card of a new week lists what counts as done, and cannot be corrected.** A student who
+  comes back on Monday reads "Counted as done, since their planned time has passed", and can
+  only add a skipped task again by hand. A button beside each task could bring its work into
+  the new week. Found in Q3.
 - **The Coach does not know of deadlines without an estimate.** What it is told about the
   week holds the plan and its numbers, so it can answer that the week is feasible while
   the planner says **Feasible so far**. Telling it means one more field for the model, and

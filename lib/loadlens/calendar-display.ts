@@ -61,6 +61,11 @@ export function formatDay(value: string, timeZone: string, now = Date.now()) {
   }).format(new Date(value));
 }
 
+/** When something takes place on one day, such as "Wednesday, 3:00 PM to 4:00 PM". */
+export function dayAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
+  return `${dayName(localDate(startAt, timeZone))}, ${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;
+}
+
 /** When events take place, by day, with the days that share a time together: "Mon, Wed 9:00 AM–9:50 AM". */
 export function timesLabel(events: ReadonlyArray<{ startAt: string; endAt: string }>, timeZone: string) {
   const byTime = groupBy(events, ({ startAt, endAt }) =>
