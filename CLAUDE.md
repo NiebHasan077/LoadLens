@@ -25,7 +25,7 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm test:rendered` | Tests against the built site, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
 | `pnpm eval:coach` | Coach evaluation in fixture mode, which is free |
 | `pnpm dev` | Local development server |
-| `pnpm release` | Puts a version online on the owner's Cloudflare account, so rule 4 applies |
+| `pnpm release` | Puts a version online on the owner's Cloudflare account, so rule 4 applies. GitHub runs it for `main` |
 
 Run every check in this table except the last two before each commit. CI runs
 the same checks from `.github/workflows/ci.yml`, and scans every commit for
@@ -189,6 +189,8 @@ Work runs as a loop that takes one backlog item per pass.
   current one.
 - Each phase has one branch named `loop/phase-N-name` and ends in one pull
   request. The owner reviews and merges it.
+- A push to `main` that passes its checks goes online (the job `release` in
+  `.github/workflows/ci.yml`), so ask the owner for the merge and the deployment at once.
 - Stop for the owner at the end of a phase, before spending money, before
   touching an account, a secret or a deployment, and for any product choice
   the backlog does not settle.

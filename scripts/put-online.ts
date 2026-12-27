@@ -187,13 +187,14 @@ export async function putOnline({ ask, client, clock, say, wrangler }: Surroundi
     }
     await deploy(pages, files);
   } catch (error) {
-    say(`Taking the new version back. ${error instanceof Error ? error.message : ""}`);
+    say("Something is wrong with it. Bringing the version from before back.");
     try {
       await wrangler("rollback", before, "--yes", "--message", "The version after it did not answer as it should");
-    } catch (cause) {
-      throw new Error(`The new version is still online. To take it back: pnpm exec wrangler rollback ${before}`, { cause });
+    } catch {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason} It is still online. To take it back: pnpm exec wrangler rollback ${before}`);
     }
-    say("The version before is online again.");
+    say("The version from before is online again.");
     throw error;
   }
   say(`The new version is online everywhere. The site has ${Object.keys(files).length} files, `

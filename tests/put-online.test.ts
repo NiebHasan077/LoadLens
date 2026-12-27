@@ -260,7 +260,10 @@ test("release: when Wrangler stops in the middle of a deployment, the version be
   assert.match(cloudflare.calls[cloudflare.calls.length - 1], /^rollback version-1 /);
 
   cloudflare.refuses.rollback = "wrangler rollback failed: no answer";
-  await assert.rejects(cloudflare.release(build("b")), /still online\. To take it back: .* rollback version-1$/);
+  await assert.rejects(
+    cloudflare.release(build("b")),
+    /a schedule is wrong It is still online\. To take it back: .* rollback version-1$/,
+  );
 });
 
 test("release: a list that names a file outside of the site is refused", async (t) => {

@@ -438,7 +438,8 @@ for a new version's file too early would keep that answer for a year.
 
 ### How a version gets online
 
-`pnpm release` builds LoadLens and puts it online (`scripts/release.ts`). Cloudflare
+`pnpm release` builds LoadLens and puts it online (`scripts/release.ts`). GitHub runs it
+for each push to `main` that has passed all checks (`.github/workflows/ci.yml`). Cloudflare
 takes up to a minute until each of its places gives out a new version, and a browser may
 get the page from one place and ask another for its files. So `scripts/put-online.ts`
 goes in this order:

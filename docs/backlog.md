@@ -2966,11 +2966,16 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W6. A merge goes online by itself
 
-- **Status:** todo. Needs a token that the owner makes and stores at GitHub.
+- **Status:** done (2026-12-27). The first real run comes with the merge of this phase.
 - **Done when:** GitHub puts each new version of `main` online with the command of W5, once all of its
   checks have passed, and applies the migrations before. Only `main` can use the token, and no log
   shows the address of the site. Without the token, as in somebody's copy of the repository, the
   step says so and passes. What the owner sets in Cloudflare's dashboard stays.
+- **Result:** the job `release` in `.github/workflows/ci.yml` runs `pnpm release` for each push to `main`
+  once both other jobs have passed. The three secrets lie in GitHub's environment `production`,
+  which the owner has set up. A newer push no longer stops a run on `main`, which could be in
+  the middle of putting its version online. `keep_vars` in `wrangler.jsonc` keeps the owner's own
+  settings.
 
 ### W7. The limits forget, and can turn the AI off
 

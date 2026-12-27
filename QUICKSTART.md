@@ -262,6 +262,23 @@ before back and fails. [docs/architecture.md](docs/architecture.md#how-a-version
 says why it goes in this order. `SITE_URL` is the address of the site. It also gets into
 the page, so that a link to LoadLens shows its picture elsewhere.
 
+### Let GitHub put every version online
+
+The job `release` in `.github/workflows/ci.yml` runs that command for each push to `main`
+that has passed all checks. Once, it needs:
+
+1. An API token of your Cloudflare account, which the dashboard makes under **Manage
+   Account**, **Account API tokens**, with the permissions **Workers Scripts** (edit),
+   **D1** (edit) and **Account Settings** (read).
+2. An environment named `production` in the GitHub repository, under **Settings**,
+   **Environments**. Allow it for the branch `main` alone, so that no other branch gets
+   the token.
+3. Three secrets in that environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+   which the dashboard shows under **Workers & Pages**, and `SITE_URL`, the address of
+   the site.
+
+Without the token the job says that the version stays offline, and passes.
+
 Do not place a key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
 not sufficient because it cannot run the server routes or D1 binding.
@@ -306,6 +323,19 @@ pnpm dev --port 3001
   or that the browser keeps no cookies.
 - **There is no button:** one of the two settings is missing, or still has its
   placeholder.
+
+### A release fails
+
+`pnpm release` ends with a line that has the reason. On GitHub it is in the last step of
+the job `release`:
+
+- **`Authentication error [code: 10000]`:** the token has expired, or lacks one of its
+  permissions. Nothing has changed online.
+- **An address answered 500, or it was not everywhere after five minutes:** the version
+  from before is online again. The logs of the Worker in Cloudflare's dashboard have
+  the error.
+- **It is still online:** the version from before could not be brought back. Run the
+  command that the line names.
 
 ### An AI schedule is rejected
 

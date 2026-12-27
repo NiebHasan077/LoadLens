@@ -29,6 +29,9 @@
   // database.
   "workers_dev": true,
   "preview_urls": false,
+  // A deployment leaves the settings alone that the owner has made in Cloudflare's
+  // dashboard, such as a lower AI limit. It never touches secrets.
+  "keep_vars": true,
   // Cloudflare serves the files of the build itself, the page among them, and
   // 404.html for an address that is not there. Without run_worker_first that
   // would go for /api/ too when a browser opens an address, as it does on its way

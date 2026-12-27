@@ -15,6 +15,7 @@ type DeployConfig = {
   compatibility_flags?: string[];
   d1_databases?: D1Entry[];
   account_id?: string;
+  keep_vars?: boolean;
   vars?: Record<string, unknown>;
   triggers?: { crons?: string[] };
   observability?: { logs?: { invocation_logs?: boolean }; traces?: { enabled?: boolean } };
@@ -36,6 +37,10 @@ test("deploy config: request.signal aborts when the browser disconnects", async 
   const { compatibility_date, compatibility_flags = [] } = await deployConfig();
   assert.ok(!compatibility_flags.includes("disable_request_signal"));
   assert.ok(compatibility_date >= "2026-11-17", compatibility_date);
+});
+
+test("deploy config: a deployment keeps the settings that the owner made in Cloudflare's dashboard", async () => {
+  assert.equal((await deployConfig()).keep_vars, true);
 });
 
 test("deploy config: the DB binding is there", async () => {
