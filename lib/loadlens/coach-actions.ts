@@ -15,10 +15,11 @@ import {
   LATEST_EDITABLE_MINUTE,
   weekDatesLabel,
 } from "./calendar-display.ts";
-import { taskWithEstimate } from "./estimate.ts";
+import { splittingOf, taskWithEstimate } from "./estimate.ts";
 import type { ImportedDeadline, WaitingDeadline } from "./later-work.ts";
 import { canBeCancelled } from "./new-week.ts";
 import { weekOf } from "./planner-week.ts";
+import { withEstimate } from "./replan.ts";
 import { problemWithTask } from "./task-form.ts";
 import { asCancelled } from "./week-events.ts";
 import { localDate } from "./zoned-time.ts";
@@ -236,15 +237,30 @@ function buildFixedEvent(
   return next;
 }
 
+/**
+ * How a task with another length is split. Where LoadLens has chosen that for a deadline from elsewhere,
+ * it chooses again, and what the student has chosen stays as far as it goes with the new length.
+ */
+function splittingAtLength(task: FlexibleTask, estimatedMinutes: number) {
+  const { source, splitting } = task;
+  const chosen = splittingOf(task.estimatedMinutes);
+  const isAsChosen = splitting.allowed
+    ? chosen.allowed && chosen.minimumBlockMinutes === splitting.minimumBlockMinutes
+    : !chosen.allowed;
+  return source.kind !== "manual" && isAsChosen
+    ? splittingOf(estimatedMinutes)
+    : withEstimate(task, estimatedMinutes).splitting;
+}
+
 function nextSplitting(changes: CoachChanges, previous: FlexibleTask | null): FlexibleTask["splitting"] {
+  const before = previous && changes.estimatedMinutes !== null
+    ? splittingAtLength(previous, changes.estimatedMinutes)
+    : previous?.splitting;
   // Blocks of at least some length are blocks, so the work may be split.
-  const allowed = changes.splittingAllowed
-    ?? (changes.minimumBlockMinutes !== null || previous?.splitting.allowed);
+  const allowed = changes.splittingAllowed ?? (changes.minimumBlockMinutes !== null || before?.allowed);
   if (allowed === undefined) throw new Error("Splitting preference is required");
   if (!allowed) return { allowed: false };
-  const previousMinimum = previous?.splitting.allowed
-    ? previous.splitting.minimumBlockMinutes
-    : null;
+  const previousMinimum = before?.allowed ? before.minimumBlockMinutes : null;
   const minimumBlockMinutes = changes.minimumBlockMinutes ?? previousMinimum;
   if (minimumBlockMinutes === null) {
     throw new CoachChangeProblem("How long should each block of this work be at least?");

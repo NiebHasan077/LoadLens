@@ -8,7 +8,7 @@ import {
   type WeeklyCoachState,
 } from "../lib/loadlens/coach-context.ts";
 import type { CoachChangeProposal } from "../lib/loadlens/coach-response.ts";
-import { resolveCoachConversationTarget } from "../lib/loadlens/coach-session.ts";
+import { coachTargetAfterAction, resolveCoachConversationTarget } from "../lib/loadlens/coach-session.ts";
 import { applyWeeklyCoachProposal, undoWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
@@ -28,6 +28,7 @@ const LAB: FixedEvent = {
 };
 const SHIFT: FixedEvent = { ...event("shift", at(FRIDAY, "09:00"), at(FRIDAY, "12:00")), title: "Library shift", category: "work" };
 const DENTIST = { ...event("dentist", at(TUESDAY, "14:00"), at(TUESDAY, "15:00")), title: "Dentist" };
+const [LUNCH] = withRoutines([], {}, DECEMBER_WEEK);
 const CALENDAR: SourceReference = { kind: "calendar", label: "Calendar" };
 const UNIVERSITY: SourceReference = { kind: "mock-university", label: "Sample university schedule" };
 
@@ -76,20 +77,32 @@ test("the Coach cancels a class for this week alone, and Undo puts it back", asy
   assert.deepEqual(undone.cancelled, []);
 });
 
-test("a class or shift that the student has given up is deleted for good, and an event that happens once just deleted", async () => {
-  const state = stateWith();
-  for (const [targetId, status] of [["lab", "Deleted for good"], ["shift", "Deleted for good"], ["dentist", "Deleted"]]) {
+test("a class, a shift or a meal that the student has given up is deleted for good, and an event that happens once just deleted", async () => {
+  const state = stateWith([LAB, SHIFT, DENTIST, LUNCH]);
+  for (const [targetId, status] of [
+    ["lab", "Deleted for good"],
+    ["shift", "Deleted for good"],
+    [LUNCH.id, "Deleted for good"],
+    ["dentist", "Deleted"],
+  ]) {
     const proposal = await coachProposal(...propose("delete", targetId, { state }));
     assert.deepEqual(lines(proposal.after), [`Status: ${status}`], targetId);
     assert.deepEqual(applyWeeklyCoachProposal(state, proposal, NOW).nextState.cancelled, []);
   }
 });
 
-test("to cancel what does not come back by itself is to delete it", async () => {
-  for (const [targetId, itemKind] of [["dentist", "fixed-event"], ["Essay", "flexible-task"]]) {
-    const proposal = await coachProposal(...propose("cancel", targetId, { itemKind }));
+test("to cancel what does not come back by itself is to delete it, and the Coach says so", async () => {
+  const state = stateWith([LAB, DENTIST, LUNCH]);
+  for (const [targetId, itemKind, title, status] of [
+    ["dentist", "fixed-event", "Dentist", "Deleted"],
+    ["Essay", "flexible-task", "Essay", "Deleted"],
+    [LUNCH.id, "fixed-event", "Lunch", "Deleted for good"],
+  ]) {
+    const proposal = await coachProposal(...propose("cancel", targetId, { itemKind, state }));
     assert.equal(proposal.operation, "delete");
-    assert.deepEqual(lines(proposal.after), ["Status: Deleted"]);
+    // Whatever the model says of the week after.
+    assert.equal(proposal.message, `Only a class or a work shift can be canceled for one week, so this deletes ${title}.`);
+    assert.deepEqual(lines(proposal.after), [`Status: ${status}`]);
   }
 });
 
@@ -129,7 +142,7 @@ test("the model learns what it can cancel and what is cancelled, and a page that
     DENTIST,
     { ...LAB, id: "sample", source: UNIVERSITY },
     // A meal that the student has made a class of.
-    { ...withRoutines([], {}, DECEMBER_WEEK)[0], category: "class" as const },
+    { ...LUNCH, category: "class" as const },
   ];
   const gone = { id: "gone", title: "Statistics", startAt: "2026-12-22T15:00:00Z", endAt: "2026-12-22T16:00:00Z" };
   const state = stateWith(events, [gone]);
@@ -157,12 +170,41 @@ test("the model learns what it can cancel and what is cancelled, and a page that
   assert.equal(weeklyStateFingerprint(state), weeklyStateFingerprint(older));
 });
 
-test("for a page of the version before, a class that is cancelled is deleted, as it was then", async () => {
+test("a page of the version before cannot cancel a class, and the Coach does not delete it instead", async () => {
   const state = olderState();
-  const proposal = await coachProposal(...propose("cancel", "lab", { state }));
-  assert.equal(proposal.operation, "delete");
-  assert.deepEqual(lines(proposal.after), ["Status: Deleted for good"]);
+  assert.deepEqual((await coachReply(...propose("cancel", "lab", { state }))).result, {
+    type: "limitation",
+    message: "This page is from before LoadLens could cancel Biology lab for one week. Reload the page, then ask again.",
+  });
+  // What happens once is deleted there as well.
+  const proposal = await coachProposal(...propose("cancel", "dentist", { state }));
+  assert.deepEqual(lines(proposal.after), ["Status: Deleted"]);
   assert.ok(!("cancelled" in applyWeeklyCoachProposal(state, proposal, NOW).nextState));
+});
+
+test("a cancelled class that takes place after all is put back, not added a second time", async () => {
+  const { endAt, id, startAt } = LAB;
+  const add = (changes: Record<string, unknown>, title = LAB.title) => coachReply(...propose("create", "none", {
+    changes: { title: LAB.title, startAt, endAt, category: "class", location: "campus", ...changes },
+    state: stateWith([SHIFT], [{ id, title, startAt, endAt }]),
+  }));
+  const putBack = (title: string) => ({
+    type: "limitation",
+    message: `${title} is canceled this time. When it takes place after all, put it back in the planner, in the list of what is canceled.`,
+  });
+  assert.deepEqual((await add({})).result, putBack("Biology lab"));
+  assert.deepEqual((await add({ title: "biology lab" }, "Biology lab [BIO 201-A]")).result, putBack("Biology lab [BIO 201-A]"));
+  // Even when only a part of it does.
+  assert.deepEqual((await add({ endAt: at(THURSDAY, "11:00") })).result, putBack("Biology lab"));
+  // Another name or another time is another event.
+  for (const changes of [
+    { title: "Study group" },
+    { startAt: at(THURSDAY, "09:00"), endAt: startAt },
+    { startAt: endAt, endAt: at(THURSDAY, "13:00") },
+    { startAt: at(FRIDAY, "14:00"), endAt: at(FRIDAY, "16:00") },
+  ]) {
+    assert.equal((await add(changes)).result.type, "change_proposal", JSON.stringify(changes));
+  }
 });
 
 test("an answer says of a cancelled class that it is, and when it would have been", () => {
@@ -189,4 +231,22 @@ test("the student can speak of a cancelled class by its name", () => {
     resolveCoachConversationTarget(null, "Does chemistry take place?", [{ text: "Essay" }], namedItems(stateWith([LAB], [gone]), NOW)),
     { id: "gone", kind: "cancelled-event", name: "Chemistry" },
   );
+});
+
+test("after one of two classes with one name is cancelled, the talk is about that one", async () => {
+  const [tuesday, thursday] = [TUESDAY, THURSDAY].map((day, index) => ({
+    ...LAB, id: `statistics-${index}`, title: "Statistics", startAt: at(day, "13:00"), endAt: at(day, "14:15"),
+  }));
+  const state = stateWith([tuesday, thursday]);
+  const proposal = await coachProposal(...propose("cancel", tuesday.id, { state }));
+  const { nextState, undoAction } = applyWeeklyCoachProposal(state, proposal, NOW);
+  const [items, itemsBefore] = [nextState, state].map((week) => namedItems(week, NOW));
+  const target = coachTargetAfterAction(proposal.action);
+  assert.deepEqual(target, { id: tuesday.id, kind: "cancelled-event", name: "Statistics" });
+  assert.deepEqual(resolveCoachConversationTarget(target, "It takes place after all.", [], items), target);
+  const undone = coachTargetAfterAction(undoAction);
+  assert.deepEqual(resolveCoachConversationTarget(undone, "Delete it.", [], itemsBefore), { ...target, kind: "fixed-event" });
+
+  // The name alone can mean either of them, though only the other one is still in the week.
+  assert.equal(resolveCoachConversationTarget(null, "Delete statistics.", [], items), null);
 });

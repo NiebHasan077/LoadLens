@@ -2,20 +2,16 @@ import { changesWhatIsImported } from "./coach-actions.ts";
 import type { CoachClarification, CoachLimitation, CoachMessage, CoachProposalIntent } from "./coach-contracts.ts";
 import type { CoachRequest } from "./coach-request.ts";
 import type { WaitingDeadline } from "./later-work.ts";
+import { isSaid, lengthsFrom, lengthsIn, numberAlone } from "./said-length.ts";
+import { withoutCourse } from "./same-work.ts";
 import { isSample, supplierOf } from "./source.ts";
+import type { FlexibleTask } from "./types.ts";
 
-// A deadline from a calendar or a syllabus waits until the student has said how
-// long its work takes. Nobody else knows that, so the Coach asks for it, and a
-// length that the model came up with never gets into a proposal.
+// How long work takes, only the student knows. A deadline from a calendar or a syllabus waits until they
+// have said it, so the Coach asks, and a length that they have not named never gets into a proposal.
 
-const NUMBER = String.raw`(?:\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|half|couple)\b)`;
-const NUMBER_PATTERN = new RegExp(NUMBER, "i");
-/** A length of time, such as "3h", "90 minutes", "half an hour" or "a two-hour job". */
-const LENGTH_PATTERN = new RegExp(
-  String.raw`(?:${NUMBER}|\ban?\b)(?:[\s-]+(?:an?|of|more|full|good|whole))*[\s-]*(?:h|hrs?|hours?|m|mins?|minutes?)\b`,
-  "i",
-);
-const ASKS_HOW_LONG_PATTERN = /\bhow (?:long|many (?:hours|minutes))\b/i;
+/** For a question such as "How many hours do you expect to need?", in whatever words the model asks it. */
+const ASKS_HOW_LONG_PATTERN = /\b(?:how (?:long|much time)|hours?|minutes?|estimate)\b/i;
 
 /** What the student said, each time with what the Coach said after it. */
 function turnsOf(messages: readonly CoachMessage[]) {
@@ -28,23 +24,42 @@ function turnsOf(messages: readonly CoachMessage[]) {
 }
 
 /**
- * Whether the student has said how long this work takes: in this message, in one that the Coach
- * has only asked back about since, or where the two spoke of the work by its name. A number alone
- * is a length when it answers the question how long.
+ * Whether the student has named this length for some work: in this message, in one that the Coach has
+ * only asked back about since, or where the two spoke of the work by its name. A number alone is a length
+ * when it answers the question how long, and "an hour more" is one beside the length so far.
  */
-function hasSaidHowLong(title: string, { message, recentMessages }: CoachRequest) {
-  const name = title.toLowerCase();
+function hasNamed(
+  minutes: number,
+  { estimatedMinutes, title }: { estimatedMinutes?: number; title: string },
+  { message, recentMessages }: CoachRequest,
+) {
+  const name = withoutCourse(title).toLowerCase();
   const turns = turnsOf([...recentMessages, { role: "student", text: message }]);
   const lastSettled = turns.findLastIndex(({ coach }) => coach !== "" && !coach.includes("?"));
   return turns.some(({ coach, student }, index) => {
     const question = turns[index - 1]?.coach ?? "";
     // The number in a name such as "3-minute thesis" says nothing of its work.
     const said = student.toLowerCase().replaceAll(name, "");
-    const namesLength = LENGTH_PATTERN.test(said)
-      || ASKS_HOW_LONG_PATTERN.test(question) && NUMBER_PATTERN.test(said);
-    return namesLength
-      && (index > lastSettled || `${question}\n${student}\n${coach}`.toLowerCase().includes(name));
+    const isOpen = index > lastSettled;
+    return (isOpen || `${question}\n${student}\n${coach}`.toLowerCase().includes(name)) && isSaid(minutes, [
+      ...lengthsIn(said),
+      ...(ASKS_HOW_LONG_PATTERN.test(question) ? numberAlone(said) : []),
+      // What is settled is in the length so far.
+      ...(isOpen && estimatedMinutes ? lengthsFrom(estimatedMinutes, said) : []),
+    ]);
   });
+}
+
+/** The question how long, when a change gives a task a length that the student has not named, or null. */
+export function askForLength(
+  task: FlexibleTask,
+  { changes: { estimatedMinutes } }: CoachProposalIntent,
+  request: CoachRequest,
+): CoachClarification | null {
+  const isKept = estimatedMinutes === null || estimatedMinutes === task.estimatedMinutes;
+  return isKept || hasNamed(estimatedMinutes, task, request)
+    ? null
+    : { type: "clarification", message: `How many hours do you expect to need for ${task.title} in all?` };
 }
 
 /** What the student hears in place of a proposal for a deadline that waits, or null when it can go ahead. */
@@ -73,7 +88,8 @@ export function answerAboutWaiting(
       message: `${title} keeps the name and the deadline that it has in ${supplierOf(source)}. To plan it, I only need to know how long it takes.`,
     };
   }
-  return intent.changes.estimatedMinutes === null || !hasSaidHowLong(title, request)
+  const { estimatedMinutes } = intent.changes;
+  return estimatedMinutes === null || !hasNamed(estimatedMinutes, { title }, request)
     ? { type: "clarification", message: `How many hours do you expect to need for ${title}?` }
     : null;
 }

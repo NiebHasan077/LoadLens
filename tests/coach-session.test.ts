@@ -114,6 +114,28 @@ test("resolves one safe conversational pronoun target from recent messages", () 
   ), null);
 });
 
+test("the student leaves out the course that Canvas puts behind a name", () => {
+  const homework = (id: string, course: string) =>
+    ({ id, kind: "waiting-deadline" as const, title: `Homework 3 [${course}]`, editable: true });
+  const said = "Homework 3 takes me two hours.";
+  assert.deepEqual(resolveCoachConversationTarget(null, said, [], [homework("math", "MATH 51")]), {
+    id: "math", kind: "waiting-deadline", name: "Homework 3 [MATH 51]",
+  });
+  // Then two of them have one name, until one is called by its whole title.
+  const both = [homework("math", "MATH 51"), homework("physics", "PHYS 41")];
+  assert.equal(resolveCoachConversationTarget(null, said, [], both), null);
+  const asked = [{ text: "How many hours do you expect to need for Homework 3 [PHYS 41]?" }];
+  assert.equal(resolveCoachConversationTarget(null, "2", asked, both)?.id, "physics");
+});
+
+test("a name that holds another one means only itself", () => {
+  const items = ["Essay", "Essay outline"].map((title) => ({ id: title, kind: "flexible-task" as const, title, editable: true }));
+  const named = (message: string) => resolveCoachConversationTarget(null, message, [], items)?.id;
+  assert.equal(named("Move the essay outline."), "Essay outline");
+  assert.equal(named("Move the essay."), "Essay");
+  assert.equal(named("Move the essay behind the essay outline."), undefined);
+});
+
 test("keeps only the newest twenty total session messages", () => {
   const sessions = createCoachSessions();
   const messages = Array.from({ length: 23 }, (_, index) => ({

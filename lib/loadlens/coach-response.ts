@@ -15,7 +15,7 @@ import type {
   CoachModelOutput,
   CoachProposalIntent,
 } from "./coach-contracts.ts";
-import { answerAboutWaiting } from "./coach-estimate.ts";
+import { answerAboutWaiting, askForLength } from "./coach-estimate.ts";
 import {
   compareCourseCoachImpact,
   compareWeeklyCoachImpact,
@@ -30,7 +30,9 @@ import {
 } from "./coach-words.ts";
 import { canBeCancelled } from "./new-week.ts";
 import { problemsOf } from "./scheduler.ts";
+import { haveOneName } from "./same-work.ts";
 import { isSample, supplierOf } from "./source.ts";
+import { localDate } from "./zoned-time.ts";
 
 export type CoachChangeProposal = ChangeInWords & {
   type: "change_proposal";
@@ -99,14 +101,42 @@ function nothingToChange(name: string): CoachClarification {
 }
 
 /**
- * The change as LoadLens takes it. Only a class or a work shift comes back by itself in the week
- * after, so to cancel anything else is to delete it.
+ * The change as LoadLens takes it. Only a class or a work shift comes back by itself in the week after, so
+ * to cancel anything else is to delete it. The model may have written that it comes back, so LoadLens says it.
  */
-function cancelOrDelete(request: CoachRequest, output: CoachProposalIntent): CoachProposalIntent {
-  if (output.operation !== "cancel") return output;
-  const comesBack = request.planner === "weekly" && request.state.cancelled !== undefined
-    && request.state.fixedEvents.some((event) => event.id === output.targetId && canBeCancelled(event));
-  return comesBack ? output : { ...output, operation: "delete" };
+function deleteInstead(request: CoachRequest, context: CoachContext, output: CoachProposalIntent): CoachProposalIntent {
+  if (request.planner !== "weekly" || output.operation !== "cancel") return output;
+  const { fixedEvents } = request.state;
+  if (fixedEvents.some((event) => event.id === output.targetId && canBeCancelled(event))) return output;
+  const title = context.items.find(({ id }) => id === output.targetId)?.title;
+  return {
+    ...output,
+    operation: "delete",
+    message: `Only a class or a work shift can be canceled for one week, so this deletes ${title}.`,
+  };
+}
+
+/**
+ * The change as LoadLens takes it. A new task with the name and the day of a deadline that waits for an
+ * estimate is no other work, so it is the estimate. Beside the task the deadline would go on waiting.
+ */
+function estimateInstead(request: CoachRequest, context: CoachContext, output: CoachProposalIntent): CoachProposalIntent {
+  const { changes: { deadlineAt, title }, itemKind, operation } = output;
+  if (request.planner !== "weekly" || operation !== "create" || itemKind !== "flexible-task" || !title || !deadlineAt) {
+    return output;
+  }
+  const { settings, waitingDeadlines = [] } = request.state;
+  const day = localDate(deadlineAt, settings.timezone);
+  const same = waitingDeadlines.filter((waiting) => isKnownToWait(context, waiting.id)
+    && haveOneName(waiting.title, title) && localDate(waiting.deadlineAt, settings.timezone) === day);
+  return same.length === 0 ? output : {
+    ...output,
+    operation: "update",
+    itemKind: "waiting-deadline",
+    // Two courses can both have a "Homework 3" for one day.
+    targetId: same.length === 1 ? same[0].id : null,
+    changes: { ...output.changes, title: null },
+  };
 }
 
 function targetResponse(context: CoachContext, output: CoachProposalIntent): CoachClarification | null {
@@ -118,6 +148,36 @@ function targetResponse(context: CoachContext, output: CoachProposalIntent): Coa
     type: "clarification",
     message: "I could not safely match that request to one current calendar item. Please name or select it again.",
   };
+}
+
+/**
+ * What the student hears where no event can be canceled for one week, or null. A course draft has only one
+ * week, and a page from before LoadLens could cancel would delete the class for good.
+ */
+function cannotCancelHere(request: CoachRequest, context: CoachContext, output: CoachProposalIntent): CoachLimitation | null {
+  if (output.operation !== "cancel" || (request.planner === "weekly" && request.state.cancelled)) return null;
+  const title = context.items.find(({ id }) => id === output.targetId)?.title;
+  return {
+    type: "limitation",
+    message: request.planner === "weekly"
+      ? `This page is from before LoadLens could cancel ${title} for one week. Reload the page, then ask again.`
+      : `The Course Planner holds one week for the whole semester, so ${title} cannot be canceled for one week alone. To take it out for good, ask me to delete it.`,
+  };
+}
+
+/** What the student hears when a new event is one that is canceled this time, or null. With both of them the week after has two. */
+function putBackInstead(request: CoachRequest, { changes, itemKind, operation }: CoachProposalIntent): CoachLimitation | null {
+  const { endAt, startAt, title } = changes;
+  if (request.planner !== "weekly" || operation !== "create" || itemKind !== "fixed-event" || !title || !startAt || !endAt) {
+    return null;
+  }
+  const [start, end] = [startAt, endAt].map((time) => Date.parse(time));
+  const cancelled = request.state.cancelled?.find((event) => haveOneName(event.title, title)
+    && Date.parse(event.startAt) < end && start < Date.parse(event.endAt));
+  return cancelled ? {
+    type: "limitation",
+    message: `${cancelled.title} is canceled this time. When it takes place after all, put it back in the planner, in the list of what is canceled.`,
+  } : null;
 }
 
 /**
@@ -139,16 +199,21 @@ function importedItemLimitation(request: CoachRequest, output: CoachProposalInte
   };
 }
 
+/** Whether the Coach Context has this deadline as one without an estimate. Once it is over, it has not. */
+function isKnownToWait(context: CoachContext, deadlineId: string | null) {
+  return context.items.some(({ id, kind }) => id === deadlineId && kind === "waiting-deadline");
+}
+
 /** The deadline without an estimate that a proposal is about, which the model may also take for a task. */
-function waitingTarget(
-  request: CoachRequest,
-  context: CoachContext,
-  { targetId }: CoachProposalIntent,
-) {
-  const isKnown = context.items.some(({ id, kind }) => id === targetId && kind === "waiting-deadline");
-  return isKnown && request.planner === "weekly"
+function waitingTarget(request: CoachRequest, context: CoachContext, { targetId }: CoachProposalIntent) {
+  return request.planner === "weekly" && isKnownToWait(context, targetId)
     ? request.state.waitingDeadlines?.find(({ id }) => id === targetId)
     : undefined;
+}
+
+/** The task that a proposal changes, if it is one. */
+function targetTask(request: CoachRequest, { targetId }: CoachProposalIntent) {
+  return request.planner === "weekly" ? request.state.tasks.find(({ id }) => id === targetId) : undefined;
 }
 
 const CLOCK_TIME_PATTERN = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b(?:noon|midnight)\b/gi;
@@ -263,12 +328,15 @@ export function buildCoachResponse(
   if (modelOutput.type === "answer") return groundedAnswer(context, modelOutput, options.now);
   if (modelOutput.type === "clarification" || modelOutput.type === "limitation") return modelOutput;
 
-  const output = cancelOrDelete(request, modelOutput);
-  const waiting = waitingTarget(request, context, output);
+  const output = estimateInstead(request, context, deleteInstead(request, context, modelOutput));
+  const [task, waiting] = [targetTask(request, output), waitingTarget(request, context, output)];
   const answerInstead = waiting
     ? answerAboutWaiting(waiting, output, request)
     : targetResponse(context, output)
+      ?? cannotCancelHere(request, context, output)
       ?? importedItemLimitation(request, output)
+      ?? putBackInstead(request, output)
+      ?? (task ? askForLength(task, output, request) : null)
       ?? moveTimeClarification(request, context, output)
       ?? fixedEventTimeClarification(request, context, output);
   if (answerInstead) return answerInstead;

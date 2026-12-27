@@ -314,7 +314,8 @@ confirmed item.
   estimate
 - Take that estimate in the chat too, with what else the student says of the work, and
   propose the task that the planner's own form would make of it. When the student has
-  named no length, ask for it, and never suggest one
+  named no length, ask for it, and never suggest one. A task gets a new length only the
+  same way, so to "I need more time" the Coach asks how many hours it needs in all
 - Change what the student has decided about work from a calendar or a syllabus: how long
   it takes, how important it is, how it may be split, where and from when on. Its name and
   its deadline stay as the calendar has them, and the Coach does not remove it. Say so,
@@ -322,7 +323,12 @@ confirmed item.
 - When the student says that a class or a work shift does not take place this time, propose
   to cancel it for the week on screen, also when it comes from a calendar. When they have
   given it up, propose to delete it. The card says which of the two it is: **Canceled this
-  time, back the week after** or **Deleted for good**
+  time, back the week after** or **Deleted for good**. What does not come back by itself,
+  such as a meeting, cannot be canceled for one week, so say that it is deleted
+- When a canceled class takes place after all, say that the student puts it back in the
+  planner, and add no second one
+- In the Course Planner, say that nothing can be canceled for one week, since its week
+  stands for the whole semester
 - When they did not do planned work, or only a part of it, say where in the planner they
   enter that
 - Keep the numbers and times in those rows. The sentence above them has none of its own

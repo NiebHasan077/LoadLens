@@ -3175,10 +3175,11 @@ tells the Coach how long something takes is sent to a form.
 
 ### E9. What the second review found
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Done when:** a second reviewer has read E2 to E7, and each weak spot has a test that fails without its
   correction, or is named as a limit.
-- **Found:** 18 weak spots, 10 in what is saved and 8 in the Coach. They are corrected in E10, E11 and E12.
+- **Result:** 18 weak spots, 10 in what is saved and 8 in the Coach. 17 of them are corrected in E10, E11
+  and E12, each with a test. The last one is a limit, which E12 names.
 
 ### E10. A calendar takes nothing away that it still has
 
@@ -3221,14 +3222,32 @@ tells the Coach how long something takes is sent to a form.
 
 ### E12. The Coach takes only what the student said
 
-- **Status:** todo. **Second reviewer:** it changes the gateway.
+- **Status:** done (2026-12-27). **Second reviewer:** it changes the gateway.
 - **Why:** eight spots of E5, E6 and E7.
 - **Done when:** a corrected estimate gets the splitting that suits it, the number in a proposal is one that
   the student named as a length, a new task or class cannot stand in for the deadline that waits or the
   class that is cancelled, and what the Coach says of a cancelled class is what the change does.
+- **Result:** `said-length.ts` reads the lengths in a message, such as "an hour and a half", "2-3h" or "an
+  hour longer", and the number of the model has to be one of them, up to a quarter hour. Otherwise the Coach
+  asks for the hours, now also when it changes a task that is there. A clock time, a count or the number in
+  a name is no length. A new task with the name and the day of a deadline that waits counts as its estimate.
+  A new event in place of a cancelled class is refused, with the way to put the class back. What cannot be
+  cancelled for one week is deleted, and LoadLens says so in a sentence of its own. In the Course Planner
+  nothing can be cancelled for one week. "It" goes on meaning the class that was cancelled, also when
+  another one has its name. The instructions are v18, and the evaluation has 2 more cases, 78 in all.
+- **Limits:** lengths are read in English only. To "3 horas" the Coach asks once more, and "3" is enough. It
+  also asks again after "a few hours", and after "Lab report 2 hours" for a task named "Lab report 2". A
+  length that the student said of other work counts when the model gives the same number. A page of this
+  phase gets no answer of the Coach from a worker of the phase before, which happens only when a release is
+  taken back, and until the student reloads. A week with 100 tasks and 100 deadlines, all with Chinese names
+  of 120 characters, is too long for the Coach.
 
 ## Findings not yet scheduled
 
+- **Nobody compares the length of a new task with what the student wrote.** The Coach may take a wrong number
+  for work that is not in the planner yet. The student sees it on the card before they confirm it. The check
+  of E12 could read it there too, but the form for a new task asks for several numbers at once. Found in
+  E12.
 - **A class that its calendar takes back and then has again stays cancelled.** When it is there again at
   the same time, an import counts it as known and says nothing. The student can put it back by hand.
   Found in E4.

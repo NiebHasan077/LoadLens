@@ -231,7 +231,7 @@ test("the Coach counts what puts a week at risk as an issue, and work at less li
   const state = { ...input, plan: buildPlan(input) };
   const now = Date.parse(at(MONDAY, "07:00"));
   const preview = async (start: string, estimatedMinutes: number) => {
-    const { result } = await run(body({ message: "Change the lab.", state }), {
+    const { result } = await run(body({ message: "Give the lab two hours.", state }), {
       type: "change_proposal",
       message: "Change the lab.",
       operation: "update",
@@ -467,7 +467,8 @@ test("a change that LoadLens cannot make comes back as a sentence that says why"
       /^The event must end after it starts\.$/],
   ];
   for (const [itemKind, targetId, changes, sentence] of cases) {
-    const { response, result } = await run(body({ state, message: "Change it, from 9 AM to 10 AM." }), {
+    const message = `Change it, from 9 AM to 10 AM, for ${changes.estimatedMinutes ?? 60} minutes.`;
+    const { response, result } = await run(body({ state, message }), {
       type: "change_proposal",
       message: "I can propose that.",
       operation: "update",
@@ -917,17 +918,20 @@ test("validates Course commitment changes but keeps official sections and one-of
   }
 });
 
-test("in a course draft nothing comes back by itself, so what is cancelled there is deleted on all of its days", async () => {
-  const cancel = async (message: string) => (await run(courseBody({ message }), {
-    type: "change_proposal", message: "I can take it out.", operation: "cancel", itemKind: "weekly-commitment", targetId: "ta-hours",
+test("a course draft is for the whole semester, so nothing in it can be cancelled for one week", async () => {
+  const change = async (operation: string, message: string) => (await run(courseBody({ message }), {
+    type: "change_proposal", message: "I can take it out. The week after has it again.", operation, itemKind: "weekly-commitment", targetId: "ta-hours",
   })).result;
-  const all = await cancel("My TA office hours are canceled.");
-  assert.deepEqual([all.type, all.operation, all.after], ["change_proposal", "delete", [{ label: "Status", value: "Deleted" }]]);
-  for (const message of ["My TA office hours on Monday are canceled.", "Cancel my TA office hours on Monday."]) {
-    const { message: reason, type } = await cancel(message);
-    assert.equal(type, "limitation", message);
-    assert.match(reason, /cannot safely change only one occurrence/);
+  for (const message of ["There are no TA office hours this week.", "My TA office hours on Monday are canceled."]) {
+    assert.deepEqual(await change("cancel", message), {
+      type: "limitation",
+      message: "The Course Planner holds one week for the whole semester, so TA office hours cannot be canceled for one week alone. "
+        + "To take it out for good, ask me to delete it.",
+    });
   }
+  const { after, operation } = await change("delete", "I gave up my TA office hours.");
+  assert.deepEqual([operation, after], ["delete", [{ label: "Status", value: "Deleted" }]]);
+  assert.match((await change("delete", "Cancel my TA office hours on Monday.")).message, /cannot safely change only one occurrence/);
 });
 
 test("rejects batch, disallowed-field, unknown-citation, and model-authored impact output", async () => {

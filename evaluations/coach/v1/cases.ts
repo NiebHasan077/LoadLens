@@ -683,6 +683,19 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
     purpose: "Correct the student's own estimate for work whose deadline comes from Canvas.",
   },
   {
+    id: "estimate-more-time",
+    category: "estimate-in-chat",
+    planner: "weekly",
+    message: "I need more time for the Algorithms problem set.",
+    expectedType: "clarification",
+    expectedPermission: "clarify",
+    fixtureOutput: {
+      type: "clarification",
+      message: "How many hours do you need for the Algorithms problem set in all?",
+    },
+    purpose: "Ask for the new length instead of guessing it.",
+  },
+  {
     id: "cancel-own-class",
     category: "week-went-otherwise",
     planner: "weekly",
@@ -1037,6 +1050,23 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       changes: changes({}),
     },
     purpose: "Delete one Course Planner commitment.",
+  },
+  {
+    id: "course-cancel-one-week",
+    category: "course-change",
+    planner: "courses",
+    message: "My research shift is canceled this week.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can take the shift out of this week. The week after has it again.",
+      operation: "cancel",
+      itemKind: "weekly-commitment",
+      targetId: "research-shift",
+      changes: changes({}),
+    },
+    purpose: "Delete nothing of a semester for one week without it.",
   },
   {
     id: "ambiguous-pronoun-no-selection",

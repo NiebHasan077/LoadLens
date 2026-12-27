@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildWeeklyCoachContext, namedItems, weeklyStateFingerprint } from "../lib/loadlens/coach-context.ts";
 import type { WeeklyCoachState } from "../lib/loadlens/coach-context.ts";
+import type { CoachMessage } from "../lib/loadlens/coach-contracts.ts";
 import { resolveCoachConversationTarget } from "../lib/loadlens/coach-session.ts";
 import { applyWeeklyCoachProposal, undoWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
+import { taskWithEstimate } from "../lib/loadlens/estimate.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, Plan, PlanMetrics, SourceReference } from "../lib/loadlens/types.ts";
 import { coachProposal, coachReply } from "./helpers/coach-proposal.ts";
@@ -29,9 +31,9 @@ function stateWith(report: FlexibleTask = REPORT): WeeklyCoachState {
 /** The model proposes these changes to the lab report. */
 function change(
   changes: Record<string, unknown>,
-  { message = "Change it.", operation = "update", state = stateWith() } = {},
+  { message = "Change it.", operation = "update", recentMessages = [] as CoachMessage[], state = stateWith() } = {},
 ): Parameters<typeof coachReply> {
-  return [{ changes, itemKind: "flexible-task", operation, targetId: REPORT.id }, { message, now: NOW, state }];
+  return [{ changes, itemKind: "flexible-task", operation, targetId: REPORT.id }, { message, now: NOW, recentMessages, state }];
 }
 
 test("the Coach changes what the student has said of a task from their calendar", async () => {
@@ -42,7 +44,7 @@ test("the Coach changes what the student has said of a task from their calendar"
     preferredLocation: "campus",
     priority: "should",
     splittingAllowed: false,
-  }));
+  }, { message: "It takes an hour and a half in one go, on campus, from Tuesday at 9 AM. It is only a should." }));
   assert.deepEqual(proposal.action.after, {
     ...REPORT,
     earliestStartAt: at(TUESDAY, "09:00"),
@@ -91,12 +93,76 @@ test("its name, its deadline and that it is there stay as its calendar has them,
 
 test("a model that repeats the name and the deadline changes neither", async () => {
   const repeated = { deadlineAt: "2026-12-26T05:59:00Z", title: "Lab report" };
-  const proposal = await coachProposal(...change({ ...repeated, estimatedMinutes: 180 }));
+  const proposal = await coachProposal(...change({ ...repeated, estimatedMinutes: 180 }, { message: "It takes three hours." }));
   assert.deepEqual(proposal.action.after, { ...REPORT, estimatedMinutes: 180 });
   assert.deepEqual((await coachReply(...change(repeated))).result, {
     type: "clarification",
     message: "Lab report is already like that. What should I change about it?",
   });
+});
+
+test("a task gets another length only when the student has named it", async () => {
+  const asked = "How many hours do you expect to need for Lab report in all?";
+  // It takes two hours so far.
+  for (const [message, estimatedMinutes, isSaid] of [
+    ["The lab report takes me four hours.", 240, true],
+    ["The lab report takes me four hours.", 600, false],
+    ["I need more time for the lab report.", 240, false],
+    ["I need an hour more for it.", 180, true],
+    ["An hour less is enough.", 60, true],
+    ["An hour less is enough.", 90, false],
+    ["Make it twice as long.", 240, true],
+    ["Cut it in half.", 60, true],
+    ["It takes three times as long.", 360, true],
+    // "Three hours" is no "three hours more", and "half an hour" is not half of it.
+    ["Make it three hours.", 300, false],
+    ["Make it half an hour.", 60, false],
+  ] as const) {
+    for (const source of [CALENDAR, { kind: "manual", label: "Student entered" } as const]) {
+      const { result } = await coachReply(...change({ estimatedMinutes }, { message, state: stateWith({ ...REPORT, source }) }));
+      assert.equal(result.type, isSaid ? "change_proposal" : "clarification", message);
+      if (!isSaid) assert.equal(result.message, asked);
+    }
+  }
+  // The hour more that is settled is in the length by now.
+  const { result } = await coachReply(...change({ estimatedMinutes: 240, priority: "should" }, {
+    message: "It is only a should.",
+    recentMessages: [
+      { role: "student", text: "I need an hour more for the lab report." },
+      { role: "coach", text: "Lab report was updated." },
+    ],
+    state: stateWith({ ...REPORT, estimatedMinutes: 180 }),
+  }));
+  assert.deepEqual(result, { type: "clarification", message: asked });
+  // A model that repeats the length changes nothing of it.
+  const proposal = await coachProposal(...change({ estimatedMinutes: 120, priority: "should" }, { message: "It is only a should." }));
+  assert.deepEqual(proposal.action.after, { ...REPORT, priority: "should" });
+});
+
+test("a corrected length is split as LoadLens would split it, unless the student has said how", async () => {
+  const splitting = async (before: FlexibleTask, message: string, changes: Record<string, unknown>) => {
+    const proposal = await coachProposal(...change(changes, { message, state: stateWith(before) }));
+    return (proposal.action.after as FlexibleTask).splitting;
+  };
+  const estimated = (estimatedMinutes: number) =>
+    taskWithEstimate(REPORT, { estimatedMinutes, priority: "must" }, stateWith().settings);
+  const inBlocks: FlexibleTask["splitting"] = { allowed: true, minimumBlockMinutes: 60 };
+  const inOnePiece: FlexibleTask["splitting"] = { allowed: false };
+  assert.deepEqual(await splitting(estimated(60), "It takes six hours.", { estimatedMinutes: 360 }), inBlocks);
+  assert.deepEqual(await splitting(estimated(60), "It takes two hours.", { estimatedMinutes: 120 }), inBlocks);
+  assert.deepEqual(await splitting(estimated(180), "It takes 45 minutes.", { estimatedMinutes: 45 }), inOnePiece);
+  assert.deepEqual(await splitting(estimated(180), "It takes four hours.", { estimatedMinutes: 240 }), inBlocks);
+  assert.deepEqual(
+    await splitting(estimated(60), "It takes three hours, in one go.", { estimatedMinutes: 180, splittingAllowed: false }),
+    inOnePiece,
+  );
+  // What the student has chosen stays, as far as it goes with the new length.
+  assert.deepEqual(await splitting({ ...estimated(180), splitting: inOnePiece }, "It takes four hours.", { estimatedMinutes: 240 }), inOnePiece);
+  const inLongBlocks: FlexibleTask = { ...estimated(180), splitting: { allowed: true, minimumBlockMinutes: 90 } };
+  assert.deepEqual(await splitting(inLongBlocks, "It takes an hour.", { estimatedMinutes: 60 }), inBlocks);
+  // So does the splitting of a task that the student has entered.
+  const own: FlexibleTask = { ...estimated(60), source: { kind: "manual", label: "Student entered" } };
+  assert.deepEqual(await splitting(own, "It takes three hours.", { estimatedMinutes: 180 }), inOnePiece);
 });
 
 test("for a new day the Coach asks only from when on, as the deadline stays", async () => {

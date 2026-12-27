@@ -12,7 +12,7 @@ import { applyWeeklyCoachProposal, undoWeeklyCoachProposal } from "../lib/loadle
 import { taskWithEstimate } from "../lib/loadlens/estimate.ts";
 import { waitingDeadlines, type WaitingDeadline } from "../lib/loadlens/later-work.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
-import type { ImportedTaskDraft } from "../lib/loadlens/types.ts";
+import type { FlexibleTask, ImportedTaskDraft } from "../lib/loadlens/types.ts";
 import { coachProposal, coachReply } from "./helpers/coach-proposal.ts";
 import { at, FRIDAY, MONDAY, SUNDAY, task, THURSDAY, TUESDAY, week } from "./helpers/december-week.ts";
 
@@ -150,34 +150,78 @@ test("with the estimate the student can say how to plan the work, but not change
   }
 });
 
-test("how long the work takes comes from the student, and the Coach asks for it", async () => {
-  const question = { type: "clarification", message: "How many hours do you expect to need for Lab report?" };
-  const ASKED: CoachMessage[] = [
-    { role: "student", text: "Plan the lab report." },
-    { role: "coach", text: question.message },
-  ];
-  // The model gives a length that nobody has said, or none.
-  for (const message of ["Plan the lab report.", "Plan it for the 24th.", "How long will Lab report 2 take?", "Plan it after my office hours."]) {
-    assert.deepEqual((await reply(message, { estimatedMinutes: 120 })).result, question, message);
-  }
-  assert.deepEqual((await reply("It takes three hours, and it is a must.", { priority: "must" })).result, question);
+const HOW_LONG = { type: "clarification", message: "How many hours do you expect to need for Lab report?" };
 
-  for (const message of ["3h", "It takes 3 hours.", "about 180 min", "three hours", "A couple of hours", "half an hour", "an hour and a half", "1.5 hrs", "a two-hour job"]) {
-    assert.equal((await reply(message, { estimatedMinutes: 120 })).result.type, "change_proposal", message);
+/** A chat in which the student has asked for a plan and the Coach has said this. */
+function after(coach: string): CoachMessage[] {
+  return [{ role: "student", text: "Plan the lab report." }, { role: "coach", text: coach }];
+}
+
+test("how long the work takes comes from the student, and the Coach asks for it", async () => {
+  // The model gives a length that nobody has said, or none.
+  for (const message of [
+    "Plan the lab report.",
+    "Plan it for the 24th.",
+    "How long will Lab report 2 take?",
+    "Plan it after my office hours.",
+    "Plan the lab report, starting Tuesday at 9 AM.",
+    "Plan it around my 3 hour shift on Friday.",
+    "Plan the lab report in blocks of at least 45 minutes.",
+  ]) {
+    assert.deepEqual((await reply(message, { estimatedMinutes: 120 })).result, HOW_LONG, message);
   }
-  // A number alone answers the question, and nothing else.
-  for (const [message, recentMessages, type] of [
-    ["3", ASKED, "change_proposal"],
-    ["Maybe two", ASKED, "change_proposal"],
-    ["No idea", ASKED, "clarification"],
-    ["3", [], "clarification"],
+  assert.deepEqual((await reply("It takes three hours, and it is a must.", { priority: "must" })).result, HOW_LONG);
+  // Or it takes the student's number for another one.
+  for (const [message, estimatedMinutes] of [["The lab report takes me three hours.", 300], ["30 minutes", 1_440], ["2 to 3 hours", 600]] as const) {
+    assert.deepEqual((await reply(message, { estimatedMinutes })).result, HOW_LONG, message);
+  }
+
+  for (const [message, estimatedMinutes] of [
+    ["3h", 180],
+    ["It takes about 180 min.", 180],
+    ["A couple of hours", 120],
+    ["half an hour", 30],
+    ["an hour and a half", 90],
+    ["fourteen hours", 840],
+    ["2 to 3 hours", 150],
+    // A task takes whole quarter hours.
+    ["100 minutes", 105],
   ] as const) {
-    assert.equal((await reply(message, { estimatedMinutes: 120 }, { recentMessages: [...recentMessages] })).result.type, type, message);
+    const { result } = await reply(message, { estimatedMinutes });
+    assert.ok(result.type === "change_proposal", message);
+    assert.equal((result.action.after as FlexibleTask).estimatedMinutes, estimatedMinutes, message);
   }
-  // The student has said it before the Coach asked for something else.
+  // A number in the name says nothing of the work.
+  const thesis = stateWith([{ ...WAITING, title: "3-minute thesis" }]);
+  assert.equal((await reply("Plan the 3-minute thesis.", { estimatedMinutes: 15 }, { state: thesis })).result.type, "clarification");
+});
+
+test("a number alone is a length when it answers how long, in whatever words the Coach has asked", async () => {
+  const type = async (message: string, estimatedMinutes: number, recentMessages: CoachMessage[] = after(HOW_LONG.message)) =>
+    (await reply(message, { estimatedMinutes }, { recentMessages })).result.type;
+  for (const [message, estimatedMinutes] of [["3", 180], ["Maybe two", 120], ["2-3", 150], ["90", 90], ["3 for the lab report", 180]] as const) {
+    assert.equal(await type(message, estimatedMinutes), "change_proposal", message);
+  }
+  for (const message of ["No idea", "2 days", "I have 2 other deadlines first.", "Section 2 is done already", "3"]) {
+    assert.equal(await type(message, 120), "clarification", message);
+  }
+  for (const question of [
+    "About how much time do you expect it to take?",
+    "How many study hours do you expect to need?",
+    "What is your estimate for the lab report, in hours?",
+    "Please tell me how many work hours it needs.",
+  ]) {
+    assert.equal(await type("3", 180, after(question)), "change_proposal", question);
+  }
+  assert.equal(await type("3", 180, after("Which lab report do you mean?")), "clarification");
+  assert.equal(await type("3", 180, []), "clarification");
+});
+
+test("what the student has said of the work before still holds, and what they said of other work does not", async () => {
+  // The Coach has only asked for something else since.
   const askedForName: CoachMessage[] = [
     { role: "student", text: "The report takes me two hours." },
-    { role: "coach", text: "Do you mean Lab report or Field report?" },
+    { role: "coach", text: "Which report do you mean?" },
   ];
   assert.equal((await reply("Lab report", { estimatedMinutes: 120 }, { recentMessages: askedForName })).result.type, "change_proposal");
   const elsewhere: CoachMessage[] = [
@@ -185,22 +229,81 @@ test("how long the work takes comes from the student, and the Coach asks for it"
     { role: "coach", text: "Essay was updated." },
   ];
   assert.equal((await reply("Plan the lab report too.", { estimatedMinutes: 120 }, { recentMessages: elsewhere })).result.type, "clarification");
-  // It still holds when they wish for something else of the same work.
-  for (const [said, coach] of [
-    [["The lab report takes me two hours."], "I can plan it."],
-    [["Plan the lab report.", "2"], "I can plan it."],
-    [["It takes me two hours."], "I can plan Lab report."],
-  ] as const) {
-    const recentMessages: CoachMessage[] = said.flatMap((text, index) => [
-      { role: "student", text },
-      { role: "coach", text: index < said.length - 1 ? question.message : coach },
-    ]);
-    const { result } = await reply("Make it a should-do.", { estimatedMinutes: 120, priority: "should" }, { recentMessages });
-    assert.equal(result.type, "change_proposal", said.join());
+  // They wish for something else of the same work. Canvas puts the course behind its name, and the student does not.
+  for (const title of ["Lab report", "Lab report [BIO 201-A]"]) {
+    for (const [said, coach] of [
+      [["The lab report takes me two hours."], "I can plan it."],
+      [["Plan the lab report.", "2"], "I can plan it."],
+      [["It takes me two hours."], "I can plan Lab report."],
+    ] as const) {
+      const recentMessages: CoachMessage[] = said.flatMap((text, index) => [
+        { role: "student", text },
+        { role: "coach", text: index < said.length - 1 ? HOW_LONG.message : coach },
+      ]);
+      const { result } = await reply("Make it a should-do.", { estimatedMinutes: 120, priority: "should" }, {
+        recentMessages, state: stateWith([{ ...WAITING, title }]),
+      });
+      assert.equal(result.type, "change_proposal", `${title}: ${said.join()}`);
+    }
   }
-  // A number in the name says nothing of the work.
-  const thesis = stateWith([{ ...WAITING, title: "3-minute thesis" }]);
-  assert.equal((await reply("Plan the 3-minute thesis.", { estimatedMinutes: 120 }, { state: thesis })).result.type, "clarification");
+});
+
+test("a new task with the name and the day of a deadline that waits is the estimate for it", async () => {
+  const create = (
+    changes: Record<string, unknown>,
+    { message = "The lab report takes me three hours.", now = NOW, state = stateWith() } = {},
+  ) => coachReply(
+    {
+      changes: {
+        deadlineAt: at(FRIDAY, "23:59"),
+        earliestStartAt: at(MONDAY, "08:00"),
+        estimatedMinutes: 180,
+        minimumBlockMinutes: 60,
+        preferredLocation: "home",
+        priority: "must",
+        splittingAllowed: true,
+        title: "Lab report",
+        ...changes,
+      },
+      itemKind: "flexible-task",
+      operation: "create",
+      targetId: "none",
+    },
+    { message, now, state },
+  );
+  const estimate = await propose("The lab report takes me three hours.", { estimatedMinutes: 180 }, { selected: null });
+  for (const title of ["Lab report", "lab report "]) {
+    assert.deepEqual((await create({ title })).result, estimate);
+  }
+  // Of two courses with such a report, the student has to say which one they mean.
+  const ofTwoCourses = waitingDeadlines([
+    { ...REPORT, title: "Lab report [BIO 201-A]" },
+    { ...REPORT, id: "imported-2", title: "Lab report [CHEM 31]" },
+  ]);
+  for (const [title, state, displayName] of [
+    ["Lab report", stateWith(ofTwoCourses.slice(0, 1)), "Lab report [BIO 201-A]"],
+    ["Lab report [CHEM 31]", stateWith(ofTwoCourses), "Lab report [CHEM 31]"],
+    ["Lab report", stateWith(ofTwoCourses), null],
+  ] as const) {
+    const { result } = await create({ title }, { state });
+    if (displayName) assert.equal(result.type === "change_proposal" && result.target.displayName, displayName);
+    else assert.match(result.message, /^I could not safely match that request/);
+  }
+
+  // It gets no other length and no other deadline than an estimate would.
+  assert.deepEqual((await create({}, { message: "Add the lab report." })).result, HOW_LONG);
+  assert.equal((await create({ deadlineAt: at(FRIDAY, "12:00") })).result.type, "limitation");
+  // Another name or another day is other work, and so is what comes after the deadline.
+  const isOver = { now: Date.parse(at(FRIDAY, "12:00")), state: stateWith([{ ...WAITING, deadlineAt: at(FRIDAY, "10:00") }]) };
+  for (const [changes, options] of [
+    [{ title: "Outline for the lab report" }],
+    [{ deadlineAt: at(THURSDAY, "23:59") }],
+    [{}, isOver],
+  ] as const) {
+    const { result } = await create(changes, options);
+    assert.ok(result.type === "change_proposal");
+    assert.equal(result.target.id, "coach-item-1");
+  }
 });
 
 test("a length that no task can have is answered in the words of the task form", async () => {

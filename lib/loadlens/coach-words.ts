@@ -15,6 +15,7 @@ import {
   VERDICT_LABELS,
 } from "./labels.ts";
 import { repeatsWeekly } from "./new-week.ts";
+import { isRoutineEvent } from "./routines.ts";
 import type { PlanIssueCode } from "./types.ts";
 import type { Verdict } from "./verdict.ts";
 
@@ -137,10 +138,11 @@ function sides<Item>(
   };
 }
 
-/** What becomes of an event that leaves the week. One of every week can do so this time or for good. */
+/** What becomes of an event that leaves the week. One of every week, such as a class or a meal, can do so for good. */
 function goneInWords(action: Extract<WeeklyCoachAction, { itemKind: "fixed-event" }>) {
   if (isCancellation(action)) return "Canceled this time, back the week after";
-  return action.before && repeatsWeekly(action.before) ? "Deleted for good" : "Deleted";
+  const { before } = action;
+  return before && (repeatsWeekly(before) || isRoutineEvent(before)) ? "Deleted for good" : "Deleted";
 }
 
 /** What a change does to an event or a task, or null when it does nothing. Times are in the week's zone. */

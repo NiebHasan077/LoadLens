@@ -625,20 +625,28 @@ Three facts list what is due: next, until the end of the week, and after it.
 
 A Task Estimate that the student gives in the chat makes a task of such a deadline, the
 same as the planner's own form makes (`lib/loadlens/estimate.ts`). The number has to be the
-student's. `lib/loadlens/coach-estimate.ts` looks for a length in what they wrote and asks
-for one when there is none, whatever the model proposes. The request has the source of a
-deadline, which the task keeps and the model does not get. A page that is older than this
-sends none, and its Coach refers to the planner's form. The student can change what they
-have said of such work in the chat as well. Its name and its deadline stay as its calendar
-has them, and the Coach cannot delete it (`changesWhatIsImported` in `coach-actions.ts`).
+student's. `lib/loadlens/said-length.ts` reads the lengths in what they wrote, in English,
+and `lib/loadlens/coach-estimate.ts` compares the model's number with them. When it is none
+of them, up to a quarter hour, the Coach asks for the hours, whatever the model proposes. A
+new length for a task that is there passes the same check. A new task with the name and the
+day of a deadline that waits is taken for its estimate, so that the deadline does not wait
+on beside it. The request has the source of a deadline, which the task keeps and the model
+does not get. A page that is older than this sends none, and its Coach refers to the
+planner's form. The student can change what they have said of such work in the chat as well.
+When LoadLens chose how the work is split, a new length gets the splitting that suits it.
+Its name and its deadline stay as its calendar has them, and the Coach cannot delete it
+(`changesWhatIsImported` in `coach-actions.ts`).
 
 Whether a class or a work shift takes place this time is the student's to say too, wherever
 it comes from (`canBeCancelled` in `new-week.ts`). So the Coach can `cancel` as well as
 `delete`. The model chooses between the two by what the student wrote, and the card says what
 comes of it. Only a class or a shift has a week after it to come back in, so a model that
-cancels anything else deletes it, with the checks of a deletion. The context says which
-events can be cancelled (`canCancel`) and has the cancelled ones as items of their own. A
-page that is older than this sends no list of them, and its Coach only deletes.
+cancels anything else deletes it, with the checks of a deletion and with a sentence of
+LoadLens's own. A new event at the time of a cancelled one with its name is refused, since
+the week after would have both. The context says which events can be cancelled (`canCancel`)
+and has the cancelled ones as items of their own. A page that is older than this sends no
+list of them, so its student is asked to reload it. The Course Planner has one week for the
+whole semester, so nothing in it can be cancelled for one week.
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

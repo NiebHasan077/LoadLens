@@ -11,6 +11,18 @@ function partsOf(title: string) {
   return { work: work ?? title, course: course ?? null };
 }
 
+/** A title as a student says it, without that course. */
+export function withoutCourse(title: string) {
+  return partsOf(title).work.trim() || title;
+}
+
+/** Whether two titles are one name, whatever their capital letters, unless they name different courses. */
+export function haveOneName(left: string, right: string) {
+  const [mine, theirs] = [left, right].map((title) => partsOf(title.toLowerCase()));
+  return mine.work.trim() === theirs.work.trim()
+    && (!mine.course || !theirs.course || mine.course === theirs.course);
+}
+
 /** Whether two texts share a word that tells one thing from another: a long one or a number. */
 function shareAWord(left: string, right: string) {
   const tellingWords = (text: string): string[] => text.toLowerCase().match(/\p{L}{4,}|\p{N}+/gu) ?? [];
