@@ -26,6 +26,7 @@ import {
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { groupBy } from "./group-by.ts";
 import { deadlinesLeftOut, waitingMinutes, workThatCanWait, type WaitingDeadline } from "./later-work.ts";
+import { canBeCancelled } from "./new-week.ts";
 import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent } from "./routines.ts";
@@ -33,6 +34,7 @@ import { buildSlots, calculateLoadBalance, datesWithFreeTime, problemsOf, stretc
 import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
 import { verdictOf } from "./verdict.ts";
+import type { CancelledEvent } from "./week-events.ts";
 import { localDate, toZonedIso, weekdayIndex, zonedIso } from "./zoned-time.ts";
 
 export type WeeklyCoachState = {
@@ -43,6 +45,8 @@ export type WeeklyCoachState = {
   plan: Plan;
   /** The deadlines without an estimate. A page that is older than this field sends none. */
   waitingDeadlines?: WaitingDeadline[];
+  /** The classes and work shifts that do not take place this time. A page that is older sends none, and cannot cancel one. */
+  cancelled?: CancelledEvent[];
 };
 
 export type CourseCoachState = {
@@ -72,6 +76,8 @@ type WeekItem =
       category: FixedEvent["category"];
       location: FixedEvent["location"] | null;
       sourceKind: FixedEvent["source"]["kind"];
+      /** Whether the student can cancel it for this week alone. Only the Coach Context has it. */
+      canCancel?: true;
     })
   | (CoachItemBase & {
       kind: "flexible-task";
@@ -93,7 +99,10 @@ type WeekItem =
       priority: FlexibleTask["priority"] | null;
     });
 
-export type WeeklyCoachItem = WeekItem | (CoachItemBase & { kind: "waiting-deadline"; deadlineAt: string });
+export type WeeklyCoachItem =
+  | WeekItem
+  | (CoachItemBase & { kind: "waiting-deadline"; deadlineAt: string })
+  | (CoachItemBase & { kind: "cancelled-event"; startAt: string; endAt: string });
 
 export type CourseCoachItem =
   | (CoachItemBase & {
@@ -358,32 +367,42 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeekItem[] {
 }
 
 /**
- * What the student can name to the Coach at `now`: what the week holds, and the deadlines without
- * an estimate. As in the Coach Context, one that is over in a week under way is no deadline any more.
+ * What the student can name to the Coach at `now`: what the week holds, what is cancelled in it, and
+ * the deadlines without an estimate. As in the Coach Context, one that is over in a week under way is
+ * no deadline any more.
  */
 export function namedItems(state: WeeklyCoachState, now: number) {
-  const { waitingDeadlines = [] } = state;
+  const { cancelled = [], waitingDeadlines = [] } = state;
   const isUnderWay = restOfWeek(state, state.plan, now).input !== state;
   return [
     ...weeklyCoachItems(state),
     ...waitingDeadlines
       .filter(({ deadlineAt }) => !isUnderWay || Date.parse(deadlineAt) > now)
       .map(({ id, title }) => ({ id, title, kind: "waiting-deadline" as const, editable: true })),
+    ...cancelled.map(({ id, title }) => ({ id, title, kind: "cancelled-event" as const, editable: false })),
   ];
 }
 
 /**
  * The items as the Coach Context has them: with their times on the student's clock, since
- * in UTC a model takes the evening for the next day, with the Unscheduled Work of a task, and
- * with these deadlines that wait for an estimate.
+ * in UTC a model takes the evening for the next day, with the Unscheduled Work of a task, with
+ * these deadlines that wait for an estimate, and with what is cancelled and what can be.
  */
 function itemsOnStudentClock(state: WeeklyCoachState, waiting: readonly WaitingDeadline[]): WeeklyCoachItem[] {
-  const { plan: { unscheduled }, settings: { timezone } } = state;
+  const { cancelled, fixedEvents, plan: { unscheduled }, settings: { timezone } } = state;
   const clock = (instant: string) => toZonedIso(instant, timezone);
   const canWait = workThatCanWait(state, unscheduled);
   const minutesLeft = new Map(unscheduled.map(({ remainingMinutes, taskId }) => [taskId, remainingMinutes]));
+  const cancellable = new Set(cancelled && fixedEvents.filter(canBeCancelled).map(({ id }) => id));
   const inWeek = weeklyCoachItems(state).map((item): WeeklyCoachItem => {
-    if (item.kind !== "flexible-task") return { ...item, startAt: clock(item.startAt), endAt: clock(item.endAt) };
+    if (item.kind !== "flexible-task") {
+      return {
+        ...item,
+        startAt: clock(item.startAt),
+        endAt: clock(item.endAt),
+        ...(cancellable.has(item.id) && { canCancel: true }),
+      };
+    }
     const minutes = minutesLeft.get(item.id);
     return {
       ...item,
@@ -392,8 +411,13 @@ function itemsOnStudentClock(state: WeeklyCoachState, waiting: readonly WaitingD
       ...(minutes && { unscheduled: { minutes, canWait: canWait.has(item.id) } }),
     };
   });
-  return [...inWeek, ...waiting.map(({ deadlineAt, id, source, title }): WeeklyCoachItem =>
-    ({ id, title, kind: "waiting-deadline", editable: source !== undefined, deadlineAt: clock(deadlineAt) }))];
+  return [
+    ...inWeek,
+    ...waiting.map(({ deadlineAt, id, source, title }): WeeklyCoachItem =>
+      ({ id, title, kind: "waiting-deadline", editable: source !== undefined, deadlineAt: clock(deadlineAt) })),
+    ...sortById(cancelled ?? []).map(({ endAt, id, startAt, title }): WeeklyCoachItem =>
+      ({ id, title, kind: "cancelled-event", editable: false, startAt: clock(startAt), endAt: clock(endAt) })),
+  ];
 }
 
 /**

@@ -2,6 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-08-19
+- **Amended:** 2026-12-27: of a task with an imported deadline the Coach can change what the
+  student decides, such as its Task Estimate, and an imported class it can cancel for one week
 
 ## Context
 

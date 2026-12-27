@@ -13,6 +13,7 @@ import type {
   CoachClarification,
   CoachLimitation,
   CoachModelOutput,
+  CoachProposalIntent,
 } from "./coach-contracts.ts";
 import { answerAboutWaiting } from "./coach-estimate.ts";
 import {
@@ -27,6 +28,7 @@ import {
   type ChangeInWords,
   type EffectInWords,
 } from "./coach-words.ts";
+import { canBeCancelled } from "./new-week.ts";
 import { problemsOf } from "./scheduler.ts";
 import { isSample, supplierOf } from "./source.ts";
 
@@ -96,44 +98,44 @@ function nothingToChange(name: string): CoachClarification {
   return { type: "clarification", message: `${name} is already like that. What should I change about it?` };
 }
 
-function targetResponse(
-  context: CoachContext,
-  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
-): CoachClarification | CoachLimitation | null {
+/**
+ * The change as LoadLens takes it. Only a class or a work shift comes back by itself in the week
+ * after, so to cancel anything else is to delete it.
+ */
+function cancelOrDelete(request: CoachRequest, output: CoachProposalIntent): CoachProposalIntent {
+  if (output.operation !== "cancel") return output;
+  const comesBack = request.planner === "weekly" && request.state.cancelled !== undefined
+    && request.state.fixedEvents.some((event) => event.id === output.targetId && canBeCancelled(event));
+  return comesBack ? output : { ...output, operation: "delete" };
+}
+
+function targetResponse(context: CoachContext, output: CoachProposalIntent): CoachClarification | null {
   if (output.operation === "create") return null;
   const matches = context.items.filter((item) =>
     item.id === output.targetId && item.kind === output.itemKind,
   );
-  if (matches.length !== 1) {
-    return {
-      type: "clarification",
-      message: "I could not safely match that request to one current calendar item. Please name or select it again.",
-    };
-  }
-  if (!matches[0].editable) {
-    return {
-      type: "limitation",
-      message: `${matches[0].title} is read-only in LoadLens Coach. You can review it, but the Coach cannot change it.`,
-    };
-  }
-  return null;
+  return matches.length === 1 ? null : {
+    type: "clarification",
+    message: "I could not safely match that request to one current calendar item. Please name or select it again.",
+  };
 }
 
-/** What the student hears when they want to change what a calendar or a syllabus says of a task, or null. */
-function importedTaskLimitation(
-  request: CoachRequest,
-  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
-): CoachLimitation | null {
-  const task = request.planner === "weekly" && output.itemKind === "flexible-task"
-    ? request.state.tasks.find(({ id }) => id === output.targetId)
-    : undefined;
-  if (!task || task.source.kind === "manual" || !changesWhatIsImported(task, output)) return null;
+/**
+ * What the student hears when they want to change what the week has from elsewhere, or null. Of a
+ * task that is its name and its deadline, and of an event all but whether it takes place this time.
+ */
+function importedItemLimitation(request: CoachRequest, output: CoachProposalIntent): CoachLimitation | null {
+  if (request.planner !== "weekly" || output.operation === "cancel") return null;
+  const { fixedEvents, tasks } = request.state;
+  const task = tasks.find(({ id }) => id === output.targetId);
+  const item = task ?? fixedEvents.find(({ id }) => id === output.targetId);
+  if (!item || item.source.kind === "manual" || (task && !changesWhatIsImported(task, output))) return null;
   const isDeletion = output.operation === "delete";
-  const refused = isDeletion ? "remove it" : "change its name or its deadline";
-  const instead = isDeletion && isSample(task.source) ? "" : " You can do that in the planner.";
+  const refused = isDeletion ? "remove it" : `change ${task ? "its name or its deadline" : "it"}`;
+  const instead = isDeletion && isSample(item.source) ? "" : " You can do that in the planner.";
   return {
     type: "limitation",
-    message: `${task.title} comes from ${supplierOf(task.source)}, so the Coach cannot ${refused}.${instead}`,
+    message: `${item.title} comes from ${supplierOf(item.source)}, so the Coach cannot ${refused}.${instead}`,
   };
 }
 
@@ -141,7 +143,7 @@ function importedTaskLimitation(
 function waitingTarget(
   request: CoachRequest,
   context: CoachContext,
-  { targetId }: Extract<CoachModelOutput, { type: "change_proposal" }>,
+  { targetId }: CoachProposalIntent,
 ) {
   const isKnown = context.items.some(({ id, kind }) => id === targetId && kind === "waiting-deadline");
   return isKnown && request.planner === "weekly"
@@ -181,7 +183,7 @@ function requestedDays(message: string) {
 function moveTimeClarification(
   request: CoachRequest,
   context: CoachContext,
-  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
+  output: CoachProposalIntent,
 ): CoachClarification | null {
   if (
     request.planner !== "weekly" ||
@@ -221,7 +223,7 @@ function moveTimeClarification(
 function fixedEventTimeClarification(
   request: CoachRequest,
   context: CoachContext,
-  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
+  output: CoachProposalIntent,
 ): CoachClarification | null {
   if (
     request.planner !== "weekly" ||
@@ -249,23 +251,24 @@ function requestsOneRecurringOccurrence(message: string) {
   const normalized = message.toLocaleLowerCase();
   if (/\b(one|single)\s+(occurrence|session|meeting)\b/.test(normalized)) return true;
   if (/\b(all|every|each|both|whole)\b/.test(normalized)) return false;
-  return requestedDays(message).length === 1 && /\b(move|change|resize|delete|remove|shift)\b/.test(normalized);
+  return requestedDays(message).length === 1 && /\b(move|change|resize|delete|remove|shift|cancel\w*)\b/.test(normalized);
 }
 
 export function buildCoachResponse(
   request: CoachRequest,
   context: CoachContext,
-  output: CoachModelOutput,
+  modelOutput: CoachModelOutput,
   options: CoachResponseBuildOptions,
 ): CoachSuccessfulResponse {
-  if (output.type === "answer") return groundedAnswer(context, output, options.now);
-  if (output.type === "clarification" || output.type === "limitation") return output;
+  if (modelOutput.type === "answer") return groundedAnswer(context, modelOutput, options.now);
+  if (modelOutput.type === "clarification" || modelOutput.type === "limitation") return modelOutput;
 
+  const output = cancelOrDelete(request, modelOutput);
   const waiting = waitingTarget(request, context, output);
   const answerInstead = waiting
     ? answerAboutWaiting(waiting, output, request)
     : targetResponse(context, output)
-      ?? importedTaskLimitation(request, output)
+      ?? importedItemLimitation(request, output)
       ?? moveTimeClarification(request, context, output)
       ?? fixedEventTimeClarification(request, context, output);
   if (answerInstead) return answerInstead;

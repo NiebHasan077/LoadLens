@@ -13,6 +13,7 @@ import {
   type CoachSessionMessage,
   type CoachUndoOpportunity,
 } from "@/lib/loadlens/coach-session";
+import { doneInWords } from "@/lib/loadlens/coach-words";
 
 /** The session of a planner's Coach, and what the planner does for it. */
 export type CoachConversation = {
@@ -140,7 +141,7 @@ export function useCoachConversation({
 
   function applyProposal(proposal: CoachChangeProposal) {
     goOnFromTheMessages();
-    const { displayName } = proposal.target;
+    const done = `${proposal.target.displayName} ${doneInWords(proposal.action)}`;
     try {
       const undo = onApplyProposal(proposal);
       onDispatch({ type: "set-proposal", proposal: null });
@@ -149,8 +150,8 @@ export function useCoachConversation({
       coachSays(
         "answer",
         planner === "weekly"
-          ? `${displayName} was updated. LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.`
-          : `${displayName} was updated. LoadLens recalculated the course draft.`,
+          ? `${done}. LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.`
+          : `${done}. LoadLens recalculated the course draft.`,
       );
     } catch (error) {
       onDispatch({ type: "set-proposal", proposal: null });

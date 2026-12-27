@@ -485,6 +485,11 @@ can plan one of them. Its action creates the task and keeps the deadline in `wai
 that Undo lets it wait again. They are no part of the fingerprint: Apply checks instead
 that this one still waits, with the same name and for the same time.
 
+What is cancelled in the week is an item of the kind `cancelled-event`, which an answer can
+cite and no proposal can change. The action that cancels an event is a deletion with the mark
+`isCancellation`, since the event leaves the plan either way. The mark moves it to the week's
+`cancelled`, and its Undo brings it back from there.
+
 The following state is intentionally memory-only and disappears on refresh:
 
 - separate Weekly and Course transcripts, each capped at twenty messages;
@@ -496,6 +501,7 @@ The following state is intentionally memory-only and disappears on refresh:
 Applied personal-calendar changes enter the existing Weekly or Course snapshot.
 The transcript, pending preview, selected target, and Undo Opportunity never do.
 The Coach changes no official Course Section, no Fixed Event from outside the planner and
-no generated Scheduled Task Block. Of an imported Flexible Task it can change the Task
-Estimate, the Priority, the preferred location and the earliest start, but not the name or
-the deadline, and it cannot delete one.
+no generated Scheduled Task Block. An imported class or work shift it can cancel for one
+week. Of an imported Flexible Task it can change the Task Estimate, the Priority, the
+preferred location and the earliest start, but not the name or the deadline, and it cannot
+delete one.

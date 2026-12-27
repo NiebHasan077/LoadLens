@@ -24,6 +24,7 @@ import {
   text,
   timestamp,
 } from "./planner-items.ts";
+import type { CancelledEvent } from "./week-events.ts";
 
 export type CoachSelectedTarget = {
   kind: CoachItemKind;
@@ -73,21 +74,42 @@ function parseWaitingDeadlines(value: unknown) {
   });
 }
 
+function parseCancelledEvents(value: unknown) {
+  if (!Array.isArray(value) || value.length > COACH_MAX_CONTEXT_ITEMS) {
+    throw new Error("Cancelled events are invalid");
+  }
+  return value.map((event): CancelledEvent => {
+    if (!isRecord(event) || !hasExactKeys(event, ["id", "title", "startAt", "endAt"])) {
+      throw new Error("Cancelled event is invalid");
+    }
+    return {
+      id: text(event.id, "Cancelled event id", 120),
+      title: text(event.title, "Cancelled event title", LONGEST_TITLE),
+      startAt: timestamp(event.startAt, "Cancelled event start"),
+      endAt: timestamp(event.endAt, "Cancelled event end"),
+    };
+  });
+}
+
 const WEEKLY_STATE_KEYS = ["fixedEvents", "tasks", "availability", "settings", "plan"];
+/** What a page of an older version may not send. */
+const LATER_STATE_KEYS = ["waitingDeadlines", "cancelled"];
 
 function parseWeeklyState(value: unknown): WeeklyCoachState {
-  if (!isRecord(value)) throw new Error("Weekly planner state is invalid");
-  const { waitingDeadlines: waiting } = value;
-  if (!hasExactKeys(value, waiting === undefined ? WEEKLY_STATE_KEYS : [...WEEKLY_STATE_KEYS, "waitingDeadlines"])) {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, [...WEEKLY_STATE_KEYS, ...LATER_STATE_KEYS.filter((key) => value[key] !== undefined)])
+  ) {
     throw new Error("Weekly planner state is invalid");
   }
   const state: WeeklyCoachState = {
     ...parseSchedulingInput(value),
     plan: parsePlan(value.plan),
-    ...(waiting !== undefined && { waitingDeadlines: parseWaitingDeadlines(waiting) }),
+    ...(value.waitingDeadlines !== undefined && { waitingDeadlines: parseWaitingDeadlines(value.waitingDeadlines) }),
+    ...(value.cancelled !== undefined && { cancelled: parseCancelledEvents(value.cancelled) }),
   };
-  const { availability, fixedEvents, plan, tasks, waitingDeadlines = [] } = state;
-  assertUniqueIds([...fixedEvents, ...tasks, ...waitingDeadlines], "Weekly planner items");
+  const { availability, cancelled = [], fixedEvents, plan, tasks, waitingDeadlines = [] } = state;
+  assertUniqueIds([...fixedEvents, ...tasks, ...waitingDeadlines, ...cancelled], "Weekly planner items");
   if (
     fixedEvents.length + tasks.length + plan.blocks.length > COACH_MAX_CONTEXT_ITEMS ||
     availability.length > COACH_MAX_CONTEXT_ITEMS
@@ -128,6 +150,7 @@ function parseSelectedTarget(value: unknown): CoachSelectedTarget | null {
         "flexible-task",
         "scheduled-block",
         "waiting-deadline",
+        "cancelled-event",
         "weekly-commitment",
         "course-section",
       ] as const,

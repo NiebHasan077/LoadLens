@@ -34,7 +34,10 @@ function linesAbout(context: CoachContext, cited: ReadonlySet<string>, now: numb
     .sort((left, right) => Date.parse(left.startAt) - Date.parse(right.startAt));
   const isDue = items.flatMap((item) => "deadlineAt" in item && cited.has(item.id) ? [item] : []);
   return [
-    ...takesPlace.map((item) => ({ title: item.title, text: dateAndTimes(item, timezone, now) })),
+    ...takesPlace.map((item) => ({
+      title: item.title,
+      text: `${item.kind === "cancelled-event" ? "Canceled: " : ""}${dateAndTimes(item, timezone, now)}`,
+    })),
     ...isDue.flatMap((item) => [
       ...notInPlan(item).map((text) => ({ title: item.title, text })),
       { title: item.title, text: `Due ${formatDayAndTime(item.deadlineAt, timezone, now)}` },

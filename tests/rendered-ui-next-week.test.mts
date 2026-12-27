@@ -368,6 +368,7 @@ test("a class that the Coach adds goes into both weeks, and its Undo takes it ou
     await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
     await page.getByRole("group", { name: "Proposal actions" }).getByRole("button", { name: "Apply", exact: true }).click();
     await view.notice.getByText(CHEMISTRY_NEXT_WEEK, { exact: true }).waitFor();
+    await drawer.getByText("Chemistry 101 was added. LoadLens recalculated the week").waitFor();
     const both = await lastSavedWeek(app);
     assert.deepEqual([both, both.nextWeek].map((week) => week?.coreFixedEvents.at(-1)?.title), ["Chemistry 101", "Chemistry 101"]);
 
@@ -376,6 +377,81 @@ test("a class that the Coach adds goes into both weeks, and its Undo takes it ou
     const undone = await lastSavedWeek(app);
     assert.deepEqual(undone.nextWeek, before.nextWeek);
     assert.deepEqual(undone.coreFixedEvents, before.coreFixedEvents);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("a class that is canceled in the chat is back in the week after, one that is given up leaves both, and Undo brings each back", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const proposal = (operation: string) => ({
+    type: "change_proposal",
+    message: "I can take the class out.",
+    citedFactIds: [],
+    citedItemIds: [],
+    operation,
+    itemKind: "fixed-event",
+    targetId: "statistics",
+    changes: [],
+  });
+  const answer = {
+    ...proposal("none"),
+    type: "answer",
+    message: "No, it is canceled.",
+    citedItemIds: ["statistics"],
+    itemKind: "none",
+    targetId: "none",
+  };
+  const replies = [proposal("cancel"), answer, proposal("delete")];
+  const fetchStub = stubFetch(() => claudeReply(replies.shift()));
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const drawer = page.getByRole("dialog", { name: "LoadLens Coach" });
+    const canceled = page.getByRole("region", { name: "Canceled this week" });
+    const before = withNextWeek();
+    await openSavedWeek(app, before);
+    const say = async (message: string) => {
+      await drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill(message);
+      await drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
+    };
+    /** Applies what the Coach proposes, once its card says what will become of the class. */
+    const change = async (message: string, proposed: string) => {
+      await say(message);
+      await drawer.getByRole("article", { name: "Proposed change for Statistics" }).getByText(proposed).waitFor();
+      await page.getByRole("group", { name: "Proposal actions" }).getByRole("button", { name: "Apply", exact: true }).click();
+    };
+    const undo = async () => {
+      await drawer.getByRole("button", { name: "↶ Undo last change" }).click();
+      await canceled.waitFor({ state: "detached" });
+      const undone = await lastSavedWeek(app);
+      assert.deepEqual([undone.coreFixedEvents.map(({ id }) => id).sort(), undone.cancelled], [["dentist", "statistics"], undefined]);
+      assert.deepEqual(undone.nextWeek, before.nextWeek);
+    };
+    await view.planner.getByRole("button", { name: "Ask LoadLens", exact: true }).click();
+
+    await change("My statistics class on Tuesday was canceled.", "Canceled this time, back the week after");
+    await drawer.getByText("Statistics is canceled this time and comes back the week after. LoadLens recalculated the week").waitFor();
+    await canceled.getByText("Statistics, Tuesday, 1:00 PM to 2:15 PM", { exact: true }).waitFor();
+    const once = await lastSavedWeek(app);
+    assert.deepEqual([once.coreFixedEvents, once.cancelled], [[dentist], [statistics]]);
+    assert.deepEqual(once.nextWeek, before.nextWeek);
+    assert.equal(await view.notice.count(), 0);
+    // The Coach learns of it with the next question.
+    await say("Do I have statistics this week?");
+    await drawer.getByText("Canceled: Tue, Dec 22, 1:00 PM to 2:15 PM").waitFor();
+    await undo();
+
+    await change("I dropped statistics.", "Deleted for good");
+    await drawer.getByText("Statistics was deleted. LoadLens recalculated the week").waitFor();
+    await view.notice.getByText("LoadLens took Statistics out of next week too").waitFor();
+    const given = await lastSavedWeek(app);
+    assert.deepEqual([given.coreFixedEvents, given.cancelled, given.nextWeek?.coreFixedEvents], [[dentist], undefined, []]);
+    await undo();
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

@@ -315,6 +315,12 @@ confirmed item.
   it takes, how important it is, how it may be split, where and from when on. Its name and
   its deadline stay as the calendar has them, and the Coach does not remove it. Say so,
   and that the planner can do it
+- When the student says that a class or a work shift does not take place this time, propose
+  to cancel it for the week on screen, also when it comes from a calendar. When they have
+  given it up, propose to delete it. The card says which of the two it is: **Canceled this
+  time, back the week after** or **Deleted for good**
+- When they did not do planned work, or only a part of it, say where in the planner they
+  enter that
 - Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no

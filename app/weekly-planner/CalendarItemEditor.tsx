@@ -2,7 +2,7 @@ import { useState } from "react";
 import { dayAndTimes } from "@/lib/loadlens/calendar-display";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { LOCATION_LABELS, PRIORITY_LABELS } from "@/lib/loadlens/labels";
-import { repeatsWeekly } from "@/lib/loadlens/new-week";
+import { canBeCancelled } from "@/lib/loadlens/new-week";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
 import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
@@ -128,7 +128,7 @@ export function CalendarItemEditor({
   const routine = target.kind === "event" && isRoutineEvent(target.event);
   const canDelete = !isSample(item.source) && !routine;
   const startedBlock = target.kind === "task" ? target.startedBlock : undefined;
-  const weekly = target.kind === "event" && canDelete && repeatsWeekly(target.event) ? target.event : undefined;
+  const weekly = target.kind === "event" && canBeCancelled(target.event) ? target.event : undefined;
   return (
     <Dialog
       closeLabel="Close editor"

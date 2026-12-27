@@ -7,6 +7,7 @@ import { restOfWeek, withEstimate, withoutMinutes } from "./replan.ts";
 import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { measurePlan } from "./scheduler.ts";
 import { minutesOf, roundUpToSlot } from "./scheduling-helpers.ts";
+import { isSample } from "./source.ts";
 import {
   currentHorizon,
   hasEnded,
@@ -52,6 +53,14 @@ function sourceLater(source: SourceReference, days: number, move: (instant: stri
 /** Whether an event is one that LoadLens takes along into the next week: a class or a work shift. */
 export function repeatsWeekly({ category }: Pick<FixedEvent, "category">) {
   return category === "class" || category === "work";
+}
+
+/**
+ * Whether the student can cancel an event for one week. The next one has it again then. Sample
+ * data stays, and so does a meal, whose type they can change.
+ */
+export function canBeCancelled(event: Pick<FixedEvent, "category" | "id" | "source">) {
+  return repeatsWeekly(event) && !isSample(event.source) && !isRoutineEvent(event);
 }
 
 /** The event on the same weekday of the week with these dates, at the same local time. */

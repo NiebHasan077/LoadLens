@@ -81,6 +81,19 @@ test("rejects protected Weekly items and fields outside the item allowlist", () 
   ), /not allowed/i);
 });
 
+test("only a class or a work shift that is not a sample can be cancelled, with no other change", () => {
+  const state = weeklyState();
+  const cancel = (targetId: string, change: Partial<CoachProposalIntent> = {}) =>
+    validateWeeklyCoachIntent(state, proposal({ operation: "cancel", itemKind: "fixed-event", targetId, ...change }));
+  assert.equal(cancel("ta-mon").after, null);
+  for (const targetId of ["ds-mon", "study-group"]) assert.throws(() => cancel(targetId), /read-only/);
+  assert.throws(() => cancel("groceries", { itemKind: "flexible-task" }), /Only a class or a work shift can be cancelled/);
+  assert.throws(
+    () => cancel("ta-mon", { changes: { ...emptyCoachChanges(), title: "Office hours" } }),
+    /cannot also contain field changes/,
+  );
+});
+
 test("creates one fixed event and deletes one Course commitment with undo", () => {
   const weekly = weeklyState();
   const createAction = validateWeeklyCoachIntent(

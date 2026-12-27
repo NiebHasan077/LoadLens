@@ -3154,10 +3154,18 @@ tells the Coach how long something takes is sent to a form.
 
 ### E7. The Coach understands that a week went otherwise
 
-- **Status:** todo
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes the gateway and what is saved.
 - **Done when:** to "My lab on Thursday is cancelled" the Coach proposes what E3 does, and to "I dropped the
   lab" to delete it for good. To "I only did half of the essay yesterday" it says where a student enters
   that.
+- **Result:** the model has a fourth operation, `cancel`, and the card says what comes of it: "Canceled this
+  time, back the week after", or "Deleted for good". A class from a calendar can be cancelled in the chat as
+  well, since that is the student's to say, but not changed or deleted there. What happens only once has no
+  week after to come back in, so cancelling it deletes it. The Coach knows what is cancelled already, says
+  so when asked, and sends the student to the planner's list to put it back. After **Apply** the chat says
+  what was done, where it said "was updated" of everything. The page now sends the names and times of what
+  is cancelled, which the notice's words cover. An older page sends none and works as before. The
+  instructions are v17, and the evaluation has 10 more cases, 76 in all.
 
 ### E8. The new instructions pass with the real model
 

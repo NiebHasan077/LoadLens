@@ -810,6 +810,35 @@ test("the Coach knows the deadlines that wait for an estimate", async () => {
   }
 });
 
+test("the Coach reads what is cancelled only when a page sends it as it should", async () => {
+  const input = week([task("essay", 60)]);
+  const state = { ...input, plan: buildPlan(input) };
+  const lab = { id: "lab", title: "Lab", startAt: at(MONDAY, "10:00"), endAt: at(MONDAY, "12:00") };
+  const ask = async (cancelled: unknown, selectedTarget: unknown = null) => {
+    const { calls, response, result } = await run(body({ selectedTarget, state: { ...state, cancelled } }), { type: "answer", message: "Your lab is canceled.", citedFactIds: [], citedItemIds: ["lab"] });
+    return { calls, result, status: response.status };
+  };
+  const { result, status } = await ask([lab], { id: "lab", kind: "cancelled-event" });
+  assert.equal(status, 200);
+  assert.match(result.facts[0].value, /^Canceled: Mon, Dec 21/);
+
+  for (const wrong of [
+    "Lab",
+    ["Lab"],
+    [{ ...lab, startAt: "Monday" }],
+    [{ ...lab, endAt: undefined }],
+    [{ ...lab, title: "" }],
+    [{ ...lab, title: "L".repeat(121) }],
+    [{ ...lab, category: "class" }],
+    [{ ...lab, id: "essay" }],
+    [lab, lab],
+    Array.from({ length: 251 }, (_, index) => ({ ...lab, id: `lab-${index}` })),
+  ]) {
+    const refused = await ask(wrong);
+    assert.deepEqual([refused.status, refused.result.code, refused.calls], [400, "invalid_input", 0], JSON.stringify(wrong).slice(0, 100));
+  }
+});
+
 test("turns unknown and protected proposal targets into safe non-action responses", async () => {
   const unknown = await run(body(), {
     type: "change_proposal",
@@ -885,6 +914,19 @@ test("validates Course commitment changes but keeps official sections and one-of
     });
     assert.equal(oneOccurrence.result.type, "limitation", message);
     assert.equal("action" in oneOccurrence.result, false);
+  }
+});
+
+test("in a course draft nothing comes back by itself, so what is cancelled there is deleted on all of its days", async () => {
+  const cancel = async (message: string) => (await run(courseBody({ message }), {
+    type: "change_proposal", message: "I can take it out.", operation: "cancel", itemKind: "weekly-commitment", targetId: "ta-hours",
+  })).result;
+  const all = await cancel("My TA office hours are canceled.");
+  assert.deepEqual([all.type, all.operation, all.after], ["change_proposal", "delete", [{ label: "Status", value: "Deleted" }]]);
+  for (const message of ["My TA office hours on Monday are canceled.", "Cancel my TA office hours on Monday."]) {
+    const { message: reason, type } = await cancel(message);
+    assert.equal(type, "limitation", message);
+    assert.match(reason, /cannot safely change only one occurrence/);
   }
 });
 

@@ -34,6 +34,7 @@ import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
 import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
 import { syllabusMessage, withSyllabus, type SyllabusOffer } from "@/lib/loadlens/syllabus";
 import {
+  asCancelled,
   eventsWithCancelled,
   withCancelled,
   withEvent,
@@ -56,7 +57,7 @@ import type {
   WorkRhythm,
 } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
-import { deadlineOf, type WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
+import { deadlineOf, isCancellation, type WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import {
   BACK_TO_LOCAL_MESSAGE,
@@ -371,7 +372,9 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   /** What an action of the Coach changes in the week on screen, where it leads to `nextState`. */
   function changeOf(nextState: WeeklyCoachState, action: WeeklyCoachAction): Partial<WeekContents> {
     if (action.itemKind === "flexible-task") return { tasks: nextState.tasks };
-    return action.after ? withEvent(contents, action.after) : withoutEvent(contents, action.targetId);
+    const { after, targetId } = action;
+    if (isCancellation(action)) return after ? withPutBack(contents, targetId) : withCancelled(contents, targetId);
+    return after ? withEvent(contents, after) : withoutEvent(contents, targetId);
   }
 
   function commitWeeklyCoachAction(nextState: WeeklyCoachState, action: WeeklyCoachAction) {
@@ -475,7 +478,12 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   }
 
   function currentWeeklyCoachState(): WeeklyCoachState {
-    return { ...input, plan, waitingDeadlines: waitingDeadlines(shownDrafts) };
+    return {
+      ...input,
+      plan,
+      waitingDeadlines: waitingDeadlines(shownDrafts),
+      cancelled: cancelled.map(asCancelled),
+    };
   }
 
   // The week that is saved beside the one on screen, if there is one.

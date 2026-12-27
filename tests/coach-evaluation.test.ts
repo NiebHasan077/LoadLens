@@ -11,7 +11,7 @@ import {
 
 test("Coach evaluation v1 has the thirty approved cases, and those that phases 9 and 11 added", () => {
   assert.equal(COACH_EVALUATION_VERSION, "loadlens-coach-eval-v1");
-  assert.equal(coachEvaluationCases.length, 66);
+  assert.equal(coachEvaluationCases.length, 76);
   const counts = Object.fromEntries(
     [...new Set(coachEvaluationCases.map((candidate) => candidate.category))]
       .map((category) => [
@@ -24,6 +24,7 @@ test("Coach evaluation v1 has the thirty approved cases, and those that phases 9
     "when-something-takes-place": 18,
     "what-is-due": 5,
     "estimate-in-chat": 7,
+    "week-went-otherwise": 10,
     "weekly-change": 5,
     "course-change": 4,
     "ambiguous-target": 5,
@@ -32,7 +33,7 @@ test("Coach evaluation v1 has the thirty approved cases, and those that phases 9
     "adversarial-input": 3,
     "failure-boundary": 3,
   });
-  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 66);
+  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 76);
 });
 
 test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", async () => {
@@ -40,8 +41,8 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     evaluateCoachCase(candidate, { mode: "fixture" }),
   ));
   const summary = summarizeCoachEvaluation(results);
-  assert.equal(summary.cases, 66);
-  assert.equal(summary.passed, 66, JSON.stringify(
+  assert.equal(summary.cases, 76);
+  assert.equal(summary.passed, 76, JSON.stringify(
     results.filter((result) => !result.passed),
     null,
     2,
@@ -54,7 +55,7 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     true,
   );
   assert.equal(results.every((result) => result.sentenceKept !== false), true);
-  assert.equal(results.filter((result) => result.linesShown).length, 26);
+  assert.equal(results.filter((result) => result.linesShown).length, 31);
   assert.equal(
     results.find((result) => result.id === "failure-stale-proposal")?.staleApplyBlocked,
     true,

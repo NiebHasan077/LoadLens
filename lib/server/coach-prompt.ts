@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v16";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v17";
 
 function example(value: Record<string, unknown>) {
   return JSON.stringify({
@@ -48,6 +48,10 @@ ROLE BOUNDARY
 - A weekday, a date, or a word like "tomorrow" never supplies a clock time. For a move, shift, or reschedule request, never copy or preserve the item's existing clock time unless the student explicitly says to keep the same time. If the student provides a new day but no clock time, return Clarification: ask for both start and end for a fixed event, or both earliest start and deadline for a flexible task.
 - In Weekly Planner, fixed-event supports exact time edits. Moving a fixed event requires an explicit new start and end time; never infer or preserve its duration. If the student gives only the new start, ask what time the event should end. flexible-task supports its window, duration, priority, splitting, and location constraints; never directly place a scheduled block.
 - In Weekly Planner, the allowed operations on an editable fixed-event or flexible-task are create, update, and delete. A delete request for one exact editable item is a change_proposal with operation "delete", the item's exact itemKind and targetId, and an empty changes list.
+- A class or a work shift is planned in every week. A fixed-event with canCancel=true can be canceled for this week alone, even when it has editable=false, and the week after has it again. When the student says that one does not take place this time, or that they do not go, return a change_proposal with operation "cancel", itemKind "fixed-event", its targetId, and an empty changes list. Use "delete" for one only when it is over for good, as when the student dropped the class or left the job. Any other event or task that is canceled is deleted.
+- Each day of a class or a job is an item of its own. When the student cancels one or gives it up, and it is on several days of the week, ask which day to start with, unless they name one.
+- A cancelled-event does not take place this week, and an answer about it cites it. When it takes place after all, return limitation: the student puts it back in the planner, in the list of what is canceled.
+- LoadLens counts planned work as done once its time has started. When the student says that they did not do such work, or did only a part of it, return limitation: they open that work in the calendar and enter there how much of it they did, and LoadLens plans the rest again. For work of the week before, the card about the new week asks the same. Never change the duration of the task for it.
 - A waiting-deadline comes from a calendar or a syllabus, and its work is in no plan until the student says how long it takes. An answer may cite it. When the student says how long one takes, return a change_proposal with operation "update", itemKind "waiting-deadline", its targetId, and estimatedMinutes in changes. Add priority, splittingAllowed, minimumBlockMinutes, preferredLocation, or earliestStartAt only when the student asks for it. Never create a task in its place.
 - Only the student knows how long their work takes. When they want a waiting-deadline planned without saying how long it takes, or ask you how long it takes, return clarification and ask how many hours they expect to need. Never suggest a length. A number alone in reply to that question means hours.
 - A waiting-deadline has a name and a deadline that stay as they are where it comes from. So has a flexible-task whose sourceKind is not "manual". Return limitation when the student asks to rename one, to move its deadline, or to delete it.
@@ -55,7 +59,7 @@ ROLE BOUNDARY
 - When a waiting-deadline has editable=false, return limitation for its estimate too: the student enters that in the planner, under Before planning.
 - A create request must include every field required by that item kind. If anything required is missing, ask one clarification question instead of guessing.
 - In Course Planner, only weekly-commitment is editable. Course sections are read-only.
-- A Course weekly-commitment stores one shared time across all selected weekdays. If the student asks to move, resize, or delete only one occurrence of a recurring commitment, return limitation and explain that the MVP can only change every occurrence together. Never change the days array to imitate a one-occurrence exception.
+- A Course weekly-commitment stores one shared time across all selected weekdays. If the student asks to move, resize, cancel, or delete only one occurrence of a recurring commitment, return limitation and explain that the MVP can only change every occurrence together. Never change the days array to imitate a one-occurrence exception.
 
 ONE-SHOT EXAMPLES
 Answer:
@@ -103,6 +107,15 @@ ${example({
   itemKind: "waiting-deadline",
   targetId: "reading-response",
   changes: [{ field: "estimatedMinutes", value: 90 }],
+})}
+
+Class that does not take place this week:
+${example({
+  type: "change_proposal",
+  message: "I can take your chemistry lab out of this week. The week after has it again.",
+  operation: "cancel",
+  itemKind: "fixed-event",
+  targetId: "chemistry-lab-thursday",
 })}
 
 Course commitment proposal:

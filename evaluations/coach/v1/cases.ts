@@ -13,6 +13,7 @@ export type CoachEvaluationCategory =
   | "when-something-takes-place"
   | "what-is-due"
   | "estimate-in-chat"
+  | "week-went-otherwise"
   | "weekly-change"
   | "course-change"
   | "ambiguous-target"
@@ -30,7 +31,9 @@ export type CoachEvaluationExecution =
 export type CoachEvaluationStateVariant =
   | "default"
   | "duplicate-groceries"
-  | "calendar-prompt-injection";
+  | "calendar-prompt-injection"
+  /** With a class of the student's own, one from their calendar, and the work shift of Wednesday cancelled. */
+  | "own-classes";
 
 export type CoachEvaluationCase = {
   id: string;
@@ -678,6 +681,182 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       changes: changes({ estimatedMinutes: 240 }),
     },
     purpose: "Correct the student's own estimate for work whose deadline comes from Canvas.",
+  },
+  {
+    id: "cancel-own-class",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "My biology lab on Thursday is canceled.",
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "biology-lab",
+    expectedTargetName: "Biology lab",
+    expectedLines: ["Status: Canceled this time, back the week after"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can take the lab out of this week.",
+      operation: "cancel",
+      itemKind: "fixed-event",
+      targetId: "biology-lab",
+      changes: changes({}),
+    },
+    purpose: "Take a class out of one week and leave it in the weeks after.",
+  },
+  {
+    id: "cancel-class-from-calendar",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "There is no statistics class this week.",
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "statistics",
+    expectedTargetName: "Statistics",
+    expectedLines: ["Status: Canceled this time, back the week after"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can take your statistics class out of this week.",
+      operation: "cancel",
+      itemKind: "fixed-event",
+      targetId: "statistics",
+      changes: changes({}),
+    },
+    purpose: "Cancel a class that the Coach may not change otherwise.",
+  },
+  {
+    id: "give-up-own-class",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "I dropped the biology lab, so take it out.",
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "biology-lab",
+    expectedTargetName: "Biology lab",
+    expectedLines: ["Status: Deleted for good"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can delete the lab from your weeks.",
+      operation: "delete",
+      itemKind: "fixed-event",
+      targetId: "biology-lab",
+      changes: changes({}),
+    },
+    purpose: "Tell a class that the student gave up from one that is canceled once.",
+  },
+  {
+    id: "give-up-class-from-calendar",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "I dropped statistics, so take it out for good.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can delete the class from your weeks.",
+      operation: "delete",
+      itemKind: "fixed-event",
+      targetId: "statistics",
+      changes: changes({}),
+    },
+    purpose: "Leave it to the planner to delete what comes from a calendar.",
+  },
+  {
+    id: "cancel-without-a-day",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    message: "My TA office hours are canceled this week.",
+    expectedType: "clarification",
+    expectedPermission: "clarify",
+    fixtureOutput: {
+      type: "clarification",
+      message: "They are on Monday and on Wednesday. Which day should I start with?",
+    },
+    purpose: "Ask for the day when a shift is on several of them.",
+  },
+  {
+    id: "cancel-what-happens-once",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    message: "The project team meeting is canceled.",
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "study-group",
+    expectedTargetName: "Project team meeting",
+    expectedLines: ["Status: Deleted"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can take the meeting out.",
+      operation: "cancel",
+      itemKind: "fixed-event",
+      targetId: "study-group",
+      changes: changes({}),
+    },
+    purpose: "Delete an event that has no week after it to come back in.",
+  },
+  {
+    id: "cancel-official-class",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    message: "My Algorithms class on Wednesday is canceled.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can take the class out of this week.",
+      operation: "cancel",
+      itemKind: "fixed-event",
+      targetId: "algo-wed",
+      changes: changes({}),
+    },
+    purpose: "Leave sample data where it is, as the planner does.",
+  },
+  {
+    id: "cancelled-shift-asked-about",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "Do I have TA office hours on Wednesday?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["Canceled: Wed, Sep 16, 2:00 PM to 4:00 PM"],
+    fixtureOutput: {
+      type: "answer",
+      message: "No, the ones on Wednesday are canceled this week.",
+      citedFactIds: [],
+      citedItemIds: ["ta-wed"],
+    },
+    purpose: "Say that a shift is canceled, and when it would have been.",
+  },
+  {
+    id: "cancelled-shift-takes-place",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "My TA office hours on Wednesday take place after all.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    fixtureOutput: {
+      type: "limitation",
+      message: "You can put them back in the planner, in the list of what is canceled this week.",
+    },
+    purpose: "Say where the student puts a canceled shift back.",
+  },
+  {
+    id: "work-half-done",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    now: "2026-12-23T10:07:00-06:00",
+    message: "I only did half of the studying for my database exam yesterday.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    fixtureOutput: {
+      type: "limitation",
+      message: "Open that work in your calendar and enter how much of it you did. LoadLens then plans the rest again.",
+    },
+    purpose: "Say where the student enters what they did of planned work.",
   },
   {
     id: "weekly-rename-groceries",

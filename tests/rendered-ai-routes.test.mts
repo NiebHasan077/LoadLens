@@ -1868,7 +1868,7 @@ const SENT_FIELDS = {
     "payload.currentContext": "days facts horizonEndAt horizonStartAt items planner stateFingerprint timezone",
     "payload.currentContext.days[]": "date name",
     "payload.currentContext.facts[]": "id label value",
-    "payload.currentContext.items[]": "category code credits deadlineAt earliestStartAt editable effort endAt estimatedMinutes id kind location meetings preferredLocation priority section source sourceKind splitting startAt taskId title unscheduled",
+    "payload.currentContext.items[]": "canCancel category code credits deadlineAt earliestStartAt editable effort endAt estimatedMinutes id kind location meetings preferredLocation priority section source sourceKind splitting startAt taskId title unscheduled",
     "payload.currentContext.items[].unscheduled": "canWait minutes",
     "payload.currentContext.items[].splitting": "allowed minimumBlockMinutes",
     "payload.currentContext.items[].meetings[]": "day endMinute startMinute",
@@ -1884,7 +1884,7 @@ const SENT_FIELDS = {
 };
 
 test("AI notice: each feature sends a model only what the notice names", async () => {
-  const lab = { ...event("Biology lab", at(MONDAY, "10:00"), at(MONDAY, "12:00")), location: "campus" as const };
+  const lab = { ...event("Biology lab", at(MONDAY, "10:00"), at(MONDAY, "12:00")), category: "class" as const, location: "campus" as const };
   const paper = task("Term paper", 120, { preferredLocation: "home" });
   const input = week([paper], [lab]);
   const plan = buildPlan(input);
@@ -1924,6 +1924,7 @@ test("AI notice: each feature sends a model only what the notice names", async (
           { id: "quiz", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") },
           { id: "final", title: "Final project", deadlineAt: at("2027-04-30", "17:00") },
         ],
+        cancelled: [{ id: "shift", title: "Library shift", startAt: at(SUNDAY, "10:00"), endAt: at(SUNDAY, "12:00") }],
       },
     }],
     ["LoadLens Coach", "/api/claude/coach", {

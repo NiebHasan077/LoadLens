@@ -8,6 +8,13 @@ import type { FixedEvent } from "./types.ts";
 
 export type WeekEvents = Pick<WeekContents, "cancelled" | "coreFixedEvents">;
 
+/** What is known of a cancelled event where it is only named, as in a question to the Coach. */
+export type CancelledEvent = Pick<FixedEvent, "endAt" | "id" | "startAt" | "title">;
+
+export function asCancelled({ endAt, id, startAt, title }: FixedEvent): CancelledEvent {
+  return { endAt, id, startAt, title };
+}
+
 /** The events of a week and those that are cancelled in it, which the week after has all the same. */
 export function eventsWithCancelled({ cancelled = [], coreFixedEvents }: WeekEvents) {
   return [...coreFixedEvents, ...cancelled];

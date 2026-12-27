@@ -1,5 +1,10 @@
 import { formatDayAndTime, formatDuration, meetingTimes } from "./calendar-display.ts";
-import type { CourseCoachAction, WeeklyCoachAction } from "./coach-actions.ts";
+import {
+  isCancellation,
+  type CourseCoachAction,
+  type ValidatedCoachAction,
+  type WeeklyCoachAction,
+} from "./coach-actions.ts";
 import type { CoachFact } from "./coach-context.ts";
 import type { CoachImpactMetric } from "./coach-contracts.ts";
 import {
@@ -9,6 +14,7 @@ import {
   PRIORITY_LABELS,
   VERDICT_LABELS,
 } from "./labels.ts";
+import { repeatsWeekly } from "./new-week.ts";
 import type { PlanIssueCode } from "./types.ts";
 import type { Verdict } from "./verdict.ts";
 
@@ -114,12 +120,12 @@ function sides<Item>(
   before: Item | null,
   after: Item | null,
   fieldsOf: (item: Item) => Field[],
-  statusBefore = "Not on the calendar",
+  { whenNew = "Not on the calendar", whenGone = "Deleted" } = {},
 ): ChangeInWords | null {
   if (!before || !after) {
     return {
-      before: before ? fieldsOf(before) : [{ label: "Status", value: statusBefore }],
-      after: after ? fieldsOf(after) : [{ label: "Status", value: "Deleted" }],
+      before: before ? fieldsOf(before) : [{ label: "Status", value: whenNew }],
+      after: after ? fieldsOf(after) : [{ label: "Status", value: whenGone }],
     };
   }
   const [old, changed] = [fieldsOf(before), fieldsOf(after)];
@@ -129,6 +135,12 @@ function sides<Item>(
     before: old.filter(differs),
     after: [...changed.filter(differs), { label: "Everything else", value: "Stays as it is" }],
   };
+}
+
+/** What becomes of an event that leaves the week. One of every week can do so this time or for good. */
+function goneInWords(action: Extract<WeeklyCoachAction, { itemKind: "fixed-event" }>) {
+  if (isCancellation(action)) return "Canceled this time, back the week after";
+  return action.before && repeatsWeekly(action.before) ? "Deleted for good" : "Deleted";
 }
 
 /** What a change does to an event or a task, or null when it does nothing. Times are in the week's zone. */
@@ -141,7 +153,7 @@ export function weeklyChangeInWords(action: WeeklyCoachAction, timeZone: string,
       { label: "Ends", value: when(endAt) },
       { label: "Event type", value: EVENT_TYPE_LABELS[category] },
       { label: "Location", value: location ? LOCATION_LABELS[location] : "Not set" },
-    ]);
+    ], { whenGone: goneInWords(action) });
   }
   return sides(action.before, action.after, (task) => [
     { label: "Name", value: task.title },
@@ -159,7 +171,14 @@ export function weeklyChangeInWords(action: WeeklyCoachAction, timeZone: string,
       label: "Preferred location",
       value: task.preferredLocation ? LOCATION_LABELS[task.preferredLocation] : "No preference",
     },
-  ], action.waiting && "Waits for your estimate");
+  ], action.waiting && { whenNew: "Waits for your estimate" });
+}
+
+/** What has become of an item once the student has applied its change, after its name. */
+export function doneInWords(action: ValidatedCoachAction) {
+  if (isCancellation(action)) return "is canceled this time and comes back the week after";
+  if (!action.after) return "was deleted";
+  return action.before ? "was updated" : "was added";
 }
 
 /** What a change does to a weekly commitment, or null when it does nothing. */

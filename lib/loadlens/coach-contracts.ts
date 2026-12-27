@@ -30,6 +30,7 @@ export type CoachItemKind =
   | "flexible-task"
   | "scheduled-block"
   | "waiting-deadline"
+  | "cancelled-event"
   | "weekly-commitment"
   | "course-section";
 
@@ -38,7 +39,8 @@ export type CoachEditableItemKind = Extract<
   "fixed-event" | "flexible-task" | "waiting-deadline" | "weekly-commitment"
 >;
 
-export type CoachOperation = "create" | "update" | "delete";
+/** To cancel is for a class or a work shift that does not take place this time. */
+export type CoachOperation = "create" | "update" | "delete" | "cancel";
 
 const CATEGORIES = [
   "class",
@@ -142,7 +144,7 @@ export type CoachImpactMetric = {
 };
 
 const COACH_RESPONSE_TYPES = ["answer", "clarification", "change_proposal", "limitation"] as const;
-const COACH_OPERATIONS = ["create", "update", "delete"] as const satisfies readonly CoachOperation[];
+const COACH_OPERATIONS = ["create", "update", "delete", "cancel"] as const satisfies readonly CoachOperation[];
 const COACH_EDITABLE_ITEM_KINDS = [
   "fixed-event",
   "flexible-task",
@@ -315,13 +317,13 @@ export function parseCoachStructuredModelOutput(value: unknown, timeZone: string
     throw new Error("Coach create intent cannot target an existing item");
   }
   if (operation !== "create" && targetId === null) {
-    throw new Error("Coach update or delete intent needs one target");
+    throw new Error(`Coach ${operation} intent needs one target`);
   }
   if (operation === "update" && !changed) {
     throw new Error("Coach update intent contains no changes");
   }
-  if (operation === "delete" && changed) {
-    throw new Error("Coach delete intent cannot contain changes");
+  if ((operation === "delete" || operation === "cancel") && changed) {
+    throw new Error(`Coach ${operation} intent cannot contain changes`);
   }
   return { type, message, operation, itemKind, targetId, changes };
 }
