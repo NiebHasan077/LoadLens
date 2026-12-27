@@ -54,7 +54,7 @@ the first use of any AI feature, LoadLens shows what it sends and asks.
 
 ## Quick start
 
-Requirements: Node.js 22.13 or newer and pnpm 11.
+Requirements: Node.js 22.19 or newer and pnpm 11.
 
 ```bash
 git clone https://github.com/NiebHasan077/LoadLens.git

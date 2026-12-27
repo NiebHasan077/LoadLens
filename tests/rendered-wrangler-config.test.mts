@@ -32,15 +32,10 @@ test("deploy config: Node compatibility is on, which fills process.env with the 
 });
 
 test("deploy config: request.signal aborts when the browser disconnects", async () => {
-  // Cloudflare turns this on from the 2026-11-17 compatibility date. Older
-  // dates need the enable_request_signal flag (changelog, 2026-11-02).
-  const config = await deployConfig();
-  const flags = config.compatibility_flags ?? [];
-  assert.ok(!flags.includes("disable_request_signal"));
-  assert.ok(
-    config.compatibility_date >= "2026-11-17" || flags.includes("enable_request_signal"),
-    `compatibility date ${config.compatibility_date} without enable_request_signal`,
-  );
+  // Cloudflare turns this on from the 2026-11-17 compatibility date.
+  const { compatibility_date, compatibility_flags = [] } = await deployConfig();
+  assert.ok(!compatibility_flags.includes("disable_request_signal"));
+  assert.ok(compatibility_date >= "2026-11-17", compatibility_date);
 });
 
 test("deploy config: the DB binding is there", async () => {

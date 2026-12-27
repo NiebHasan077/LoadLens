@@ -6,7 +6,7 @@ the optional AI features, which use the Claude API by default.
 ## 1. Prerequisites
 
 - Git
-- Node.js 22.13 or newer
+- Node.js 22.19 or newer
 - pnpm 11 (the repository records `pnpm@11.16.0`)
 - Optional: a Claude API key from the Claude Console, or an OpenRouter key
 

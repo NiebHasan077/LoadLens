@@ -1,0 +1,37 @@
+# Looks once a week whether a serious hole has become known in a package that
+# LoadLens carries to Cloudflare or into the browser. The run then fails, and
+# GitHub writes to whoever changed the schedule below last.
+name: Weekly audit
+
+on:
+  schedule:
+    - cron: "17 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Known holes in what is online
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Corepack reads the pnpm version from "packageManager" in package.json.
+      - name: Enable pnpm
+        run: corepack enable
+
+      # Reads pnpm-lock.yaml alone, so nothing has to be installed.
+      - name: Compare the packages with the known holes
+        run: pnpm audit --prod --audit-level high

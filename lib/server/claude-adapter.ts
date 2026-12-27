@@ -175,7 +175,8 @@ function readStructuredOutput(message: ClaudeMessage): unknown {
     throw new ClaudeOutputError("Claude returned an unreadable response");
   }
   if (message.stop_reason === "refusal") {
-    throw new ClaudeRefusalError(message.stop_details?.category ?? null);
+    const details = message.stop_details;
+    throw new ClaudeRefusalError(details?.type === "refusal" ? details.category : null);
   }
   if (message.stop_reason === "max_tokens") throw new ClaudeTruncatedError();
   if (message.stop_reason !== "end_turn") {

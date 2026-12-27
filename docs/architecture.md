@@ -474,6 +474,11 @@ the server refuses it unless the student has agreed to the notice before.
   nothing in the page can send a student's week to another site. So the page has no
   inline script or style, and whoever wants to add something from another site, such as
   a font or a counter of visits, has to name that site there.
+- Build LoadLens from packages without a known serious hole. GitHub compares those that
+  go online with the known holes once a week (`.github/workflows/weekly-audit.yml`), and
+  writes to the owner when the run fails. `pnpm audit` lists the holes of the build tools
+  too, and `pnpm audit --fix update` brings in the versions that close them. GitHub ends
+  a schedule after 60 days without a change in the repository, and says so before.
 - Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
   AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
   additional data. A copy of the database alone opens no calendar, and a row

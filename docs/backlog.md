@@ -2933,10 +2933,18 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W4. No known hole in what LoadLens is made of
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Done when:** `pnpm audit` names no serious or critical hole, or the backlog says why one cannot
   reach anybody. GitHub looks once a week whether what is online has a new one, and tells the
   owner. The tools are as new as they can be without a new way of working.
+- **Result:** `pnpm audit` found 106 known holes in what is online and in its tools, 49 of them serious or
+  critical. One is left, a moderate one in esbuild 0.18, which `drizzle-kit` brings along. It lets
+  other sites read what esbuild's own development server gives out, and `drizzle-kit` never starts
+  that server. Every package was resolved anew: React 19.3.1, Vite 8.4.6, Wrangler 4.176.1 with
+  Cloudflare's plugin 1.72.4, and the Claude SDK 1.25.0, whose newer types asked for one more check in
+  `claude-adapter.ts`. The worker runs with Cloudflare's rules of December 17, 2026. Wrangler needs Node.js
+  22.19. `.github/workflows/weekly-audit.yml` looks once a week. ESLint, TypeScript and Playwright
+  stay for now (see the findings).
 
 ### W5. A new version never leaves a page without its files
 
@@ -2977,6 +2985,10 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ## Findings not yet scheduled
 
+- **ESLint 9 gets no more corrections since August 6, 2026.** ESLint 10 does not work with
+  `eslint-plugin-react`, so the change needs another plugin for React's rules, such as
+  `@eslint-react/eslint-plugin`, and a look at which rule takes the place of which. TypeScript 7 waits
+  for `typescript-eslint`, which takes versions below 6.1. Neither runs on the site. Found in W4.
 - **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks
   the student to switch to the next one. The page could send the next week's Monday along, or
   switch by itself. Found in A7.
