@@ -9,6 +9,8 @@ export type SourceReference = {
   externalId?: string;
   /** When it took place or was due in that calendar at the import, as an ISO 8601 interval or time. */
   externalTime?: string;
+  /** Stands for the name of that calendar, so that LoadLens knows it again. */
+  calendarId?: string;
   label: string;
   importedAt?: string;
 };

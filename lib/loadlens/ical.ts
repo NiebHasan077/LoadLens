@@ -9,7 +9,7 @@ import { addDays, isDate, isTimeZone, zonedIso } from "./zoned-time.ts";
 /** One line of a calendar file. */
 export type Property = { parameters: Map<string, string>; value: string };
 
-/** An event, a to-do or a time zone, with the lines that LoadLens reads. */
+/** A calendar, or an event, a to-do or a time zone in it, with the lines that LoadLens reads. */
 export type Component = {
   name: string;
   properties: Map<string, Property[]>;
@@ -28,7 +28,7 @@ export type CalendarTime = { date: string; time: string | null; zone: string | n
 const NAMES_READ = new Set([
   "BEGIN", "END", "UID", "SUMMARY", "STATUS", "TRANSP",
   "DTSTART", "DTEND", "DUE", "DURATION", "RRULE", "RDATE", "EXDATE", "RECURRENCE-ID",
-  "TZID", "TZOFFSETFROM", "TZOFFSETTO",
+  "TZID", "TZOFFSETFROM", "TZOFFSETTO", "NAME", "X-WR-CALNAME",
 ]);
 const ENTRIES = new Set(["VEVENT", "VTODO", "VTIMEZONE"]);
 
@@ -48,7 +48,7 @@ function readLine(line: string) {
   };
 }
 
-/** The events, to-dos and time zones of a calendar file, or null when it is no calendar. */
+/** The calendars of a file, which is one for most, or null when the text holds none. */
 export function parseCalendar(text: string): Component[] | null {
   const newComponent = (name: string): Component =>
     ({ name, properties: new Map(), parts: [], isComplete: false });
@@ -78,7 +78,7 @@ export function parseCalendar(text: string): Component[] | null {
     }
   }
   const calendars = root.parts.filter(({ name }) => name === "VCALENDAR");
-  return calendars.length > 0 ? calendars.flatMap(({ parts }) => parts) : null;
+  return calendars.length > 0 ? calendars : null;
 }
 
 export function valueOf(component: Component, name: string) {

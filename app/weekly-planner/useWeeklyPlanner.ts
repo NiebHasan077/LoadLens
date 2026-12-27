@@ -60,7 +60,7 @@ import { usePlannerPersistence } from "../usePlannerPersistence";
 import {
   BACK_TO_LOCAL_MESSAGE,
   cancelledMessage,
-  IMPORTED_NEXT_WEEK_MESSAGE,
+  importedNextWeekMessage,
   nextWeekMessage,
   notDoneMessage,
   PLANNED_AGAIN_MESSAGE,
@@ -444,7 +444,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setDrafts(nextDrafts);
     if (isCanvas) setCalendarDecisions(decidedAfter(calendarDecisions ?? [], offers, Date.now()));
     if (offers.some(({ isTaken }) => isTaken)) {
-      const message = [importMessage(offers), repeated && IMPORTED_NEXT_WEEK_MESSAGE].filter(Boolean).join(" ");
+      const message = [importMessage(offers), repeated && importedNextWeekMessage(repeated)].filter(Boolean).join(" ");
       offerUndo(message, changesPlan ? shown : null);
     } else {
       setUndo(null);

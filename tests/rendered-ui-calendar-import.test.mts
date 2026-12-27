@@ -190,6 +190,67 @@ test("a second import offers what is new or has moved since, and leaves the plan
   }
 });
 
+test("what the calendar has no longer leaves the week as the student ticks it, and one press brings it back", async () => {
+  const app = await openApp(TUESDAY_MORNING);
+  try {
+    const { page } = app;
+    const view = importScreen(app);
+    await view.bringIn(chemistry("09"), LAB, problemSet("20261225"), SURVEY);
+    await page.getByRole("button", { name: "Next week" }).click();
+    await view.bringIn(["UID:tour@school", "DTSTART:20261229T190000Z", "DTEND:20261229T200000Z", "SUMMARY:Museum tour"]);
+    await page.getByRole("button", { name: "This week" }).click();
+    const before = await lastSavedWeek(app);
+    const titlesOf = (events: Array<{ title: string }> = []) => events.map(({ title }) => title);
+    assert.deepEqual(titlesOf(before.nextWeek?.coreFixedEvents), ["CHEM 101", "CHEM 101", "CHEM 101", "Organic Lab", "Museum tour"]);
+
+    // There is no class on Wednesday, the lab is over, and the teacher has taken the problem set back.
+    await view.open();
+    const wednesdayOff = [...chemistry("09"), "EXDATE;TZID=America/Chicago:20261223T090000"];
+    await view.file.setInputFiles(icsFile(wednesdayOff, SURVEY));
+    await view.summary.getByText(
+      "Tick what should change in your week of December 21–27. 3 entries of it are in your planner already.",
+    ).waitFor();
+    assert.deepEqual(await view.offers("No longer in your calendar"), [
+      [true, "CHEM 101 | Wed 9:00 AM–9:50 AM | Your calendar has it again later, so it comes back the week after"],
+      [true, "Organic Lab | Thu 1:00 PM–3:50 PM"],
+      [true, "Problem set 9 [CHEM 101] | Due Fri, Dec 25, 11:59 PM"],
+    ]);
+    const lecture = view.row("CHEM 101 Wed 9:00 AM");
+    for (const row of [lecture, view.row("Organic Lab"), view.row("Problem set 9")]) await row.uncheck();
+    await view.add.click();
+    await view.problem.getByText("Tick what should change in your week.").waitFor();
+    // The student does the problem set all the same.
+    await lecture.check();
+    await view.row("Organic Lab").check();
+    await view.dialog.getByRole("button", { name: "Update my week" }).click();
+    await view.dialog.waitFor({ state: "detached" });
+    await view.told("LoadLens removed 2 events. It took Organic Lab out of next week too and planned that week again.").waitFor();
+    await view.planner.getByRole("region", { name: "Canceled this week" }).getByText("CHEM 101, Wednesday, 9:00 AM to 9:50 AM").waitFor();
+    assert.deepEqual([await view.block("CHEM 101").count(), await view.block("Organic Lab").count()], [2, 0]);
+    const after = await lastSavedWeek(app);
+    assert.deepEqual([titlesOf(after.coreFixedEvents), titlesOf(after.cancelled)], [["CHEM 101", "CHEM 101"], ["CHEM 101"]]);
+    assert.deepEqual(titlesOf(after.drafts), ["Problem set 9 [CHEM 101]", "Course survey"]);
+    assert.deepEqual(titlesOf(after.nextWeek?.coreFixedEvents), ["CHEM 101", "CHEM 101", "CHEM 101", "Museum tour"]);
+
+    await view.undo.click();
+    await view.undo.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), before);
+
+    // A deadline waits outside the plan, so without it the plan stays as it is.
+    await openSavedWeek(app, { ...before, planSource: "claude" });
+    await view.bringIn(chemistry("09"), LAB, SURVEY);
+    await view.told("LoadLens removed 1 deadline.").waitFor();
+    const lessWork = await lastSavedWeek(app);
+    assert.deepEqual([titlesOf(lessWork.drafts), lessWork.planSource], [["Course survey"], "claude"]);
+    await view.undo.click();
+    await view.undo.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).drafts, before.drafts);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("one press takes an import back, and nothing else", async () => {
   const app = await openApp(TUESDAY_MORNING);
   try {

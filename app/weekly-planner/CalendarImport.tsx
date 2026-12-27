@@ -9,6 +9,7 @@ import {
 import { formatDay, formatDayAndTime, formatTime, timesLabel, weekDatesLabel } from "@/lib/loadlens/calendar-display";
 import { LARGEST_CALENDAR } from "@/lib/loadlens/calendar-file";
 import {
+  changeWeek,
   offersIn,
   problemWith,
   type Found,
@@ -30,6 +31,11 @@ const SECTIONS: Array<{ hint: string; kind: Offer["kind"]; title: string }> = [
     kind: "change",
     title: "Moved in your calendar",
     hint: "The ones you tick move in your week too.",
+  },
+  {
+    kind: "gone",
+    title: "No longer in your calendar",
+    hint: "The ones you tick leave your week too, with the work that is planned for them.",
   },
   {
     kind: "events",
@@ -59,6 +65,10 @@ function whenOf(offer: Offer, timeZone: string) {
   switch (offer.kind) {
     case "change":
       return `Now ${moment(offer.item)}, before ${moment(offer.current)}`;
+    case "gone": {
+      const events = offer.items.filter((item) => "startAt" in item);
+      return events.length > 0 ? timesLabel(events, timeZone) : `Due ${moment(offer.items[0])}`;
+    }
     case "events":
       return timesLabel(offer.events, timeZone);
     case "deadline":
@@ -69,6 +79,10 @@ function whenOf(offer: Offer, timeZone: string) {
 }
 
 function noteOn(offer: Offer) {
+  if (offer.kind === "gone") {
+    if (offer.isDecided) return "You kept this before";
+    return offer.comesAgain ? "Your calendar has it again later, so it comes back the week after" : null;
+  }
   if (offer.kind === "events" && offer.overlaps.length > 0) return `Overlaps ${listOf(offer.overlaps)}`;
   if (offer.isDecided) return "You left this out or deleted it before";
   if ("double" in offer && offer.double) return `May be the same as ${offer.double}, which is due that day too`;
@@ -80,13 +94,19 @@ function summaryOf({ known, offers, unreadable }: Found, week: PlannerWeek) {
   const dates = weekDatesLabel(week);
   return [
     offers.length > 0
-      ? `Tick what should enter your week of ${dates}.`
+      ? `Tick what should ${changeWeek(offers) ? "change in" : "enter"} your week of ${dates}.`
       : known > 0
         ? "Nothing new: your planner has all that this calendar holds for now."
         : `This calendar has no events in your week of ${dates} and nothing due by the end of the next one.`,
     offers.length > 0 && known > 0 && `${entries(known)} of it ${known === 1 ? "is" : "are"} in your planner already.`,
     unreadable > 0 && `${entries(unreadable)} could not be read.`,
   ].filter(Boolean).join(" ");
+}
+
+/** What the button says that takes the offers with their ticks. */
+function actionFor(offers: Offer[], leavesAllOut: boolean) {
+  if (changeWeek(offers)) return leavesAllOut ? "Leave my week as it is" : "Update my week";
+  return leavesAllOut ? "Leave these out" : "Add to my week";
 }
 
 function OfferRow({
@@ -261,7 +281,7 @@ export function CalendarImportDialog({
     <Dialog
       closeLabel="Close calendar import"
       description={obstacle
-        ?? "LoadLens shows what it finds in your calendar. Nothing enters your week until you add it."}
+        ?? "LoadLens shows what it finds in your calendar. Your week stays as it is until you decide."}
       kicker="Your calendar"
       onClose={onClose}
       title="Import a calendar"
@@ -319,7 +339,7 @@ export function CalendarImportDialog({
           <button className="ghost-button" onClick={onClose} type="button">{obstacle ? "Close" : "Cancel"}</button>
           {found && found.offers.length > 0 && (
             <button className="primary-button" type="submit">
-              {leavesAllOut ? "Leave these out" : "Add to my week"}
+              {actionFor(found.offers, leavesAllOut)}
             </button>
           )}
         </div>

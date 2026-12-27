@@ -33,7 +33,7 @@ A fixed event or flexible-task draft received from an external source, such as C
 _Avoid_: Synced task
 
 **Offer**:
-What a calendar or a syllabus gives the student to take or leave out: the events of one title, a deadline, an all-day entry, or a new time for something imported before.
+What a calendar or a syllabus gives the student to take or leave out: the events of one title, a deadline, an all-day entry, a new time for something imported before, or the news that its calendar has it no longer.
 _Avoid_: Suggestion, match
 
 **Syllabus Reading**:
@@ -45,7 +45,7 @@ The private address under which Canvas gives a student's calendar to whoever has
 _Avoid_: Feed URL, subscription
 
 **Daily Look**:
-The planner's own check, once a day, whether a connected Canvas calendar holds something new for the current week. It only tells the student; nothing enters the week by itself.
+The planner's own check, once a day, whether a connected Canvas calendar holds something new for the current week, or has lost something that the week has from it. It only tells the student; nothing enters or leaves the week by itself.
 _Avoid_: Sync, auto-import
 
 **Task Estimate**:

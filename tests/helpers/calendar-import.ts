@@ -23,10 +23,10 @@ export const LAB_REPORT = ["UID:event-assignment-11", "DTSTART;VALUE=DATE:202612
 export const HOLIDAY = ["UID:holiday@home", "DTSTART;VALUE=DATE:20261225", "SUMMARY:Christmas Day"];
 export const UNDATED = ["UID:undated@home", "SUMMARY:No date"];
 
-/** The text of a calendar that holds these events. */
+/** The text of a calendar called "School" that holds these events. */
 export function icsText(...events: string[][]) {
   const lines = events.flatMap((event) => ["BEGIN:VEVENT", ...event, "END:VEVENT"]);
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR", ""].join("\r\n");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:School", ...lines, "END:VCALENDAR", ""].join("\r\n");
 }
 
 /** The same as a file that the student chooses. */
@@ -49,7 +49,8 @@ export function importScreen({ page }: OpenApp) {
     file: dialog.getByLabel("Calendar file (.ics)"),
     summary: dialog.getByRole("status"),
     problem: dialog.getByRole("alert"),
-    add: dialog.getByRole("button", { name: "Add to my week" }),
+    /** The button that takes what has a tick. Its name says whether the calendar also changes what is there. */
+    add: dialog.getByRole("button", { name: /^(Add to|Update) my week$/ }),
     row: (title: string) => dialog.getByRole("checkbox", { name: title }),
     fields: (title: string) => dialog.getByRole("group", { name: `Kind and place of ${title}` }),
     block: (title: string) => planner.locator(".calendar-block", { hasText: title }),

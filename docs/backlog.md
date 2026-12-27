@@ -3102,12 +3102,21 @@ tells the Coach how long something takes is sent to a form.
 
 ### E4. A calendar says what it no longer has
 
-- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes what is saved.
 - **Done when:** an import names what the week has from this calendar and the calendar has no longer:
   classes and other events that are still ahead, and deadlines. What the student ticks leaves the week.
   A class that the calendar has again in a later week comes back next week, as in E3. Nothing is named
   that came from another calendar, or that the calendar may only not reach. The daily look at Canvas
   tells of it too, until the student has decided. Undo brings everything back.
+- **Result:** the import has a section "No longer in your calendar", whose rows start with a tick, and the
+  card of the daily look says "No longer there: …". `lib/loadlens/calendar-gone.ts` compares the week with
+  the calendar. An entry can be missing for other reasons, so it says nothing where it cannot be sure. A
+  series tells by its rule what it has. For everything else an item now remembers the calendar it came from,
+  by a hash of that calendar's name, and the calendar must reach past it. What a student imported before
+  this has no such mark, so of that only a series tells. What they keep although it is gone comes without a
+  tick the next time. A calendar is now read for a year ahead, so that an exam that moves into the next
+  month counts as moved, and a series for five weeks, as before: 340 series without an end took 1.3 s for
+  a year. The fullest week that can be saved has grown from 502 to 588 KB, with the work of E2 as well.
 
 ### E5. The Coach takes an estimate for a deadline
 
@@ -3147,6 +3156,12 @@ tells the Coach how long something takes is sent to a form.
 
 ## Findings not yet scheduled
 
+- **A class that its calendar takes back and then has again stays cancelled.** When it is there again at
+  the same time, an import counts it as known and says nothing. The student can put it back by hand.
+  Found in E4.
+- **A Canvas class that a student has renamed leaves for good.** Canvas gives each date of a class an id of
+  its own, so LoadLens finds the later ones by their title. When one of a renamed class is cancelled, the
+  week after lacks it, and the next import offers it as something new. Found in E4.
 - **A page whose opening failed does not ask again.** Until the student reloads it, it says nothing of
   accounts and gets no answer of an AI. When that happens right after a sign-out, the other tabs go
   on showing the week of the student who has left. Found in W9.
@@ -3216,9 +3231,6 @@ tells the Coach how long something takes is sent to a form.
   same task and length repeat of each other. Naming only the starts that do *not*
   fit, and one list for equal blocks, would make a plan cheaper and faster. The
   prompt changes with it, so it belongs into the live run (S9). Found in P9.
-- **What disappears from a calendar stays in the planner.** An import offers
-  what is new or has moved, and says nothing about a class that was cancelled or
-  a deadline that the teacher removed. Found in P3.
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
   spring.** In the night when clocks spring forward, a 2 AM end becomes 3 AM,
   as that hour does not exist, and the weeks after copy the 3 AM. The saved

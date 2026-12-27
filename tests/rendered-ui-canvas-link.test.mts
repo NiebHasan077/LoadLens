@@ -73,6 +73,7 @@ function canvasScreen(app: OpenApp) {
     button,
     /** The cards that the planner shows by itself. */
     news: view.planner.getByRole("region", { name: "Canvas has something new for your week" }),
+    goneNews: view.planner.getByRole("region", { name: "Something in your week is gone from Canvas" }),
     refusal: view.planner.getByRole("region", { name: "LoadLens can no longer read your calendar" }),
     async connect(url = FEED) {
       await link.fill(url);
@@ -326,7 +327,7 @@ test("once a day the planner looks for changes in Canvas, and offers what it fin
 
     await view.visit(WEDNESDAY_MORNING);
     await view.news.getByText(
-      "CHEM 101, Organic Lab, Problem set 9 [CHEM 101], and 1 more. Nothing enters your week until you add it.",
+      "CHEM 101, Organic Lab, Problem set 9 [CHEM 101], and 1 more. Your week stays as it is until you decide.",
     ).waitFor();
     assert.equal(calls.length, 2);
     // It is one card at a time, and next week is another matter.
@@ -366,6 +367,50 @@ test("once a day the planner looks for changes in Canvas, and offers what it fin
     await view.visit();
     assert.equal(calls.length, 5);
     assert.equal(await view.news.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await close();
+  }
+});
+
+test("the daily look tells what Canvas has no longer, until the student has decided", async () => {
+  const { app, calls, canvas, close } = await openWithCanvas(LAB, problemSet("20261225"), SURVEY);
+  try {
+    const view = canvasScreen(app);
+    await view.open();
+    await view.connect();
+    await view.add.click();
+    await view.closed();
+
+    canvas.holds(problemSet("20261225"), SURVEY);
+    await view.visit(WEDNESDAY_MORNING);
+    await view.goneNews.getByText("No longer there: Organic Lab. Your week stays as it is until you decide.").waitFor();
+    await view.goneNews.getByRole("button", { name: "See what is gone" }).click();
+    assert.deepEqual(await view.offers("No longer in your calendar"), [[true, "Organic Lab | Thu 1:00 PM–3:50 PM"]]);
+    // The student goes to the lab all the same, which settles it.
+    await view.row("Organic Lab").uncheck();
+    await view.button("Leave my week as it is").click();
+    await view.closed();
+    assert.equal(await view.goneNews.count(), 0);
+    await view.visit(THURSDAY_MORNING);
+    assert.equal(calls.length, 3);
+    assert.equal(await view.news.count() + await view.goneNews.count(), 0);
+    await view.update();
+    assert.deepEqual(await view.offers("No longer in your calendar"), [[false, "Organic Lab | Thu 1:00 PM–3:50 PM | You kept this before"]]);
+    await view.button("Cancel").click();
+
+    // Then one deadline takes the place of another.
+    const readingLog = ["UID:event-assignment-12", "DTSTART:20261226T180000Z", "SUMMARY:Reading log"];
+    canvas.holds(readingLog, SURVEY);
+    await view.visit("2026-12-25T15:07:00Z");
+    await view.news.getByText(
+      "Reading log. No longer there: Problem set 9 [CHEM 101]. Your week stays as it is until you decide.",
+    ).waitFor();
+    await view.news.getByRole("button", { name: "See what is new" }).click();
+    await view.button("Update my week").click();
+    await view.closed();
+    const { coreFixedEvents, drafts } = await lastSavedWeek(app);
+    assert.deepEqual([...coreFixedEvents, ...drafts].map(({ title }) => title), ["Organic Lab", "Course survey", "Reading log"]);
     assert.deepEqual(app.errors, []);
   } finally {
     await close();

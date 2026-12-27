@@ -305,12 +305,28 @@ test("an import brings its classes into both weeks, and one press takes them out
     await view.notice.waitFor({ state: "detached" });
     assert.deepEqual(await lastSavedWeek(app), before);
 
+    // Once the calendar has lectures in the place of the lab, both weeks have them there.
+    await calendar.bringIn(LAB, recital);
+    const withLab = await lastSavedWeek(app);
+    await calendar.bringIn(chemistry("09"), recital);
+    await calendar.told(
+      "LoadLens added 3 events, and removed 1 event. It changed the classes and work shifts of next week too and planned that week again.",
+    ).waitFor();
+    const changed = await lastSavedWeek(app);
+    const lectures = Array(3).fill("CHEM 101");
+    assert.deepEqual(changed.coreFixedEvents.slice(-4).map(({ title }) => title), ["Recital", ...lectures]);
+    assert.deepEqual(changed.nextWeek?.coreFixedEvents.map(({ title }) => title), ["Statistics", ...lectures]);
+    await calendar.undo.click();
+    await view.notice.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), withLab);
+    await openSavedWeek(app, before);
+
     // Next week has the lectures from the calendar already, so this week's import adds none there.
     await view.nextWeek.click();
     await app.setTime(at(WEDNESDAY, "10:08"));
     await calendar.bringIn(chemistry("09"));
     const planned = await lastSavedWeek(app);
-    assert.deepEqual(planned.nextWeek?.coreFixedEvents.map(({ title }) => title), ["Statistics", ...Array(3).fill("CHEM 101")]);
+    assert.deepEqual(planned.nextWeek?.coreFixedEvents.map(({ title }) => title), ["Statistics", ...lectures]);
     await view.thisWeek.click();
     await app.setTime(at(WEDNESDAY, "10:09"));
     await calendar.bringIn(chemistry("09"));

@@ -124,6 +124,7 @@ export function parseSource(value: unknown): SourceReference {
     kind: oneOf(value.kind, ["mock-university", "mock-canvas", "calendar", "syllabus", "manual"] as const, "Source kind"),
     label: text(value.label, "Source label", 120),
   };
+  const calendarId = optionalText(value.calendarId, "Source calendar id", 120);
   const externalId = optionalText(value.externalId, "Source external id", 120);
   const externalTime = value.externalTime === undefined
     ? undefined
@@ -133,6 +134,7 @@ export function parseSource(value: unknown): SourceReference {
     : timestamp(value.importedAt, "Source import time");
   if (externalId) source.externalId = externalId;
   if (externalTime) source.externalTime = externalTime;
+  if (calendarId) source.calendarId = calendarId;
   if (importedAt) source.importedAt = importedAt;
   return source;
 }

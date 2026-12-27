@@ -168,11 +168,13 @@ semester and **Course planner** for start-of-semester section selection.
 - **Import calendar** takes the link to the student's Canvas calendar, or an
   `.ics` file that the browser reads by itself, and lists what the calendar holds
   for the week: events by title with their kind and place, deadlines, all-day
-  entries, and what has moved since the last import. Only what the student ticks
-  enters the week. The dialog says why something is not ticked at first, such as
+  entries, and what has moved since the last import. It also lists what the week
+  has from this calendar and the calendar has no longer. Only what the student ticks
+  changes the week. A class that the calendar has again later is only canceled this
+  week, which its row says. The dialog says why something is not ticked at first, such as
   an overlap, and in the demo week or a week that is over it says what to do first.
-  Once the student has added something, a notice at the bottom of the window says how
-  much came in and what moved. Its **Undo** takes all of that back until the next change
+  Once the student has decided, a notice at the bottom of the window says how much
+  came in, moved or left. Its **Undo** takes all of that back until the next change
 - **Read a syllabus** shows only where an AI model is set up. The student chooses
   a PDF or text file, or pastes the text. A file fills the same field, so the
   student sees what the AI will get and can take parts out of it. The AI then
@@ -187,12 +189,14 @@ semester and **Course planner** for start-of-semester section selection.
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
   the rest of the link is private. **Disconnect** deletes it. What the student left
-  out or deleted comes back without a tick, and when nothing is ticked, **Leave
-  these out** says so for the next time too
+  out, deleted or kept comes back without a tick. When nothing is ticked, **Leave
+  these out** says so for the next time too, or **Leave my week as it is** where
+  something has moved or is gone
 - Once a day, while the student's own current week is on screen, the planner looks
   into the connected calendar by itself. A card above the week names up to three
-  things that are new or have moved. **See what is new** opens the dialog with
-  them, and **Not now** ends the card until the next day. The card also says when
+  things that are new or have moved, and up to three that are gone. **See what is
+  new**, or **See what is gone**, opens the dialog with them, and **Not now** ends
+  the card until the next day. The card also says when
   the link no longer leads to a calendar. A look that finds nothing, or fails,
   shows nothing
 - Replan button after input changes

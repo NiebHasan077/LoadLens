@@ -11,6 +11,28 @@ function listOf(titles: string[]) {
   );
 }
 
+/** What the card says of the news. */
+function wordsFor(news: CanvasNews) {
+  if (news.kind === "refused") {
+    return {
+      title: "LoadLens can no longer read your calendar",
+      text: "The link no longer leads to a calendar, so new deadlines do not reach LoadLens. Copy it again in Canvas, under Calendar, then Calendar Feed.",
+      action: "Connect it again",
+    };
+  }
+  const { gone, titles } = news;
+  const hasNew = titles.length > 0;
+  return {
+    title: hasNew ? "Canvas has something new for your week" : "Something in your week is gone from Canvas",
+    text: [
+      hasNew && `${listOf(titles)}.`,
+      gone.length > 0 && `No longer there: ${listOf(gone)}.`,
+      "Your week stays as it is until you decide.",
+    ].filter(Boolean).join(" "),
+    action: hasNew ? "See what is new" : "See what is gone",
+  };
+}
+
 /** Tells the student what the planner has found in their Canvas calendar by itself. */
 export function CanvasNewsCard({
   news,
@@ -21,7 +43,7 @@ export function CanvasNewsCard({
   onClose: () => void;
   onShow: () => void;
 }) {
-  const isRefused = news.kind === "refused";
+  const { action, text, title } = wordsFor(news);
   return (
     <ActionCard
       actions={
@@ -30,19 +52,15 @@ export function CanvasNewsCard({
             Not now
           </button>
           <button className="primary-button" onClick={onShow} type="button">
-            {isRefused ? "Connect it again" : "See what is new"}
+            {action}
           </button>
         </>
       }
       kicker="Your Canvas calendar"
-      title={isRefused ? "LoadLens can no longer read your calendar" : "Canvas has something new for your week"}
+      title={title}
       titleId="canvas-news-title"
     >
-      <p>
-        {isRefused
-          ? "The link no longer leads to a calendar, so new deadlines do not reach LoadLens. Copy it again in Canvas, under Calendar, then Calendar Feed."
-          : `${listOf(news.titles)}. Nothing enters your week until you add it.`}
-      </p>
+      <p>{text}</p>
     </ActionCard>
   );
 }

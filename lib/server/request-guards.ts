@@ -19,12 +19,12 @@ import { jsonResponse } from "./json-response.ts";
  * - Syllabus: at most 50,000 characters of text (150 KB in Chinese or Hindi,
  *   whose characters take three bytes, and more for each line break).
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
- *   502 KB when all is full: two weeks of 100 tasks with an AI plan and the
- *   local plan it took the place of, the titles of what came along from the week
- *   before, 100 deadlines without an estimate and 500 decisions about a Canvas
- *   calendar, with the longest titles and wishes, in Chinese (398 KB in
- *   English). tests/fullest-week.test.ts builds it. Saving gets the most room,
- *   because a refused save loses the student's work.
+ *   588 KB when all is full: two weeks of 100 tasks with an AI plan and the
+ *   local plan it took the place of, what came along from the week before and
+ *   the work that counts as done in it, 100 deadlines without an estimate and
+ *   500 decisions about a Canvas calendar, with the longest titles and wishes, in
+ *   Chinese (464 KB in English). tests/fullest-week.test.ts builds it. Saving
+ *   gets the most room, because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  * - Account: a form with the names of an action and a planner.

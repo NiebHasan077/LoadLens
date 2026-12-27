@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { timesLabel } from "../lib/loadlens/calendar-display.ts";
-import type { ImportedItem } from "../lib/loadlens/calendar-file.ts";
+import type { Calendar, ImportedItem } from "../lib/loadlens/calendar-file.ts";
 import {
   categoryOf,
   changePlan,
@@ -51,8 +51,13 @@ function due(title: string, date: string, time = "23:59", kind: "deadline" | "al
   return { kind, id: `event-assignment-${title}`, title, deadlineAt: at(date, time) } as const satisfies ImportedItem;
 }
 
+/** A calendar with these items that says nothing of what it does not hold. */
+function calendarOf(...items: ImportedItem[]): Calendar {
+  return { items, unreadable: 0, entries: new Map(), id: undefined, isWhole: true };
+}
+
 function offersOf(items: ImportedItem[], current: WeekItems = EMPTY, now = NOW) {
-  return offersFrom(items, current, settings, now);
+  return offersFrom(calendarOf(...items), current, settings, now);
 }
 
 /** The week once the student has added the offers as they are ticked at first. */
@@ -370,7 +375,7 @@ test("what the student left out or deleted is offered without a tick, until the 
   // Only Friday's class is still there. They have deleted the rest since.
   const current = { ...EMPTY, coreFixedEvents: [friday] };
   const again = (changed: ImportedItem[]) => {
-    const { offers } = offersFrom(changed, current, settings, NOW, { decided: new Set(decided) });
+    const { offers } = offersFrom(calendarOf(...changed), current, settings, NOW, { decided: new Set(decided) });
     return offers.map((offer) => [offer.title, offer.isTaken, offer.isDecided]);
   };
   assert.deepEqual(again(items), [
@@ -396,7 +401,7 @@ test("what the student left out or deleted is offered without a tick, until the 
     ["Choir", true, false],
     ["Problem set", true, false],
   ]);
-  assert.deepEqual(ticked(offersFrom(items, EMPTY, settings, NOW).offers), ["CHEM 101", "Choir", "Problem set"]);
+  assert.deepEqual(ticked(offersOf(items).offers), ["CHEM 101", "Choir", "Problem set"]);
 });
 
 test("a move that the student did not take is offered again without a tick", () => {
@@ -405,9 +410,9 @@ test("a move that the student did not take is offered again without a tick", () 
   const moved = [lesson("Choir", THURSDAY, "19:00", "20:00")];
   const left = offersOf(moved, current).offers.map((offer) => ({ ...offer, isTaken: false }));
   const decided = new Set(decidedAfter([], left, NOW));
-  const [again] = offersFrom(moved, current, settings, NOW, { decided }).offers;
+  const [again] = offersFrom(calendarOf(...moved), current, settings, NOW, { decided }).offers;
   assert.deepEqual([again.kind, again.isTaken, again.isDecided], ["change", false, true]);
-  const [later] = offersFrom([lesson("Choir", THURSDAY, "20:00", "21:00")], current, settings, NOW, { decided }).offers;
+  const [later] = offersFrom(calendarOf(lesson("Choir", THURSDAY, "20:00", "21:00")), current, settings, NOW, { decided }).offers;
   assert.deepEqual([later.kind, later.isTaken, later.isDecided], ["change", true, false]);
 });
 
@@ -467,7 +472,7 @@ test("a deadline whose task is in the other week is known, until it comes before
   const [draft] = importing([due("Problem set", SUNDAY)]).drafts;
   const problemSet = estimated(draft, { deadlineAt: at(NEXT_WEDNESDAY, "23:59") });
   const offered = (item: ImportedItem, shown: typeof settings, otherWeek: { settings: typeof settings; tasks: FlexibleTask[] }) => {
-    const { known, offers } = offersFrom([item], EMPTY, shown, NOW, { otherWeek });
+    const { known, offers } = offersFrom(calendarOf(item), EMPTY, shown, NOW, { otherWeek });
     return [known, offers.map(({ isTaken, kind }) => [kind, isTaken])];
   };
 
@@ -500,10 +505,10 @@ test("a class that came along into a new week is known there, and still follows 
   const saved = startingWeek({ ...EMPTY, coreFixedEvents: [monday, attended], routineExceptions: {}, settings }, NOW);
   const later = Date.parse(at("2026-12-28", "07:00"));
   const { week: next } = newWeekAfter(saved, later);
-  const again = (start: string, end: string) => offersFrom([
+  const again = (start: string, end: string) => offersFrom(calendarOf(
     { ...lesson("CHEM 101", "2026-12-28", start, end), id: "CHEM 101@school/2026-12-28/2" },
     lesson("CHEM 101", NEXT_WEDNESDAY, "09:00", "09:50"),
-  ], next, next.settings, later);
+  ), next, next.settings, later);
   assert.deepEqual(again("09:00", "09:50"), { known: 2, offers: [] });
   assert.deepEqual(again("10:00", "10:50").offers.map(({ kind }) => kind), ["change"]);
 });
@@ -584,6 +589,6 @@ test("the student is told when nothing is ticked, and when a week would hold too
   assert.match(problem([lesson("Choir", THURSDAY, "18:00", "19:00")], cancelled)!, /101 events and tasks/);
 });
 
-test("the calendar is read from the week's Monday, and far enough ahead to find a deadline that moved", () => {
-  assert.deepEqual(daysToRead(settings), { from: MONDAY, to: "2027-01-31", timeZone: "America/Chicago" });
+test("the calendar is read from the week's Monday, and a year ahead to find what has moved", () => {
+  assert.deepEqual(daysToRead(settings), { from: MONDAY, seriesTo: "2027-01-31", to: "2027-12-28", timeZone: "America/Chicago" });
 });

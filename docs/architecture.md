@@ -237,8 +237,9 @@ deletes them, as the owner chose (W7).
 Each source returns normalized imported items and source metadata:
 
 - A calendar file, which the browser reads by itself: `calendar-file.ts` finds
-  the items and `calendar-import.ts` offers them to the student, both in
-  `lib/loadlens`. The server sees only what the student has added to the week.
+  the items, `calendar-gone.ts` what the week has and the calendar no longer, and
+  `calendar-import.ts` offers both to the student, all in `lib/loadlens`. The
+  server sees only what the student has added to the week.
 - The student's Canvas calendar, behind the private link that Canvas shows under
   Calendar Feed. Canvas lets no page of another site read it, so
   `/api/canvas-feed` (`lib/server/canvas-feed.ts`) fetches it and passes it on,

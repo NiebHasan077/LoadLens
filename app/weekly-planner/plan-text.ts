@@ -60,9 +60,15 @@ export function nextWeekMessage({ added, removed }: ChangedRepeats) {
   return `LoadLens ${change} next week too and planned that week again, because classes and work shifts repeat.`;
 }
 
-/** The same for an import, after what it has added to the current week. */
-export const IMPORTED_NEXT_WEEK_MESSAGE =
-  "It added the classes and work shifts to next week too and planned that week again.";
+/** The same for an import, which can do both, after what it has done to the current week. */
+export function importedNextWeekMessage({ added, removed }: ChangedRepeats) {
+  const change = removed.length === 0
+    ? "added the classes and work shifts to next week too"
+    : added.length === 0
+      ? `took ${new Intl.ListFormat("en-US").format(removed)} out of next week too`
+      : "changed the classes and work shifts of next week too";
+  return `It ${change} and planned that week again.`;
+}
 
 export function engineLabel(isAiPlan: boolean) {
   return `${isAiPlan ? "AI-generated" : "Local scheduler"} · constraints validated`;

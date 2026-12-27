@@ -29,6 +29,8 @@ export type ImportedItem = {
   /** The same each time the calendar is read: its UID, with the date for one of a series. */
   id: string;
   title: string;
+  /** What LoadLens knows its calendar by, once it has compared that with the week. */
+  calendarId?: string;
 } & (
   | {
     kind: "event";
@@ -46,13 +48,33 @@ export type ImportedItem = {
   | { kind: "deadline" | "all-day"; deadlineAt: string }
 );
 
-/** The days to read, both included, on the clocks of the student's time zone. */
-export type DaysToRead = { from: string; to: string; timeZone: string };
+/**
+ * The days to read, both included, on the clocks of the student's time zone. A
+ * series has a date for each week, so it can be read for fewer days, up to `seriesTo`.
+ */
+export type DaysToRead = { from: string; seriesTo?: string; to: string; timeZone: string };
+
+/** What a calendar says of the entry with a UID: the rule or the dates of a series, a time of its own, or nothing that makes sense. */
+type EntryKind = "series" | "single" | "unreadable";
+
+/** What a calendar holds, as far as LoadLens reads it. */
+export type Calendar = {
+  /** What happens or is due on the days to read, in order of time. */
+  items: ImportedItem[];
+  /** How many entries make no sense. */
+  unreadable: number;
+  /** All its entries by UID, also those that are cancelled, done or on other days. */
+  entries: ReadonlyMap<string, EntryKind>;
+  /** Stands for the name that the calendar has given itself, if any. Two calendars can have the same. */
+  id: string | undefined;
+  /** False when the text breaks off, so that entries can be missing. */
+  isWhole: boolean;
+};
 
 /** One time that an entry takes place, and the date that names it among the others. */
 type Occurrence = { start: CalendarTime; startMs: number; date: string };
 
-type Reader = DaysToRead & {
+type Reader = Required<DaysToRead> & {
   /** The first midnight of the days to read, and the one after them. */
   startMs: number;
   endMs: number;
@@ -68,6 +90,15 @@ function titleOf(entry: Component) {
 function uidOf(entry: Component) {
   const uid = valueOf(entry, "UID") || `${titleOf(entry)}/${valueOf(entry, "DTSTART") ?? valueOf(entry, "DUE") ?? ""}`;
   return uid.length <= LONGEST_UID ? uid : `${uid.slice(0, LONGEST_UID - 8)}~${stableHash(uid)}`;
+}
+
+/** What a calendar holds of the entry behind an item's id, or undefined when it does not have it. */
+export function entryOf(id: string, { entries }: Pick<Calendar, "entries">) {
+  // An id can end in a date and a number. So can a calendar's own UID, which is looked for first.
+  const withoutNumber = id.replace(/\/\d+$/, "");
+  return [id, withoutNumber, withoutNumber.replace(/\/\d{4}-\d{2}-\d{2}$/, "")]
+    .map((uid) => entries.get(uid))
+    .find((kind) => kind !== undefined);
 }
 
 /** The id of the one that many days later in the same series, or the same id for an entry of its own. */
@@ -129,7 +160,7 @@ function seriesOf(event: Component, changes: Component[], start: CalendarTime, l
   let repeated = [start];
   if (ruleText) {
     const from = addDays(reader.from, -1 - Math.ceil(length / DAY_MS));
-    const to = addDays(reader.to, 1);
+    const to = addDays(reader.seriesTo, 1);
     if (start.date > to) return [];
     const rule = parseRepeatRule(ruleText);
     if (!rule) return null;
@@ -184,6 +215,10 @@ function itemsAt({ start, startMs }: Occurrence, details: Details, reader: Reade
   }];
 }
 
+function isSeries({ properties }: Component) {
+  return properties.has("RRULE") || properties.has("RDATE");
+}
+
 /** The items of an event on the days to read, or null when it makes no sense. */
 function readEvent(event: Component, changes: Component[], reader: Reader): ImportedItem[] | null {
   if (valueOf(event, "STATUS")?.toUpperCase() === "CANCELLED") return [];
@@ -196,7 +231,7 @@ function readEvent(event: Component, changes: Component[], reader: Reader): Impo
   const isFree = valueOf(event, "TRANSP")?.toUpperCase() === "TRANSPARENT";
   const details = { isFree, length, seriesId, title: titleOf(event) };
   const idOn = (date: string) => `${seriesId}/${date}`;
-  if (changedFrom.length === 0 && (event.properties.has("RRULE") || event.properties.has("RDATE"))) {
+  if (changedFrom.length === 0 && isSeries(event)) {
     return seriesOf(event, changes, start, length, reader)?.flatMap((occurrence) =>
       itemsAt(occurrence, { ...details, id: idOn(occurrence.date) }, reader)) ?? null;
   }
@@ -230,16 +265,23 @@ function withOwnIds(items: ImportedItem[]) {
   return [...byId.values()];
 }
 
+/** What is known of the entries that share a UID, as a series and its changed dates do. */
+function kindOf(entries: Array<{ entry: Component; found: ImportedItem[] | null }>): EntryKind {
+  if (entries.some(({ found }) => found === null)) return "unreadable";
+  return entries.some(({ entry }) => isSeries(entry)) ? "series" : "single";
+}
+
 /**
- * What a calendar file or feed says happens or is due on the days to read, in
- * order of time, or null when the text is no calendar. `unreadable` counts the
- * entries that make no sense. The student decides what of it enters a week.
+ * Reads a calendar file or feed for the days to read, or returns null when the
+ * text is no calendar. The student decides what of it enters a week.
  */
-export function readCalendar(text: string, days: DaysToRead): { items: ImportedItem[]; unreadable: number } | null {
-  const components = parseCalendar(text);
-  if (!components) return null;
+export function readCalendar(text: string, days: DaysToRead): Calendar | null {
+  const calendars = parseCalendar(text);
+  if (!calendars) return null;
+  const components = calendars.flatMap(({ parts }) => parts);
   const midnight = (date: string) => Date.parse(zonedIso(date, "00:00", days.timeZone));
   const reader = {
+    seriesTo: days.to,
     ...days,
     startMs: midnight(days.from),
     endMs: midnight(addDays(days.to, 1)),
@@ -248,14 +290,20 @@ export function readCalendar(text: string, days: DaysToRead): { items: ImportedI
   const events = components.filter(({ name }) => name === "VEVENT");
   const changesByUid = groupBy(events.filter(({ properties }) => properties.has("RECURRENCE-ID")), uidOf);
 
-  const read = [
-    ...events.map((event) => event.isComplete ? readEvent(event, changesByUid.get(uidOf(event)) ?? [], reader) : null),
-    ...components.filter(({ name }) => name === "VTODO")
-      .map((todo) => todo.isComplete ? readToDo(todo, reader) : null),
-  ];
-  const items = withOwnIds(read.flatMap((found) => found ?? []));
+  const read = components.filter(({ name }) => name === "VEVENT" || name === "VTODO").map((entry) => {
+    if (!entry.isComplete) return { entry, found: null };
+    return {
+      entry,
+      found: entry.name === "VTODO" ? readToDo(entry, reader) : readEvent(entry, changesByUid.get(uidOf(entry)) ?? [], reader),
+    };
+  });
+  const items = withOwnIds(read.flatMap(({ found }) => found ?? []));
+  const name = calendars.map((calendar) => valueOf(calendar, "X-WR-CALNAME") || valueOf(calendar, "NAME") || "").join("\n").trim();
   return {
     items: items.sort((left, right) => Date.parse(momentOf(left)) - Date.parse(momentOf(right))),
-    unreadable: read.filter((found) => found === null).length,
+    unreadable: read.filter(({ found }) => found === null).length,
+    entries: new Map([...groupBy(read, ({ entry }) => uidOf(entry))].map(([uid, entries]) => [uid, kindOf(entries)])),
+    id: name ? stableHash(name) : undefined,
+    isWhole: calendars.every(({ isComplete }) => isComplete),
   };
 }

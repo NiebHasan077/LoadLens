@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { idLater, readCalendar } from "../lib/loadlens/calendar-file.ts";
+import { entryOf, idLater, readCalendar, type DaysToRead } from "../lib/loadlens/calendar-file.ts";
 
 const TWO_WEEKS = { from: "2026-12-21", to: "2027-01-03", timeZone: "America/Chicago" };
 
@@ -14,13 +14,13 @@ function vevent(lines: string) {
   return `BEGIN:VEVENT\n${lines.trim()}\nEND:VEVENT`;
 }
 
-function read(text: string, days = TWO_WEEKS) {
+function read(text: string, days: DaysToRead = TWO_WEEKS) {
   const contents = readCalendar(text, days);
   assert.ok(contents, "the file is not read as a calendar");
   return contents;
 }
 
-const items = (text: string, days = TWO_WEEKS) => read(text, days).items;
+const items = (text: string, days: DaysToRead = TWO_WEEKS) => read(text, days).items;
 
 test("a Canvas feed gives deadlines, events and all-day entries", () => {
   const contents = read(calendar(
@@ -54,7 +54,7 @@ test("a Canvas feed gives deadlines, events and all-day entries", () => {
       SUMMARY:Campus closed`),
   ));
 
-  assert.deepEqual(contents, {
+  assert.deepEqual({ items: contents.items, unreadable: contents.unreadable }, {
     unreadable: 0,
     items: [
       {
@@ -244,6 +244,57 @@ test("only what touches the days asked for is read", () => {
   assert.deepEqual(titles, ["Night shift into Monday", "Finals until Monday", "Late on the last day", "Due at the last minute"]);
 });
 
+test("what has moved far ahead is read too, and a series only as far as it is asked for", () => {
+  const read = items(calendar(
+    vevent("UID:class\nDTSTART:20261201T150000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY\nSUMMARY:Class"),
+    vevent("UID:class\nRECURRENCE-ID:20261222T150000Z\nDTSTART:20270601T150000Z\nDURATION:PT1H\nSUMMARY:Moved class"),
+    vevent("UID:essay\nDTSTART:20270501T150000Z\nSUMMARY:Essay"),
+    "BEGIN:VTODO\nUID:books\nDUE;VALUE=DATE:20270401\nSUMMARY:Return books\nEND:VTODO",
+    vevent("UID:reunion\nDTSTART:20280101T150000Z\nSUMMARY:Reunion"),
+  ), { ...TWO_WEEKS, seriesTo: TWO_WEEKS.to, to: "2027-12-27" });
+  assert.deepEqual(read.map(({ id, title }) => [id, title]), [
+    ["class/2026-12-29", "Class"],
+    ["books", "Return books"],
+    ["essay", "Essay"],
+    ["class/2026-12-22", "Moved class"],
+  ]);
+});
+
+test("a calendar tells which entries it holds, what it is called and whether it has its end", () => {
+  const entries = [
+    vevent("UID:class\nDTSTART:20261222T150000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY\nSUMMARY:Class"),
+    vevent("UID:class\nRECURRENCE-ID:20261229T150000Z\nDTSTART:20261229T150000Z\nSTATUS:CANCELLED\nSUMMARY:Class"),
+    vevent("UID:shift\nDTSTART:20261222T150000Z\nDURATION:PT1H\nRDATE:20261229T150000Z\nSUMMARY:Shift"),
+    vevent("UID:lab\nDTSTART:20261222T150000Z\nDURATION:PT1H\nRRULE:FREQ=WEEKLY\nSUMMARY:Lab"),
+    vevent("UID:lab\nRECURRENCE-ID:20261229T150000Z\nDTSTART:later\nSUMMARY:Lab"),
+    vevent("UID:old\nDTSTART:20200106T150000Z\nSUMMARY:Long over"),
+    vevent("UID:off\nDTSTART:20261223T150000Z\nSTATUS:CANCELLED\nSUMMARY:Called off"),
+    "BEGIN:VTODO\nUID:books\nDUE;VALUE=DATE:20261222\nSTATUS:COMPLETED\nSUMMARY:Return books\nEND:VTODO",
+    vevent("UID:room/2026-12-22\nDTSTART:20261222T150000Z\nSUMMARY:A date in its own id"),
+  ];
+  const text = calendar("X-WR-CALNAME:School", ...entries);
+  const school = read(text);
+  assert.deepEqual(Object.fromEntries(school.entries), {
+    class: "series", shift: "series", lab: "unreadable", old: "single", off: "single", books: "single", "room/2026-12-22": "single",
+  });
+  assert.deepEqual(
+    ["class/2026-12-22", "class/2026-12-22/2", "old", "old/2", "room/2026-12-22", "lab/2026-12-29", "room", "nobody"]
+      .map((id) => entryOf(id, school)),
+    ["series", "series", "single", "single", "single", "unreadable", undefined, undefined],
+  );
+
+  assert.equal(school.isWhole, true);
+  assert.equal(read(text.split("UID:old")[0]).isWhole, false);
+  assert.equal(read(`${text}${text.split("UID:old")[0]}`).isWhole, false, "one of two calendars has no end");
+
+  const idOf = (...lines: string[]) => read(calendar(...lines)).id;
+  assert.equal(idOf("NAME:School"), school.id);
+  assert.equal(idOf("NAME:Another name", "X-WR-CALNAME:School"), school.id);
+  assert.notEqual(idOf("X-WR-CALNAME:Work"), school.id);
+  assert.equal(idOf("X-WR-CALNAME:"), undefined);
+  assert.ok(!JSON.stringify(school.id).includes("School"), "the name can be the student's own");
+});
+
 test("an event of a day or longer blocks no hours, and an event the calendar calls free says so", () => {
   const [conference, open] = items(calendar(
     vevent("UID:1\nDTSTART:20261221T150000Z\nDTEND:20261223T230000Z\nSUMMARY:Conference"),
@@ -316,7 +367,7 @@ test("a file that is not a calendar is refused", () => {
   for (const text of ["", "Hello", "<!DOCTYPE html><title>Log in</title>", "BEGIN:VCARD\r\nFN:Sam Lee\r\nEND:VCARD\r\n"]) {
     assert.equal(readCalendar(text, TWO_WEEKS), null, text);
   }
-  assert.deepEqual(read(calendar()), { items: [], unreadable: 0 });
+  assert.deepEqual(read(calendar()), { entries: new Map(), id: undefined, isWhole: true, items: [], unreadable: 0 });
 });
 
 test("a broken entry is counted and does not spoil the others", () => {

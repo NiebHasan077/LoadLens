@@ -50,6 +50,7 @@ const LAB: FixedEvent = {
   source: {
     kind: "calendar",
     label: "Calendar",
+    calendarId: "school-calendar",
     externalId: `lab@school/${TUESDAY}`,
     externalTime: `${at(TUESDAY, "13:00")}/${at(TUESDAY, "14:50")}`,
   },
