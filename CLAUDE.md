@@ -104,6 +104,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   Check the current API documentation before changing provider code. What the next
   request of a chat repeats goes into `repeatedPayload`, where Claude's cache makes it
   cheap, so nothing in it may change with the question or the minute.
+- Server code gets its settings from `loadLensSettings()` (`db/runtime-env.ts`), never
+  from `process.env`: a fresh worker needs more computing time to set up `process` than
+  for the rest of its first answer.
 - `lib/server/ai-provider.ts` alone reads the settings of the providers, and
   `lib/server/ai-settings-report.ts` names in the server's log each AI setting that
   cannot be used, never its value. A new setting needs its check there.

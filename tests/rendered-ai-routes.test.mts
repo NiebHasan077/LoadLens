@@ -24,6 +24,7 @@ import { EXAMPLE_ANSWER, EXAMPLE_CONTEXT } from "../lib/server/claude-schedule-e
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { hashOf } from "../lib/server/sign-in.ts";
 import { brokenUpload } from "./helpers/broken-upload.ts";
+import { askBuiltSite } from "./helpers/built-site.ts";
 import { at, event, FRIDAY, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
@@ -61,8 +62,6 @@ async function post(
     origin?: string;
   } = {},
 ) {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const headers = new Headers({
     "content-type": "application/json",
     // On Cloudflare every request carries its client address.
@@ -72,14 +71,13 @@ async function post(
   if (options.origin) headers.set("origin", options.origin);
   const notice = options.notice === undefined ? aiNoticeId(aiReceivers(process.env)) : options.notice;
   if (notice) headers.set(AI_CONSENT_HEADER, notice);
-  const response: Response = await worker.fetch(
+  const response = await askBuiltSite(
     new Request(`http://localhost${path}`, {
       method: "POST",
       headers,
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
     workerEnv(options.database),
-    { waitUntil() {}, passThroughOnException() {} },
   );
   return {
     status: response.status,
@@ -919,8 +917,6 @@ function coachRequest() {
 }
 
 test("cancel: aborting the request to a route stops its model call, even after a garbage collection", async () => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const requests: Array<[string, unknown]> = [
     ["/api/claude/plan-proposal", { input: demoInput() }],
     ["/api/claude/task-draft", taskDraftRequest],
@@ -933,7 +929,7 @@ test("cancel: aborting the request to a route stops its model call, even after a
       const controller = new AbortController();
       const fetchStub = stubFetch(neverAnswers);
       try {
-        const pending: Promise<Response> = worker.fetch(
+        const pending = askBuiltSite(
           new Request(`http://localhost${path}`, {
             method: "POST",
             headers: {
@@ -945,7 +941,6 @@ test("cancel: aborting the request to a route stops its model call, even after a
             signal: controller.signal,
           }),
           workerEnv(),
-          { waitUntil() {}, passThroughOnException() {} },
         );
         for (let waited = 0; fetchStub.calls.length === 0 && waited < 5_000; waited += 20) {
           await new Promise((resolve) => setTimeout(resolve, 20));
@@ -2008,8 +2003,6 @@ test("origin: each AI route refuses a request from another site before any model
 });
 
 test("an upload that breaks off is refused by each AI route before any model call or count, and is no error of the server", async (t) => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const restoreEnvironment = withEnvironment(claudeKey);
   const logged = [t.mock.method(console, "warn", () => {}), t.mock.method(console, "error", () => {})];
   try {
@@ -2017,7 +2010,7 @@ test("an upload that breaks off is refused by each AI route before any model cal
       const database = createFakeD1();
       const fetchStub = stubFetch(reply);
       try {
-        const response: Response = await worker.fetch(
+        const response = await askBuiltSite(
           new Request(`http://localhost${path}`, {
             method: "POST",
             headers: {
@@ -2028,7 +2021,6 @@ test("an upload that breaks off is refused by each AI route before any model cal
             ...brokenUpload(JSON.stringify(body)),
           }),
           workerEnv(database),
-          { waitUntil() {}, passThroughOnException() {} },
         );
         assert.equal(response.status, 400, path);
         assert.equal(((await response.json()) as Json).code, "request_incomplete", path);

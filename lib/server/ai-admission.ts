@@ -1,3 +1,4 @@
+import { loadLensSettings } from "../../db/runtime-env.ts";
 import {
   spendAddressDailyAiRequest,
   spendAppDailyAiRequest,
@@ -31,17 +32,18 @@ import type { AiRoute } from "./ai-route-settings.ts";
  * address's day still uses its browser's allowance, and one refused for the
  * app's budget still uses both, which all reset at the same midnight. None of
  * this costs a model call. While the settings give the route no provider, nobody
- * has to agree and nothing is counted: the model call then answers "not
- * configured" and sends nothing.
+ * has to agree and nothing is counted: the model call then sends nothing, and the
+ * route answers that the AI is off.
  */
 export async function admitAiRequest(
   request: Request,
   ownerId: string,
   route: AiRoute,
 ): Promise<Response | null> {
-  if (aiProvidersFor(route, process.env).length === 0) return null;
+  const settings = loadLensSettings();
+  if (aiProvidersFor(route, settings).length === 0) return null;
   return (
-    consentRefusal(request, aiReceivers(process.env)) ??
+    consentRefusal(request, aiReceivers(settings)) ??
     (await limitAiRequestRate(request)) ??
     (await spendDailyAiRequest(ownerId)) ??
     (await spendAddressDailyAiRequest(request)) ??

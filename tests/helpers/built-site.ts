@@ -79,12 +79,15 @@ async function fileAnswer(request: Request): Promise<Response | null> {
   return new Response(file ?? await builtFile("/404.html"), { status: file ? 200 : 404, headers });
 }
 
-/** Asks the built site. `env` holds the worker's bindings, which are a database and nothing else. */
+/**
+ * Asks the built site. `env` holds the worker's bindings, which are a database and
+ * nothing else. The settings of this process come beside them, as on Cloudflare.
+ */
 export async function askBuiltSite(
   request: Request,
   env: { DB?: unknown } = {},
   context: unknown = NO_CONTEXT,
 ): Promise<Response> {
   const { default: worker } = (await import(WORKER_URL.href)) as { default: BuiltWorker };
-  return await fileAnswer(request) ?? worker.fetch(request, env, context);
+  return await fileAnswer(request) ?? worker.fetch(request, { ...process.env, ...env }, context);
 }

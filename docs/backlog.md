@@ -2992,13 +2992,19 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W8. The first answer of a fresh worker takes half the time
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Why:** found in W2. The first answer of a fresh worker with a saved week takes about 11 ms, where
   Workers Free has 10. Half of that goes to the first look at `process.env`, for which Cloudflare's
   runtime loads its own copy of a module of Node. The same settings lie in the `env` that comes with
   each request, where they cost nothing.
 - **Done when:** the server reads its settings from there. The first answers of a fresh worker are
   measured before and after, and a test fails when server code asks `process` again.
+- **Result:** server code gets its settings from `loadLensSettings` (`db/runtime-env.ts`). Measured in
+  Cloudflare's own runtime on this computer, with five fresh workers each: the first answer to a page
+  that opens takes 4.4 ms in place of 8.2, and the one with the saved week 6.8 in place of 10.6. Of
+  that, the tool that measures takes 3.2 and 5.4, so about a quarter of LoadLens's own share is left.
+  A test lets the worker use `process` nowhere while a page opens. The first AI request of a fresh
+  worker still pays for it, because the Claude SDK looks there for settings of its own.
 
 ## Findings not yet scheduled
 
@@ -3115,12 +3121,6 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
   the whole `dist/` folder would receive the keys. Check in H14. Found in H12.
-- **Wrangler 4.92 bundles a Workers runtime from May 2026.** Upgrading it and
-  the Cloudflare Vite plugin would allow a compatibility date past 2026-11-17
-  and drop the `enable_request_signal` flag. Found in H12.
-- **The SDK adds about 290 KB to the compressed worker.** Server code went
-  from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
-  startup limits in H14.
 - **The schedule call is not streamed.** It works within the current
   timeouts. Revisit with the live latency numbers from G10 and the time
   budget in H2.

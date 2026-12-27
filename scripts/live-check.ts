@@ -172,7 +172,7 @@ type Worker = { fetch(request: Request, env: unknown, context: unknown): Promise
 function callWorker(request: Request) {
   // Cloudflare names the address of a visitor, by which the server counts.
   request.headers.set("cf-connecting-ip", "192.0.2.1");
-  return worker.fetch(request, { DB: database }, { waitUntil() {}, passThroughOnException() {} });
+  return worker.fetch(request, { ...process.env, DB: database }, { waitUntil() {}, passThroughOnException() {} });
 }
 
 /** What a dry run answers in place of Claude during a piece of work. */

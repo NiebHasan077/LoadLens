@@ -1,3 +1,4 @@
+import { loadLensSettings } from "../../db/runtime-env.ts";
 import { AI_REQUEST_BUDGET_MS } from "../loadlens/ai-time-budgets.ts";
 import { ClaudeCancelledError, ClaudeServiceError, ClaudeUnavailableError } from "./ai-errors.ts";
 import { type AiProviderChoice, aiProvidersFor } from "./ai-provider.ts";
@@ -105,6 +106,7 @@ function callProvider(
     });
   }
 
+  const env = loadLensSettings();
   return callOpenRouterChat({
     apiKey,
     model,
@@ -115,8 +117,8 @@ function callProvider(
     maxTokens: call.openRouterMaxTokens,
     timeoutMs,
     signal: call.signal,
-    siteUrl: process.env.OPENROUTER_SITE_URL?.trim() || OPENROUTER_DEFAULT_REFERER,
-    appName: process.env.OPENROUTER_APP_NAME?.trim() || "LoadLens",
+    siteUrl: env.OPENROUTER_SITE_URL?.trim() || OPENROUTER_DEFAULT_REFERER,
+    appName: env.OPENROUTER_APP_NAME?.trim() || "LoadLens",
     onUsage: usageLogger(configured.effort),
   });
 }
@@ -140,7 +142,7 @@ export async function callClaudeStructured(
   if (timeoutMs < 1) {
     throw new ClaudeServiceError("AI provider request timed out", true, undefined, undefined, true);
   }
-  const providers = aiProvidersFor(call.route, process.env);
+  const providers = aiProvidersFor(call.route, loadLensSettings());
   const [primary, fallback] = [providers.at(0), providers.at(1)];
   if (!primary) throw new ClaudeUnavailableError();
   const primaryTimeoutMs = fallback

@@ -4,6 +4,7 @@ import { CLEANUP_BATCH_SIZE, UNUSED_RETENTION_DAYS } from "../db/unused-rows.ts"
 import { ownerMark } from "../lib/server/owner.ts";
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { brokenUpload } from "./helpers/broken-upload.ts";
+import { askBuiltSite } from "./helpers/built-site.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 
 // These tests call the planner-state route of the built worker, so run
@@ -20,20 +21,17 @@ async function call(
   method: "GET" | "PUT" | "DELETE",
   options: { cookie?: string; body?: object | null; origin?: string } = {},
 ) {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const headers = new Headers({ "content-type": "application/json" });
   if (options.cookie) headers.set("cookie", options.cookie);
   const [, ownerId = ""] = /loadlens_owner=([^;]*)/.exec(options.cookie ?? "") ?? [];
   const body = options.body && { owner: await ownerMark({ ownerId, cookies: [] }), ...options.body };
-  const response: Response = await worker.fetch(
+  const response = await askBuiltSite(
     new Request(`${options.origin ?? "http://localhost"}/api/planner-state?scope=weekly`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
     { DB: database },
-    { waitUntil() {}, passThroughOnException() {} },
   );
   return {
     status: response.status,
@@ -228,8 +226,6 @@ test("planner state: a save whose body is null is refused as invalid, not logged
 });
 
 test("planner state: an upload that breaks off changes nothing, and is not logged as a storage failure", async () => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const database = createFakeD1();
   const cookie = "loadlens_owner=0123456789abcdef-valid";
   assert.equal((await call(database, "PUT", { cookie, body: saved })).status, 200);
@@ -237,14 +233,13 @@ test("planner state: an upload that breaks off changes nothing, and is not logge
   try {
     // A reset without a body deletes what is there, so one that broke off must not pass for it.
     for (const [method, start] of [["PUT", '{"schemaVersion":1,'], ["DELETE", ""]]) {
-      const response: Response = await worker.fetch(
+      const response = await askBuiltSite(
         new Request("http://localhost/api/planner-state?scope=weekly", {
           method,
           headers: { "content-type": "application/json", cookie },
           ...brokenUpload(start),
         }),
         { DB: database },
-        { waitUntil() {}, passThroughOnException() {} },
       );
       assert.equal(response.status, 400, method);
       assert.equal(((await response.json()) as Record<string, unknown>).code, "request_incomplete", method);

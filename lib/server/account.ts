@@ -1,6 +1,7 @@
 import { accountFor, deleteAccount, endAllSignIns, keepSignIn } from "../../db/accounts.ts";
 import { deleteCanvasLink } from "../../db/canvas-links.ts";
 import { deletePlannerState, movePlans, replacePlan, savedPlans } from "../../db/planner-state.ts";
+import { loadLensSettings } from "../../db/runtime-env.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 import { isAccountAction, type AccountAction, type AccountState } from "../loadlens/account.ts";
 import { isPlannerStateScope } from "../loadlens/persistence.ts";
@@ -84,7 +85,7 @@ function unknownForm() {
 }
 
 /** Does what one of the page's forms asks for. */
-export async function handleAccountAction(request: Request, env: Environment = process.env): Promise<Response> {
+export async function handleAccountAction(request: Request, env: Environment = loadLensSettings()): Promise<Response> {
   const crossSite = crossSiteRefusal(request);
   if (crossSite) return crossSite;
   const body = await readBodyText(request, REQUEST_BODY_LIMITS.account, NO_SUCH_FORM);
@@ -132,7 +133,7 @@ async function bringAlong(request: Request, to: string, env: Environment) {
 }
 
 /** Signs in a browser that comes back from Google. */
-export async function handleReturnFromGoogle(request: Request, env: Environment = process.env): Promise<Response> {
+export async function handleReturnFromGoogle(request: Request, env: Environment = loadLensSettings()): Promise<Response> {
   const query = new URL(request.url).searchParams;
   const tripEnds = forgetCookie(request, TRIP_COOKIE);
   const refusal = query.get("error");
@@ -174,7 +175,7 @@ const LOOKUP_FAILED = "Looking an account up failed";
  * to the page. That it asks shows that the sign-in has reached it. Before, the
  * answer could still get lost, and the student would find their plans gone.
  */
-export async function handleArrival(request: Request, env: Environment = process.env): Promise<Response> {
+export async function handleArrival(request: Request, env: Environment = loadLensSettings()): Promise<Response> {
   try {
     const account = await accountOf(request);
     if (account) await bringAlong(request, account.ownerId, env);
@@ -185,7 +186,7 @@ export async function handleArrival(request: Request, env: Environment = process
 }
 
 /** What the page shows about the account of the browser that asks. It sets no cookie (app/api/opening/route.ts). */
-export async function accountState(request: Request, env: Environment = process.env): Promise<AccountState> {
+export async function accountState(request: Request, env: Environment = loadLensSettings()): Promise<AccountState> {
   const state: AccountState = { browserPlans: {}, canSignIn: googleClient(env) !== null, email: null };
   const signIn = signInOf(request);
   if (!signIn) return state;

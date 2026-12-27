@@ -10,8 +10,8 @@
   "main": "./worker/index.ts",
   // The newest date the installed Workers runtime supports. From 2026-11-17 on
   // Cloudflare aborts request.signal when the browser disconnects. The routes rely
-  // on it to cancel an AI call nobody is waiting for. nodejs_compat fills
-  // process.env with the settings and the secrets.
+  // on it to cancel an AI call nobody is waiting for. nodejs_compat is there for the
+  // Claude SDK, parts of which import Node's modules.
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
   // Keeps the server log lines, which hold the detail that error responses

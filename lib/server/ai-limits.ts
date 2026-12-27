@@ -1,4 +1,4 @@
-import { getLoadLensRuntimeEnv } from "../../db/runtime-env.ts";
+import { getLoadLensRuntimeEnv, loadLensSettings } from "../../db/runtime-env.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 
 // What the request limits share: the daily allowance per browser, the daily
@@ -23,7 +23,7 @@ export type LimitDatabase = { prepare(sql: string): LimitStatement };
 
 type Warn = (message: string, details: Record<string, unknown>) => void;
 
-/** Test seams. Left out, a limit uses the worker's DB, process.env and the clock. */
+/** Test seams. Left out, a limit uses the worker's database and settings, and the clock. */
 export type LimitOptions = {
   d1?: LimitDatabase;
   env?: LimitEnvironment;
@@ -49,7 +49,7 @@ const AI_UNAVAILABLE: Unavailable = {
 export function resolveLimitOptions(options: LimitOptions): ResolvedLimitOptions {
   return {
     d1: "d1" in options ? options.d1 : getLoadLensRuntimeEnv()?.DB,
-    env: options.env ?? process.env,
+    env: options.env ?? loadLensSettings(),
     now: options.now ?? new Date(),
     warn: options.warn ?? ((message, details) => console.warn(message, details)),
   };

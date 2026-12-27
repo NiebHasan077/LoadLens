@@ -27,7 +27,7 @@ async function deployConfig(): Promise<DeployConfig> {
   return JSON.parse(await readFile(configUrl, "utf8")) as DeployConfig;
 }
 
-test("deploy config: Node compatibility is on, which fills process.env with the settings", async () => {
+test("deploy config: Node compatibility is on, for the parts of the Claude SDK that import Node's modules", async () => {
   const config = await deployConfig();
   assert.ok(config.compatibility_flags?.includes("nodejs_compat"));
 });

@@ -4,6 +4,9 @@ type LoadLensRuntimeEnv = {
   DB?: D1Database;
 };
 
+/** The settings and the secrets of the server, by their names in .env.example. */
+export type LoadLensSettings = Readonly<Record<string, string | undefined>>;
+
 declare global {
   var __loadlensRuntimeEnv: LoadLensRuntimeEnv | undefined;
 }
@@ -14,6 +17,17 @@ export function setLoadLensRuntimeEnv(env: LoadLensRuntimeEnv) {
 
 export function getLoadLensRuntimeEnv() {
   return globalThis.__loadlensRuntimeEnv;
+}
+
+/**
+ * The settings come to the worker with each request, beside the database. Node's
+ * `process.env` holds them there too, but a fresh worker needs more computing time to
+ * set up `process` than for the rest of its first answer (W8). So only what runs
+ * without a worker reads them there: a script, or a unit test.
+ */
+export function loadLensSettings(): LoadLensSettings {
+  const env: unknown = getLoadLensRuntimeEnv() ?? process.env;
+  return env as LoadLensSettings;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { loadLensSettings } from "../../db/runtime-env.ts";
 import {
   AI_DAILY_REQUESTS_DEFAULT,
   AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT,
@@ -40,7 +41,7 @@ let isReported = false;
 export function reportAiSettings() {
   if (isReported) return;
   isReported = true;
-  for (const { expected, message } of aiSettingProblems(process.env)) {
+  for (const { expected, message } of aiSettingProblems(loadLensSettings())) {
     console.warn(message, ...(expected ? [{ expected }] : []));
   }
 }

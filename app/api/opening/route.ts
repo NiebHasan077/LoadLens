@@ -1,3 +1,4 @@
+import { loadLensSettings } from "@/db/runtime-env";
 import type { Opening } from "@/lib/loadlens/opening";
 import { accountState } from "@/lib/server/account";
 import { aiReceivers } from "@/lib/server/ai-provider";
@@ -10,7 +11,7 @@ import { aiReceivers } from "@/lib/server/ai-provider";
 export async function GET(request: Request) {
   const opening: Opening = {
     account: await accountState(request),
-    aiReceivers: aiReceivers(process.env),
+    aiReceivers: aiReceivers(loadLensSettings()),
   };
   return Response.json(opening, { headers: { "Cache-Control": "no-store" } });
 }
