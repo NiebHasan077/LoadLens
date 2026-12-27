@@ -2799,17 +2799,22 @@ things in it, so it ends with a paid test of at most 2 dollars.
 
 ### A5. The new instructions pass with the real model
 
-- **Status:** gate. The owner approved up to 2 dollars with the choice of this phase. The test runs
-  on their Mac, where the key is.
+- **Status:** done (2026-12-27)
+- **Why:** a model is told new things in A1 to A4, and only the real one shows what it makes of them.
 - **Done when:** the new cases of A1 to A4 and a part of the old ones pass with `claude-opus-5-5`,
   and `docs/evals/` has the results.
-- **Prepared (2026-12-27):** `scripts/live-check.ts` makes only the checks and sends only the Coach
-  cases that it is asked for (`--checks`, `--coach`), and refuses a name that it does not know. Its
-  report has what Claude wrote, as it came, since LoadLens may replace a sentence or refuse an answer.
+- **Result:** the owner approved up to 2 dollars for two rounds on their Mac, where the key is. The
+  first sent what was new and led to A6, and the second sent everything after A6 and A7. All 12 task
+  drafts and all 56 Coach cases passed, for 1.28 dollars in all
+  ([results](evals/live-check-2026-12-27.md)). LoadLens had to replace no sentence. One of them was
+  wrong all the same, about which day holds the most work, and A8 corrects that.
+  `scripts/live-check.ts` makes only the checks and sends only the Coach cases that it is asked for
+  (`--checks`, `--coach`), and refuses a name that it does not know. Its report has what Claude wrote,
+  as it came, since LoadLens may replace a sentence or refuse an answer.
 
 ### A6. A chat pays for its week once
 
-- **Status:** built (2026-12-27). A5's second round has to show that the week comes from the cache.
+- **Status:** done (2026-12-27)
 - **Why:** each question to the Coach sends the whole week again. In the first paid round of A5 a
   question cost 4.3 cents, 3.6 of them for the week, which this phase has made a quarter longer.
   Claude can keep the beginning of a request for five minutes and read it again for a twentieth of
@@ -2827,7 +2832,8 @@ things in it, so it ends with a paid test of at most 2 dollars.
   time in a week under way, such as "What is left for today?", and so has the live check. A dry run
   of the live check answers each case now, so it finds a broken case for free. An AI plan stays as
   it is: to keep its data would cost each plan 2.8 cents more and save 10 cents for each repair, and
-  no plan of the live checks has needed one. 16 deliberate breaks each fail a test.
+  no plan of the live checks has needed one. 16 deliberate breaks each fail a test. In the second
+  round of A5 a question whose week was in the cache cost half a cent instead of 4.3.
 
 ### A7. What the second review of the Coach found
 
