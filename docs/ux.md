@@ -140,7 +140,9 @@ semester and **Course planner** for start-of-semester section selection.
   - Must/Should/Could
   - Splittable yes/no
   - Minimum block when splittable
-- An optional Claude input converts natural language into the same editable fields
+- An optional Claude input converts natural language into the same editable fields. When
+  the student names a day for the deadline and no hour, the form says which hour LoadLens
+  put in, and asks them to check it. A deadline that they do not name stays empty
 - Nothing enters scheduling until the student confirms
 
 ### 3. Weekly planning workspace
@@ -285,9 +287,17 @@ confirmed item.
 - Open a right-side overlay drawer on desktop and a bottom sheet on mobile
 - Keep separate in-memory conversations of at most twenty messages per planner
 - Use typed text and contextual prompt chips; do not add voice, files, or web search
-- Under an answer, show LoadLens's own facts that it rests on. For a week they are its
+- Under an answer, show what it rests on, in LoadLens's words. For a week that is its
   sums, each day from today on with its events, its work and the time still free for
-  work, and the next deadline; for a course draft, its sums and each day
+  work, lists of what is on that day and of its free times, and lists of what is due
+  next, until Sunday and after it; for a course draft, its sums and each day, with a
+  list of what is on it
+- When the student asks when something takes place, show its name and each of its times
+  on a line of its own. For a task these are its planned work, what has no time yet, and
+  its deadline
+- Give the planner's own verdict on the week, and name what is due but waits for an
+  estimate. The student gives that estimate in the planner, not in the chat
+- Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no
   longer contains the selected item; a later pronoun request must ask for

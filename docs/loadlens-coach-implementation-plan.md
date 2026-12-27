@@ -218,6 +218,10 @@ IDs in an Answer. The server rejects unknown citations and any title, date,
 time, or numeric claim that is not present in the supplied context. Exact
 metrics are rendered from deterministic facts alongside the concise response.
 
+Since phase 9 of the backlog an Answer can cite items too, and a sentence that
+claims more than its citations is replaced instead of rejected. The
+[architecture](./architecture.md) describes both.
+
 ## Permission matrix
 
 | Planner | Item | Read | Create | Update | Delete |

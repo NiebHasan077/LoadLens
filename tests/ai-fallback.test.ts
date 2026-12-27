@@ -68,8 +68,9 @@ test("a Claude request that meets a rate limit, an overload or Claude's own time
       isOpenRouter(call) ? openRouterReply({ ok: true }) : claudeError(status, type, "busy")
     );
     const log = captureUsageLog();
+    const repeatedPayload = { week: "the same for a whole chat" };
     try {
-      assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+      assert.deepEqual(await callClaudeStructured({ ...callOptions, repeatedPayload }), { ok: true });
       assert.deepEqual(providersCalled(fetchStub.calls), ["claude", "openrouter"]);
       const [claudeCall, openRouterCall] = fetchStub.calls;
       // Each provider gets its own key and its own model, and the same request.
@@ -79,7 +80,7 @@ test("a Claude request that meets a rate limit, an overload or Claude's own time
       assert.equal(openRouterCall.body.model, "vendor/fallback-model");
       const messages = openRouterCall.body.messages as Array<{ role: string; content: string }>;
       assert.equal(messages[0].content, callOptions.system);
-      assert.equal(messages[1].content, JSON.stringify(callOptions.payload));
+      assert.equal(messages[1].content, JSON.stringify({ ...repeatedPayload, ...callOptions.payload }));
       assert.deepEqual(
         log.records().map(({ provider, status: logged, error }) => ({ provider, logged, error })),
         [

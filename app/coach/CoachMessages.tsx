@@ -65,7 +65,7 @@ export function CoachMessages({ onAskAgain, onStop, ref, session }: {
         <div className="coach-welcome">
           <span className="coach-welcome-sticker" aria-hidden="true">✦</span>
           <h3>Make one planning question simpler.</h3>
-          <p>Ask about workload or describe one personal schedule change. The connected Coach will always validate before showing Apply.</p>
+          <p>Ask how busy you are or when something takes place, or describe one change to your own schedule. LoadLens checks each change before it shows Apply.</p>
         </div>
       ) : (
         messages.map((message) => (

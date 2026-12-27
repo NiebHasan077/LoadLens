@@ -700,8 +700,9 @@ deployment before this phase is done.
   address, and refuses the same client with another address.
 - **Signed in:** the owner then signed in with Google on the live site, so the client's secret is
   right too, and set a monthly spend limit for the organization in the Claude Console.
-- **Waiting:** the CPU time of AI requests with real answers, and requests from two networks that
-  count under two addresses, are read with the owner's next sign-in to Cloudflare.
+- **Read with the owner's next sign-in:** the minute with an AI plan took 29 ms of CPU time at
+  most, since the wait for the model costs none. Two networks count under two addresses. Up to the
+  second deployment, of December 27, the site had 272 requests, and none was stopped.
 - **Done when:** the owner has a dedicated workspace in the Claude Console with
   a monthly spend limit and separate development and production keys, a
   spending cap on the OpenRouter key, a D1 database with the migration applied
@@ -2711,31 +2712,188 @@ evaluation is needed.
   the browser. In Node it took about 7 ms for a plan, and 74 ms at most. 24 deliberate breaks of it
   each fail a test.
 
+## Phase 9. A Coach that answers more
+
+Branch `loop/phase-9-coach-answers`. The owner chose this phase on December 26. A model is told new
+things in it, so it ends with a paid test of at most 2 dollars.
+
+### A1. The Coach says when something takes place
+
+- **Status:** done (2026-12-27)
+- **Why:** to "When do I study for the exam?" the Coach can name a day but no time, because an answer
+  may quote only facts, and no item of the calendar is one. What it is told is no help either: the
+  times of classes are in the student's zone, and those of meals, commutes and planned work in UTC,
+  where Tuesday evening is Wednesday. An answer that names "Homework 3" fails, because of its digit.
+- **Done when:** an answer can point at items of the calendar, and LoadLens writes below it when each
+  one takes place: all planned work of a task, what of it has no time, and its deadline, each time of
+  an event, and the weekly times of a course or a commitment. For each day that is still ahead, one
+  more fact lists what the day holds, with times. The model only says what to show. A number of its
+  own, or a day that nothing below its sentence shows, does not reach the student, and the times
+  do. The names of the student's items may have numbers. Every time that goes to the model is on the
+  student's clock, with the date of each weekday. The Coach evaluation asks such questions in both
+  planners and checks the times that are shown.
+- **Result:** `lib/loadlens/coach-answer.ts` writes the rows below an answer. For the demo week the
+  question above gets the three study times, each on a line of its own, and the deadline. Events with
+  one name share a row, and a list of a day has its events and its work in order, without meals. The
+  sentence is checked for numbers and days, "today" and "tomorrow" too. One that says more than the
+  rows gives way to "Here is what your week shows.", and the server's log says so. Such an answer
+  failed as a whole before. The prompt is version 11, and the context of the demo week has 18,800
+  characters where it had 16,200, about 0.2 cents more for each message. The Coach evaluation has 9
+  new cases, which check the lines that are shown. The AI Notice already names what is sent. 34
+  deliberate breaks each fail a test. What the real model makes of it is for A5.
+
+### A2. A deadline in the student's own words reaches the form
+
+- **Status:** done (2026-12-27)
+- **Why:** "Study for the exam for three hours before Thursday morning" gives a draft without a
+  deadline, because a morning is no time. The form then asks for the day too, which the student has
+  said. Found in G10 and again on the live site.
+- **Done when:** the model reports the day that the student names, and the clock time or the part of
+  the day only when they say one. LoadLens makes the deadline of it. When the student gave no hour,
+  the form says which one LoadLens has put there, and why. A deadline that the words do not name
+  stays empty. The live check has cases for the usual ways to say it.
+- **Result:** the model reports a deadline as a day, a clock time or a part of the day where the
+  student says one, and whether the work has to be done before that begins or may go on in it.
+  `lib/loadlens/task-deadline.ts` makes the deadline of it: "before Thursday morning" is Thursday at
+  8 AM, "by Thursday" is 11:59 PM, and "for Thursday's exam" is Wednesday at 11:59 PM, as the reader
+  of a syllabus takes it too. The form then says "You gave no hour, so LoadLens put in the start of
+  that morning. Check it." until the student changes the deadline. An hour that is over, or that
+  leaves no time after the earliest start, stays empty, so the form asks for it. The model gets the
+  dates of the next seven days, in which each weekday is the one that the student means. That is
+  within what the AI Notice says. The live check has seven ways to name a deadline, or none, with
+  the deadline that LoadLens should make of each. The real model reads them in A5.
+
+### A3. The Coach knows every deadline
+
+- **Status:** done (2026-12-27)
+- **Why:** an assignment from Canvas waits for the student's estimate, and the Coach does not hear of
+  it. So it can call the week feasible while the planner says **Feasible so far**, and name a later
+  deadline as the next one. An empty week is feasible for the Coach too, where the planner says "Not
+  known yet". Found in P31 and R2.
+- **Done when:** the Coach's facts and items hold the deadlines that wait for an estimate, and the
+  verdict that the planner shows. The facts list every deadline that is still ahead, in order. The AI
+  Notice covers what is sent.
+- **Result:** the page sends the deadlines that wait for an estimate too. Two facts list what is due,
+  one until the end of the week and one after it, so that "What is due this week?" does not get a
+  whole term, and an entry says when it waits for an estimate. `lib/loadlens/verdict.ts` decides the
+  verdict for the planner, the Coach's fact and the card of a change. A week that holds nothing of
+  the student's own but a changed meal is **Not known yet** now, as every week without work is. No
+  change can target such a deadline: the Coach says where the student enters the estimate. The
+  context of the demo week grows by 450 characters with its one such deadline, and by about 260 for
+  each more. The limit of a request is 120,000 bytes, since a term of deadlines brings the largest
+  one to 93 KB. The Coach evaluation has 4 new cases. The AI Notice already names what is sent. 37
+  deliberate breaks each fail a test.
+
+### A4. The Coach says when the student is free
+
+- **Status:** done (2026-12-27)
+- **Why:** "When am I free on Friday?" has the answer "12h still free for work", without the hours.
+- **Done when:** a fact for each day still ahead has its free times, which add up to the free time
+  that the day's other fact names.
+- **Result:** "When am I free on Friday?" gets each free time on a line of its own, such as "5:00 PM
+  to 6:30 PM", and a full day says "No time left". These are the times within the hours for work that
+  hold neither an event, a meal nor planned work, and the day's other fact now adds up the same ones.
+  In a week under way today begins with the next free quarter hour. The context of the demo week
+  grows by 800 characters. The Coach evaluation has 2 new cases. 13 deliberate breaks each fail a
+  test.
+
+### A5. The new instructions pass with the real model
+
+- **Status:** done (2026-12-27)
+- **Why:** a model is told new things in A1 to A4, and only the real one shows what it makes of them.
+- **Done when:** the new cases of A1 to A4 and a part of the old ones pass with `claude-opus-5-5`,
+  and `docs/evals/` has the results.
+- **Result:** the owner approved up to 2 dollars for two rounds on their Mac, where the key is. The
+  first sent what was new and led to A6, and the second sent everything after A6 and A7. All 12 task
+  drafts and all 56 Coach cases passed, for 1.28 dollars in all
+  ([results](evals/live-check-2026-12-27.md)). LoadLens had to replace no sentence. One of them was
+  wrong all the same, about which day holds the most work, and A8 corrects that.
+  `scripts/live-check.ts` makes only the checks and sends only the Coach cases that it is asked for
+  (`--checks`, `--coach`), and refuses a name that it does not know. Its report has what Claude wrote,
+  as it came, since LoadLens may replace a sentence or refuse an answer.
+
+### A6. A chat pays for its week once
+
+- **Status:** done (2026-12-27)
+- **Why:** each question to the Coach sends the whole week again. In the first paid round of A5 a
+  question cost 4.3 cents, 3.6 of them for the week, which this phase has made a quarter longer.
+  Claude can keep the beginning of a request for five minutes and read it again for a twentieth of
+  the price, but the question stands before the week, and a week under way says the time to the
+  minute.
+- **Done when:** the week or course draft comes first, letter for letter the same until the plan
+  changes or a quarter of an hour passes, with a marker for Claude's cache. What changes with each
+  question follows it, with the time. OpenRouter gets the same data in one text. What is sent stays
+  the same, and so does the AI Notice. The live check shows that the week comes from the cache, and
+  that the real model still knows what "today" and "tomorrow" mean.
+- **Result:** Claude gets the week first, with the marker, and then the time, the question and the
+  chat. A first question pays about 4.5 cents for the demo week instead of 3.6, since Claude takes a
+  quarter more to keep it, and one within the next five minutes about 0.2. So it pays off once one
+  question in five follows another. The Coach evaluation has 7 new cases, some of them at a fixed
+  time in a week under way, such as "What is left for today?", and so has the live check. A dry run
+  of the live check answers each case now, so it finds a broken case for free. An AI plan stays as
+  it is: to keep its data would cost each plan 2.8 cents more and save 10 cents for each repair, and
+  no plan of the live checks has needed one. 16 deliberate breaks each fail a test. In the second
+  round of A5 a question whose week was in the cache cost half a cent instead of 4.3.
+
+### A7. What the second review of the Coach found
+
+- **Status:** done (2026-12-27)
+- **Why:** the review of A1 to A6 found the cache and the checks right, and these gaps beside them:
+  - On a Sunday "tomorrow" is in the next week, and the Coach could answer with the Monday that is
+    over. A day that is over has no facts, and an answer that names one fails.
+  - "Move Groceries to tomorrow" passes with hours that the student never gave. "To Thursday" asks.
+  - An answer may name 20 facts and 40 items, and a week has more of both.
+  - The Coach gets the deadlines of a whole term since A3, and the AI Notice speaks of the week.
+  - The task form's route reads a deadline in a time zone that it does not know, and fails.
+  - Seven mistakes in A6 and in the days of a sentence would have failed no test.
+  - Six tests about the demo week would have failed from January 1, 2027 on, when its dates show
+    their year. My own check with the clock of the next year found them.
+- **Done when:** each of these has a test that fails without its fix, and all tests pass by the clock
+  of another year too. The Coach evaluation asks about tomorrow on a Sunday, about a day that is
+  over and one that comes back next week, and for a move to tomorrow.
+- **Result:** the names of the facts about a day have its date, such as "What is on Thu, Dec 24", so
+  the model and the student see which week it is in. The instructions, version 13, say what to do
+  with a day of another week. A move to "today", "tonight" or "tomorrow" asks for its hours, and one
+  that names two days asks without a day. The AI Notice has one more sentence for the Coach, "It
+  also sends the names and dates of your deadlines after that week.", which the owner approved on
+  December 27, 2026. The live check sends the week as the page does. The Coach evaluation has 4 new
+  cases. 22 deliberate breaks each fail a test.
+
+### A8. The Coach knows which day holds the most work
+
+- **Status:** done (2026-12-27)
+- **Why:** in the second paid round of A5, to "Is my flexible work balanced across the week?" Claude
+  wrote that Tuesday carries the heaviest day. Tuesday is the busiest day with its events, and
+  Wednesday holds the most work. The fact said "4h" without a day, and an example in the instructions
+  took the busiest day for the one with the most work.
+- **Done when:** the fact names the day, or each day that ties for it, by the same measure as the
+  planner's summary, also in a week under way. The example says no more than its fact. The Coach
+  evaluation asks for the day with the most work.
+- **Result:** the row now says "Most flexible work on one day: 4h on Wednesday". The name of the busiest
+  day's fact tells the model that it counts events and work together. The instructions are version 14.
+  The Coach evaluation has a new case, 57 in all. 11 deliberate breaks each fail a test. The real
+  model has not seen this yet: both approved rounds were over, and the next live check has the case.
+
 ## Findings not yet scheduled
 
+- **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks
+  the student to switch to the next one. The page could send the next week's Monday along, or
+  switch by itself. Found in A7.
+- **The Coach cannot take an estimate.** To "The interface analysis takes three hours" it says where
+  the student enters that. Taking it needs a new kind of change, which makes a task with the
+  student's estimate out of a deadline that waits for one. Found in A3.
 - **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
   that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
   that it finds no nearer plan. Found in R3.
-- **The Coach calls an empty week feasible.** The planner says "Not known yet" while a week holds no
-  work, or only deadlines that wait for an estimate. The Coach does not get the number of those
-  deadlines. Found in R2.
-- **The Coach cannot say when something takes place.** To "When do I study for the exam?" it can name
-  a day, but no time, because an answer may quote only facts and no item of the calendar is one.
-  An answer could cite items too, and LoadLens would show their times. That needs new words in the
-  system prompt, and so a paid evaluation. Found in R1.
 - **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
   a script that got into the page. vinext writes the page's data into inline scripts, so the rule
   needs a nonce in each of them. Found in L1.
 - **The first request of a fresh worker takes up to 90 ms of CPU time.** The page takes 5 ms after
   that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. It
-  stopped none of about 180 requests on the day of H14. A page that the build writes as a file
-  would take none.
+  stopped none of the first 272 requests. A page that the build writes as a file would take none.
 - **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
   from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
   Found in H14.
-- **A deadline in words does not reach the form.** A student who writes "before Thursday morning"
-  gets a task draft without a deadline, because the prompt takes over only what is said outright.
-  The form could take the day, and ask only for the hour. Found in G10.
 - **Claude Opus 5.6 is out, at the price of Opus 5.5.** Opus 5.5 stays until September 22, 2027 at
   least. The newer model can end an answer with the stop reason `schema_enforcement_failed`,
   which `claude-adapter.ts` takes for an unfinished answer, and it needs an account that lets
@@ -2768,10 +2926,6 @@ evaluation is needed.
   comes back on Monday reads "Counted as done, since their planned time has passed", and can
   only add a skipped task again by hand. A button beside each task could bring its work into
   the new week. Found in Q3.
-- **The Coach does not know of deadlines without an estimate.** What it is told about the
-  week holds the plan and its numbers, so it can answer that the week is feasible while
-  the planner says **Feasible so far**. Telling it means one more field for the model, and
-  the AI Notice has to cover that. Found in P31.
 - **A class that the student renamed can be offered again after a week.** Some calendars
   give each date of a class an ID of its own. A new week copies the class with last week's
   ID, so the import knows the copy by its title and time only. Found in P14.
@@ -2866,8 +3020,6 @@ evaluation is needed.
   top-level token counts cover the model that answered. The declined
   attempt's tokens are in `usage.iterations` and are not added in. Revisit if
   the live numbers in G10 show fallbacks happening.
-- **The first CI run on GitHub is unconfirmed.** It can only run after the
-  first push of a loop branch.
 - **A brief provider error fails the request at once.** With SDK retries off
   and no fallback configured, one 500 or a dropped connection means the
   student has to ask again. One quick retry inside the time budget would hide

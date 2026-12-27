@@ -166,11 +166,16 @@ export function assertPlannable(input: SchedulingInput) {
   });
 }
 
+/** The hours of a week in which the student works, and all that takes some of them up. */
+type TakenHours = Pick<SchedulingInput, "availability" | "settings"> & {
+  fixedEvents: ReadonlyArray<Pick<FixedEvent, "startAt" | "endAt">>;
+};
+
 /**
  * The input's week as quarter hours, and what each of its days holds. This is
  * the one rule for which of them are free and which are preferred.
  */
-export function buildSlots({ availability, fixedEvents, settings }: SchedulingInput) {
+export function buildSlots({ availability, fixedEvents, settings }: TakenHours) {
   const horizonStart = toMs(settings.horizonStartAt);
   const horizonEnd = toMs(settings.horizonEndAt);
   // Every quarter hour is held against all of these, so their times are read once, before.
@@ -257,6 +262,26 @@ function detectFixedConflicts(events: FixedEvent[]) {
   return conflicts;
 }
 
+/** Quarter hours as the stretches that they make. One goes on, within its day, until a quarter hour is missing. */
+export function stretchesOf(slots: readonly WorkingSlot[]) {
+  const stretches: WorkingSlot[][] = [];
+  slots.forEach((slot) => {
+    const previous = stretches.at(-1);
+    const lastSlot = previous?.at(-1);
+    if (
+      previous &&
+      lastSlot &&
+      lastSlot.end === slot.start &&
+      lastSlot.dayKey === slot.dayKey
+    ) {
+      previous.push(slot);
+    } else {
+      stretches.push([slot]);
+    }
+  });
+  return stretches;
+}
+
 function contiguousSegments(
   task: FlexibleTask,
   state: PlacementState,
@@ -270,24 +295,7 @@ function contiguousSegments(
     if (!capacity) return false;
     return allowReserve || capacity.scheduledSlots < capacity.usableSlots;
   });
-
-  const segments: WorkingSlot[][] = [];
-  eligible.forEach((slot) => {
-    const previous = segments.at(-1);
-    const lastSlot = previous?.at(-1);
-    if (
-      previous &&
-      lastSlot &&
-      lastSlot.end === slot.start &&
-      lastSlot.dayKey === slot.dayKey
-    ) {
-      previous.push(slot);
-    } else {
-      segments.push([slot]);
-    }
-  });
-
-  return segments;
+  return stretchesOf(eligible);
 }
 
 function candidateScore(

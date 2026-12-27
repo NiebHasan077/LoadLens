@@ -95,6 +95,12 @@ flowchart LR
 - Requests structured JSON for task parsing and schedule generation
 - Marks each route's fixed system prompt for the prompt cache; the student's
   data follows it in the user message, so the shared prefix can be reused
+- Sends the week or course draft that a Coach chat is about before the question,
+  with a cache marker of its own. Nothing in it changes until the plan does or a
+  quarter of an hour has passed, so for five minutes after each question Claude
+  reads it for a twentieth of the price. To keep it costs a quarter more the
+  first time, which one more question in five makes up for. The time, which
+  changes every minute, stands beside the question
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, legal start choices, and what the student wishes for
 - Validates structured output before returning it to the UI
@@ -114,9 +120,12 @@ The implemented gateway uses four POST-only server routes. Their legacy
 is provider-neutral and configured through the server environment:
 
 - `/api/claude/task-draft` receives student task text plus the current planning
-  horizon. The model also gets the current time in the student's time zone,
-  except for the demo week. Structured output is validated and unsupported
-  fields are nulled before the browser receives an editable draft.
+  horizon. The model also gets the dates of the next seven days, and the current time
+  in the student's time zone, except for the demo week. Structured output is validated
+  and unsupported fields are nulled before the browser receives an editable draft.
+  Of a deadline, the model reports the day, and an hour only when the student says one.
+  Otherwise `lib/loadlens/task-deadline.ts` chooses it from what they do say, such as
+  8 AM for "before Thursday morning", and the form says so.
 - `/api/claude/syllabus` receives the text of a syllabus and the student's time
   zone, and gives the model that text and today's date. The model quotes the
   words behind each deadline, and names the time zone where the syllabus does.
@@ -510,6 +519,22 @@ cancelled AI request. The reply is not streamed: it is one checked response, who
 facts and proposal LoadLens has to validate before any of it is shown. LoadLens also
 writes them out for the student (`lib/loadlens/coach-words.ts`), with the words of the
 planner's forms and the times of the week's zone. The model gets the same facts as data.
+
+An answer of the model is one or two sentences and what they rest on: the IDs of facts,
+and of items of the calendar. `lib/loadlens/coach-answer.ts` writes the rows below it. A
+fact gives a number or the list of a day, an item gives when it takes place, and a task
+all of its planned work, its Unscheduled Work and its deadline. So every number and time
+in an answer comes from LoadLens. An ID that the planner does not have makes the answer
+invalid. The rows are right whatever the sentence says, so a sentence with a number of its
+own, or with a day that no row shows, gives way to a plain one, and the server's log says
+so. The context has every time on the student's clock. In UTC, the evening is the next day.
+The facts about a day have its date, because the Coach sees one week at a time: on a
+Sunday, "tomorrow" is not the Monday that it knows.
+
+The planner and the Coach read one Verdict on a week, that of `lib/loadlens/verdict.ts`. A
+request brings the deadlines without a Task Estimate along, because they are in no plan. The
+context has them as items that no change can target, since only the student gives an
+estimate. Three facts list what is due: next, until the end of the week, and after it.
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

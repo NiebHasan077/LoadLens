@@ -2,12 +2,13 @@
 // review and save cards.
 
 import { dayName, formatDuration, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
-import { FEASIBILITY_LABELS } from "@/lib/loadlens/labels";
+import { VERDICT_LABELS } from "@/lib/loadlens/labels";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
 import { reserveConsumedMinutes } from "@/lib/loadlens/scheduler";
 import type { Plan, PlanningSettings, WorkRhythm } from "@/lib/loadlens/types";
+import type { Verdict } from "@/lib/loadlens/verdict";
 import { BUSIER_DAY_MINUTES } from "@/lib/loadlens/wishes";
 import { localDate } from "@/lib/loadlens/zoned-time";
 
@@ -91,27 +92,19 @@ function hoursNote({ metrics: { softPreferenceViolations: count } }: Plan, workR
 }
 
 /**
- * Whether the week fits, in a word and a sentence, and a note on its hours. The
- * plan leaves out the deadlines without an estimate, so where it holds no work the
- * answer is not known yet, and where it does, a week that fits does so only so far.
+ * The verdict on the week in a word and a sentence, which names the deadlines that the
+ * plan leaves out because they have no estimate, and a note on the week's hours.
  */
-export function verdictOn(
+export function verdictInWords(
+  verdict: Verdict,
   plan: Plan,
-  { hasWork, isEmpty, isNextWeek, leftOut, workRhythm }: {
-    hasWork: boolean;
-    isEmpty: boolean;
-    isNextWeek: boolean;
-    leftOut: number;
-    workRhythm: WorkRhythm;
-  },
+  { isNextWeek, leftOut, workRhythm }: { isNextWeek: boolean; leftOut: number; workRhythm: WorkRhythm },
 ) {
-  const fits = plan.feasibility === "feasible";
-  const isKnown = !fits || (!isEmpty && (hasWork || leftOut === 0));
   const isOne = leftOut === 1;
   const waiting = `${leftOut} ${isOne ? "deadline" : "deadlines"} ${isNextWeek ? "next" : "this"} week ${isOne ? "waits for your estimate" : "wait for your estimates"}`;
-  if (!isKnown) {
+  if (verdict === "not-known-yet") {
     return {
-      label: "Not known yet",
+      label: VERDICT_LABELS[verdict],
       sentence: leftOut === 0
         ? "LoadLens says here whether your week is doable, once it knows what you have to do."
         : `${waiting}. LoadLens can answer once it knows how long ${isOne ? "it takes" : "they take"}.`,
@@ -120,7 +113,7 @@ export function verdictOn(
     };
   }
   return {
-    label: fits && leftOut > 0 ? "Feasible so far" : FEASIBILITY_LABELS[plan.feasibility],
+    label: VERDICT_LABELS[verdict],
     sentence: leftOut === 0
       ? planSummary(plan)
       : `${planSummary(plan)} ${waiting} and ${isOne ? "is" : "are"} not counted yet.`,

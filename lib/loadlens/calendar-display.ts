@@ -1,6 +1,7 @@
 import { groupBy } from "./group-by.ts";
 import type { PlannerWeek } from "./planner-week.ts";
 import {
+  addDays,
   localDate,
   localMinuteOfDay,
   weekdayIndex,
@@ -19,6 +20,11 @@ export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"
 /** The day of a local date, such as "Thursday". */
 export function dayName(date: string) {
   return DAY_NAMES[weekdayIndex(date)];
+}
+
+/** Days that follow one another, as a model is told them: each with its name and its date. */
+export function namedDays(first: string, count: number) {
+  return Array.from({ length: count }, (_, index) => addDays(first, index)).map((date) => ({ name: dayName(date), date }));
 }
 
 export function calendarHourMarks() {
@@ -103,9 +109,24 @@ export function formatDayAndTime(value: string, timeZone: string, now = Date.now
   return `${formatDay(value, timeZone, now)}, ${formatTime(value, timeZone)}`;
 }
 
+/**
+ * When something takes place, with its date, such as "Wed, Dec 23, 3:00 PM to 4:00 PM".
+ * The end has a date of its own when it is on a later day, which midnight is not.
+ */
+export function dateAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string, now = Date.now()) {
+  const endsThatDay = localDate(startAt, timeZone) === localDate(Date.parse(endAt) - 1, timeZone);
+  const end = endsThatDay ? formatTime(endAt, timeZone) : formatDayAndTime(endAt, timeZone, now);
+  return `${formatDayAndTime(startAt, timeZone, now)} to ${end}`;
+}
+
+/** The time of day at which something begins and ends, such as "3:00 PM to 4:00 PM". */
+export function clockTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
+  return `${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;
+}
+
 /** When something takes place on one day, such as "Wednesday, 3:00 PM to 4:00 PM". */
-export function dayAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
-  return `${dayName(localDate(startAt, timeZone))}, ${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;
+export function dayAndTimes(item: { startAt: string; endAt: string }, timeZone: string) {
+  return `${dayName(localDate(item.startAt, timeZone))}, ${clockTimes(item, timeZone)}`;
 }
 
 /** When events take place, by day, with the days that share a time together: "Mon, Wed 9:00 AM–9:50 AM". */

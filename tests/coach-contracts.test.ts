@@ -34,6 +34,7 @@ test("parses the four model-generated Coach response branches", () => {
       type: "answer",
       message: "Monday carries the highest flexible load.",
       citedFactIds: ["weekly.busiest-day"],
+      citedItemIds: [],
     },
   );
 
@@ -74,6 +75,7 @@ test("normalizes the provider-compatible complete envelope into strict branches"
       type: "answer",
       message: "Monday carries the highest flexible load.",
       citedFactIds: ["weekly.busiest-day"],
+      citedItemIds: [],
       operation: "none",
       itemKind: "none",
       targetId: "none",
@@ -83,6 +85,7 @@ test("normalizes the provider-compatible complete envelope into strict branches"
       type: "answer",
       message: "Monday carries the highest flexible load.",
       citedFactIds: ["weekly.busiest-day"],
+      citedItemIds: [],
     },
   );
   assert.equal(
@@ -90,6 +93,7 @@ test("normalizes the provider-compatible complete envelope into strict branches"
       type: "change_proposal",
       message: "Rename Groceries.",
       citedFactIds: [],
+      citedItemIds: [],
       operation: "update",
       itemKind: "flexible-task",
       targetId: "groceries",
@@ -101,6 +105,7 @@ test("normalizes the provider-compatible complete envelope into strict branches"
     type: "limitation",
     message: "I cannot do that.",
     citedFactIds: [],
+    citedItemIds: [],
     operation: "delete",
     itemKind: "flexible-task",
     targetId: "groceries",
@@ -153,6 +158,7 @@ function proposalEnvelope(changes: unknown, operation = "update") {
     type: "change_proposal",
     message: "Update Groceries.",
     citedFactIds: [],
+    citedItemIds: [],
     operation,
     itemKind: "flexible-task",
     targetId: "groceries",
@@ -233,6 +239,7 @@ test("rejects malformed, extra-key, batch, and incomplete model output", () => {
     type: "answer",
     message: "Monday is busiest.",
     citedFactIds: [],
+    citedItemIds: [],
     operation: "none",
     itemKind: "none",
     targetId: "none",
@@ -274,8 +281,34 @@ test("keeps only the newest twenty bounded session messages", () => {
   assert.throws(() => trimCoachMessages([{ role: "student", text: "x".repeat(1_001) }]));
 });
 
+test("an answer can rest on items of the calendar as well as on facts, and nothing else can", () => {
+  const answer = (citedFactIds: string[], citedItemIds: string[]) =>
+    parseBranch({ type: "answer", message: "You study for it on Tuesday.", citedFactIds, citedItemIds });
+  assert.deepEqual(answer([], ["db-exam-study", "db-exam", "db-exam-study"]), {
+    type: "answer",
+    message: "You study for it on Tuesday.",
+    citedFactIds: [],
+    citedItemIds: ["db-exam-study", "db-exam"],
+  });
+  // A full week has three facts about each day, and more events than days.
+  const many = (name: string) => Array.from({ length: 100 }, (_, index) => `${name}-${index}`);
+  assert.equal(answer(many("weekly.fact"), many("event")).type, "answer");
+  assert.throws(() => answer([], []), /citation/i);
+  for (const type of ["clarification", "limitation"]) {
+    assert.throws(() => parseBranch({ type, message: "Which one?", citedItemIds: ["db-exam"] }), /non-action response/);
+  }
+  assert.throws(() => parseBranch({
+    type: "change_proposal",
+    message: "Delete it.",
+    citedItemIds: ["groceries"],
+    operation: "delete",
+    itemKind: "flexible-task",
+    targetId: "groceries",
+  }), /inconsistent/);
+});
+
 test("the Coach output format comes from its one definition, unchanged for the model", () => {
-  // The format the model received before S3, copied here so a change to it is deliberate.
+  // The format as the model receives it, copied here so that a change to it is deliberate.
   assert.deepEqual(COACH_MODEL_OUTPUT_SCHEMA, {
     type: "object",
     additionalProperties: false,
@@ -283,6 +316,7 @@ test("the Coach output format comes from its one definition, unchanged for the m
       type: { type: "string", enum: ["answer", "clarification", "change_proposal", "limitation"] },
       message: { type: "string" },
       citedFactIds: { type: "array", items: { type: "string" } },
+      citedItemIds: { type: "array", items: { type: "string" } },
       operation: { type: "string", enum: ["none", "create", "update", "delete"] },
       itemKind: {
         type: "string",
@@ -312,7 +346,7 @@ test("the Coach output format comes from its one definition, unchanged for the m
         },
       },
     },
-    required: ["type", "message", "citedFactIds", "operation", "itemKind", "targetId", "changes"],
+    required: ["type", "message", "citedFactIds", "citedItemIds", "operation", "itemKind", "targetId", "changes"],
   });
 });
 
@@ -323,7 +357,7 @@ test("the Coach check accepts only the envelope and names each wrong shape", () 
     citedFactIds: ["weekly.busiest-day"],
   };
   // The older branch form is no longer a second way in.
-  assert.throws(() => parseEnvelope(answer), /unexpected shape: operation is missing$/);
+  assert.throws(() => parseEnvelope(answer), /unexpected shape: citedItemIds is missing$/);
   const envelope = asCoachEnvelope(answer) as Record<string, unknown>;
   assert.equal(parseEnvelope(envelope).type, "answer");
   const cases: Array<[unknown, RegExp]> = [

@@ -27,6 +27,7 @@ import {
   withBlockEnding,
   withBlocksBack,
 } from "@/lib/loadlens/replan";
+import { waitingDeadlines } from "@/lib/loadlens/later-work";
 import { missedMeals, type RoutineExceptions } from "@/lib/loadlens/routines";
 import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
 import { currentWeek, demoWeek, schedulingInputOf, type WeekContents } from "@/lib/loadlens/starting-week";
@@ -433,7 +434,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   }
 
   function currentWeeklyCoachState(): WeeklyCoachState {
-    return { ...input, plan };
+    return { ...input, plan, waitingDeadlines: waitingDeadlines(shownDrafts) };
   }
 
   // The week that is saved beside the one on screen, if there is one.

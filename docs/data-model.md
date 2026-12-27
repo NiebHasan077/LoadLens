@@ -427,8 +427,10 @@ type CoachContext = {
   planner: "weekly" | "courses";
   stateFingerprint: string; // the state alone, whatever the time
   currentTime?: string; // Weekly only, to the minute; absent in the demo week
+  days?: Array<{ name: string; date: string }>; // Weekly only
   items: CoachContextItem[]; // stable id, display fields, and editability
-  facts: CoachFact[]; // what an answer may cite: sums, one fact for each day, the next deadline
+  // The Verdict, sums, what is due, and for each day its load, a list and its free times
+  facts: CoachFact[];
 };
 
 type CoachResponse =
@@ -442,10 +444,14 @@ type CoachResponse =
 A `CoachChangeProposal` contains one operation on one item, the resolved item ID
 and display name, its base state fingerprint, current and proposed field lists,
 and impact metrics recomputed by LoadLens. The model cannot supply authoritative
-impact values or mark a proposal as applied. The facts, fields and metrics of a
-response are in the words that the student reads (`lib/loadlens/coach-words.ts`),
-and the `action` beside them holds the item as it is stored. The model gets the
-facts of the context as data, with lengths in minutes.
+impact values or mark a proposal as applied. A `CoachAnswer` names the facts and the
+items that it rests on, at least one, and LoadLens writes them out below it. The
+facts, fields and metrics of a response are in the words that the student reads
+(`lib/loadlens/coach-words.ts`), and the `action` beside them holds the item as it is
+stored. The model gets the facts of the context as data, with lengths in minutes.
+
+The deadlines without an estimate are items too, of the kind `waiting-deadline`. No
+proposal can change them, so they are no part of the fingerprint.
 
 The following state is intentionally memory-only and disappears on refresh:
 

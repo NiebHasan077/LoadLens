@@ -172,6 +172,7 @@ test("the Coach, a calendar and a syllabus work in a browser that lacks what Saf
       type: "clarification",
       message: "Which day do you mean?",
       citedFactIds: [],
+      citedItemIds: [],
       operation: "none",
       itemKind: "none",
       targetId: "none",

@@ -235,6 +235,7 @@ Workers-compatible runtime, a `DB` binding, and the environment variables above.
 - [User experience](docs/ux.md)
 - [OpenRouter model evaluation](docs/evals/openrouter-model-eval-2026-08-21.md)
 - [LoadLens Coach evaluation](docs/evals/loadlens-coach-eval-v1.md)
+- [Live check of the Coach](docs/evals/live-check-2026-12-27.md), and [of every AI feature](docs/evals/live-check-2026-12-26.md)
 - [Demo and operator handoff](docs/demo-handoff.md)
 - [Pathfinders submission packet](docs/submission/README.md), a record of August 2026
 - [Architecture decisions](docs/adr/)

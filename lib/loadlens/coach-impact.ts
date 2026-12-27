@@ -11,8 +11,9 @@ import {
   analyzeCoursePlan,
   WEEKDAY_NAMES,
 } from "./course-planner.ts";
-import { planAsOf, planAt } from "./replan.ts";
+import { planAsOf, planAt, restOfWeek } from "./replan.ts";
 import { problemsOf } from "./scheduler.ts";
+import { verdictOf } from "./verdict.ts";
 
 function metric(
   id: string,
@@ -37,8 +38,9 @@ export function compareWeeklyCoachImpact(
     settings: changedState.settings,
   }, state.plan, now);
   const beforePlan = planAsOf(state, state.plan, now);
+  const from = restOfWeek(state, state.plan, now).input.settings.horizonStartAt;
   const metrics: CoachImpactMetric[] = [
-    metric("weekly.feasibility", "Weekly feasibility", beforePlan.feasibility, afterPlan.feasibility),
+    metric("weekly.feasibility", "Weekly feasibility", verdictOf(state, beforePlan, from), verdictOf(changedState, afterPlan, from)),
     metric("weekly.scheduled-minutes", "Flexible work scheduled minutes", beforePlan.metrics.scheduledMinutes, afterPlan.metrics.scheduledMinutes),
     metric("weekly.breathing-room", "Weekly breathing room minutes", beforePlan.metrics.reservedMinutes, afterPlan.metrics.reservedMinutes),
     metric("weekly.unscheduled-must", "Unscheduled Must minutes", beforePlan.metrics.unscheduledMustMinutes, afterPlan.metrics.unscheduledMustMinutes),

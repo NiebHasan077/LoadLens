@@ -135,7 +135,7 @@ test("the notice above the task form lets the parser go on with what the student
     draft: {
       title: "Read chapter 4",
       earliestStartAt: null,
-      deadlineAt: null,
+      deadline: null,
       estimatedMinutes: 60,
       priority: null,
       splittingAllowed: null,

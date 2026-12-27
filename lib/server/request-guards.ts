@@ -9,7 +9,8 @@ import { jsonResponse } from "./json-response.ts";
  *
  * - Coach: 16 KB for the demo week, 38 KB with the longest chat the Coach
  *   accepts (20 messages of 1,000 characters), 79 KB for the triple week with
- *   that chat. A body this size is already about 25,000 input tokens.
+ *   that chat, and 93 KB when a hundred deadlines wait for an estimate too. A body
+ *   this size is already about 25,000 input tokens.
  * - Schedule: 17 KB for the demo week, 58 KB for the quadruple week, and 115 KB
  *   when all is full: 100 tasks and the longest wishes and titles in Chinese
  *   (92 KB in English), with the plan on screen and the one to differ from.
@@ -29,7 +30,7 @@ import { jsonResponse } from "./json-response.ts";
  * - Account: a form with the names of an action and a planner.
  */
 export const REQUEST_BODY_LIMITS = {
-  coach: 100_000,
+  coach: 120_000,
   schedule: 120_000,
   taskDraft: 8_000,
   syllabus: 200_000,

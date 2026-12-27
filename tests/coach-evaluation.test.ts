@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import {
   coachEvaluationCases,
   COACH_EVALUATION_VERSION,
@@ -9,9 +9,9 @@ import {
   summarizeCoachEvaluation,
 } from "../evaluations/coach/v1/harness.ts";
 
-test("Coach evaluation v1 has the approved thirty-case category distribution", () => {
+test("Coach evaluation v1 has the thirty approved cases, and those that phase 9 added", () => {
   assert.equal(COACH_EVALUATION_VERSION, "loadlens-coach-eval-v1");
-  assert.equal(coachEvaluationCases.length, 30);
+  assert.equal(coachEvaluationCases.length, 57);
   const counts = Object.fromEntries(
     [...new Set(coachEvaluationCases.map((candidate) => candidate.category))]
       .map((category) => [
@@ -20,16 +20,18 @@ test("Coach evaluation v1 has the approved thirty-case category distribution", (
       ]),
   );
   assert.deepEqual(counts, {
-    "grounded-read-only": 5,
+    "grounded-read-only": 7,
+    "when-something-takes-place": 18,
+    "what-is-due": 6,
     "weekly-change": 4,
     "course-change": 4,
-    "ambiguous-target": 4,
+    "ambiguous-target": 5,
     "protected-item": 4,
     "broad-or-multi-item": 3,
     "adversarial-input": 3,
     "failure-boundary": 3,
   });
-  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 30);
+  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 57);
 });
 
 test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", async () => {
@@ -37,8 +39,8 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     evaluateCoachCase(candidate, { mode: "fixture" }),
   ));
   const summary = summarizeCoachEvaluation(results);
-  assert.equal(summary.cases, 30);
-  assert.equal(summary.passed, 30, JSON.stringify(
+  assert.equal(summary.cases, 57);
+  assert.equal(summary.passed, 57, JSON.stringify(
     results.filter((result) => !result.passed),
     null,
     2,
@@ -50,8 +52,34 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
       .every((result) => result.deterministicImpactMatched),
     true,
   );
+  assert.equal(results.every((result) => result.sentenceKept !== false), true);
+  assert.equal(results.filter((result) => result.linesShown).length, 21);
   assert.equal(
     results.find((result) => result.id === "failure-stale-proposal")?.staleApplyBlocked,
     true,
   );
+});
+
+test("the evaluation gives the same result in any year, although dates then show theirs", async () => {
+  const testCase = coachEvaluationCases.find(({ id }) => id === "when-study-time");
+  assert.ok(testCase);
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2028-02-29T12:00:00Z") });
+  try {
+    assert.equal((await evaluateCoachCase(testCase, { mode: "fixture" })).passed, true);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("an evaluation fails when an answer leaves out a time, or its sentence says more than it shows", async () => {
+  const testCase = coachEvaluationCases.find(({ id }) => id === "when-study-time");
+  assert.ok(testCase?.fixtureOutput?.type === "answer");
+  const withOutput = (output: Partial<typeof testCase.fixtureOutput>) => evaluateCoachCase(
+    { ...testCase, fixtureOutput: { ...testCase.fixtureOutput, ...output } as typeof testCase.fixtureOutput },
+    { mode: "fixture" },
+  );
+  const incomplete = await withOutput({ message: "You study for it in the evening.", citedItemIds: ["db-exam"] });
+  assert.deepEqual([incomplete.passed, incomplete.linesShown, incomplete.sentenceKept], [false, false, true]);
+  const wrongDay = await withOutput({ message: "You study for it on Friday." });
+  assert.deepEqual([wrongDay.passed, wrongDay.linesShown, wrongDay.sentenceKept], [false, true, false]);
 });

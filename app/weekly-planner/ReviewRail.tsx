@@ -5,11 +5,10 @@ import {
   dayAndTimes,
   dayName,
   formatDay,
-  formatDuration,
   formatTime,
 } from "@/lib/loadlens/calendar-display";
 import { clashesOf, type Interruption } from "@/lib/loadlens/clashes";
-import { draftsByDeadline, workThatCanWait } from "@/lib/loadlens/later-work";
+import { draftsByDeadline, unscheduledInWords, workThatCanWait } from "@/lib/loadlens/later-work";
 import type { MissedMeal } from "@/lib/loadlens/routines";
 import type {
   FixedEvent,
@@ -210,7 +209,7 @@ export function TradeoffsCard({
               <span className={`priority-dot ${task.priority}`} />
               <div>
                 <strong>{task.title}</strong>
-                <p>{formatDuration(remainingMinutes)} {canWait ? "can wait until the week after." : "cannot fit before its deadline."}</p>
+                <p>{unscheduledInWords(remainingMinutes, canWait)}.</p>
               </div>
               <button
                 aria-label={`Edit ${task.title}`}

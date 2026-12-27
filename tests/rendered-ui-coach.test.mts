@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator, Page } from "playwright";
+import { addDays } from "../lib/loadlens/zoned-time.ts";
 import { eventually, focusedName, openApp } from "./helpers/browser-app.ts";
-import { at, DECEMBER_WEEK, event, MONDAY } from "./helpers/december-week.ts";
+import { at, DECEMBER_WEEK, event, MONDAY, SUNDAY, WEDNESDAY } from "./helpers/december-week.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
@@ -28,6 +29,7 @@ function stubCoach() {
             type: "change_proposal",
             message: "Rename the selected task.",
             citedFactIds: [],
+            citedItemIds: [],
             operation: "update",
             itemKind: "flexible-task",
             targetId: "groceries",
@@ -37,6 +39,7 @@ function stubCoach() {
             type: "clarification",
             message: longAnswer,
             citedFactIds: [],
+            citedItemIds: [],
             operation: "none",
             itemKind: "none",
             targetId: "none",
@@ -190,6 +193,7 @@ test("a Coach change adds an event or deletes a routine, and Undo leaves the wee
     type: "change_proposal",
     message: "Done as you asked.",
     citedFactIds: [],
+    citedItemIds: [],
     itemKind: "fixed-event",
     ...rest,
   });
@@ -249,11 +253,15 @@ const CLARIFYING = {
   type: "clarification",
   message: "Which day do you mean?",
   citedFactIds: [],
+  citedItemIds: [],
   operation: "none",
   itemKind: "none",
   targetId: "none",
   changes: [],
 };
+
+/** The dates of the demo week show their year in every year but their own, which is 2026. */
+const IN_ITS_YEAR = { now: at(MONDAY, "09:00") };
 
 test("the Coach says how busy one day is, and what is due next, in lines that the drawer has room for", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
@@ -263,7 +271,7 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
     message: "Thursday is one of your lighter days.",
     citedFactIds: ["weekly.thursday", "weekly.next-deadline", "weekly.conflict-count"],
   }));
-  const app = await openApp();
+  const app = await openApp(IN_ITS_YEAR);
   try {
     const { page } = app;
     const panel = coach(page);
@@ -272,8 +280,8 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
     const rows = panel.log.getByLabel("Validated schedule facts").locator("> div");
     await rows.first().waitFor();
     assert.deepEqual(await rows.evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent))), [
-      ["Thursday", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
-      ["Next deadline", "Algorithms problem set: Tue, Sep 15, 10:00 PM"],
+      ["Thu, Sep 17", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
+      ["Next deadline", "Tue, Sep 15, 10:00 PM: Algorithms problem set"],
       ["Overlaps between events", "0"],
     ]);
     for (const width of [1_280, 390]) {
@@ -283,6 +291,122 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
         .map((part) => part.textContent)));
       assert.deepEqual(cramped, [], `at ${width} px`);
     }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("asked when something takes place, the Coach shows each of its times on a line of its own", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({
+    ...CLARIFYING,
+    type: "answer",
+    message: "You study on Tuesday evening and on Wednesday, and the exam is on Thursday morning.",
+    citedFactIds: ["weekly.thursday-list"],
+    citedItemIds: ["db-exam-study"],
+  }));
+  const app = await openApp(IN_ITS_YEAR);
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+    await panel.send("When do I study for the database exam, and what else is on that day?");
+    const rows = panel.log.getByLabel("Validated schedule facts").locator("> div");
+    await rows.first().waitFor();
+    // What a reader sees: `innerText` has a line break only where the page shows one.
+    const shown = await rows.evaluateAll((all) => all.map((row) =>
+      [...row.children].flatMap((part) => (part as HTMLElement).innerText.split("\n"))));
+    assert.deepEqual(shown, [
+      [
+        "What is on Thu, Sep 17",
+        "9:00 AM to 9:30 AM: Commute to campus",
+        "9:30 AM to 10:45 AM: Database Systems exam",
+        "10:45 AM to 11:15 AM: Commute home",
+        "12:30 PM to 1:00 PM: Commute to campus",
+        "1:00 PM to 2:15 PM: Human–Computer Interaction",
+        "2:15 PM to 2:45 PM: Commute home",
+        "2:45 PM to 4:45 PM: Grade weekly lab submissions",
+      ],
+      [
+        "Study for Database Systems exam",
+        "Tue, Sep 15, 7:00 PM to 9:00 PM",
+        "Wed, Sep 16, 4:30 PM to 6:30 PM",
+        "Wed, Sep 16, 7:00 PM to 9:00 PM",
+        "Due Thu, Sep 17, 9:30 AM",
+      ],
+    ]);
+    for (const width of [1_280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await rows.evaluateAll((all) => all.some((row) =>
+        [...row.children].some((part) => part.scrollWidth > part.clientWidth + 1))), false, `at ${width} px`);
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("the Coach gives each week the planner's verdict, and knows the deadlines that wait for an estimate", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const sent: string[] = [];
+  const fetchStub = stubFetch((call) => {
+    sent.push(JSON.stringify(call.body));
+    return claudeReply({
+      ...CLARIFYING,
+      type: "answer",
+      message: "LoadLens can say so much for now.",
+      citedFactIds: ["weekly.feasibility"],
+      citedItemIds: [sent.at(-1)?.includes("Quiz") ? "quiz" : "survey"],
+    });
+  });
+  const app = await openApp({ now: at(WEDNESDAY, "12:00") });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const waiting = (id: string, title: string, deadlineAt: string) => ({
+      id, title, deadlineAt, source: { kind: "calendar", label: "Calendar" }, confirmationState: "estimate-needed",
+    } as const);
+    await openSavedWeek(app, {
+      ...savedWeek(DECEMBER_WEEK),
+      drafts: [
+        waiting("reading", "Reading log", at(MONDAY, "17:00")),
+        waiting("survey", "Survey", at(addDays(MONDAY, 7), "12:00")),
+        waiting("quiz", "Quiz", at(SUNDAY, "17:00")),
+      ],
+    });
+    const verdict = page.locator(".status-panel strong").first();
+    const ask = async () => {
+      await panel.open();
+      const answers = panel.log.getByLabel("Validated schedule facts");
+      const before = await answers.count();
+      await panel.send("Is my week doable?");
+      await answers.nth(before).waitFor();
+      const rows = await answers.nth(before).locator("> div").evaluateAll((all) => all.map((row) =>
+        [...row.children].flatMap((part) => (part as HTMLElement).innerText.split("\n"))));
+      await page.keyboard.press("Escape");
+      await panel.drawer.waitFor({ state: "detached" });
+      return rows;
+    };
+
+    assert.equal(await verdict.innerText(), "Feasible so far");
+    assert.deepEqual(await ask(), [
+      ["Weekly feasibility", "Feasible so far"],
+      ["Quiz", "Waits for your estimate", "Due Sun, Dec 27, 5:00 PM"],
+    ]);
+    // What is over is no deadline any more.
+    assert.ok(sent[0].includes("Survey") && !sent[0].includes("Reading log"));
+
+    await page.getByRole("button", { name: "Next week" }).click();
+    assert.equal(await verdict.innerText(), "Not known yet");
+    assert.deepEqual(await ask(), [
+      ["Weekly feasibility", "Not known yet"],
+      ["Survey", "Waits for your estimate", "Due Mon, Dec 28, 12:00 PM"],
+    ]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -306,7 +430,7 @@ test("the card of a change names what changes in the planner's words, and what t
       { field: "priority", value: "must" },
     ],
   }));
-  const app = await openApp();
+  const app = await openApp(IN_ITS_YEAR);
   try {
     const { page } = app;
     const panel = coach(page);
@@ -325,7 +449,7 @@ test("the card of a change names what changes in the planner's words, and what t
     ]);
     assert.deepEqual(await pairs(".coach-impact-list"), [
       [
-        "Weekly feasibility: Feasible, as before",
+        "Weekly feasibility: Feasible so far, as before",
         "Flexible work placed: 18h 30m → 19h 30m",
         "Workload balance gap: 2h 30m → 3h 30m",
         "Most flexible work on one day: 4h → 4h 30m",

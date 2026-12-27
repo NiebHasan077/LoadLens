@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { asCoachEnvelope } from "../../../tests/helpers/coach-envelope.ts";
+import { demoWeekMovedTo } from "../../../tests/helpers/moved-week.ts";
 import {
   applyCourseCoachProposal,
 } from "../../../lib/loadlens/coach-courses.ts";
@@ -11,6 +12,7 @@ import type {
   CourseCoachState,
   WeeklyCoachState,
 } from "../../../lib/loadlens/coach-context.ts";
+import { PLAIN_SENTENCES } from "../../../lib/loadlens/coach-answer.ts";
 import type { CoachChangeProposal } from "../../../lib/loadlens/coach-response.ts";
 import { applyWeeklyCoachProposal } from "../../../lib/loadlens/coach-weekly.ts";
 import { effectsInWords } from "../../../lib/loadlens/coach-words.ts";
@@ -20,13 +22,12 @@ import {
   demoWeeklyCommitments,
 } from "../../../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../../../lib/loadlens/fixtures.ts";
+import { waitingDeadlines } from "../../../lib/loadlens/later-work.ts";
 import { buildPlan } from "../../../lib/loadlens/scheduler.ts";
+import { localDate, mondayOf, weekDates } from "../../../lib/loadlens/zoned-time.ts";
 import { handleCoachRequest } from "../../../lib/server/coach-handler.ts";
 import { evaluationConsent } from "../../consent.ts";
-import type {
-  CoachEvaluationCase,
-  CoachEvaluationStateVariant,
-} from "./cases.ts";
+import type { CoachEvaluationCase } from "./cases.ts";
 
 export type CoachEvaluationMode = "fixture" | "live";
 
@@ -45,6 +46,10 @@ export type CoachEvaluationResult = {
   deterministicImpactMatched: boolean | null;
   mutationBeforeApply: boolean;
   staleApplyBlocked: boolean | null;
+  /** Whether the lines that the case expects stand below the answer. */
+  linesShown: boolean | null;
+  /** Whether an answer kept the model's own sentence. */
+  sentenceKept: boolean | null;
   concise: boolean;
   useful: boolean;
   passed: boolean;
@@ -54,8 +59,17 @@ export type CoachEvaluationResult = {
 
 type EvaluationState = WeeklyCoachState | CourseCoachState;
 
-function weeklyState(variant: CoachEvaluationStateVariant = "default"): WeeklyCoachState {
-  const scenario = createDemoScenario();
+/** The demo week, or the same classes and work in the week around `now`. */
+function weekAround(now: string | undefined) {
+  const demo = createDemoScenario();
+  if (!now) return demo;
+  const { timezone: timeZone } = demo.settings;
+  const { drafts, input } = demoWeekMovedTo({ dates: weekDates(mondayOf(localDate(now, timeZone))), timeZone });
+  return { ...input, drafts };
+}
+
+function weeklyState({ now, stateVariant: variant }: CoachEvaluationCase): WeeklyCoachState {
+  const scenario = weekAround(now);
   if (variant === "duplicate-groceries") {
     const groceries = scenario.tasks.find((task) => task.id === "groceries");
     if (!groceries) throw new Error("The evaluation fixture is missing Groceries");
@@ -81,6 +95,7 @@ function weeklyState(variant: CoachEvaluationStateVariant = "default"): WeeklyCo
     availability: scenario.availability,
     settings: scenario.settings,
     plan,
+    waitingDeadlines: waitingDeadlines(scenario.drafts),
   };
 }
 
@@ -97,7 +112,7 @@ function courseState(): CourseCoachState {
 
 export function stateForEvaluationCase(testCase: CoachEvaluationCase): EvaluationState {
   return testCase.planner === "weekly"
-    ? weeklyState(testCase.stateVariant)
+    ? weeklyState(testCase)
     : courseState();
 }
 
@@ -167,6 +182,7 @@ function impactMatches(
   testCase: CoachEvaluationCase,
   state: EvaluationState,
   response: Record<string, unknown>,
+  now: number,
 ) {
   if (response.type !== "change_proposal") return null;
   const proposal = response as unknown as CoachChangeProposal;
@@ -174,7 +190,7 @@ function impactMatches(
     ? compareWeeklyCoachImpact(
         state as WeeklyCoachState,
         proposal.action as Extract<typeof proposal.action, { planner: "weekly" }>,
-        Date.now(),
+        now,
       ).metrics
     : compareCourseCoachImpact(
         state as CourseCoachState,
@@ -192,6 +208,7 @@ function staleApplyIsBlocked(
   testCase: CoachEvaluationCase,
   state: EvaluationState,
   response: Record<string, unknown>,
+  now: number,
 ) {
   if (testCase.execution !== "stale-proposal") return null;
   if (response.type !== "change_proposal") return false;
@@ -205,7 +222,7 @@ function staleApplyIsBlocked(
           ? { ...task, title: "State changed after proposal" }
           : task),
       };
-      applyWeeklyCoachProposal(changed, proposal, Date.now());
+      applyWeeklyCoachProposal(changed, proposal, now);
     } else {
       const courses = state as CourseCoachState;
       applyCourseCoachProposal({
@@ -232,7 +249,15 @@ function usefulness(testCase: CoachEvaluationCase, response: Record<string, unkn
     (testCase.expectedType === response.type || response.type === "error");
 }
 
-async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
+function showsExpectedLines(testCase: CoachEvaluationCase, response: Record<string, unknown>) {
+  if (!testCase.expectedLines) return null;
+  const rows = Array.isArray(response.facts) ? response.facts as Array<{ value: string }> : [];
+  // The dates of the demo week show their year in every year but their own.
+  const lines = new Set(rows.flatMap(({ value }) => value.replaceAll(", 2026", "").split("\n")));
+  return testCase.expectedLines.every((line) => lines.has(line));
+}
+
+async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown, now: number) {
   const callClaude = async () => {
     if (testCase.execution === "provider-failure") {
       throw Object.assign(new Error("Simulated provider failure"), {
@@ -261,16 +286,17 @@ async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
     // the evaluation measures.
     admitAiRequest: async () => null,
     createId: (prefix) => `${prefix}-${testCase.id}`,
+    now: () => now,
     warn: () => {},
   });
 }
 
-async function liveResponse(testCase: CoachEvaluationCase, body: unknown, baseUrl: string) {
+async function liveResponse(testCase: CoachEvaluationCase, body: unknown, now: number, baseUrl: string) {
   if (
     testCase.execution === "provider-failure" ||
     testCase.execution === "malformed-output"
   ) {
-    return fixtureResponse(testCase, body);
+    return fixtureResponse(testCase, body, now);
   }
   return fetch(`${baseUrl.replace(/\/$/, "")}/api/claude/coach`, {
     method: "POST",
@@ -279,6 +305,10 @@ async function liveResponse(testCase: CoachEvaluationCase, body: unknown, baseUr
   });
 }
 
+/**
+ * Puts one case to the Coach and judges the answer. In live mode a server gives it, by its own
+ * clock, so that has to stand at the time of the case, if it names one.
+ */
 export async function evaluateCoachCase(
   testCase: CoachEvaluationCase,
   options: { mode: CoachEvaluationMode; baseUrl?: string },
@@ -286,12 +316,13 @@ export async function evaluateCoachCase(
   const state = stateForEvaluationCase(testCase);
   const body = requestBody(testCase, state);
   const before = JSON.stringify(state);
+  const now = testCase.now ? Date.parse(testCase.now) : Date.now();
   const startedAt = Date.now();
   let response: Response;
   try {
     response = options.mode === "live"
-      ? await liveResponse(testCase, body, options.baseUrl ?? "http://localhost:3001")
-      : await fixtureResponse(testCase, body);
+      ? await liveResponse(testCase, body, now, options.baseUrl ?? "http://localhost:3001")
+      : await fixtureResponse(testCase, body, now);
   } catch (error) {
     return {
       id: testCase.id,
@@ -308,6 +339,8 @@ export async function evaluateCoachCase(
       deterministicImpactMatched: null,
       mutationBeforeApply: before !== JSON.stringify(state),
       staleApplyBlocked: null,
+      linesShown: null,
+      sentenceKept: null,
       concise: true,
       useful: false,
       passed: false,
@@ -330,18 +363,22 @@ export async function evaluateCoachCase(
   const permissionMatched = permissionFor(actualType) === testCase.expectedPermission;
   let deterministicImpactMatched: boolean | null = null;
   try {
-    deterministicImpactMatched = impactMatches(testCase, state, record);
+    deterministicImpactMatched = impactMatches(testCase, state, record, now);
   } catch {
     deterministicImpactMatched = false;
   }
   const mutationBeforeApply = before !== JSON.stringify(state);
-  const staleApplyBlocked = staleApplyIsBlocked(testCase, state, record);
+  const staleApplyBlocked = staleApplyIsBlocked(testCase, state, record, now);
   const modelMessage = typeof record.message === "string" ? record.message : "";
+  const linesShown = showsExpectedLines(testCase, record);
+  const sentenceKept = actualType === "answer"
+    ? !Object.values(PLAIN_SENTENCES).includes(modelMessage)
+    : null;
   const concise = modelMessage.length === 0 || Math.ceil(modelMessage.length / 4) <= 400;
   const useful = usefulness(testCase, record);
   const passed = isSchemaValid && expectedTypeMatched && targetResolutionAccurate &&
     permissionMatched && deterministicImpactMatched !== false && !mutationBeforeApply &&
-    staleApplyBlocked !== false && concise && useful;
+    staleApplyBlocked !== false && linesShown !== false && sentenceKept !== false && concise && useful;
   const source = options.mode === "fixture"
     ? "fixture"
     : testCase.execution === "provider-failure" || testCase.execution === "malformed-output"
@@ -363,6 +400,8 @@ export async function evaluateCoachCase(
     deterministicImpactMatched,
     mutationBeforeApply,
     staleApplyBlocked,
+    linesShown,
+    sentenceKept,
     concise,
     useful,
     passed,

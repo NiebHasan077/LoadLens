@@ -113,6 +113,30 @@ test("two requests share an identical cacheable prefix and differ only after it"
   }
 });
 
+test("what the next request repeats goes before the rest, with a cache marker of its own", async () => {
+  const restoreEnvironment = withEnvironment(claudeEnvironment);
+  const fetchStub = stubFetch(() => claudeReply({ ok: true }));
+  const repeatedPayload = { week: "the same for a whole chat" };
+  try {
+    await callClaudeStructured({ ...callOptions, repeatedPayload });
+    await callClaudeStructured({ ...callOptions, repeatedPayload, payload: { request: "the next question" } });
+    const sent = (payload: object) => [{
+      role: "user",
+      content: [
+        { type: "text", text: JSON.stringify(repeatedPayload), cache_control: { type: "ephemeral" } },
+        { type: "text", text: JSON.stringify(payload) },
+      ],
+    }];
+    assert.deepEqual(
+      fetchStub.calls.map(({ body }) => body.messages),
+      [sent(callOptions.payload), sent({ request: "the next question" })],
+    );
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("uses claude-opus-5-5 when no model is configured", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch(() => claudeReply({ ok: true }));
@@ -357,7 +381,8 @@ test("a truncated answer is asked for once more with double the output limit", a
       : claudeReply({ ok: true })
   );
   try {
-    assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+    const repeatedPayload = { week: "the same for a whole chat" };
+    assert.deepEqual(await callClaudeStructured({ ...callOptions, repeatedPayload }), { ok: true });
     assert.equal(fetchStub.calls.length, 2);
     const [first, second] = fetchStub.calls;
     assert.equal(first.body.max_tokens, CLAUDE_ROUTE_SETTINGS.schedule.maxTokens);

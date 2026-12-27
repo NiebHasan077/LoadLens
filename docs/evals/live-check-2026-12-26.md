@@ -52,7 +52,19 @@ What it says:
   LoadLens's own plan has no place for 2 hours of the exam's study time, and the AI plan has just
   2 hours after 8 PM. The page does not say that no plan could do better.
 - The Coach cannot say how busy one day is, because it is told no figure for a single day.
-- Cloudflare stopped none of the six requests. How much computing time they took is not known yet.
+- Cloudflare stopped none of the six requests. In the minute with an AI plan, a request took 29 ms of
+  computing time at most, since the wait for the model costs none.
+
+## The live site, with phase 8's code
+
+Commit `4fafce5`, on December 27 (UTC), in the same way. Phase 8 answers the three things that the
+test above showed. The three requests cost about 0.20 dollars.
+
+| Feature | Result |
+| --- | --- |
+| Coach, how busy Thursday is and what is most urgent | An answer with the figures of Thursday and the next deadline |
+| Coach, a longer task that is due earlier | The change that was asked for, with "Sat, Sep 19, 2:00 PM" on its card |
+| Plan with the two wishes above | Valid at the first attempt. The page says "1 of your 2 wishes is met, and LoadLens finds no plan that comes closer." |
 
 ## Phase 1's code
 

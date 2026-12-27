@@ -70,6 +70,24 @@ test("sends OpenRouter a strict structured-output request when it is the selecte
   }
 });
 
+test("sends OpenRouter what the next request repeats and the rest as one object, in that order", async () => {
+  const restoreEnvironment = withEnvironment({ OPENROUTER_API_KEY: "sk-or-test", AI_PROVIDER: "openrouter" });
+  const fetchStub = stubFetch(() => Response.json({
+    choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ ok: true }) } }],
+  }));
+  try {
+    await callClaudeStructured({ ...callOptions, repeatedPayload: { week: "the same for a whole chat" } });
+    const [, message] = fetchStub.calls[0].body.messages as Array<{ role: string; content: string }>;
+    assert.deepEqual(message, {
+      role: "user",
+      content: JSON.stringify({ week: "the same for a whole chat", request: "fixture" }),
+    });
+  } finally {
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("calls Claude by default, even when an OpenRouter key is also present", async () => {
   const restoreEnvironment = withEnvironment({
     OPENROUTER_API_KEY: "sk-or-test",

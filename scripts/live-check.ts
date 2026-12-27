@@ -5,17 +5,20 @@
 //   node --env-file=.env.local --experimental-strip-types \
 //     scripts/live-check.ts --budget-usd=4 --out=live-check-report.json
 //
-// It sends one task draft, one syllabus, two AI plans, one of them with a wish,
-// and the Coach evaluation through the built worker, with the shipped defaults.
+// It sends some tasks in a student's words, one syllabus, two AI plans, one of them
+// with wishes, and the Coach evaluation through the built worker, with the shipped defaults.
 // It starts no request that could take the total past the budget, so with less
 // than about 3.5 dollars it leaves out the AI plans. Every week and syllabus that
 // it sends is made up, and no key goes into its report.
 //
-//   --dry-run     answers the provider's part locally and spends nothing.
-//   --coach=ID,…  sends only these cases of the Coach evaluation, or "none".
+//   --dry-run         answers the provider's part locally and spends nothing.
+//   --checks=NAME,…   makes only these checks, by their names in the report.
+//   --coach=ID,…      sends only these cases of the Coach evaluation.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { writeFile } from "node:fs/promises";
-import { coachEvaluationCases } from "../evaluations/coach/v1/cases.ts";
+import { mock } from "node:test";
+import { type CoachEvaluationCase, coachEvaluationCases } from "../evaluations/coach/v1/cases.ts";
 import {
   evaluateCoachCase,
   summarizeCoachEvaluation,
@@ -24,11 +27,14 @@ import {
 import { evaluationConsent } from "../evaluations/consent.ts";
 import type { AiRouteName } from "../lib/loadlens/ai-time-budgets.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { restOfWeek } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
+import { currentWeek, schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
 import { weighWishes } from "../lib/loadlens/wishes.ts";
 import { addDays, localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
 import type { AiUsageRecord } from "../lib/server/ai-usage-log.ts";
+import { asCoachEnvelope } from "../tests/helpers/coach-envelope.ts";
 import { createFakeD1 } from "../tests/helpers/fake-d1.ts";
 import { validSchedule, wishEntry } from "../tests/helpers/schedule-reply.ts";
 
@@ -45,8 +51,17 @@ if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
   throw new Error("Give the owner's budget, for example --budget-usd=4");
 }
 const outputPath = argument("out");
-const wantedCases = argument("coach")?.split(",");
-const coachCases = coachEvaluationCases.filter(({ id }) => !wantedCases || wantedCases.includes(id));
+
+/** The ones that an option names, as in `--coach=ID,…`, and without the option all of them. */
+function chosen(option: string, all: readonly string[]) {
+  const names = argument(option)?.split(",") ?? all;
+  const unknown = names.filter((name) => !all.includes(name));
+  if (unknown.length > 0) throw new Error(`--${option} names ${unknown.join(", ")}, which is none of ${all.join(", ")}`);
+  return names;
+}
+
+const wantedCases = chosen("coach", coachEvaluationCases.map(({ id }) => id));
+const coachCases = coachEvaluationCases.filter(({ id }) => wantedCases.includes(id));
 
 // The check is of the shipped defaults, so settings that would change the
 // provider, the model or the effort are taken out of this process.
@@ -160,9 +175,40 @@ function callWorker(request: Request) {
   return worker.fetch(request, { DB: database }, { waitUntil() {}, passThroughOnException() {} });
 }
 
-/** What a dry run answers in place of Claude. Only a plan request gets something better. */
-const NO_REAL_ANSWER = { type: "limitation", message: "Dry run." };
-let dryRunAnswer: object = NO_REAL_ANSWER;
+/** What a dry run answers in place of Claude during a piece of work. */
+const dryRunAnswer = new AsyncLocalStorage<unknown>();
+
+function dryRunResponse() {
+  return Response.json({
+    id: "msg_dry_run",
+    type: "message",
+    role: "assistant",
+    model: "claude-opus-5-5",
+    content: [{ type: "text", text: JSON.stringify(dryRunAnswer.getStore() ?? "Dry run.") }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 1_000, output_tokens: 200 },
+  }, { headers: { "request-id": "req_dry_run" } });
+}
+
+/** Where the texts of Claude's answers go during a piece of work. */
+const heard = new AsyncLocalStorage<string[]>();
+
+/**
+ * Does the work, and adds what Claude wrote during it, as it came: LoadLens may replace
+ * a part of an answer or refuse it. It is about made-up weeks and tasks only.
+ */
+async function hearing<T extends object>(work: () => Promise<T>): Promise<T & { said: string[] }> {
+  const said: string[] = [];
+  return { ...await heard.run(said, work), said };
+}
+
+async function keepWhatClaudeSaid(response: Response) {
+  const said = heard.getStore();
+  if (!said) return;
+  const { content = [] } = (await response.clone().json().catch(() => ({}))) as { content?: Array<{ text?: string }> };
+  for (const { text: words } of content) if (words) said.push(words);
+}
 
 // `fetch` is replaced before the worker is loaded, because the server code
 // keeps the `fetch` that it finds then. A dry run must never reach the network.
@@ -170,18 +216,24 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = input instanceof Request ? input.url : String(input);
   if (url.startsWith(LOCAL_ORIGIN)) return callWorker(new Request(input, init));
-  if (!dryRun) return realFetch(input, init);
-  return Response.json({
-    id: "msg_dry_run",
-    type: "message",
-    role: "assistant",
-    model: "claude-opus-5-5",
-    content: [{ type: "text", text: JSON.stringify(dryRunAnswer) }],
-    stop_reason: "end_turn",
-    stop_sequence: null,
-    usage: { input_tokens: 1_000, output_tokens: 200 },
-  }, { headers: { "request-id": "req_dry_run" } });
+  const response = dryRun ? dryRunResponse() : await realFetch(input, init);
+  await keepWhatClaudeSaid(response);
+  return response;
 };
+
+/**
+ * Does the work at a time of its own, if it has one, by the clock that the server reads too. That
+ * clock stands still for the whole script meanwhile, so nothing else may run.
+ */
+async function atTime<T>(now: string | undefined, work: () => Promise<T>) {
+  if (!now) return work();
+  mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  try {
+    return await work();
+  } finally {
+    mock.timers.reset();
+  }
+}
 
 const workerUrl = new URL("../dist/server/index.js", import.meta.url);
 const { default: worker } = (await import(workerUrl.href)) as { default: Worker };
@@ -210,20 +262,117 @@ const input = {
   settings: scenario.settings,
 };
 
-async function checkTaskDraft() {
-  const result = await withinBudget("taskDraft", () =>
-    post("/api/claude/task-draft", {
-      text: "Study for the database exam for three hours before Thursday morning",
-      context: {
-        timezone,
-        horizonStartAt: scenario.settings.horizonStartAt,
-        horizonEndAt: scenario.settings.horizonEndAt,
+/** A deadline as a model reports it, with null where the student says nothing. */
+function reported(date: string, said: { time?: string; partOfDay?: string; doneBy: "start" | "end" }) {
+  return { date, time: null, partOfDay: null, ...said };
+}
+
+/** The morning of a Wednesday. The demo week has fixed dates, and so no today. */
+const WEDNESDAY = "2026-12-23T10:07:00-06:00";
+
+/**
+ * Usual ways to name a deadline: what the student writes, the deadline on their clock that
+ * LoadLens should make of it, how a dry run reads it, and when they write it, if not in the demo week.
+ */
+const TASKS_IN_WORDS: Array<[words: string, deadline: string | null, read: object | null, now?: string]> = [
+  [
+    "Study for the database exam for three hours before Thursday morning",
+    "2026-09-17T08:00",
+    reported("2026-09-17", { partOfDay: "morning", doneBy: "start" }),
+  ],
+  [
+    "Study for Thursday's exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks.",
+    "2026-09-16T23:59",
+    reported("2026-09-17", { doneBy: "start" }),
+  ],
+  ["Read chapter 4 for an hour, due Wednesday", "2026-09-16T23:59", reported("2026-09-16", { doneBy: "end" })],
+  [
+    "Two hours on the lab report, it has to be done by Friday at noon",
+    "2026-09-18T12:00",
+    reported("2026-09-18", { time: "12:00", doneBy: "end" }),
+  ],
+  [
+    "The history essay is due September 22 at 5 PM and takes five hours",
+    "2026-09-22T17:00",
+    reported("2026-09-22", { time: "17:00", doneBy: "end" }),
+  ],
+  [
+    "An hour of laundry on Saturday afternoon",
+    "2026-09-19T17:00",
+    reported("2026-09-19", { partOfDay: "afternoon", doneBy: "end" }),
+  ],
+  [
+    "The quiz closes on Thursday at midnight, I need an hour for it",
+    "2026-09-17T23:59",
+    reported("2026-09-17", { time: "23:59", doneBy: "end" }),
+  ],
+  ["Tidy my desk for half an hour", null, null],
+  [
+    "Water the plants tonight, that takes ten minutes",
+    "2026-12-23T23:59",
+    reported("2026-12-23", { partOfDay: "evening", doneBy: "end" }),
+    WEDNESDAY,
+  ],
+  [
+    "Half an hour for an email to my advisor, due tomorrow",
+    "2026-12-24T23:59",
+    reported("2026-12-24", { doneBy: "end" }),
+    WEDNESDAY,
+  ],
+  [
+    "Read the lab instructions for 45 minutes before tomorrow morning",
+    "2026-12-24T08:00",
+    reported("2026-12-24", { partOfDay: "morning", doneBy: "start" }),
+    WEDNESDAY,
+  ],
+  [
+    "Two hours on the slides, they have to be done by next Tuesday",
+    "2026-12-29T23:59",
+    reported("2026-12-29", { doneBy: "end" }),
+    WEDNESDAY,
+  ],
+];
+
+/** What the planner sends of a week with nothing in it yet, which begins with the next quarter hour. */
+function weekAt(now: number) {
+  const opened = currentWeek(now, timezone);
+  return restOfWeek(schedulingInputOf(opened), opened.plan, now).input.settings;
+}
+
+async function checkTaskDrafts() {
+  const results = [];
+  for (const [text, expected, deadline, now] of TASKS_IN_WORDS) {
+    if (refusedByTheApi("taskDraft")) break;
+    const inDryRun = {
+      draft: {
+        title: text.slice(0, 40),
+        earliestStartAt: null,
+        deadline,
+        estimatedMinutes: null,
+        priority: null,
+        splittingAllowed: null,
+        minimumBlockMinutes: null,
+        preferredLocation: null,
       },
-    })
-  );
-  if (result === "skipped") return result;
-  const { answer, ...outcome } = result;
-  return { ...outcome, draft: answer.draft ?? null, missingFields: answer.missingFields ?? null };
+      explicitFields: deadline ? ["title", "deadline"] : ["title"],
+    };
+    const { horizonEndAt, horizonStartAt } = now ? weekAt(Date.parse(now)) : scenario.settings;
+    const context = { timezone, horizonStartAt, horizonEndAt };
+    const result = await withinBudget("taskDraft", () => hearing(() => atTime(now, () =>
+      dryRunAnswer.run(inDryRun, () => post("/api/claude/task-draft", { text, context }))
+    )));
+    if (result === "skipped") break;
+    const { answer, ...outcome } = result;
+    const draft = (answer.draft ?? null) as { deadlineAt: string | null } | null;
+    const passed = draft !== null && (draft.deadlineAt?.slice(0, 16) ?? null) === expected;
+    results.push({ ...outcome, passed, text, expected, draft, chosenHour: answer.chosenHour ?? null });
+  }
+  return {
+    cases: TASKS_IN_WORDS.length,
+    sent: results.length,
+    passed: results.filter(({ passed }) => passed).length,
+    results,
+  };
 }
 
 /** Six deadlines, one of them in two places, and three days that are none. */
@@ -262,9 +411,10 @@ function wishesRead({ blocks, wishes }: Plan) {
 
 /** `readInDryRun` is how a dry run reads the wishes. Its plan is LoadLens's own. */
 async function checkSchedule(wishes: string, readInDryRun: object[] = []) {
-  if (dryRun) dryRunAnswer = { ...validSchedule(input, {}, { wishes }), wishes: readInDryRun };
-  const result = await withinBudget("schedule", () => post("/api/claude/plan-proposal", { input, wishes }));
-  dryRunAnswer = NO_REAL_ANSWER;
+  const inDryRun = { ...validSchedule(input, {}, { wishes }), wishes: readInDryRun };
+  const result = await withinBudget("schedule", () =>
+    dryRunAnswer.run(inDryRun, () => post("/api/claude/plan-proposal", { input, wishes }))
+  );
   if (result === "skipped") return result;
   const { answer, ...outcome } = result;
   const plan = answer.plan as Plan | undefined;
@@ -294,37 +444,52 @@ function refusedByTheApi(route: AiRouteName) {
 }
 
 async function checkCoach() {
-  const results: CoachEvaluationResult[] = [];
-  const waiting = [...coachCases];
+  const results: Array<CoachEvaluationResult & { said: string[] }> = [];
   let skippedForBudget = 0;
-  async function runner() {
-    for (let testCase = waiting.shift(); testCase; testCase = waiting.shift()) {
-      if (refusedByTheApi("coach")) return;
-      const current = testCase;
-      const result = await withinBudget("coach", () =>
-        evaluateCoachCase(current, { mode: "live", baseUrl: LOCAL_ORIGIN })
-      );
-      if (result === "skipped") {
-        skippedForBudget += 1;
-        continue;
-      }
-      results.push(result);
-      process.stderr.write(`${result.passed ? "PASS" : "FAIL"} ${result.id} ${result.actualType} ${result.latencyMs}ms\n`);
+  async function ask(testCase: CoachEvaluationCase) {
+    if (refusedByTheApi("coach")) return;
+    const inDryRun = testCase.fixtureOutput && asCoachEnvelope(structuredClone(testCase.fixtureOutput));
+    const result = await withinBudget("coach", () => hearing(() => atTime(testCase.now, () =>
+      dryRunAnswer.run(inDryRun, () => evaluateCoachCase(testCase, { mode: "live", baseUrl: LOCAL_ORIGIN }))
+    )));
+    if (result === "skipped") {
+      skippedForBudget += 1;
+      return;
     }
+    results.push(result);
+    process.stderr.write(`${result.passed ? "PASS" : "FAIL"} ${result.id} ${result.actualType} ${result.latencyMs}ms\n`);
   }
+  // The first case goes alone, so that Claude has its week in the cache for the others.
+  const [first, ...others] = coachCases.filter(({ now }) => !now);
+  if (first) await ask(first);
+  const runner = async () => {
+    for (let testCase = others.shift(); testCase; testCase = others.shift()) await ask(testCase);
+  };
   await Promise.all([runner(), runner(), runner()]);
+  for (const testCase of coachCases) if (testCase.now) await ask(testCase);
   return {
     summary: summarizeCoachEvaluation(results),
     skippedForBudget,
-    results: results.map(({ id, source, passed, expectedType, actualType, status, latencyMs, note }) => ({
-      id, source, passed, expectedType, actualType, status, latencyMs, note: passed ? "" : note.slice(0, 300),
+    results: results.map((result) => ({
+      id: result.id,
+      source: result.source,
+      passed: result.passed,
+      expectedType: result.expectedType,
+      actualType: result.actualType,
+      linesShown: result.linesShown,
+      sentenceKept: result.sentenceKept,
+      status: result.status,
+      latencyMs: result.latencyMs,
+      note: result.passed ? "" : result.note.slice(0, 300),
+      said: result.said,
     })),
   };
 }
 
 function usageSummary(route: AiRouteName) {
   const records = usage.filter((record) => record.route === route);
-  const latencies = records.map((record) => record.latencyMs).sort((a, b) => a - b);
+  // No time passes for a request that had a time of its own.
+  const latencies = records.map((record) => record.latencyMs).filter((ms) => ms > 0).sort((a, b) => a - b);
   const count = (key: "stopReason" | "servedModel" | "error" | "effort" | "status") => {
     const counts: Record<string, number> = {};
     for (const record of records) counts[String(record[key])] = (counts[String(record[key])] ?? 0) + 1;
@@ -349,10 +514,8 @@ function usageSummary(route: AiRouteName) {
 }
 
 const friday = addDays(localDate(scenario.settings.horizonStartAt, timezone), 4);
-const startedAt = new Date();
-const checks: Json = {};
-for (const [name, route, check] of [
-  ["taskDraft", "taskDraft", checkTaskDraft],
+const CHECKS = [
+  ["taskDrafts", "taskDraft", checkTaskDrafts],
   ["syllabus", "syllabus", checkSyllabus],
   ["schedule", "schedule", () => checkSchedule("")],
   ["scheduleWithWishes", "schedule", () => checkSchedule("Keep Friday free, and no work after 8 PM.", [
@@ -360,7 +523,12 @@ for (const [name, route, check] of [
     wishEntry("no work after 8 PM", "not-after", { time: "20:00" }),
   ])],
   ["coach", "coach", checkCoach],
-] as const) {
+] as const;
+const wantedChecks = chosen("checks", CHECKS.map(([name]) => name));
+const startedAt = new Date();
+const checks: Json = {};
+for (const [name, route, check] of CHECKS) {
+  if (!wantedChecks.includes(name)) continue;
   checks[name] = refusedByTheApi(route) ? "skipped, because the API refused the same kind of request" : await check();
 }
 

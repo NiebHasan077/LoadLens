@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   type ClaudeTaskDraft,
   type ParsedTaskDraft,
@@ -93,6 +93,8 @@ function TaskComposer({
   const [parseState, setParseState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [parseMessage, setParseMessage] = useState("");
   const [missingFields, setMissingFields] = useState<string[]>([]);
+  const [chosenHour, setChosenHour] = useState<string | null>(null);
+  const chosenHourId = useId();
   const [formError, setFormError] = useState("");
 
   function update<K extends keyof EditableTask>(key: K, value: EditableTask[K]) {
@@ -109,6 +111,7 @@ function TaskComposer({
       if (!ok) throw new Error(result.message ?? "The AI service could not parse this task.");
       setEditable(editableFromClaude(result.draft, context.timezone));
       setMissingFields(result.missingFields);
+      setChosenHour(result.chosenHour);
       setParseState("ready");
       setParseMessage(
         result.missingFields.length
@@ -214,15 +217,26 @@ function TaskComposer({
             value={editable.earliestStartAt}
           />
         </label>
-        <label>
-          Deadline
-          <input
-            onChange={(event) => update("deadlineAt", event.target.value)}
-            required
-            type="datetime-local"
-            value={editable.deadlineAt}
-          />
-        </label>
+        <div className="deadline-field">
+          <label>
+            Deadline
+            <input
+              aria-describedby={chosenHour ? chosenHourId : undefined}
+              onChange={(event) => {
+                update("deadlineAt", event.target.value);
+                setChosenHour(null);
+              }}
+              required
+              type="datetime-local"
+              value={editable.deadlineAt}
+            />
+          </label>
+          {chosenHour && (
+            <small className="field-help" id={chosenHourId}>
+              You gave no hour, so LoadLens put in {chosenHour}. Check it.
+            </small>
+          )}
+        </div>
         <label>
           Duration (minutes)
           <input

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { eventually, openApp, type OpenApp } from "./helpers/browser-app.ts";
-import { at, DECEMBER_WEEK, FRIDAY, MONDAY, task } from "./helpers/december-week.ts";
+import { at, DECEMBER_WEEK, FRIDAY, MONDAY, task, THURSDAY, WEDNESDAY } from "./helpers/december-week.ts";
+import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests click through the Weekly Planner of the built app in Chromium,
-// so run `pnpm build` first. No AI is involved.
+// so run `pnpm build` first. Only the test of the task parser has an AI, a stub.
 
 const STATE = "/api/planner-state?scope=weekly";
 
@@ -221,6 +222,52 @@ test("no field of the Add task form covers another or leaves its card, at any wi
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
+  }
+});
+
+test("a deadline that the student describes without an hour gets one, and the form says so until they change it", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({
+    draft: {
+      title: "Study for the exam",
+      earliestStartAt: null,
+      deadline: { date: THURSDAY, time: null, partOfDay: "morning", doneBy: "start" },
+      estimatedMinutes: 180,
+      priority: null,
+      splittingAllowed: null,
+      minimumBlockMinutes: null,
+      preferredLocation: null,
+    },
+    explicitFields: ["title", "deadline", "estimatedMinutes"],
+  }));
+  const app = await openApp({ now: at(MONDAY, "07:00") });
+  try {
+    const { page } = app;
+    await openSavedWeek(app, savedWeek(DECEMBER_WEEK, { tasks: [] }));
+    await page.getByTestId("weekly-planner").getByRole("button", { name: "+ Add task" }).click();
+    const form = page.getByRole("dialog", { name: "Add task and replan" });
+    const deadline = form.getByLabel("Deadline");
+    const note = form.getByText("You gave no hour");
+    assert.equal(await note.count(), 0);
+    await form.getByLabel("Task description").fill("Study for the exam for three hours before Thursday morning");
+    await form.getByRole("button", { name: "Parse into editable fields" }).click();
+    await note.waitFor();
+    assert.equal(await deadline.inputValue(), `${THURSDAY}T08:00`);
+    assert.equal(await note.textContent(), "You gave no hour, so LoadLens put in the start of that morning. Check it.");
+    assert.equal(await deadline.getAttribute("aria-describedby"), await note.getAttribute("id"));
+    // The note stands below its field, so the fields beside it stay in line.
+    const topOf = (label: string) => form.getByLabel(label).evaluate((field) => field.getBoundingClientRect().top);
+    assert.equal(await topOf("Deadline"), await topOf("Earliest start"));
+
+    await deadline.fill(`${WEDNESDAY}T18:00`);
+    await note.waitFor({ state: "detached" });
+    assert.equal(await deadline.getAttribute("aria-describedby"), null);
+    assert.equal(await deadline.inputValue(), `${WEDNESDAY}T18:00`);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
   }
 });
 

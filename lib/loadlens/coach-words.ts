@@ -5,11 +5,12 @@ import type { CoachImpactMetric } from "./coach-contracts.ts";
 import {
   EFFORT_LABELS,
   EVENT_TYPE_LABELS,
-  FEASIBILITY_LABELS,
   LOCATION_LABELS,
   PRIORITY_LABELS,
+  VERDICT_LABELS,
 } from "./labels.ts";
-import type { FeasibilityState, PlanIssueCode } from "./types.ts";
+import type { PlanIssueCode } from "./types.ts";
+import type { Verdict } from "./verdict.ts";
 
 // What a student reads in the Coach's drawer: the facts under an answer and the
 // card of a change. The model reads the facts as `coach-context.ts` names them.
@@ -18,6 +19,7 @@ type Value = CoachFact["value"];
 
 type Field = { label: string; value: string };
 
+/** A row below an answer. Its value can have several lines. */
 export type FactInWords = Field & { id: string };
 
 export type EffectInWords = { id: string; label: string; before: string; after: string };
@@ -50,17 +52,29 @@ function issuesInWords(value: Value) {
   return words[0].toUpperCase() + words.slice(1);
 }
 
+/** One line for each entry, and `none` for a list without any. */
+function linesInWords(value: Value, none = "None") {
+  return (value as string[]).join("\n") || none;
+}
+
 /** The planner's name for a fact or an effect, and how to write its value, where they are not good as they are. */
-const WORDS: Record<string, { label: string; write?: (value: Value) => string }> = {
+const WORDS: Record<string, { label?: string; write?: (value: Value) => string }> = {
   "weekly.feasibility": {
     label: "Weekly feasibility",
-    write: (value) => FEASIBILITY_LABELS[value as FeasibilityState],
+    write: (value) => VERDICT_LABELS[value as Verdict],
+  },
+  "weekly.waiting-count": {
+    label: "Waiting for your estimate",
+    write: (value) => `${value} ${value === 1 ? "deadline" : "deadlines"}`,
   },
   "weekly.breathing-room": { label: "Weekly breathing room", write: lengthInWords },
   "weekly.balance-gap": { label: "Workload balance gap", write: lengthInWords },
   "weekly.peak-load": { label: "Most flexible work on one day", write: lengthInWords },
   "weekly.busiest-day": { label: "Busiest day" },
   "weekly.busiest-day-minutes": { label: "Planned on the busiest day", write: lengthInWords },
+  "weekly.next-deadline": { label: "Next deadline", write: linesInWords },
+  "weekly.deadlines": { write: linesInWords },
+  "weekly.later-deadlines": { write: linesInWords },
   "weekly.conflict-count": { label: "Overlaps between events" },
   "weekly.scheduled-minutes": { label: "Flexible work placed", write: lengthInWords },
   "weekly.work-ahead": { label: "Flexible work still ahead", write: lengthInWords },
@@ -72,9 +86,14 @@ const WORDS: Record<string, { label: string; write?: (value: Value) => string }>
   "courses.busiest-day-minutes": { label: "Planned on the busiest day", write: lengthInWords },
 };
 
+/** What the lists of a day say when they are empty, by the end of their ID. */
+const EMPTY_DAY: Record<string, string> = { list: "Nothing planned", free: "No time left" };
+
 export function factInWords({ id, label, value }: CoachFact): FactInWords {
   const words = WORDS[id];
-  return { id, label: words?.label ?? label, value: (words?.write ?? inWords)(value) };
+  const none = EMPTY_DAY[id.slice(id.lastIndexOf("-") + 1)];
+  const write = words?.write ?? (none ? () => linesInWords(value, none) : inWords);
+  return { id, label: words?.label ?? label, value: write(value) };
 }
 
 /** The effects of a change that a card names: the first, which is the verdict, and those that differ. */

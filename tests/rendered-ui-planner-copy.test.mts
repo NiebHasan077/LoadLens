@@ -158,6 +158,7 @@ test("a loaded copy drops the AI plan request and the Coach's Undo of the week b
       type: "change_proposal",
       message: "Delete the groceries.",
       citedFactIds: [],
+      citedItemIds: [],
       operation: "delete",
       itemKind: "flexible-task",
       targetId: "groceries",

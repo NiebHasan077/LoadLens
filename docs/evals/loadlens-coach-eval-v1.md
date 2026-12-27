@@ -1,5 +1,9 @@
 # LoadLens Coach evaluation v1
 
+This is the record of August 19, 2026, with the 30 cases of that day. The set has 57 since phase 9,
+which asks when something takes place, what is due and when the student is free. The newest results with
+the real model are those of [December 27](live-check-2026-12-27.md).
+
 ## Result
 
 Phase 7 passed on 2026-08-19 (America/Chicago).

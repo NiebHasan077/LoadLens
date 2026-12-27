@@ -476,7 +476,7 @@
   margin: 9px 0 0;
 }
 
-/* A short value stands beside its name, and a sentence below it. */
+/* A short value stands beside its name, and a longer one below it. Times have a line each. */
 .coach-facts > div {
   background: rgba(255, 255, 255, 0.7);
   border: 1px solid #e0e6dc;
@@ -497,7 +497,7 @@
 
 .coach-facts dt { color: #68736c; }
 
-.coach-facts dd { font-weight: 850; }
+.coach-facts dd { font-weight: 850; white-space: pre-line; }
 
 .coach-inline-action {
   border-radius: 8px;

@@ -1,3 +1,4 @@
+import { formatDuration } from "./calendar-display.ts";
 import { studyHours, weekOf } from "./planner-week.ts";
 import { PRIORITY_RANK } from "./scheduling-helpers.ts";
 import type { ImportedTaskDraft, Plan, PlanningSettings, SchedulingInput, UnscheduledWork } from "./types.ts";
@@ -65,6 +66,11 @@ export function workThatCanWait(
   return new Set(waiting.map(({ taskId }) => taskId));
 }
 
+/** What a student reads about the Unscheduled Work of a task, such as "2h cannot fit before its deadline". */
+export function unscheduledInWords(minutes: number, canWait: boolean) {
+  return `${formatDuration(minutes)} ${canWait ? "can wait until the week after" : "cannot fit before its deadline"}`;
+}
+
 /** The minutes of Unscheduled Work that can wait, which are all that the plan's numbers do not call missing. */
 export function waitingMinutes({ metrics, unscheduled }: Pick<Plan, "metrics" | "unscheduled">) {
   return minutesLeft(unscheduled)
@@ -85,12 +91,24 @@ export function draftsByDeadline(drafts: readonly ImportedTaskDraft[], settings:
   return { lastDay, later: inOrder.filter((draft) => !isSoon(draft)), soon: inOrder.filter(isSoon) };
 }
 
+/** A deadline without an estimate, as the Coach gets it. */
+export type WaitingDeadline = Pick<ImportedTaskDraft, "id" | "title"> & { deadlineAt: string };
+
+/** What the Coach needs of the deadlines without an estimate. */
+export function waitingDeadlines(drafts: readonly ImportedTaskDraft[]): WaitingDeadline[] {
+  return drafts.flatMap(({ deadlineAt, id, title }) => deadlineAt ? [{ id, title, deadlineAt }] : []);
+}
+
 /**
  * How many of the week's deadlines have no estimate yet. The plan leaves them
  * out, so it cannot say whether they fit. One that is over at `from` is no work
  * any more.
  */
-export function deadlinesLeftOut(drafts: readonly ImportedTaskDraft[], settings: PlanningSettings, from: string) {
+export function deadlinesLeftOut(
+  drafts: ReadonlyArray<Pick<ImportedTaskDraft, "deadlineAt">>,
+  settings: PlanningSettings,
+  from: string,
+) {
   const { dates, timeZone } = weekOf(settings);
   return drafts.filter(({ deadlineAt }) =>
     deadlineAt && Date.parse(deadlineAt) > Date.parse(from) && localDate(deadlineAt, timeZone) <= dates[6]).length;

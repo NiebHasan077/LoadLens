@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { weekRangeLabel } from "@/lib/loadlens/calendar-display";
 import { buildWeeklyCoachContext } from "@/lib/loadlens/coach-context";
 import { selectWeeklyContextualPrompt } from "@/lib/loadlens/contextual-prompts";
-import { deadlinesLeftOut, draftsByDeadline } from "@/lib/loadlens/later-work";
+import { deadlinesLeftOut, draftsByDeadline, waitingDeadlines } from "@/lib/loadlens/later-work";
+import { verdictOf } from "@/lib/loadlens/verdict";
 import { AccountCard, AccountNews } from "../Account";
 import { AiConsentCard, useAiConsent } from "../AiConsent";
 import { ContextualCoachCard } from "../ContextualCoachCard";
@@ -14,7 +15,7 @@ import type { CalendarEditTarget } from "./CalendarItemEditor";
 import { canCreateTaskAt, taskAtSlot } from "./new-task";
 import { PlanReviewCard } from "./PlanReviewCard";
 import { PlanMetrics, PlanStatus } from "./PlanSummary";
-import { verdictOn } from "./plan-text";
+import { verdictInWords } from "./plan-text";
 import { AcceptPlanCard, TaskEstimatesCard, TradeoffsCard } from "./ReviewRail";
 import { SetupGuide } from "./SetupGuide";
 import { EmptyNextWeekCard, EndedWeekCard, NewWeekCard } from "./StartingWeek";
@@ -84,11 +85,11 @@ export function WeeklyPlanner({
     [availability, fixedEvents, nextSlot, plan, settings, tasks],
   );
 
-  const verdict = verdictOn(planNow, {
-    hasWork: tasks.length > 0,
-    isEmpty: planner.isEmpty,
+  const waiting = waitingDeadlines(planner.drafts);
+  const found = verdictOf({ fixedEvents, settings, tasks, waitingDeadlines: waiting }, planNow, planStartAt);
+  const verdict = verdictInWords(found, planNow, {
     isNextWeek: planner.isNextWeek,
-    leftOut: deadlinesLeftOut(planner.drafts, settings, planStartAt),
+    leftOut: deadlinesLeftOut(waiting, settings, planStartAt),
     workRhythm: settings.workRhythm,
   });
 
