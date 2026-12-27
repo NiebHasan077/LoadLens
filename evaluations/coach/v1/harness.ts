@@ -46,7 +46,7 @@ export type CoachEvaluationResult = {
   deterministicImpactMatched: boolean | null;
   mutationBeforeApply: boolean;
   staleApplyBlocked: boolean | null;
-  /** Whether the lines that the case expects stand below the answer. */
+  /** Whether the lines that the case expects stand below the answer or on the card of a proposal. */
   linesShown: boolean | null;
   /** Whether an answer kept the model's own sentence. */
   sentenceKept: boolean | null;
@@ -251,9 +251,15 @@ function usefulness(testCase: CoachEvaluationCase, response: Record<string, unkn
 
 function showsExpectedLines(testCase: CoachEvaluationCase, response: Record<string, unknown>) {
   if (!testCase.expectedLines) return null;
-  const rows = Array.isArray(response.facts) ? response.facts as Array<{ value: string }> : [];
+  type Row = { label: string; value: string };
+  const facts = Array.isArray(response.facts) ? response.facts as Row[] : [];
+  const fields = Array.isArray(response.after) ? response.after as Row[] : [];
+  const shown = [
+    ...facts.flatMap(({ value }) => value.split("\n")),
+    ...fields.map(({ label, value }) => `${label}: ${value}`),
+  ];
   // The dates of the demo week show their year in every year but their own.
-  const lines = new Set(rows.flatMap(({ value }) => value.replaceAll(", 2026", "").split("\n")));
+  const lines = new Set(shown.map((line) => line.replaceAll(", 2026", "")));
   return testCase.expectedLines.every((line) => lines.has(line));
 }
 

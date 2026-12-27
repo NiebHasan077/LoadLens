@@ -196,8 +196,9 @@ test("a plan leaves out the deadlines of its week that have no estimate, until t
   assert.equal(deadlinesLeftOut(drafts, settings, at(SUNDAY, "23:59")), 0);
 });
 
-test("the Coach gets the title and the time of a deadline without an estimate, and none without a time", () => {
-  assert.deepEqual(waitingDeadlines([draft("essay", at("2027-03-01", "17:00")), draft("undated")]), [
-    { id: "essay", title: "essay", deadlineAt: at("2027-03-01", "17:00") },
+test("the Coach gets what makes a task of a deadline without an estimate, and no deadline without a time", () => {
+  const essay = draft("essay", at("2027-03-01", "17:00"));
+  assert.deepEqual(waitingDeadlines([essay, draft("undated")]), [
+    { id: "essay", title: "essay", deadlineAt: at("2027-03-01", "17:00"), source: essay.source },
   ]);
 });

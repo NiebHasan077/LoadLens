@@ -3,7 +3,7 @@ import {
   type CoachItemKind,
   type CoachPlanner,
 } from "./coach-contracts.ts";
-import type { ValidatedCoachAction } from "./coach-actions.ts";
+import { deadlineOf, type ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
 import type { FactInWords } from "./coach-words.ts";
 import type { PlannedWeek } from "./persistence.ts";
@@ -166,12 +166,10 @@ export function resolveCoachConversationTarget(
 export function coachTargetAfterAction(
   action: ValidatedCoachAction,
 ): CoachSessionTarget | null {
-  if (!action.after) return null;
-  return {
-    id: action.targetId,
-    kind: action.itemKind,
-    name: action.after.title,
-  };
+  if (action.after) return { id: action.targetId, kind: action.itemKind, name: action.after.title };
+  // Without its estimate a deadline waits again, so the student can go on about it.
+  const waiting = deadlineOf(action);
+  return waiting ? { id: waiting.id, kind: "waiting-deadline", name: waiting.title } : null;
 }
 
 export function appendCoachSessionMessages(

@@ -13,6 +13,7 @@ import type {
   CoachLimitation,
   CoachModelOutput,
 } from "./coach-contracts.ts";
+import { answerAboutWaiting } from "./coach-estimate.ts";
 import {
   compareCourseCoachImpact,
   compareWeeklyCoachImpact,
@@ -98,13 +99,6 @@ function targetResponse(
   output: Extract<CoachModelOutput, { type: "change_proposal" }>,
 ): CoachClarification | CoachLimitation | null {
   if (output.operation === "create") return null;
-  const waiting = context.items.find((item) => item.id === output.targetId && item.kind === "waiting-deadline");
-  if (waiting) {
-    return {
-      type: "limitation",
-      message: `${waiting.title} waits for your estimate, which the Coach cannot give for you. Enter it in the planner, under Before planning.`,
-    };
-  }
   const matches = context.items.filter((item) =>
     item.id === output.targetId && item.kind === output.itemKind,
   );
@@ -121,6 +115,18 @@ function targetResponse(
     };
   }
   return null;
+}
+
+/** The deadline without an estimate that a proposal is about, which the model may also take for a task. */
+function waitingTarget(
+  request: CoachRequest,
+  context: CoachContext,
+  { targetId }: Extract<CoachModelOutput, { type: "change_proposal" }>,
+) {
+  const isKnown = context.items.some(({ id, kind }) => id === targetId && kind === "waiting-deadline");
+  return isKnown && request.planner === "weekly"
+    ? request.state.waitingDeadlines?.find(({ id }) => id === targetId)
+    : undefined;
 }
 
 const CLOCK_TIME_PATTERN = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b(?:noon|midnight)\b/gi;
@@ -234,12 +240,13 @@ export function buildCoachResponse(
   if (output.type === "answer") return groundedAnswer(context, output, options.now);
   if (output.type === "clarification" || output.type === "limitation") return output;
 
-  const safeTargetResponse = targetResponse(context, output);
-  if (safeTargetResponse) return safeTargetResponse;
-  const missingMoveTime = moveTimeClarification(request, context, output);
-  if (missingMoveTime) return missingMoveTime;
-  const timeClarification = fixedEventTimeClarification(request, context, output);
-  if (timeClarification) return timeClarification;
+  const waiting = waitingTarget(request, context, output);
+  const answerInstead = waiting
+    ? answerAboutWaiting(waiting, output, request)
+    : targetResponse(context, output)
+      ?? moveTimeClarification(request, context, output)
+      ?? fixedEventTimeClarification(request, context, output);
+  if (answerInstead) return answerInstead;
 
   const newItemId = output.operation === "create"
     ? options.createId("coach-item")

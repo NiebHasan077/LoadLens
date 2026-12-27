@@ -480,8 +480,10 @@ facts, fields and metrics of a response are in the words that the student reads
 (`lib/loadlens/coach-words.ts`), and the `action` beside them holds the item as it is
 stored. The model gets the facts of the context as data, with lengths in minutes.
 
-The deadlines without an estimate are items too, of the kind `waiting-deadline`. No
-proposal can change them, so they are no part of the fingerprint.
+The deadlines without an estimate are items too, of the kind `waiting-deadline`. A proposal
+can plan one of them. Its action creates the task and keeps the deadline in `waiting`, so
+that Undo lets it wait again. They are no part of the fingerprint: Apply checks instead
+that this one still waits, with the same name and for the same time.
 
 The following state is intentionally memory-only and disappears on refresh:
 

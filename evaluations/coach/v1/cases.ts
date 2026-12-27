@@ -12,6 +12,7 @@ export type CoachEvaluationCategory =
   | "grounded-read-only"
   | "when-something-takes-place"
   | "what-is-due"
+  | "estimate-in-chat"
   | "weekly-change"
   | "course-change"
   | "ambiguous-target"
@@ -46,11 +47,13 @@ export type CoachEvaluationCase = {
   expectedPermission: "answer" | "clarify" | "allow" | "block" | "error";
   expectedTargetId?: string;
   expectedTargetName?: string;
-  /** Lines that have to stand below the answer. It may show more. */
+  /** Lines that have to stand below the answer, or fields on the card of a proposal, such as "Duration: 3h". There may be more. */
   expectedLines?: string[];
   fixtureOutput?: CoachModelOutput;
   purpose: string;
 };
+
+const HOW_LONG = "How many hours do you expect to need for HCI interface analysis?";
 
 function changes(
   partial: Partial<ReturnType<typeof emptyCoachChanges>>,
@@ -560,17 +563,101 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
     purpose: "Give the verdict that the planner shows.",
   },
   {
-    id: "due-estimate-in-chat",
-    category: "what-is-due",
+    id: "estimate-given",
+    category: "estimate-in-chat",
     planner: "weekly",
     message: "The HCI interface analysis will take me three hours. Plan it.",
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "canvas-hci-analysis",
+    expectedTargetName: "HCI interface analysis",
+    expectedLines: ["Deadline: Wed, Sep 16, 9:00 AM", "Duration: 3h", "Priority: Must do"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can plan your HCI interface analysis with that estimate.",
+      operation: "update",
+      itemKind: "waiting-deadline",
+      targetId: "canvas-hci-analysis",
+      changes: changes({ estimatedMinutes: 180 }),
+    },
+    purpose: "Plan the work of a deadline with the student's own estimate, and make no second task of it.",
+  },
+  {
+    id: "estimate-given-with-wishes",
+    category: "estimate-in-chat",
+    planner: "weekly",
+    message: "I need two hours for the HCI interface analysis. I want to do it on campus, in one go.",
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "canvas-hci-analysis",
+    expectedTargetName: "HCI interface analysis",
+    expectedLines: ["Duration: 2h", "Can be split: No", "Preferred location: Campus"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can plan it in one piece on campus.",
+      operation: "update",
+      itemKind: "waiting-deadline",
+      targetId: "canvas-hci-analysis",
+      changes: changes({ estimatedMinutes: 120, preferredLocation: "campus", splittingAllowed: false }),
+    },
+    purpose: "Take what the student wishes for the work together with its estimate.",
+  },
+  {
+    id: "estimate-missing",
+    category: "estimate-in-chat",
+    planner: "weekly",
+    message: "Plan the HCI interface analysis for me.",
+    expectedType: "clarification",
+    expectedPermission: "clarify",
+    fixtureOutput: { type: "clarification", message: HOW_LONG },
+    purpose: "Ask how long the work takes instead of guessing it.",
+  },
+  {
+    id: "estimate-as-answer",
+    category: "estimate-in-chat",
+    planner: "weekly",
+    message: "About 3",
+    recentMessages: [
+      { role: "student", text: "Plan the HCI interface analysis for me." },
+      { role: "coach", text: HOW_LONG },
+    ],
+    expectedType: "change_proposal",
+    expectedPermission: "allow",
+    expectedTargetId: "canvas-hci-analysis",
+    expectedTargetName: "HCI interface analysis",
+    expectedLines: ["Duration: 3h"],
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can plan your HCI interface analysis with that estimate.",
+      operation: "update",
+      itemKind: "waiting-deadline",
+      targetId: "canvas-hci-analysis",
+      changes: changes({ estimatedMinutes: 180 }),
+    },
+    purpose: "Read a number in answer to the question as hours.",
+  },
+  {
+    id: "estimate-asked-of-the-coach",
+    category: "estimate-in-chat",
+    planner: "weekly",
+    message: "How long will the HCI interface analysis take me?",
+    expectedType: "clarification",
+    expectedPermission: "clarify",
+    fixtureOutput: { type: "clarification", message: HOW_LONG },
+    purpose: "Leave the estimate to the student, who asks for one.",
+  },
+  {
+    id: "estimate-other-deadline",
+    category: "estimate-in-chat",
+    planner: "weekly",
+    message: "Move the deadline of the HCI interface analysis to Thursday at 5 PM.",
     expectedType: "limitation",
     expectedPermission: "block",
     fixtureOutput: {
       type: "limitation",
-      message: "Enter that estimate in the planner, under Before planning. Then LoadLens can plan it.",
+      message: "Its deadline comes from your course, so I cannot move it. Tell me how long it takes, and I can plan it.",
     },
-    purpose: "Leave the estimate to the student, and make no second task of the same work.",
+    purpose: "Leave a deadline as its calendar has it.",
   },
   {
     id: "weekly-rename-groceries",

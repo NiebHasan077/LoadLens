@@ -20,6 +20,7 @@ import {
   parseCourse,
   parsePlan,
   parseSchedulingInput,
+  parseSource,
   text,
   timestamp,
 } from "./planner-items.ts";
@@ -58,13 +59,16 @@ function parseWaitingDeadlines(value: unknown) {
     throw new Error("Waiting deadlines are invalid");
   }
   return value.map((deadline): WaitingDeadline => {
-    if (!isRecord(deadline) || !hasExactKeys(deadline, ["id", "title", "deadlineAt"])) {
+    if (!isRecord(deadline)) throw new Error("Waiting deadline is invalid");
+    const { source } = deadline;
+    if (!hasExactKeys(deadline, ["id", "title", "deadlineAt", ...(source === undefined ? [] : ["source"])])) {
       throw new Error("Waiting deadline is invalid");
     }
     return {
       id: text(deadline.id, "Waiting deadline id", 120),
       title: text(deadline.title, "Waiting deadline title", LONGEST_TITLE),
       deadlineAt: timestamp(deadline.deadlineAt, "Waiting deadline"),
+      ...(source !== undefined && { source: parseSource(source) }),
     };
   });
 }
@@ -119,7 +123,14 @@ function parseSelectedTarget(value: unknown): CoachSelectedTarget | null {
   return {
     kind: oneOf(
       value.kind,
-      ["fixed-event", "flexible-task", "scheduled-block", "weekly-commitment", "course-section"] as const,
+      [
+        "fixed-event",
+        "flexible-task",
+        "scheduled-block",
+        "waiting-deadline",
+        "weekly-commitment",
+        "course-section",
+      ] as const,
       "Selected target kind",
     ),
     id: text(value.id, "Selected target id", 120),

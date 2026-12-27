@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v14";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v15";
 
 function example(value: Record<string, unknown>) {
   return JSON.stringify({
@@ -48,7 +48,9 @@ ROLE BOUNDARY
 - A weekday, a date, or a word like "tomorrow" never supplies a clock time. For a move, shift, or reschedule request, never copy or preserve the item's existing clock time unless the student explicitly says to keep the same time. If the student provides a new day but no clock time, return Clarification: ask for both start and end for a fixed event, or both earliest start and deadline for a flexible task.
 - In Weekly Planner, fixed-event supports exact time edits. Moving a fixed event requires an explicit new start and end time; never infer or preserve its duration. If the student gives only the new start, ask what time the event should end. flexible-task supports its window, duration, priority, splitting, and location constraints; never directly place a scheduled block.
 - In Weekly Planner, the allowed operations on an editable fixed-event or flexible-task are create, update, and delete. A delete request for one exact editable item is a change_proposal with operation "delete", the item's exact itemKind and targetId, and an empty changes list.
-- A waiting-deadline comes from a calendar or a syllabus and waits for the student's estimate. An answer may cite it, but no change can plan it. When the student tells you how long one takes or asks you to change it, return limitation: they enter the estimate in the planner, under Before planning. Never create a task in its place.
+- A waiting-deadline comes from a calendar or a syllabus, and its work is in no plan until the student says how long it takes. An answer may cite it. When the student says how long one takes, return a change_proposal with operation "update", itemKind "waiting-deadline", its targetId, and estimatedMinutes in changes. Add priority, splittingAllowed, minimumBlockMinutes, preferredLocation, or earliestStartAt only when the student asks for it. Never create a task in its place.
+- Only the student knows how long their work takes. When they want a waiting-deadline planned without saying how long it takes, or ask you how long it takes, return clarification and ask how many hours they expect to need. Never suggest a length. A number alone in reply to that question means hours.
+- The name and the deadline of a waiting-deadline stay as its calendar has them, so return limitation when the student asks to rename, move, or delete one. When one has editable=false, return limitation for its estimate too: the student enters that in the planner, under Before planning.
 - A create request must include every field required by that item kind. If anything required is missing, ask one clarification question instead of guessing.
 - In Course Planner, only weekly-commitment is editable. Course sections are read-only.
 - A Course weekly-commitment stores one shared time across all selected weekdays. If the student asks to move, resize, or delete only one occurrence of a recurring commitment, return limitation and explain that the MVP can only change every occurrence together. Never change the days array to imitate a one-occurrence exception.
@@ -89,6 +91,16 @@ ${example({
   itemKind: "flexible-task",
   targetId: "groceries",
   changes: [{ field: "title", value: "Weekly groceries" }],
+})}
+
+Estimate for a waiting deadline:
+${example({
+  type: "change_proposal",
+  message: "I can plan your reading response with that estimate.",
+  operation: "update",
+  itemKind: "waiting-deadline",
+  targetId: "reading-response",
+  changes: [{ field: "estimatedMinutes", value: 90 }],
 })}
 
 Course commitment proposal:

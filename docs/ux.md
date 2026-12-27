@@ -307,7 +307,11 @@ confirmed item.
   on a line of its own. For a task these are its planned work, what has no time yet, and
   its deadline
 - Give the planner's own verdict on the week, and name what is due but waits for an
-  estimate. The student gives that estimate in the planner, not in the chat
+  estimate
+- Take that estimate in the chat too, with what else the student says of the work, and
+  propose the task that the planner's own form would make of it. When the student has
+  named no length, ask for it, and never suggest one. The name and the deadline stay as
+  the calendar has them
 - Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no

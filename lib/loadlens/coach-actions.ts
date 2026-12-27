@@ -14,6 +14,8 @@ import {
   LATEST_EDITABLE_MINUTE,
   weekDatesLabel,
 } from "./calendar-display.ts";
+import { taskWithEstimate } from "./estimate.ts";
+import type { ImportedDeadline, WaitingDeadline } from "./later-work.ts";
 import { weekOf } from "./planner-week.ts";
 import { problemWithTask } from "./task-form.ts";
 import { localDate } from "./zoned-time.ts";
@@ -36,6 +38,8 @@ type WeeklyFlexibleTaskAction = {
   originalIndex: number | null;
   before: FlexibleTask | null;
   after: FlexibleTask | null;
+  /** What the task was before it had an estimate. It waits again once the task is taken back. */
+  waiting?: ImportedDeadline;
 };
 
 type CourseCommitmentAction = {
@@ -51,6 +55,11 @@ type CourseCommitmentAction = {
 export type WeeklyCoachAction = WeeklyFixedEventAction | WeeklyFlexibleTaskAction;
 export type CourseCoachAction = CourseCommitmentAction;
 export type ValidatedCoachAction = WeeklyCoachAction | CourseCoachAction;
+
+/** The deadline that a change plans, or lets wait for an estimate again, if it does either. */
+export function deadlineOf(action: ValidatedCoachAction) {
+  return action.itemKind === "flexible-task" ? action.waiting : undefined;
+}
 
 const FIXED_EVENT_FIELDS = new Set<keyof CoachChanges>([
   "title",
@@ -197,7 +206,9 @@ function buildFixedEvent(
 }
 
 function nextSplitting(changes: CoachChanges, previous: FlexibleTask | null): FlexibleTask["splitting"] {
-  const allowed = changes.splittingAllowed ?? previous?.splitting.allowed;
+  // Blocks of at least some length are blocks, so the work may be split.
+  const allowed = changes.splittingAllowed
+    ?? (changes.minimumBlockMinutes !== null || previous?.splitting.allowed);
   if (allowed === undefined) throw new Error("Splitting preference is required");
   if (!allowed) return { allowed: false };
   const previousMinimum = previous?.splitting.allowed
@@ -205,7 +216,7 @@ function nextSplitting(changes: CoachChanges, previous: FlexibleTask | null): Fl
     : null;
   const minimumBlockMinutes = changes.minimumBlockMinutes ?? previousMinimum;
   if (minimumBlockMinutes === null) {
-    throw new Error("Minimum block minutes are required when splitting is allowed");
+    throw new CoachChangeProblem("How long should each block of this work be at least?");
   }
   return { allowed: true, minimumBlockMinutes };
 }
@@ -268,12 +279,48 @@ function buildCommitment(
   };
 }
 
+/**
+ * A deadline that waits for an estimate becomes a task, as the planner makes one of it, with what
+ * else the student has said of the work. Its name and its deadline stay those of its calendar.
+ */
+function planWaitingDeadline(
+  state: WeeklyCoachState,
+  { source, ...deadline }: WaitingDeadline,
+  { changes, operation }: CoachProposalIntent,
+): WeeklyFlexibleTaskAction {
+  if (operation !== "update" || !source) throw new Error("The requested item is read-only");
+  assertAllowedChanges(changes, FLEXIBLE_TASK_FIELDS);
+  const { settings } = state;
+  if (Date.parse(deadline.deadlineAt) <= Date.parse(settings.horizonStartAt)) {
+    throw new CoachChangeProblem(
+      `${deadline.title} is due before the first study hour of ${weekOnScreen(settings)}, so there is no time for its work.`,
+    );
+  }
+  const waiting: ImportedDeadline = { ...deadline, source };
+  const planned = taskWithEstimate(waiting, {
+    estimatedMinutes: requireNumber(changes.estimatedMinutes, "Estimated minutes"),
+    priority: "must",
+  }, settings);
+  return {
+    planner: "weekly",
+    itemKind: "flexible-task",
+    operation: "create",
+    targetId: waiting.id,
+    originalIndex: null,
+    before: null,
+    after: buildFlexibleTask(waiting.id, { ...changes, title: null, deadlineAt: null }, planned, state),
+    waiting: clone(waiting),
+  };
+}
+
 export function validateWeeklyCoachIntent(
   state: WeeklyCoachState,
   intent: CoachProposalIntent,
   options: { newItemId?: string } = {},
 ): WeeklyCoachAction {
   assertIntentShape(intent);
+  const waiting = state.waitingDeadlines?.find(({ id }) => id === intent.targetId);
+  if (waiting) return planWaitingDeadline(state, waiting, intent);
   if (intent.itemKind !== "fixed-event" && intent.itemKind !== "flexible-task") {
     throw new Error("That item kind is not editable in the Weekly planner");
   }
@@ -403,7 +450,10 @@ export function applyWeeklyCoachAction(
     action.after,
     action.originalIndex,
   );
-  return { ...state, tasks };
+  const { after, waiting } = action;
+  if (!waiting) return { ...state, tasks };
+  const others = (state.waitingDeadlines ?? []).filter(({ id }) => id !== waiting.id);
+  return { ...state, tasks, waitingDeadlines: after ? others : [...others, clone(waiting)] };
 }
 
 export function applyCourseCoachAction(

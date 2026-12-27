@@ -442,7 +442,10 @@ test("the Coach takes an event at any hour of the week, and a task that is due a
 
 test("a change that LoadLens cannot make comes back as a sentence that says why", async () => {
   const input = week(
-    [task("essay", 120, { splitting: { allowed: true, minimumBlockMinutes: 60 } })],
+    [
+      task("essay", 120, { splitting: { allowed: true, minimumBlockMinutes: 60 } }),
+      task("call", 60, { splitting: { allowed: false } }),
+    ],
     [event("dentist", at(TUESDAY, "09:00"), at(TUESDAY, "10:00"))],
   );
   const state = { ...input, plan: buildPlan(input) };
@@ -451,6 +454,9 @@ test("a change that LoadLens cannot make comes back as a sentence that says why"
     ["flexible-task", "essay", { estimatedMinutes: 150, minimumBlockMinutes: 90 },
       /^LoadLens splits a task into blocks of at most 120 minutes\. This one needs a minimum block of 75 minutes or less/],
     ["flexible-task", "essay", { estimatedMinutes: 100 }, /^Duration must be a positive multiple of 15 minutes\.$/],
+    ["flexible-task", "essay", { estimatedMinutes: 2_400 }, /^A task can take at most 1,440 minutes, which is 24 hours\./],
+    ["flexible-task", "essay", { minimumBlockMinutes: 5 }, /^Minimum block must be a 15-minute multiple no longer than the task\.$/],
+    ["flexible-task", "call", { splittingAllowed: true }, /^How long should each block of this work be at least\?$/],
     ["flexible-task", "essay", { earliestStartAt: at(nextTuesday, "09:00"), deadlineAt: at(nextTuesday, "17:00") },
       /^This task could only start after December 21–27, the week on screen\./],
     ["flexible-task", "essay", { earliestStartAt: at(MONDAY, "05:00"), deadlineAt: at(MONDAY, "07:00") },
@@ -749,7 +755,7 @@ test("the Coach reads what came from a calendar, and changes none of it", async 
   assert.ok(!payload.includes(externalId));
 });
 
-test("the Coach knows the deadlines that wait for an estimate, and leaves the estimate to the student", async () => {
+test("the Coach knows the deadlines that wait for an estimate", async () => {
   const input = week([task("essay", 60)]);
   const state = { ...input, plan: buildPlan(input) };
   const quiz = { id: "canvas-1", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") };
@@ -771,7 +777,7 @@ test("the Coach knows the deadlines that wait for an estimate, and leaves the es
   ]);
   assert.ok(known.payload.includes("Quiz"));
 
-  // The model may take one for a task, but there is nothing of it to change yet.
+  // A page from before the Coach took an estimate sends no source. It could not take the task.
   for (const operation of ["update", "delete"]) {
     const changes = { ...emptyCoachChanges(), ...(operation === "update" && { estimatedMinutes: 120 }) };
     const { result } = await ask([quiz], {

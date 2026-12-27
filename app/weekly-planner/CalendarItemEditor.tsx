@@ -6,6 +6,7 @@ import { repeatsWeekly } from "@/lib/loadlens/new-week";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
 import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
+import { isSample } from "@/lib/loadlens/source";
 import { problemWithTask } from "@/lib/loadlens/task-form";
 import type {
   FixedEvent,
@@ -15,7 +16,6 @@ import type {
 } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
 import { Options } from "../Options";
-import { isSample } from "./calendar";
 import { DoneChoice } from "./DoneChoice";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
 

@@ -112,7 +112,7 @@ test("an imported deadline is planned once it has an estimate, and what is impor
     assert.equal((await lastSavedWeek(app)).drafts.length, 2);
 
     const draft = view.drafts.filter({ hasText: "Problem set 9" });
-    await draft.getByText("Your calendar supplied the deadline.").waitFor();
+    await draft.getByText("The deadline comes from your calendar.").waitFor();
     await draft.getByText("Due Fri, Dec 25 · 11:59 PM").waitFor();
     const confirm = draft.getByRole("button", { name: "Confirm estimate and replan" });
     await confirm.click();

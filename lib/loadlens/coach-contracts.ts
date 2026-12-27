@@ -35,7 +35,7 @@ export type CoachItemKind =
 
 export type CoachEditableItemKind = Extract<
   CoachItemKind,
-  "fixed-event" | "flexible-task" | "weekly-commitment"
+  "fixed-event" | "flexible-task" | "waiting-deadline" | "weekly-commitment"
 >;
 
 export type CoachOperation = "create" | "update" | "delete";
@@ -146,6 +146,7 @@ const COACH_OPERATIONS = ["create", "update", "delete"] as const satisfies reado
 const COACH_EDITABLE_ITEM_KINDS = [
   "fixed-event",
   "flexible-task",
+  "waiting-deadline",
   "weekly-commitment",
 ] as const satisfies readonly CoachEditableItemKind[];
 
@@ -219,7 +220,8 @@ function setChange<K extends CoachChangeKey>(changes: CoachChanges, field: K, va
   }
 }
 
-// The checks the output format cannot express: lengths, times and ranges.
+// The checks the output format cannot express: lengths, times and ranges. How long a task may take
+// is for the rules of the task form (`problemWithTask`), whose words then reach the student.
 function checkChangeRanges(changes: CoachChanges, timeZone: string) {
   const problem = (field: CoachChangeKey) => new Error(CHANGE_PROBLEMS[field]);
   if (changes.title !== null && (changes.title.trim().length === 0 || changes.title.length > 120)) {
@@ -234,10 +236,6 @@ function checkChangeRanges(changes: CoachChanges, timeZone: string) {
       throw problem(field);
     }
   }
-  const minutes = changes.estimatedMinutes;
-  if (minutes !== null && (minutes < 15 || minutes > 1_440)) throw problem("estimatedMinutes");
-  const block = changes.minimumBlockMinutes;
-  if (block !== null && (block < 15 || block > 720)) throw problem("minimumBlockMinutes");
   const days = changes.days;
   if (days !== null && (days.length === 0 || days.length > 5 || new Set(days).size !== days.length)) {
     throw problem("days");

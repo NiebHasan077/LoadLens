@@ -11,7 +11,7 @@ import type {
   CoachChangeProposal,
   CoachSuccessfulResponse,
 } from "@/lib/loadlens/coach-response";
-import { weeklyCoachItems } from "@/lib/loadlens/coach-context";
+import { namedItems, weeklyCoachItems } from "@/lib/loadlens/coach-context";
 import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import {
   applyWeeklyCoachProposal as applyValidatedWeeklyCoachProposal,
@@ -60,7 +60,7 @@ export function useWeeklyCoach({
     const current = weeklySession.selectedTarget;
     const reconciled = reconcileCoachSelectedTarget(
       current,
-      weeklyCoachItems(currentWeeklyCoachState()),
+      namedItems(currentWeeklyCoachState(), Date.now()),
     );
     if (
       reconciled?.id !== current?.id ||
@@ -126,8 +126,7 @@ export function useWeeklyCoach({
       };
     }
     try {
-      const contextItems = weeklyCoachItems(state);
-      if (contextItems.length > COACH_MAX_CONTEXT_ITEMS) {
+      if (weeklyCoachItems(state).length > COACH_MAX_CONTEXT_ITEMS) {
         return {
           type: "error",
           message: `This week holds more than the ${COACH_MAX_CONTEXT_ITEMS} events, tasks and planned blocks that the Coach can read. Delete some, then ask again.`,
@@ -138,7 +137,7 @@ export function useWeeklyCoach({
         session.selectedTarget,
         message,
         session.messages,
-        contextItems,
+        namedItems(state, Date.now()),
       );
       if (
         selectedTarget?.id !== session.selectedTarget?.id ||

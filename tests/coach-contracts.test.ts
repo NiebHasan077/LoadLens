@@ -320,7 +320,7 @@ test("the Coach output format comes from its one definition, unchanged for the m
       operation: { type: "string", enum: ["none", "create", "update", "delete"] },
       itemKind: {
         type: "string",
-        enum: ["none", "fixed-event", "flexible-task", "weekly-commitment"],
+        enum: ["none", "fixed-event", "flexible-task", "waiting-deadline", "weekly-commitment"],
       },
       targetId: { type: "string" },
       changes: {
@@ -368,7 +368,6 @@ test("the Coach check accepts only the envelope and names each wrong shape", () 
     [proposalEnvelope([{ field: "days", value: [0, 7] }]), /Coach weekdays are invalid$/],
     [proposalEnvelope([{ field: "days", value: [] }]), /Coach weekdays are invalid$/],
     [proposalEnvelope([{ field: "title", value: "x".repeat(121) }]), /Coach title is invalid$/],
-    [proposalEnvelope([{ field: "estimatedMinutes", value: 10 }]), /Coach task duration is invalid$/],
     [proposalEnvelope([{ field: "effort", value: "extreme" }]), /Coach effort is invalid$/],
   ];
   for (const [value, message] of cases) {

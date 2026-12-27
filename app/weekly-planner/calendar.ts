@@ -1,7 +1,6 @@
 // Labels and formatting shared by the Weekly Planner's week views.
 
 import { formatCalendarMinute } from "@/lib/loadlens/calendar-display";
-import type { SourceReference } from "@/lib/loadlens/types";
 
 export const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -12,11 +11,6 @@ export const sourceLabels = {
   syllabus: "Syllabus",
   manual: "Personal",
 };
-
-/** Whether an item is sample data. The student can change that, but not delete it. */
-export function isSample({ kind }: SourceReference) {
-  return kind === "mock-university" || kind === "mock-canvas";
-}
 
 export function formatMinuteOfDay(minute: number) {
   return formatCalendarMinute(minute);

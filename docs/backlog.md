@@ -3120,11 +3120,20 @@ tells the Coach how long something takes is sent to a form.
 
 ### E5. The Coach takes an estimate for a deadline
 
-- **Status:** todo
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes the gateway and what is saved.
 - **Done when:** to "The lab report takes me three hours" the Coach proposes the task that the waiting
   deadline becomes, with the week's numbers before and after. When the student confirms it, the deadline
   waits no longer, and Undo lets it wait again. A number comes only from the student: the Coach asks how
   long something takes and never says so itself. The page of the version before works as it did.
+- **Result:** the Coach proposes the task that the planner's own form would make (`estimate.ts`), with what
+  else the student said of the work, such as one piece on campus. Apply takes the deadline off the list,
+  Undo puts it back, and "it" means it all the while. The number has to be the student's:
+  `coach-estimate.ts` looks for a length in their words and asks for one when there is none, even when the
+  model proposes a number. Another name or deadline stays with the calendar, and the Coach says so. A
+  length that no task can have, such as 40 hours, was an error for every task. It now gets the words of the
+  task form. The request brings the sources of the deadlines along, of which the model gets nothing, so the
+  fullest one has 139 KB and may have 160 instead of 120. The instructions are v15, and the evaluation has
+  5 more cases, 62 in all.
 
 ### E6. The Coach changes an estimate that the student has given
 
@@ -3177,9 +3186,6 @@ tells the Coach how long something takes is sent to a form.
 - **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks
   the student to switch to the next one. The page could send the next week's Monday along, or
   switch by itself. Found in A7.
-- **The Coach cannot take an estimate.** To "The interface analysis takes three hours" it says where
-  the student enters that. Taking it needs a new kind of change, which makes a task with the
-  student's estimate out of a deadline that waits for one. Found in A3.
 - **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
   that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
   that it finds no nearer plan. Found in R3.

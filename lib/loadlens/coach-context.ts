@@ -361,6 +361,21 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeekItem[] {
 }
 
 /**
+ * What the student can name to the Coach at `now`: what the week holds, and the deadlines without
+ * an estimate. As in the Coach Context, one that is over in a week under way is no deadline any more.
+ */
+export function namedItems(state: WeeklyCoachState, now: number) {
+  const { waitingDeadlines = [] } = state;
+  const isUnderWay = restOfWeek(state, state.plan, now).input !== state;
+  return [
+    ...weeklyCoachItems(state),
+    ...waitingDeadlines
+      .filter(({ deadlineAt }) => !isUnderWay || Date.parse(deadlineAt) > now)
+      .map(({ id, title }) => ({ id, title, kind: "waiting-deadline" as const, editable: true })),
+  ];
+}
+
+/**
  * The items as the Coach Context has them: with their times on the student's clock, since
  * in UTC a model takes the evening for the next day, with the Unscheduled Work of a task, and
  * with these deadlines that wait for an estimate.
@@ -380,14 +395,14 @@ function itemsOnStudentClock(state: WeeklyCoachState, waiting: readonly WaitingD
       ...(minutes && { unscheduled: { minutes, canWait: canWait.has(item.id) } }),
     };
   });
-  return [...inWeek, ...waiting.map(({ deadlineAt, id, title }): WeeklyCoachItem =>
-    ({ id, title, kind: "waiting-deadline", editable: false, deadlineAt: clock(deadlineAt) }))];
+  return [...inWeek, ...waiting.map(({ deadlineAt, id, source, title }): WeeklyCoachItem =>
+    ({ id, title, kind: "waiting-deadline", editable: source !== undefined, deadlineAt: clock(deadlineAt) }))];
 }
 
 /**
  * Identifies the week and its plan. The time is no part of it, so a proposal
  * does not go stale while the student reads it, and neither is what waits for an
- * estimate, which no proposal changes.
+ * estimate: of that, a proposal rests only on the deadline that it plans.
  */
 export function weeklyStateFingerprint(state: WeeklyCoachState) {
   return coachStateFingerprint({

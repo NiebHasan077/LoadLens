@@ -114,10 +114,11 @@ function sides<Item>(
   before: Item | null,
   after: Item | null,
   fieldsOf: (item: Item) => Field[],
+  statusBefore = "Not on the calendar",
 ): ChangeInWords | null {
   if (!before || !after) {
     return {
-      before: before ? fieldsOf(before) : [{ label: "Status", value: "Not on the calendar" }],
+      before: before ? fieldsOf(before) : [{ label: "Status", value: statusBefore }],
       after: after ? fieldsOf(after) : [{ label: "Status", value: "Deleted" }],
     };
   }
@@ -158,7 +159,7 @@ export function weeklyChangeInWords(action: WeeklyCoachAction, timeZone: string,
       label: "Preferred location",
       value: task.preferredLocation ? LOCATION_LABELS[task.preferredLocation] : "No preference",
     },
-  ]);
+  ], action.waiting && "Waits for your estimate");
 }
 
 /** What a change does to a weekly commitment, or null when it does nothing. */

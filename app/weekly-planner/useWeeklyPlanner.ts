@@ -50,12 +50,13 @@ import {
 import type {
   FixedEvent,
   FlexibleTask,
+  ImportedTaskDraft,
   Plan,
   ScheduledTaskBlock,
   WorkRhythm,
 } from "@/lib/loadlens/types";
 import type { WeeklyCoachState } from "@/lib/loadlens/coach-context";
-import type { WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
+import { deadlineOf, type WeeklyCoachAction } from "@/lib/loadlens/coach-actions";
 import { usePlannerPersistence } from "../usePlannerPersistence";
 import {
   BACK_TO_LOCAL_MESSAGE,
@@ -375,6 +376,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
 
   function commitWeeklyCoachAction(nextState: WeeklyCoachState, action: WeeklyCoachAction) {
     replanWithEvents(changeOf(nextState, action), nextState.plan);
+    const planned = deadlineOf(action);
+    if (planned) removeDraft(planned.id);
   }
 
   /** Takes a change of the Coach back with `action`. `nextWeekBefore` is the next week from before that change. */
@@ -385,6 +388,11 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   ) {
     replan(changeOf(nextState, action), nextState.plan);
     setNextWeek(nextWeekBefore);
+    const waiting = deadlineOf(action);
+    if (waiting) {
+      const draft: ImportedTaskDraft = { ...waiting, confirmationState: "estimate-needed" };
+      setDrafts((current) => [...current.filter(({ id }) => id !== draft.id), draft]);
+    }
   }
 
   function changeWorkRhythm(workRhythm: WorkRhythm) {
