@@ -1,8 +1,8 @@
 # LoadLens: instructions for Claude
 
 LoadLens is a student capacity planner with a Weekly Planner, a Course Planner
-and the LoadLens Coach chat. It runs on React 19, Vinext and Vite, TypeScript,
-a Cloudflare Worker and D1.
+and the LoadLens Coach chat. It runs on React 19, Vite, TypeScript, a Cloudflare
+Worker and D1.
 
 ## Read first
 
@@ -22,7 +22,7 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm typecheck` | `tsc --noEmit`, which must report 0 errors |
 | `pnpm test` | Unit tests, about 12 seconds |
 | `pnpm build` | Production build |
-| `pnpm test:rendered` | Tests against the built worker, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
+| `pnpm test:rendered` | Tests against the built site, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
 | `pnpm eval:coach` | Coach evaluation in fixture mode, which is free |
 | `pnpm dev` | Local development server |
 
@@ -64,18 +64,22 @@ keys with gitleaks (rules in `.gitleaks.toml`).
 - Tests live in `tests/*.test.ts` and use `node:test` with `node:assert/strict`.
 - The test scripts preload `tests/helpers/network-guard.ts`, which refuses
   every `fetch` that no stub answers. Stub a provider with `stubFetch` from
-  `tests/helpers/provider-harness.ts`, never by replacing `globalThis.fetch`:
-  vinext keeps the `fetch` it finds when the worker loads.
+  `tests/helpers/provider-harness.ts`, never by replacing `globalThis.fetch`.
+- A test asks what is built with `askBuiltSite` (`tests/helpers/built-site.ts`),
+  which gives out files as Cloudflare does. `tests/rendered-router.test.mts` holds
+  it against Cloudflare's own router.
 - A browser test that depends on the date sets it with `openApp({ now })` or
   `app.setTime`, which give the page and the server the same time. A test that
   reads the real date passes only on some days. `Date` then stands still, so
   wait with `eventually`, never with a deadline from `Date.now()`.
-- The page is the same for everybody. What only the server knows, such as the
-  account that is open, it asks for with `useOpening` (`app/Opening.tsx`).
-- Server-only code lives in `lib/server/` and `app/api/`. Client components
-  must not import it. A large library that only the browser uses is imported
-  where it is needed, after a check of `import.meta.env.SSR`, so that the Worker
-  does not carry it (see `app/weekly-planner/syllabus-file.ts`).
+- The page is a file, the same for everybody: `build/first-page.ts` draws it into
+  `index.html`. What only the server knows, such as the account that is open, it
+  asks for with `useOpening` (`app/Opening.tsx`). The worker answers `/api/` alone,
+  each address with the `route.ts` at its path in `app/api/`.
+- Server-only code lives in `lib/server/`, `app/api/`, `db/` and `worker/`. The
+  build stops when a file for the browser imports it (`build/server-only.ts`). A
+  large library that few students need is imported where it is needed (see
+  `app/weekly-planner/syllabus-file.ts`).
 - What a student reads for a stored value, such as a priority, is in
   `lib/loadlens/labels.ts`, and `app/Options.tsx` offers it in a form. A new fact or
   effect of the Coach gets its name and its unit in `lib/loadlens/coach-words.ts`.
@@ -83,7 +87,7 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   feature's own styles in its stylesheet: `app/app-header.css`,
   `app/weekly-planner/weekly-planner.css`,
   `app/course-planner/course-planner.css` or `app/coach.css`.
-  `app/layout.tsx` imports them in that order. Each file keeps its media
+  `app/main.tsx` imports them in that order. Each file keeps its media
   queries after its other rules. Tailwind supplies only the reset.
 - A dialog uses `app/Dialog.tsx`, which holds the keyboard focus and closes on
   Escape or a press beside it. The Coach drawer has its own frame.
@@ -95,7 +99,7 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   the routes call, with `claude-adapter.ts` (the official `@anthropic-ai/sdk`,
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
-  fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
+  fallback.
   Check the current API documentation before changing provider code. What the next
   request of a chat repeats goes into `repeatedPayload`, where Claude's cache makes it
   cheap, so nothing in it may change with the question or the minute.
@@ -147,9 +151,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   run `pnpm db:generate` again so drizzle/meta records the new schema.
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
-- Every answer carries the security headers of `lib/server/security-headers.ts`.
-  Cloudflare serves the built files without the worker, so `public/_headers` holds the
-  same ones. Change both together.
+- Every answer carries the security headers of `lib/server/security-headers.ts`. The
+  build writes them into `_headers` as well (`build/headers.ts`), for the files that
+  Cloudflare serves without the worker.
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
   It holds no account id, token or key; the provider keys, `CANVAS_LINK_KEY` and
   the settings of the Google client are Worker secrets.

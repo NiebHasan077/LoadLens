@@ -249,7 +249,8 @@ pnpm exec wrangler d1 migrations apply DB --remote
 pnpm exec wrangler deploy
 ```
 
-The migrations come before the new version, which expects their tables.
+The migrations come before the new version, which expects their tables. Set `SITE_URL`
+to the address of the site for the build, and a link to it shows LoadLens's picture elsewhere.
 
 Do not place a key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
@@ -262,7 +263,7 @@ not sufficient because it cannot run the server routes or D1 binding.
 Use the alternate URL printed by Vite, or start on a chosen port:
 
 ```bash
-pnpm dev -- --port 3001
+pnpm dev --port 3001
 ```
 
 ### AI generation or Coach says unavailable

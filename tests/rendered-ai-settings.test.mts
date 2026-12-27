@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AI_CONSENT_HEADER, aiNoticeId } from "../lib/loadlens/ai-notice.ts";
+import { askBuiltSite } from "./helpers/built-site.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 
@@ -18,15 +19,9 @@ test("the server's log names each AI setting that is of no use, once and without
   const fetchStub = stubFetch(() => claudeReply({ draft: { title: "Read chapter 4" }, explicitFields: [] }));
   const warn = t.mock.method(console, "warn", () => {});
   try {
-    const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-    const { default: worker } = await import(workerUrl.href);
-    const send = (path: string, init?: RequestInit): Promise<Response> =>
-      worker.fetch(
-        new Request(`http://localhost${path}`, init),
-        { DB: createFakeD1() },
-        { waitUntil() {}, passThroughOnException() {} },
-      );
-    assert.equal((await send("/")).status, 200);
+    const send = (path: string, init?: RequestInit) =>
+      askBuiltSite(new Request(`http://localhost${path}`, init), { DB: createFakeD1() });
+    assert.equal((await send("/api/opening")).status, 200);
     await send("/api/claude/task-draft", {
       method: "POST",
       headers: {

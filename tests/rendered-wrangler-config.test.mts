@@ -26,7 +26,7 @@ async function deployConfig(): Promise<DeployConfig> {
   return JSON.parse(await readFile(configUrl, "utf8")) as DeployConfig;
 }
 
-test("deploy config: Node compatibility is on, which AsyncLocalStorage needs", async () => {
+test("deploy config: Node compatibility is on, which fills process.env with the settings", async () => {
   const config = await deployConfig();
   assert.ok(config.compatibility_flags?.includes("nodejs_compat"));
 });

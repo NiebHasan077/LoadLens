@@ -2884,7 +2884,7 @@ sign-in code." It sends nothing to a paid model.
 but the account and the AI providers. For that the worker carries React's server parts and vinext,
 draws the page anew for each visit, and takes 50 ms of computing time for the first one. A free
 worker has 10. vinext writes the page's data into inline scripts, so no rule can say which scripts
-may run. And most of what `pnpm audit` finds is in the packages of Next.js and vinext.
+may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js and vinext.
 
 ### W1. The page asks for what only the server knows
 
@@ -2903,12 +2903,19 @@ may run. And most of what `pnpm audit` finds is in the packages of Next.js and v
 
 ### W2. The first page is a file
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Done when:** the build writes the page with its opening screen into a file, and Cloudflare serves
   it without the worker. The worker answers `/api/` and nothing else, and holds no part of React,
   Next.js or vinext. An address that is not there gets a small page that says so. Cloudflare's own
   router shows both in a test. The screens look as before. The computing time of a first visit is
   measured before and after.
+- **Result:** plain Vite builds LoadLens, with React's plugin and Cloudflare's, in place of vinext and
+  Next.js ([ADR 0009](adr/0009-serve-the-page-as-a-file.md) has the reasons). The page took a fresh
+  worker about 50 ms and takes none now. The worker is 1.8 MB instead of 3.7 MB, the browser loads
+  137 KB of code instead of 165 KB, and a build takes 3 seconds. 92 packages are gone, with 48 of the
+  106 known holes. 15 pictures of the screens are the same to the pixel. When an answer fails in a way
+  that nobody foresaw, the log says where, without the message, which could hold a student's words.
+  16 deliberate breaks each fail a test. The public demo on ChatGPT Sites was not tried with this.
 
 ### W3. Only LoadLens's own scripts may run
 
@@ -2951,6 +2958,16 @@ may run. And most of what `pnpm audit` finds is in the packages of Next.js and v
   the AI gets the default of 50.
 - **Done when:** the daily job deletes the counts of earlier days, and a daily limit of 0 for the whole
   app turns the AI off, as the page then says.
+
+### W8. The first answer of a fresh worker takes half the time
+
+- **Status:** todo
+- **Why:** found in W2. The first answer of a fresh worker with a saved week takes about 11 ms, where
+  Workers Free has 10. Half of that goes to the first look at `process.env`, for which Cloudflare's
+  runtime loads its own copy of a module of Node. The same settings lie in the `env` that comes with
+  each request, where they cost nothing.
+- **Done when:** the server reads its settings from there. The first answers of a fresh worker are
+  measured before and after, and a test fails when server code asks `process` again.
 
 ## Findings not yet scheduled
 

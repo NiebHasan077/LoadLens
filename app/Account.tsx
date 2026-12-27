@@ -1,5 +1,3 @@
-"use client";
-
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { isAccountAction, type AccountAction, type AccountState } from "@/lib/loadlens/account";
 import {

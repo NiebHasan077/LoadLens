@@ -1,21 +1,21 @@
-/** Cloudflare Worker entry point of LoadLens. */
-import handler from "vinext/server/app-router-entry";
+/**
+ * Cloudflare Worker entry point of LoadLens. It answers what the page asks for.
+ * The page itself and its files come from Cloudflare without it (wrangler.jsonc).
+ */
 import type { D1Database, ScheduledController } from "@cloudflare/workers-types";
 import { setLoadLensRuntimeEnv } from "../db/runtime-env";
 import { storageFailure } from "../db/storage-error";
 import { CLEANUP_BATCH_SIZE, deleteUnusedRows } from "../db/unused-rows";
 import { reportAiSettings } from "../lib/server/ai-settings-report";
-import { runWithIncomingRequest } from "../lib/server/request-signal";
 import { withSecurityHeaders } from "../lib/server/security-headers";
+import { answerApi, type Route } from "./api";
 
 interface Env {
   DB: D1Database;
 }
 
-interface ExecutionContext {
-  waitUntil(promise: Promise<unknown>): void;
-  passThroughOnException(): void;
-}
+/** Every file that answers a request of the page, by its path from here. */
+const ROUTES = import.meta.glob<Route>("../app/api/**/route.ts", { eager: true });
 
 /** What the daily job deletes once nobody has used it for a year, in the words of the log. */
 const CLEANUPS = [
@@ -26,14 +26,10 @@ const CLEANUPS = [
 ] as const;
 
 const worker = {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     setLoadLensRuntimeEnv(env);
     reportAiSettings();
-    // Routes read the cancel signal from this request, not from the copy
-    // vinext passes them. See lib/server/request-signal.ts.
-    // It would use only a binding for files, and Cloudflare serves those before the worker.
-    const response = await runWithIncomingRequest(request, () => handler.fetch(request, undefined, ctx));
-    return withSecurityHeaders(response);
+    return withSecurityHeaders(await answerApi(request, ROUTES));
   },
 
   /**

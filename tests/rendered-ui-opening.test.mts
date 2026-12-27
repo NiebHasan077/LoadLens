@@ -46,6 +46,23 @@ const screen = (page: Page) => ({
   rhythm: page.getByLabel("Preferred work rhythm"),
 });
 
+test("the page's script takes over the screen that came with the page, and does not draw it again", async () => {
+  await withApp({}, async ({ page }) => {
+    // The page has been read before its script runs, so this finds what the build has drawn.
+    await page.addInitScript(() => {
+      new MutationObserver((_changes, observer) => {
+        const header = document.querySelector("header");
+        if (!header) return;
+        Reflect.set(window, "headerOfTheFile", header);
+        observer.disconnect();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await page.reload();
+    await waitUntilLoaded(page);
+    assert.equal(await page.evaluate(() => (Reflect.get(window, "headerOfTheFile") as Element).isConnected), true);
+  });
+});
+
 test("both planners wait for the server's word on the account and the AI, and ask for it at once", async () => {
   await withApp({}, async (app) => {
     const { page } = app;

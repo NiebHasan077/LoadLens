@@ -66,8 +66,8 @@ flowchart LR
 
 - Runs only on the server
 - Is one interface, `lib/server/structured-provider.ts`, with a Claude adapter
-  and an OpenRouter adapter behind it. Routes import it through
-  `lib/server/ai-gateway.ts`, which carries the `server-only` guard.
+  and an OpenRouter adapter behind it. The build stops when a file for the
+  browser imports it, or any other server code (`build/server-only.ts`)
 - Calls the provider that `AI_PROVIDER` names. Claude is the default, through
   the official SDK, with `claude-opus-5-5`. A key that is present never
   selects a provider by itself.
@@ -248,9 +248,8 @@ Each source returns normalized imported items and source metadata:
   card, and nothing enters the week without the student.
 - The text of a syllabus, which the student pastes or takes from a file. The
   browser reads a PDF itself with Mozilla's pdf.js. That loads only when a
-  student chooses a PDF, and the build leaves it out of the Worker
-  (`app/weekly-planner/syllabus-file.ts`). Only the text goes to the server,
-  which keeps nothing of it.
+  student chooses a PDF (`app/weekly-planner/syllabus-file.ts`). Only the text
+  goes to the server, which keeps nothing of it.
 - The mock university and Canvas records of the demo week.
 - Planned: Canvas OAuth after institutional approval, and a university schedule
   when a supported source exists.
@@ -419,9 +418,27 @@ new, with a plan that it kept if there is one.
 The page loads anew after every form, and learns when it opens which account is open.
 A tab that finds that the browser's account has changed loads itself again.
 
+### The page and the worker
+
+The page is a file. While LoadLens is built, `build/first-page.ts` draws the screen
+that everybody sees first into `index.html`, and `app/main.tsx` takes over from it in
+the browser. [ADR 0009](adr/0009-serve-the-page-as-a-file.md) has the reasons.
+
+Cloudflare serves the page and its files without the worker, and `404.html` for every
+other address. Only what begins with `/api/` goes to the worker, by `run_worker_first`
+in `wrangler.jsonc`, also when a browser opens such an address, as it does on its way
+back from Google. `worker/api.ts` answers with the file at that path in `app/api/`.
+
+`build/headers.ts` writes the headers of these files into `_headers`. The browser may
+not keep the page, because with the Back button it would show the week of an account
+that the student has just signed out of. The names of the other built files change with
+their content, so the browser keeps them for a year. Each has a rule of its own: a rule
+for their folder would also be for a file that is not there, and a browser that asked
+for a new version's file too early would keep that answer for a year.
+
 ### What the page asks when it opens
 
-The page is the same for everybody. While the planner on screen loads, the page asks
+While the planner on screen loads, the page asks
 `GET /api/opening` (`app/Opening.tsx`) for what only the server knows: whether a
 student can sign in, the address of the account that is open, the plans that the
 browser has kept beside it (`accountState`), and which AI providers there are. The
@@ -449,9 +466,8 @@ the server refuses it unless the student has agreed to the notice before.
 - Send the security headers with every answer: no other site can show LoadLens in a
   frame, a browser guesses no content type and comes back over HTTPS only, and other
   sites do not learn where their visitor comes from. The worker adds them to its own
-  answers (`lib/server/security-headers.ts`), and `public/_headers` gives them to the
-  files that Cloudflare serves without it. No rule says yet which scripts may run,
-  because vinext writes the page's data into inline scripts.
+  answers (`lib/server/security-headers.ts`), and the build gives them to the files that
+  Cloudflare serves without it (`build/headers.ts`).
 - Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
   AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
   additional data. A copy of the database alone opens no calendar, and a row
@@ -489,7 +505,7 @@ the server refuses it unless the student has agreed to the notice before.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or the plan that is on screen.
 - An AI Plan that fails, or an answer to a request the student has since changed: drop it. An AI Plan from before stays too.
-- Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
+- Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only. Of an error that nobody foresaw, the log gets its kind and its place in the code, since its message could hold what a student wrote.
 - Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
 - No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.
 - Google refuses, does not answer, or names no account: say that signing in failed, leave everything as it was, and offer the button again. Cancel at Google says nothing.

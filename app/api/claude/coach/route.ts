@@ -1,5 +1,5 @@
 import { admitAiRequest } from "@/lib/server/ai-admission";
-import { callClaudeStructured } from "@/lib/server/ai-gateway";
+import { callClaudeStructured } from "@/lib/server/structured-provider";
 import { handleCoachRequest } from "@/lib/server/coach-handler";
 import { browserOf, withOwnerCookies } from "@/lib/server/owner";
 import { crossSiteRefusal } from "@/lib/server/request-guards";

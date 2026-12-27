@@ -12,7 +12,6 @@ import { limitRequestRate } from "./ai-rate-limit.ts";
 import { canvasLinkKey, openLink, sealLink } from "./canvas-link-key.ts";
 import { ownerOf, withOwnerCookies, type Owner } from "./owner.ts";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
-import { incomingRequestSignal } from "./request-signal.ts";
 
 // Connects a student's Canvas calendar, and fetches it for their browser,
 // because Canvas lets no page of another site read it. The calendar only passes
@@ -243,7 +242,7 @@ export async function handleCanvasFeedRequest(request: Request, options: Options
   });
   if (limited) return limited;
 
-  const calendar = await fetchCalendar(url, incomingRequestSignal(request), options.timeoutMs ?? TIMEOUT_MS);
+  const calendar = await fetchCalendar(url, request.signal, options.timeoutMs ?? TIMEOUT_MS);
   if (typeof calendar === "string") {
     const isLinkRefused = calendar === "link_refused" || calendar === "not_a_calendar";
     return refuse(newLink === null && isLinkRefused ? "kept_link_refused" : calendar);

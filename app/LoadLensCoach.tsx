@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, type RefObject } from "react";
 import { CoachComposer } from "./coach/CoachComposer";
 import { CoachMessages } from "./coach/CoachMessages";

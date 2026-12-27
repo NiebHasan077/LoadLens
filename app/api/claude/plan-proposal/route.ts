@@ -9,7 +9,7 @@ import type { SchedulingInput } from "@/lib/loadlens/types";
 import { LONGEST_WISHES } from "@/lib/loadlens/wishes";
 import { admitAiRequest } from "@/lib/server/ai-admission";
 import { aiFailureResponse } from "@/lib/server/ai-failure";
-import { callClaudeStructured } from "@/lib/server/ai-gateway";
+import { callClaudeStructured } from "@/lib/server/structured-provider";
 import {
   buildClaudeSchedulePayload,
   CLAUDE_SCHEDULE_SYSTEM_PROMPT,
@@ -17,7 +17,6 @@ import {
 import { jsonResponse } from "@/lib/server/json-response";
 import { browserOf, withOwnerCookies } from "@/lib/server/owner";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "@/lib/server/request-guards";
-import { incomingRequestSignal } from "@/lib/server/request-signal";
 import { generateValidatedSchedule } from "@/lib/server/schedule-attempts";
 
 /** The quarter hours of a week. No plan can have more blocks. */
@@ -119,7 +118,7 @@ async function proposePlan(request: Request, ownerId: string): Promise<Response>
 
   try {
     // All attempts share the route's one time budget and one cancel signal.
-    const signal = incomingRequestSignal(request);
+    const signal = request.signal;
     const generated = await generateValidatedSchedule({
       budgetMs: AI_REQUEST_BUDGET_MS.schedule,
       signal,

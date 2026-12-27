@@ -11,8 +11,8 @@
   // The newest date the installed Workers runtime supports. From 2026-11-17
   // Cloudflare aborts request.signal when the browser disconnects by default;
   // before that date the enable_request_signal flag turns it on. The routes
-  // rely on it to cancel an AI call nobody is waiting for. nodejs_compat
-  // provides AsyncLocalStorage (lib/server/request-signal.ts).
+  // rely on it to cancel an AI call nobody is waiting for. nodejs_compat fills
+  // process.env with the settings and the secrets.
   "compatibility_date": "2026-05-15",
   "compatibility_flags": ["nodejs_compat", "enable_request_signal"],
   // Keeps the server log lines, which hold the detail that error responses
@@ -30,6 +30,14 @@
   // database.
   "workers_dev": true,
   "preview_urls": false,
+  // Cloudflare serves the files of the build itself, the page among them, and
+  // 404.html for an address that is not there. Without run_worker_first that
+  // would go for /api/ too when a browser opens an address, as it does on its way
+  // back from Google.
+  "assets": {
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
   // Once a day (UTC) the scheduled handler in worker/index.ts deletes the saved
   // plans, Canvas links, accounts and sign-ins that nobody has used for a year.
   // Workers Free allows five Cron Triggers per account; this is one.

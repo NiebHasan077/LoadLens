@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useState } from "react";
 import { CoursePlanner } from "./CoursePlanner";
 import { LoadLensCoach } from "./LoadLensCoach";

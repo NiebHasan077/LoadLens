@@ -168,12 +168,12 @@ commands from `.github/workflows/ci.yml`.
 
 ## Architecture
 
-- React 19 and Vinext/Vite for the application and server routes
+- React 19 and Vite, whose build writes the page into a file
 - TypeScript deterministic scheduling, validation, permissions, and metrics
 - Claude API through the official SDK, with `claude-opus-5-5` as the default,
   and OpenRouter as an optional provider or fallback
 - Mozilla's pdf.js, which the browser loads to read the PDF of a syllabus
-- Cloudflare Worker runtime and D1-backed planner snapshots
+- A Cloudflare Worker for the server routes, and D1-backed planner snapshots
 - Optional sign-in with Google (OpenID Connect), without a library
 - In-memory, per-planner Coach conversations that disappear on refresh
 
