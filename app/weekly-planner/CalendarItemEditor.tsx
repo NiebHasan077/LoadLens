@@ -4,6 +4,7 @@ import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { LOCATION_LABELS, PRIORITY_LABELS } from "@/lib/loadlens/labels";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
+import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
 import { problemWithTask } from "@/lib/loadlens/task-form";
 import type {
   FixedEvent,
@@ -14,6 +15,7 @@ import type {
 import { Dialog } from "../Dialog";
 import { Options } from "../Options";
 import { isSample } from "./calendar";
+import { DoneChoice } from "./DoneChoice";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
 export type CalendarEditTarget =
@@ -22,20 +24,24 @@ export type CalendarEditTarget =
   | { kind: "task"; task: FlexibleTask; startedBlock?: ScheduledTaskBlock };
 
 export function CalendarItemEditor({
+  nextSlot,
   target,
   onClose,
   onDelete,
   onDiscuss,
-  onNotDone,
+  onEndBlock,
   onSaveEvent,
   onSaveTask,
   timeZone,
 }: {
+  /** The next quarter hour: no work after it can be done yet. */
+  nextSlot: number;
   target: CalendarEditTarget;
   onClose: () => void;
   onDelete: (target: CalendarEditTarget) => void;
   onDiscuss: (target: CalendarEditTarget) => void;
-  onNotDone: (startedBlock: ScheduledTaskBlock) => void;
+  /** The student did the work of a started block only until `endAt`, which is its start when they did none. */
+  onEndBlock: (startedBlock: ScheduledTaskBlock, endAt: string) => void;
   onSaveEvent: (event: FixedEvent) => void;
   onSaveTask: (task: FlexibleTask) => void;
   timeZone: string;
@@ -137,9 +143,12 @@ export function CalendarItemEditor({
           <p>
             {dayAndTimes(startedBlock, timeZone)}: LoadLens counts this block as done, because its time has started.
           </p>
-          <button className="ghost-button" onClick={() => onNotDone(startedBlock)} type="button">
-            I did not do it
-          </button>
+          <DoneChoice
+            minutes={minutesOf([startedBlock])}
+            onChoose={(done) =>
+              onEndBlock(startedBlock, new Date(Date.parse(startedBlock.startAt) + done * 60_000).toISOString())}
+            possible={(nextSlot - Date.parse(startedBlock.startAt)) / 60_000}
+          />
         </div>
       )}
       <form className="calendar-editor-form" onSubmit={submit}>

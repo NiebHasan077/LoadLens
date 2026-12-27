@@ -15,7 +15,7 @@ import { localDate } from "@/lib/loadlens/zoned-time";
 export const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
 export const REST_PLAN_MESSAGE =
-  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it is and counts as done, so only the rest is planned again. If you did not do it, open it in the calendar and say so.`;
+  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it is and counts as done, so only the rest is planned again. If you did not do all of it, open it in the calendar and say so.`;
 const TOO_MUCH_WORK_MESSAGE =
   "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
 const CLASH_MESSAGE =

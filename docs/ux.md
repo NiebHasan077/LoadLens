@@ -413,8 +413,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   card beside the title and the Coach describe the rest of the week and follow
   the clock while the page stays open, without saving anything.
 - **Work that was not done:** A started block opens the task's editor with a line that
-  LoadLens counts it as done, and **I did not do it** puts its minutes back into the
-  week. A notice at the bottom of the window says so and offers **Undo** until the next
+  LoadLens counts it as done. **I did not do it** puts its minutes back into the week,
+  and **I did only** a part of it puts the others back, by the quarter hour. While the
+  work goes on, the parts end with the time that has passed. A notice at the bottom of
+  the window says what no longer counts as done and offers **Undo** until the next
   change. An event on top of a block in progress is named under "What needs attention",
   where one press ends the work in time for it.
 - **Week over:** A week that ends while the page is open stays on screen, and

@@ -685,6 +685,20 @@ textarea {
   line-height: 1.5;
 }
 
+.done-choice {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.done-choice label {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+}
+
 .ai-notice .editor-description,
 .ai-notice dl,
 .ai-notice > p {

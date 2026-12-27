@@ -1,4 +1,3 @@
-import type { ScheduledTaskBlock } from "@/lib/loadlens/types";
 import { CalendarImportDialog } from "./CalendarImport";
 import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEditor";
 import { EventComposerDialog } from "./EventComposer";
@@ -53,13 +52,14 @@ export function WeekDialogs({
     case "edit":
       return (
         <CalendarItemEditor
+          nextSlot={planner.nextSlot}
           onClose={onClose}
           onDelete={closingAfter((target: CalendarEditTarget) => {
             if (target.kind === "event") planner.deleteEvent(target.event.id);
             else planner.deleteTask(target.task.id);
           })}
           onDiscuss={closingAfter(onDiscuss)}
-          onNotDone={closingAfter((block: ScheduledTaskBlock) => planner.endBlockAt(block, block.startAt))}
+          onEndBlock={closingAfter(planner.endBlockAt)}
           onSaveEvent={closingAfter(planner.saveEvent)}
           onSaveTask={closingAfter(planner.saveTask)}
           target={dialog.target}

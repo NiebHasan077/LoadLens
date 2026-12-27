@@ -2966,7 +2966,7 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W6. A merge goes online by itself
 
-- **Status:** done (2026-12-27). The first real run comes with the merge of this phase.
+- **Status:** done (2026-12-27). The first real run failed (W10), and the second put this phase online.
 - **Done when:** GitHub puts each new version of `main` online with the command of W5, once all of its
   checks have passed, and applies the migrations before. Only `main` can use the token, and no log
   shows the address of the site. Without the token, as in somebody's copy of the repository, the
@@ -3044,6 +3044,92 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   account and no email address. Of any other error of Wrangler it has the first line, because one of
   them lists the accounts. When Cloudflare does not take the order to bring a version back, the
   script looks which one is online before it asks again. Three tests failed before the correction.
+
+## Phase 11. Closer to a student's real week
+
+Branch `loop/phase-11-real-week`. The owner chose this phase on December 27: "You can count work that
+was half done, LoadLens notices a cancelled class, and the Coach takes your estimate for a deadline. I
+ask you before any paid AI test."
+
+**What the phase starts from.** A real week goes otherwise than planned, and LoadLens can hear only part
+of that. Started work counts as done, and a student can say of a block only that they did none of it. A
+new week counts what the old one had planned as done, and takes no correction. A class that is cancelled
+once can only be deleted, and then every week after it lacks the class too, because each week copies its
+classes from the one before. An import says nothing of what a calendar no longer has. And a student who
+tells the Coach how long something takes is sent to a form.
+
+### E1. Say how much of a block was done
+
+- **Status:** done (2026-12-27)
+- **Done when:** in the editor of a started block a student can choose by the quarter hour how much of it
+  they did. The rest goes back into the plan from now on, and Undo brings the plan from before back.
+  To say that they did none of it stays one press.
+- **Result:** `app/weekly-planner/DoneChoice.tsx` holds both answers: the button **I did not do it**, and
+  "I did only … of it" with the quarter hours of the block, which shows the button that plans the others
+  again. While the work goes on, the choice ends with the quarter hour that is running. A block of 15
+  minutes has only the first button. The rest is `endBlockAt`, which already ended the work in time for
+  an event (Q3).
+
+### E2. Bring back what a new week counts as done
+
+- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Done when:** the card of a new week names each task that is still due and has planned time that
+  counts as done, with how long that was. A student can say that they did none of it, or how much, and
+  the rest comes into the new week, until they take that back. It is so after a reload and in a Planner
+  Copy as well. A week from before this opens as it did.
+
+### E3. A class that is cancelled once comes back
+
+- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Done when:** a student can say of a class or a work shift that it does not take place this week. It
+  leaves the week's plan, the planner lists it until the week is over, and one press puts it back. The
+  week after has it at its usual time, whether that week is planned already or not. **Delete event** still
+  takes a class out for good, now also out of a next week that is planned already.
+
+### E4. A calendar says what it no longer has
+
+- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Done when:** an import names what the week has from this calendar and the calendar has no longer:
+  classes and other events that are still ahead, and deadlines. What the student ticks leaves the week.
+  A class that the calendar has again in a later week comes back next week, as in E3. Nothing is named
+  that came from another calendar, or that the calendar may only not reach. The daily look at Canvas
+  tells of it too, until the student has decided. Undo brings everything back.
+
+### E5. The Coach takes an estimate for a deadline
+
+- **Status:** todo
+- **Done when:** to "The lab report takes me three hours" the Coach proposes the task that the waiting
+  deadline becomes, with the week's numbers before and after. When the student confirms it, the deadline
+  waits no longer, and Undo lets it wait again. A number comes only from the student: the Coach asks how
+  long something takes and never says so itself. The page of the version before works as it did.
+
+### E6. The Coach changes an estimate that the student has given
+
+- **Status:** todo
+- **Why:** a task whose deadline comes from a calendar or a syllabus is read-only for the Coach, all of it.
+  After E5 a student could give an estimate in the chat and not correct it there.
+- **Done when:** the Coach can change what the student has decided about such a task: how long it takes, how
+  important it is, how it may be split, where and from when on. Its name and its deadline stay as the
+  calendar has them, and the Coach says so. Nor can the Coach delete it.
+
+### E7. The Coach understands that a week went otherwise
+
+- **Status:** todo
+- **Done when:** to "My lab on Thursday is cancelled" the Coach proposes what E3 does, and to "I dropped the
+  lab" to delete it for good. To "I only did half of the essay yesterday" it says where a student enters
+  that.
+
+### E8. The new instructions pass with the real model
+
+- **Status:** gate: it costs money. The owner gets a card with the price limit.
+- **Done when:** the Coach's questions of G10 and A5 and the new ones of E5 to E7 pass with the real model,
+  among them the one that A8 corrected, and somebody has read every sentence against the week.
+
+### E9. What the second review found
+
+- **Status:** todo
+- **Done when:** a second reviewer has read E2 to E7, and each weak spot has a test that fails without its
+  correction, or is named as a limit.
 
 ## Findings not yet scheduled
 
