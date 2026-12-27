@@ -310,8 +310,11 @@ confirmed item.
   estimate
 - Take that estimate in the chat too, with what else the student says of the work, and
   propose the task that the planner's own form would make of it. When the student has
-  named no length, ask for it, and never suggest one. The name and the deadline stay as
-  the calendar has them
+  named no length, ask for it, and never suggest one
+- Change what the student has decided about work from a calendar or a syllabus: how long
+  it takes, how important it is, how it may be split, where and from when on. Its name and
+  its deadline stay as the calendar has them, and the Coach does not remove it. Say so,
+  and that the planner can do it
 - Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no

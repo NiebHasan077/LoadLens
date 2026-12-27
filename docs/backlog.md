@@ -3137,12 +3137,20 @@ tells the Coach how long something takes is sent to a form.
 
 ### E6. The Coach changes an estimate that the student has given
 
-- **Status:** todo
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes the gateway.
 - **Why:** a task whose deadline comes from a calendar or a syllabus is read-only for the Coach, all of it.
   After E5 a student could give an estimate in the chat and not correct it there.
 - **Done when:** the Coach can change what the student has decided about such a task: how long it takes, how
   important it is, how it may be split, where and from when on. Its name and its deadline stay as the
   calendar has them, and the Coach says so. Nor can the Coach delete it.
+- **Result:** every task can be changed in the chat now, also those of the demo's Canvas. When a change is
+  about the name, the deadline or a deletion of one from outside, the answer says where it comes from and
+  that the planner can do it (`changesWhatIsImported`). For a new day the Coach asks such a task only from
+  when on, no longer for a deadline that it could not take. The name of such a task now means the task and
+  not one of its blocks. The model reads another `editable` than before, but the fingerprint keeps the old
+  one, or an open page of the version before would refuse every change. A test holds that fingerprint
+  against the one that is online today. The instructions are v16, and the evaluation has 4 more cases, 66
+  in all.
 
 ### E7. The Coach understands that a week went otherwise
 

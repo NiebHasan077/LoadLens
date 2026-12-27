@@ -416,9 +416,10 @@ test("the Coach gives each week the planner's verdict, and knows the deadlines t
   }
 });
 
-test("an estimate that the student gives in the chat plans a deadline, and Undo lets it wait again", async () => {
+test("an estimate that the student gives in the chat plans a deadline, Undo lets it wait again, and another one replaces it", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const sent: string[] = [];
+  const estimate = { itemKind: "waiting-deadline", minutes: 180 };
   const fetchStub = stubFetch((call) => {
     sent.push(JSON.stringify(call.body));
     return claudeReply({
@@ -426,9 +427,9 @@ test("an estimate that the student gives in the chat plans a deadline, and Undo 
       type: "change_proposal",
       message: "I can plan it with that estimate.",
       operation: "update",
-      itemKind: "waiting-deadline",
+      itemKind: estimate.itemKind,
       targetId: "report",
-      changes: [{ field: "estimatedMinutes", value: 180 }],
+      changes: [{ field: "estimatedMinutes", value: estimate.minutes }],
     });
   });
   const app = await openApp({ now: at(WEDNESDAY, "12:00") });
@@ -480,6 +481,16 @@ test("an estimate that the student gives in the chat plans a deadline, and Undo 
     await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
     assert.deepEqual([await verdict.innerText(), await waitingCard.count(), await blocks.count()], ["Feasible so far", 1, 0]);
     assert.deepEqual((await lastSavedWeek(app)).drafts, [report]);
+
+    await panel.open();
+    await panel.actions.getByRole("button", { name: "Apply", exact: true }).click();
+    Object.assign(estimate, { itemKind: "flexible-task", minutes: 120 });
+    await panel.send("Make it two hours.");
+    await panel.actions.waitFor();
+    await panel.actions.getByRole("button", { name: "Apply", exact: true }).click();
+    await panel.actions.waitFor({ state: "detached" });
+    const corrected = await lastSavedWeek(app);
+    assert.deepEqual(corrected.tasks.filter(({ id }) => id === "report"), [{ ...task, estimatedMinutes: 120 }]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

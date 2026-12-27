@@ -1,3 +1,4 @@
+import { changesWhatIsImported } from "./coach-actions.ts";
 import type { CoachClarification, CoachLimitation, CoachMessage, CoachProposalIntent } from "./coach-contracts.ts";
 import type { CoachRequest } from "./coach-request.ts";
 import type { WaitingDeadline } from "./later-work.ts";
@@ -48,32 +49,31 @@ function hasSaidHowLong(title: string, { message, recentMessages }: CoachRequest
 
 /** What the student hears in place of a proposal for a deadline that waits, or null when it can go ahead. */
 export function answerAboutWaiting(
-  { deadlineAt, source, title }: WaitingDeadline,
-  { changes, operation }: CoachProposalIntent,
+  waiting: WaitingDeadline,
+  intent: CoachProposalIntent,
   request: CoachRequest,
 ): CoachClarification | CoachLimitation | null {
+  const { source, title } = waiting;
   if (!source) {
     return {
       type: "limitation",
       message: `${title} waits for your estimate, which the Coach cannot give for you. Enter it in the planner, under Before planning.`,
     };
   }
-  if (operation === "delete") {
+  if (intent.operation === "delete") {
     const instead = isSample(source) ? "" : " You can do that in the planner, under Before planning.";
     return {
       type: "limitation",
       message: `${title} comes from ${supplierOf(source)}, so the Coach cannot remove it.${instead}`,
     };
   }
-  const isRenamed = changes.title !== null && changes.title.trim().toLowerCase() !== title.toLowerCase();
-  const isMoved = changes.deadlineAt !== null && Date.parse(changes.deadlineAt) !== Date.parse(deadlineAt);
-  if (isRenamed || isMoved) {
+  if (changesWhatIsImported(waiting, intent)) {
     return {
       type: "limitation",
       message: `${title} keeps the name and the deadline that it has in ${supplierOf(source)}. To plan it, I only need to know how long it takes.`,
     };
   }
-  return changes.estimatedMinutes === null || !hasSaidHowLong(title, request)
+  return intent.changes.estimatedMinutes === null || !hasSaidHowLong(title, request)
     ? { type: "clarification", message: `How many hours do you expect to need for ${title}?` }
     : null;
 }

@@ -161,6 +161,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   works with the new worker, and the worker of the version before with the migrated
   database. So an address or a field of the API that a page still uses stays, and a
   migration takes a table or a column away only one release after the code that used it.
+  Page and worker both make the fingerprint of a week (`weeklyStateFingerprint`), so that
+  stays the same too, or the older page refuses every change of the Coach.
 - Wrangler writes the owner's mail address and the account into its output when a token
   has too few rights. Everybody can read GitHub's logs, so show there only what
   `reasonIn` in `scripts/release.ts` leaves of it.

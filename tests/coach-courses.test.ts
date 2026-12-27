@@ -118,7 +118,7 @@ test("the Coach's example about the busiest day does not take it for the day wit
 });
 
 test("Course Coach prompt explicitly refuses one-occurrence exceptions", () => {
-  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v15");
+  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v16");
   assert.match(COACH_SYSTEM_PROMPT, /changes to an empty list/i);
   assert.doesNotMatch(COACH_SYSTEM_PROMPT, /"changes":\{/);
   assert.match(COACH_SYSTEM_PROMPT, /only one occurrence/i);

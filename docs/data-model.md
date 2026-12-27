@@ -495,5 +495,7 @@ The following state is intentionally memory-only and disappears on refresh:
 
 Applied personal-calendar changes enter the existing Weekly or Course snapshot.
 The transcript, pending preview, selected target, and Undo Opportunity never do.
-Official Course Sections, university Fixed Events, imported Canvas items, and
-generated Scheduled Task Blocks remain non-editable through the Coach.
+The Coach changes no official Course Section, no Fixed Event from outside the planner and
+no generated Scheduled Task Block. Of an imported Flexible Task it can change the Task
+Estimate, the Priority, the preferred location and the earliest start, but not the name or
+the deadline, and it cannot delete one.

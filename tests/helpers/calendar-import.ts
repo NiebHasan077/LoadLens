@@ -58,12 +58,15 @@ export function importScreen({ page }: OpenApp) {
     /** What the planner says of the last change, and the button that takes it back. */
     told: (message: string) => planner.getByRole("status").getByText(message, { exact: true }),
     undo: planner.getByRole("button", { name: "Undo", exact: true }),
-    /** The rows of a section, each with its tick. */
-    offers: async (section: string) => Promise.all((await rows(section).all()).map(async (row) => [
-      await row.getByRole("checkbox").isChecked(),
-      // The title, the times and a note, without the names of the fields beside them.
-      (await row.locator(".import-choice > span > *").allInnerTexts()).join(" | "),
-    ])),
+    /** The rows of a section, each with its tick, once the calendar has been read. */
+    async offers(section: string) {
+      await rows(section).first().waitFor();
+      return Promise.all((await rows(section).all()).map(async (row) => [
+        await row.getByRole("checkbox").isChecked(),
+        // The title, the times and a note, without the names of the fields beside them.
+        (await row.locator(".import-choice > span > *").allInnerTexts()).join(" | "),
+      ]));
+    },
     async open() {
       await start.click();
       await dialog.waitFor();

@@ -308,10 +308,6 @@ export function weeklyFixedEventEditable(event: FixedEvent) {
   return event.source.kind === "manual";
 }
 
-export function weeklyFlexibleTaskEditable(task: FlexibleTask) {
-  return task.source.kind === "manual";
-}
-
 /** The name of a block whose task is not in the week. */
 const UNKNOWN_WORK = "Scheduled work";
 
@@ -338,7 +334,8 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeekItem[] {
       id: task.id,
       title: task.title,
       kind: "flexible-task",
-      editable: weeklyFlexibleTaskEditable(task),
+      // How long it takes and how it is planned are the student's to say, wherever its deadline comes from.
+      editable: true,
       earliestStartAt: task.earliestStartAt,
       deadlineAt: task.deadlineAt,
       estimatedMinutes: task.estimatedMinutes,
@@ -403,13 +400,18 @@ function itemsOnStudentClock(state: WeeklyCoachState, waiting: readonly WaitingD
  * Identifies the week and its plan. The time is no part of it, so a proposal
  * does not go stale while the student reads it, and neither is what waits for an
  * estimate: of that, a proposal rests only on the deadline that it plans.
+ *
+ * The page of the version before makes the same one of the same week, or every proposal
+ * would be stale there. It takes a task that the student has not made for read-only.
  */
 export function weeklyStateFingerprint(state: WeeklyCoachState) {
+  const items = weeklyCoachItems(state).map((item) =>
+    item.kind === "flexible-task" ? { ...item, editable: item.sourceKind === "manual" } : item);
   return coachStateFingerprint({
     planner: "weekly" as const,
     settings: state.settings,
     availability: sortById(state.availability),
-    items: weeklyCoachItems(state),
+    items,
     plan: {
       id: state.plan.id,
       inputFingerprint: state.plan.inputFingerprint,

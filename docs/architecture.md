@@ -624,7 +624,9 @@ same as the planner's own form makes (`lib/loadlens/estimate.ts`). The number ha
 student's. `lib/loadlens/coach-estimate.ts` looks for a length in what they wrote and asks
 for one when there is none, whatever the model proposes. The request has the source of a
 deadline, which the task keeps and the model does not get. A page that is older than this
-sends none, and its Coach refers to the planner's form.
+sends none, and its Coach refers to the planner's form. The student can change what they
+have said of such work in the chat as well. Its name and its deadline stay as its calendar
+has them, and the Coach cannot delete it (`changesWhatIsImported` in `coach-actions.ts`).
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

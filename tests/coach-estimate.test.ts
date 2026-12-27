@@ -7,15 +7,13 @@ import {
   type WeeklyCoachState,
 } from "../lib/loadlens/coach-context.ts";
 import type { CoachMessage } from "../lib/loadlens/coach-contracts.ts";
-import type { CoachChangeProposal } from "../lib/loadlens/coach-response.ts";
 import { coachTargetAfterAction } from "../lib/loadlens/coach-session.ts";
 import { applyWeeklyCoachProposal, undoWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
 import { taskWithEstimate } from "../lib/loadlens/estimate.ts";
 import { waitingDeadlines, type WaitingDeadline } from "../lib/loadlens/later-work.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { ImportedTaskDraft } from "../lib/loadlens/types.ts";
-import { handleCoachRequest } from "../lib/server/coach-handler.ts";
-import { asCoachEnvelope } from "./helpers/coach-envelope.ts";
+import { coachProposal, coachReply } from "./helpers/coach-proposal.ts";
 import { at, FRIDAY, MONDAY, SUNDAY, task, THURSDAY, TUESDAY, week } from "./helpers/december-week.ts";
 
 // A deadline from a calendar or a syllabus waits until the student has said how
@@ -37,47 +35,28 @@ function stateWith(waiting: WaitingDeadline[] = [WAITING]): WeeklyCoachState {
   return { ...input, plan: buildPlan(input), waitingDeadlines: waiting };
 }
 
-type Reply = CoachChangeProposal | { type: "clarification" | "limitation"; message: string };
+type Ask = {
+  itemKind?: string;
+  now?: number;
+  operation?: string;
+  recentMessages?: CoachMessage[];
+  selected?: string | null;
+  state?: WeeklyCoachState;
+};
 
-/** What the Coach answers when the model proposes these changes to the lab report. */
-async function reply(
+/** The model proposes these changes to the lab report, and the student has asked with `message`. */
+function change(
   message: string,
   changes: Record<string, unknown>,
-  { itemKind = "waiting-deadline", now = NOW, operation = "update", recentMessages = [], selected = REPORT.id, state = stateWith() }: {
-    itemKind?: string;
-    now?: number;
-    operation?: string;
-    recentMessages?: CoachMessage[];
-    selected?: string | null;
-    state?: WeeklyCoachState;
-  } = {},
-) {
-  let payload = "";
-  const selectedTarget = selected && { kind: "waiting-deadline", id: selected };
-  const body = { planner: "weekly", message, recentMessages, selectedTarget, state };
-  const response = await handleCoachRequest(
-    new Request("http://localhost/api/claude/coach", { method: "POST", body: JSON.stringify(body) }),
-    {
-      callClaude: async (call) => {
-        payload = JSON.stringify(call.repeatedPayload);
-        return asCoachEnvelope({
-          type: "change_proposal", message: "I can plan it.", operation, itemKind, targetId: REPORT.id, changes,
-        });
-      },
-      admitAiRequest: async () => null,
-      createId: (prefix) => `${prefix}-1`,
-      now: () => now,
-    },
-  );
-  assert.equal(response.status, 200);
-  return { payload, result: await response.json() as Reply };
+  { itemKind = "waiting-deadline", now = NOW, operation = "update", recentMessages, selected = REPORT.id, state = stateWith() }: Ask = {},
+): Parameters<typeof coachReply> {
+  return [
+    { changes, itemKind, operation, targetId: REPORT.id },
+    { message, now, recentMessages, selectedTarget: selected ? { kind: "waiting-deadline", id: selected } : null, state },
+  ];
 }
-
-async function propose(...ask: Parameters<typeof reply>) {
-  const { result } = await reply(...ask);
-  assert.ok(result.type === "change_proposal", JSON.stringify(result));
-  return result;
-}
+const reply = (...ask: Parameters<typeof change>) => coachReply(...change(...ask));
+const propose = (...ask: Parameters<typeof change>) => coachProposal(...change(...ask));
 
 test("an estimate in the chat makes the task that the planner makes of it", async () => {
   const state = stateWith();

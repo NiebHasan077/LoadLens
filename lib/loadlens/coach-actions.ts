@@ -56,6 +56,19 @@ export type WeeklyCoachAction = WeeklyFixedEventAction | WeeklyFlexibleTaskActio
 export type CourseCoachAction = CourseCommitmentAction;
 export type ValidatedCoachAction = WeeklyCoachAction | CourseCoachAction;
 
+/**
+ * Whether a change is about what a calendar or a syllabus says of some work: its name, its deadline,
+ * or that there is such work. That stays as it is there. A model may repeat the name and the deadline.
+ */
+export function changesWhatIsImported(
+  { deadlineAt, title }: Pick<FlexibleTask, "deadlineAt" | "title">,
+  { changes, operation }: CoachProposalIntent,
+) {
+  const isRenamed = changes.title !== null && changes.title.trim().toLowerCase() !== title.toLowerCase();
+  const isMoved = changes.deadlineAt !== null && Date.parse(changes.deadlineAt) !== Date.parse(deadlineAt);
+  return operation === "delete" || isRenamed || isMoved;
+}
+
 /** The deadline that a change plans, or lets wait for an estimate again, if it does either. */
 export function deadlineOf(action: ValidatedCoachAction) {
   return action.itemKind === "flexible-task" ? action.waiting : undefined;
@@ -356,11 +369,13 @@ export function validateWeeklyCoachIntent(
     ? null
     : state.tasks.find((task) => task.id === targetId) ?? null;
   if (intent.operation !== "create" && !before) throw new Error("The requested item was not found");
-  if (before && before.source.kind !== "manual") throw new Error("The requested item is read-only");
+  const isImported = before !== null && before.source.kind !== "manual";
+  if (isImported && changesWhatIsImported(before, intent)) throw new Error("That part of the requested item is read-only");
   assertUpdateHasChanges(intent);
+  const changes = isImported ? { ...intent.changes, title: null, deadlineAt: null } : intent.changes;
   const after = intent.operation === "delete"
     ? null
-    : buildFlexibleTask(targetId, intent.changes, before, state);
+    : buildFlexibleTask(targetId, changes, before, state);
   return {
     planner: "weekly",
     itemKind: "flexible-task",

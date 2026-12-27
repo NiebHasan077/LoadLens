@@ -1,5 +1,6 @@
 import { DAY_NAMES } from "./calendar-display.ts";
 import {
+  changesWhatIsImported,
   CoachChangeProblem,
   validateCourseCoachIntent,
   validateWeeklyCoachIntent,
@@ -27,6 +28,7 @@ import {
   type EffectInWords,
 } from "./coach-words.ts";
 import { problemsOf } from "./scheduler.ts";
+import { isSample, supplierOf } from "./source.ts";
 
 export type CoachChangeProposal = ChangeInWords & {
   type: "change_proposal";
@@ -117,6 +119,24 @@ function targetResponse(
   return null;
 }
 
+/** What the student hears when they want to change what a calendar or a syllabus says of a task, or null. */
+function importedTaskLimitation(
+  request: CoachRequest,
+  output: Extract<CoachModelOutput, { type: "change_proposal" }>,
+): CoachLimitation | null {
+  const task = request.planner === "weekly" && output.itemKind === "flexible-task"
+    ? request.state.tasks.find(({ id }) => id === output.targetId)
+    : undefined;
+  if (!task || task.source.kind === "manual" || !changesWhatIsImported(task, output)) return null;
+  const isDeletion = output.operation === "delete";
+  const refused = isDeletion ? "remove it" : "change its name or its deadline";
+  const instead = isDeletion && isSample(task.source) ? "" : " You can do that in the planner.";
+  return {
+    type: "limitation",
+    message: `${task.title} comes from ${supplierOf(task.source)}, so the Coach cannot ${refused}.${instead}`,
+  };
+}
+
 /** The deadline without an estimate that a proposal is about, which the model may also take for a task. */
 function waitingTarget(
   request: CoachRequest,
@@ -186,6 +206,7 @@ function moveTimeClarification(
   const name = target?.title ?? "that item";
   // Which of two days is the new one, only the student knows.
   const when = days.length === 1 ? ` ${days[0]}` : "";
+  const keepsDeadline = target?.kind === "flexible-task" && target.sourceKind !== "manual";
   return output.itemKind === "fixed-event"
     ? {
         type: "clarification",
@@ -193,7 +214,7 @@ function moveTimeClarification(
       }
     : {
         type: "clarification",
-        message: `What earliest start time and deadline should I set for ${name}${when}?`,
+        message: `What earliest start time${keepsDeadline ? "" : " and deadline"} should I set for ${name}${when}?`,
       };
 }
 
@@ -244,6 +265,7 @@ export function buildCoachResponse(
   const answerInstead = waiting
     ? answerAboutWaiting(waiting, output, request)
     : targetResponse(context, output)
+      ?? importedTaskLimitation(request, output)
       ?? moveTimeClarification(request, context, output)
       ?? fixedEventTimeClarification(request, context, output);
   if (answerInstead) return answerInstead;

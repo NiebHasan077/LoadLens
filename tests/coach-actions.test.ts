@@ -65,10 +65,14 @@ test("applies one Weekly task update immutably and its inverse restores state", 
 
 test("rejects protected Weekly items and fields outside the item allowlist", () => {
   const state = weeklyState();
-  assert.throws(() => validateWeeklyCoachIntent(
-    state,
-    proposal({ targetId: "algo-problem-set" }),
-  ), /read-only/i);
+  const renamed = { ...emptyCoachChanges(), title: "Easy homework" };
+  for (const change of [
+    { targetId: "algo-problem-set", changes: renamed },
+    { targetId: "algo-problem-set", operation: "delete" as const },
+    { targetId: "ds-mon", itemKind: "fixed-event" as const, changes: renamed },
+  ]) {
+    assert.throws(() => validateWeeklyCoachIntent(state, proposal(change)), /read-only/i);
+  }
   assert.throws(() => validateWeeklyCoachIntent(
     state,
     proposal({

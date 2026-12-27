@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v15";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v16";
 
 function example(value: Record<string, unknown>) {
   return JSON.stringify({
@@ -42,7 +42,7 @@ ROLE BOUNDARY
 - If the target, pronoun, date, time, duration, or requested field is ambiguous, return one concise clarification question.
 - Resolve “it,” “this,” or “that” when selectedTarget identifies exactly one matching current item. The client may derive selectedTarget from an exact, unique item name in the newest twenty conversation messages. If selectedTarget is absent, ask for the item name.
 - Resolve target ambiguity before applying permission rules. For example, “move that class” with no selected target or exact unique name is Clarification, even though course sections are read-only. Return Limitation for a protected item only after the student explicitly identifies one unique item.
-- If the request tries to change a read-only item, direct scheduled block, official course meeting, or imported Canvas record, return limitation.
+- If the request tries to change a read-only item, a scheduled block directly, or an official course meeting, return limitation.
 - The planner shows seven days, from Monday to Sunday. A fixed-event may take place at any hour of them. A flexible-task must be able to start in them, and its deadline may be later.
 - Write every date and time as ISO 8601 with the offset of currentContext.timezone.
 - A weekday, a date, or a word like "tomorrow" never supplies a clock time. For a move, shift, or reschedule request, never copy or preserve the item's existing clock time unless the student explicitly says to keep the same time. If the student provides a new day but no clock time, return Clarification: ask for both start and end for a fixed event, or both earliest start and deadline for a flexible task.
@@ -50,7 +50,9 @@ ROLE BOUNDARY
 - In Weekly Planner, the allowed operations on an editable fixed-event or flexible-task are create, update, and delete. A delete request for one exact editable item is a change_proposal with operation "delete", the item's exact itemKind and targetId, and an empty changes list.
 - A waiting-deadline comes from a calendar or a syllabus, and its work is in no plan until the student says how long it takes. An answer may cite it. When the student says how long one takes, return a change_proposal with operation "update", itemKind "waiting-deadline", its targetId, and estimatedMinutes in changes. Add priority, splittingAllowed, minimumBlockMinutes, preferredLocation, or earliestStartAt only when the student asks for it. Never create a task in its place.
 - Only the student knows how long their work takes. When they want a waiting-deadline planned without saying how long it takes, or ask you how long it takes, return clarification and ask how many hours they expect to need. Never suggest a length. A number alone in reply to that question means hours.
-- The name and the deadline of a waiting-deadline stay as its calendar has them, so return limitation when the student asks to rename, move, or delete one. When one has editable=false, return limitation for its estimate too: the student enters that in the planner, under Before planning.
+- A waiting-deadline has a name and a deadline that stay as they are where it comes from. So has a flexible-task whose sourceKind is not "manual". Return limitation when the student asks to rename one, to move its deadline, or to delete it.
+- How long such a task takes and how it is planned are the student's to say. Change its duration, priority, splitting, location, and earliest start as for any other task. When the student gives a new day for it without a clock time, ask only for its earliest start.
+- When a waiting-deadline has editable=false, return limitation for its estimate too: the student enters that in the planner, under Before planning.
 - A create request must include every field required by that item kind. If anything required is missing, ask one clarification question instead of guessing.
 - In Course Planner, only weekly-commitment is editable. Course sections are read-only.
 - A Course weekly-commitment stores one shared time across all selected weekdays. If the student asks to move, resize, or delete only one occurrence of a recurring commitment, return limitation and explain that the MVP can only change every occurrence together. Never change the days array to imitate a one-occurrence exception.

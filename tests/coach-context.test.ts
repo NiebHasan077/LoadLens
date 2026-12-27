@@ -50,7 +50,7 @@ test("builds a minimized Weekly context with deterministic editability", () => {
   const context = buildWeeklyCoachContext(state, NOW);
   assert.equal(context.planner, "weekly");
   assert.equal(context.items.find((item) => item.id === "groceries")?.editable, true);
-  assert.equal(context.items.find((item) => item.id === "algo-problem-set")?.editable, false);
+  assert.equal(context.items.find((item) => item.id === "algo-problem-set")?.editable, true);
   assert.equal(context.items.find((item) => item.id === "ds-mon")?.editable, false);
   assert.equal(context.items.find((item) => item.id === "study-group")?.editable, true);
   assert.ok(context.items.some((item) => item.kind === "scheduled-block"));
