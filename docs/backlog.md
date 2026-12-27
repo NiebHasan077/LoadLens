@@ -2855,9 +2855,9 @@ things in it, so it ends with a paid test of at most 2 dollars.
   the model and the student see which week it is in. The instructions, version 13, say what to do
   with a day of another week. A move to "today", "tonight" or "tomorrow" asks for its hours, and one
   that names two days asks without a day. The AI Notice has one more sentence for the Coach, "It
-  also sends the names and dates of your deadlines after that week.", for the owner to approve. The
-  live check sends the week as the page does. The Coach evaluation has 4 new cases. 22 deliberate
-  breaks each fail a test.
+  also sends the names and dates of your deadlines after that week.", which the owner approved on
+  December 27, 2026. The live check sends the week as the page does. The Coach evaluation has 4 new
+  cases. 22 deliberate breaks each fail a test.
 
 ### A8. The Coach knows which day holds the most work
 
