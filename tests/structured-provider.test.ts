@@ -381,7 +381,8 @@ test("a truncated answer is asked for once more with double the output limit", a
       : claudeReply({ ok: true })
   );
   try {
-    assert.deepEqual(await callClaudeStructured(callOptions), { ok: true });
+    const repeatedPayload = { week: "the same for a whole chat" };
+    assert.deepEqual(await callClaudeStructured({ ...callOptions, repeatedPayload }), { ok: true });
     assert.equal(fetchStub.calls.length, 2);
     const [first, second] = fetchStub.calls;
     assert.equal(first.body.max_tokens, CLAUDE_ROUTE_SETTINGS.schedule.maxTokens);

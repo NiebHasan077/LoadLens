@@ -134,43 +134,43 @@ function factsOfDays(end: RegExp) {
     .map(({ id, label, value }) => [id, label, value]);
 }
 
-test("the Weekly facts say how busy each day is, and from today on in a week under way", () => {
+test("the Weekly facts say how busy each day is, by its date, and from today on in a week under way", () => {
   const daysAt = factsOfDays(/^weekly\.[a-z]+day$/);
 
   // Monday has 14 hours for work. The fair takes 9 of them, dinner half an hour and the essay two.
   // The trip on Wednesday leaves no time for lunch.
   assert.deepEqual(daysAt(Date.parse(at(MONDAY, "07:30"))), [
-    ["weekly.monday", "Monday", "11h planned: 9h of events and commutes, 2h of work. 2h 30m still free for work."],
-    ["weekly.tuesday", "Tuesday", "Nothing planned. 13h still free for work."],
-    ["weekly.wednesday", "Wednesday", "7h 30m of events and commutes. 6h still free for work."],
-    ["weekly.thursday", "Thursday", "14h of events and commutes. No time left for work."],
-    ["weekly.friday", "Friday", "1h of work. 12h still free for work."],
-    ["weekly.saturday", "Saturday", "Nothing planned. 11h 30m still free for work."],
-    ["weekly.sunday", "Sunday", "Nothing planned. 11h 30m still free for work."],
+    ["weekly.monday", "Mon, Dec 21", "11h planned: 9h of events and commutes, 2h of work. 2h 30m still free for work."],
+    ["weekly.tuesday", "Tue, Dec 22", "Nothing planned. 13h still free for work."],
+    ["weekly.wednesday", "Wed, Dec 23", "7h 30m of events and commutes. 6h still free for work."],
+    ["weekly.thursday", "Thu, Dec 24", "14h of events and commutes. No time left for work."],
+    ["weekly.friday", "Fri, Dec 25", "1h of work. 12h still free for work."],
+    ["weekly.saturday", "Sat, Dec 26", "Nothing planned. 11h 30m still free for work."],
+    ["weekly.sunday", "Sun, Dec 27", "Nothing planned. 11h 30m still free for work."],
   ]);
   // On Wednesday at 3:07 PM a quarter hour of the trip is left, and the way home.
   assert.deepEqual(daysAt(NOW).slice(0, 2), [
-    ["weekly.wednesday", "Wednesday, from now on", "45m of events and commutes. 5h 30m still free for work."],
-    ["weekly.thursday", "Thursday", "14h of events and commutes. No time left for work."],
+    ["weekly.wednesday", "Wed, Dec 23, from now on", "45m of events and commutes. 5h 30m still free for work."],
+    ["weekly.thursday", "Thu, Dec 24", "14h of events and commutes. No time left for work."],
   ]);
 });
 
 test("one fact names the times of each day that are still free for work, which add up to what the day's sum says", () => {
   const freeAt = factsOfDays(/-free$/);
   assert.deepEqual(freeAt(Date.parse(at(MONDAY, "07:30"))), [
-    ["weekly.monday-free", "Free for work on Monday", ["5:00 PM to 6:30 PM", "9:00 PM to 10:00 PM"]],
-    ["weekly.tuesday-free", "Free for work on Tuesday", ["8:00 AM to 12:15 PM", "12:45 PM to 6:30 PM", "7:00 PM to 10:00 PM"]],
-    ["weekly.wednesday-free", "Free for work on Wednesday", ["8:00 AM to 8:30 AM", "4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM"]],
-    ["weekly.thursday-free", "Free for work on Thursday", []],
-    ["weekly.friday-free", "Free for work on Friday", [
+    ["weekly.monday-free", "Free for work on Mon, Dec 21", ["5:00 PM to 6:30 PM", "9:00 PM to 10:00 PM"]],
+    ["weekly.tuesday-free", "Free for work on Tue, Dec 22", ["8:00 AM to 12:15 PM", "12:45 PM to 6:30 PM", "7:00 PM to 10:00 PM"]],
+    ["weekly.wednesday-free", "Free for work on Wed, Dec 23", ["8:00 AM to 8:30 AM", "4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM"]],
+    ["weekly.thursday-free", "Free for work on Thu, Dec 24", []],
+    ["weekly.friday-free", "Free for work on Fri, Dec 25", [
       "8:00 AM to 12:15 PM", "12:45 PM to 3:00 PM", "4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM",
     ]],
-    ["weekly.saturday-free", "Free for work on Saturday", ["9:00 AM to 6:30 PM", "7:00 PM to 9:00 PM"]],
-    ["weekly.sunday-free", "Free for work on Sunday", ["9:00 AM to 6:30 PM", "7:00 PM to 9:00 PM"]],
+    ["weekly.saturday-free", "Free for work on Sat, Dec 26", ["9:00 AM to 6:30 PM", "7:00 PM to 9:00 PM"]],
+    ["weekly.sunday-free", "Free for work on Sun, Dec 27", ["9:00 AM to 6:30 PM", "7:00 PM to 9:00 PM"]],
   ]);
   // The trip on Wednesday lasts until 3:30 PM, and the way home until 4 PM.
   assert.deepEqual(freeAt(NOW)[0], [
-    "weekly.wednesday-free", "Free for work on Wednesday, from now on", ["4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM"],
+    "weekly.wednesday-free", "Free for work on Wed, Dec 23, from now on", ["4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM"],
   ]);
   // At 7:52 PM the next quarter hour is the first that is free.
   assert.deepEqual(freeAt(Date.parse(at(WEDNESDAY, "19:52")))[0][2], ["8:00 PM to 10:00 PM"]);
@@ -191,21 +191,21 @@ test("one fact lists what each day holds, from today on in a week under way, and
     .map(({ id, label, value }) => [id, label, value]);
 
   assert.deepEqual(listsAt(Date.parse(at(MONDAY, "07:30"))), [
-    ["weekly.monday-list", "What is on Monday", ["7:00 PM to 9:00 PM: essay"]],
-    ["weekly.tuesday-list", "What is on Tuesday", []],
-    ["weekly.wednesday-list", "What is on Wednesday", [
+    ["weekly.monday-list", "What is on Mon, Dec 21", ["7:00 PM to 9:00 PM: essay"]],
+    ["weekly.tuesday-list", "What is on Tue, Dec 22", []],
+    ["weekly.wednesday-list", "What is on Wed, Dec 23", [
       "8:30 AM to 9:00 AM: Commute to campus",
       "9:00 AM to 3:30 PM: field trip",
       "3:30 PM to 4:00 PM: Commute home",
       "8:00 PM to 8:15 PM: call",
     ]],
-    ["weekly.thursday-list", "What is on Thursday", []],
-    ["weekly.friday-list", "What is on Friday", ["3:00 PM to 4:00 PM: lab", "10:00 PM to 2:00 AM: night shift"]],
-    ["weekly.saturday-list", "What is on Saturday", []],
-    ["weekly.sunday-list", "What is on Sunday", []],
+    ["weekly.thursday-list", "What is on Thu, Dec 24", []],
+    ["weekly.friday-list", "What is on Fri, Dec 25", ["3:00 PM to 4:00 PM: lab", "10:00 PM to 2:00 AM: night shift"]],
+    ["weekly.saturday-list", "What is on Sat, Dec 26", []],
+    ["weekly.sunday-list", "What is on Sun, Dec 27", []],
   ]);
   // The trip lasts until 3:30 PM.
-  assert.deepEqual(listsAt(NOW)[0], ["weekly.wednesday-list", "What is on Wednesday, from now on", [
+  assert.deepEqual(listsAt(NOW)[0], ["weekly.wednesday-list", "What is on Wed, Dec 23, from now on", [
     "9:00 AM to 3:30 PM: field trip",
     "3:30 PM to 4:00 PM: Commute home",
     "8:00 PM to 8:15 PM: call",

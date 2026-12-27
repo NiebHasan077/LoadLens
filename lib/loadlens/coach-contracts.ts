@@ -16,8 +16,6 @@ import type { WeeklyEffort, WeekdayIndex } from "./course-planner.ts";
 
 export const COACH_MAX_MESSAGES = 20;
 export const COACH_MAX_MESSAGE_CHARACTERS = 1_000;
-export const COACH_MAX_FACT_CITATIONS = 20;
-export const COACH_MAX_ITEM_CITATIONS = 40;
 export const COACH_MAX_CONTEXT_ITEMS = 250;
 
 export type CoachPlanner = "weekly" | "courses";
@@ -280,11 +278,8 @@ export function parseCoachStructuredModelOutput(value: unknown, timeZone: string
   const envelope = checkEnvelope(value);
   const message = parseMessage(envelope.message);
   const { citedFactIds, citedItemIds } = envelope;
-  if (citedFactIds.length > COACH_MAX_FACT_CITATIONS || !citedFactIds.every((id) => FACT_ID.test(id))) {
+  if (!citedFactIds.every((id) => FACT_ID.test(id))) {
     throw new Error("Coach fact citations are invalid");
-  }
-  if (citedItemIds.length > COACH_MAX_ITEM_CITATIONS) {
-    throw new Error("Coach item citations are invalid");
   }
   const cites = citedFactIds.length + citedItemIds.length > 0;
   if (envelope.targetId.length === 0 || envelope.targetId.length > 120) {

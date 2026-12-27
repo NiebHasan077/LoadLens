@@ -27,8 +27,9 @@ import {
 import { evaluationConsent } from "../evaluations/consent.ts";
 import type { AiRouteName } from "../lib/loadlens/ai-time-budgets.ts";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
+import { restOfWeek } from "../lib/loadlens/replan.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
-import { currentHorizon } from "../lib/loadlens/starting-week.ts";
+import { currentWeek, schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { Plan } from "../lib/loadlens/types.ts";
 import { weighWishes } from "../lib/loadlens/wishes.ts";
 import { addDays, localDate, toZonedIso } from "../lib/loadlens/zoned-time.ts";
@@ -332,6 +333,12 @@ const TASKS_IN_WORDS: Array<[words: string, deadline: string | null, read: objec
   ],
 ];
 
+/** What the planner sends of a week with nothing in it yet, which begins with the next quarter hour. */
+function weekAt(now: number) {
+  const opened = currentWeek(now, timezone);
+  return restOfWeek(schedulingInputOf(opened), opened.plan, now).input.settings;
+}
+
 async function checkTaskDrafts() {
   const results = [];
   for (const [text, expected, deadline, now] of TASKS_IN_WORDS) {
@@ -349,7 +356,7 @@ async function checkTaskDrafts() {
       },
       explicitFields: deadline ? ["title", "deadline"] : ["title"],
     };
-    const { horizonEndAt, horizonStartAt } = now ? currentHorizon(Date.parse(now), timezone) : scenario.settings;
+    const { horizonEndAt, horizonStartAt } = now ? weekAt(Date.parse(now)) : scenario.settings;
     const context = { timezone, horizonStartAt, horizonEndAt };
     const result = await withinBudget("taskDraft", () => hearing(() => atTime(now, () =>
       dryRunAnswer.run(inDryRun, () => post("/api/claude/task-draft", { text, context }))

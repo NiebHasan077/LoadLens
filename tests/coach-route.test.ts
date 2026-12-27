@@ -306,6 +306,27 @@ test("tells the model what time it is in the student's week, but not in the demo
   assert.equal("currentTime" in await sentFor(weeklyState()), false);
 });
 
+test("the instructions name only what a request has, and say what to do when it has no time", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const calls: Array<Parameters<CoachClaudeCall>[0]> = [];
+  await run(body({ state: { ...input, plan: buildPlan(input) } }), new Error("not needed"), {
+    now: Date.parse("2026-12-21T07:00:00-06:00"),
+    inspectCall: (call) => { calls.push(call); },
+  });
+  const [{ payload, repeatedPayload, system }] = calls;
+  const { currentContext } = repeatedPayload as { currentContext: Record<string, unknown> & { facts: Array<{ id: string }> } };
+  const named = (pattern: RegExp) => [...new Set([...system.matchAll(pattern)].map(([, name]) => name))];
+
+  const fields = named(/currentContext\.(\w+)/g);
+  assert.ok(fields.includes("days") && fields.includes("facts"), fields.join());
+  assert.deepEqual(fields.filter((field) => !(field in currentContext)), []);
+  assert.deepEqual(named(/\b(currentTime|selectedTarget)\b/g).filter((field) => !(field in payload)), []);
+  const facts = named(/\b(weekly\.[a-z-]+)/g);
+  assert.ok(facts.includes("weekly.thursday-list"), facts.join());
+  assert.deepEqual(facts.filter((id) => !currentContext.facts.some((fact) => fact.id === id)), []);
+  assert.match(system, /there is no currentTime, return clarification/);
+});
+
 test("sends the week letter for letter again with the next question of a chat", async () => {
   const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
   const state = { ...input, plan: buildPlan(input) };
@@ -331,6 +352,15 @@ test("sends the week letter for letter again with the next question of a chat", 
     [next.payload.currentTime, next.payload.studentRequest],
     ["2026-12-23T15:09:00-06:00", "And tomorrow?"],
   );
+
+  const drafts: string[] = [];
+  for (const message of ["What is my busiest day?", "And the quietest one?"]) {
+    await run(courseBody({ message }), new Error("not needed"), {
+      inspectCall: ({ repeatedPayload }) => { drafts.push(JSON.stringify(repeatedPayload)); },
+    });
+  }
+  assert.match(drafts[0], /"planner":"courses"/);
+  assert.equal(drafts[1], drafts[0]);
 });
 
 test("answers about an empty week and proposes its first task", async () => {
@@ -509,24 +539,42 @@ test("uses conversation context and asks for a task window after a weekday-only 
   assert.match(result.result.message, /earliest start time and deadline.*Groceries.*Wednesday/i);
 });
 
-test("asks for a task window on a direct weekday-only move", async () => {
-  const result = await run(body({
-    message: "Move Groceries to Wednesday.",
-    selectedTarget: { id: "groceries", kind: "flexible-task" },
-  }), {
-    type: "change_proposal",
-    message: "I can move that task.",
-    operation: "update",
+test("asks for the times when a move names a day and no hour", async () => {
+  const task = {
+    message: "Move Groceries",
     itemKind: "flexible-task",
     targetId: "groceries",
-    changes: {
-      ...emptyCoachChanges(),
-      earliestStartAt: "2026-09-16T15:00:00-05:00",
-      deadlineAt: "2026-09-16T18:00:00-05:00",
-    },
-  });
-  assert.equal(result.result.type, "clarification");
-  assert.match(result.result.message, /earliest start time and deadline.*Groceries.*Wednesday/i);
+    changes: { earliestStartAt: "2026-09-16T15:00:00-05:00", deadlineAt: "2026-09-16T18:00:00-05:00" },
+  };
+  const event = {
+    message: "Move Community volunteering",
+    itemKind: "fixed-event",
+    targetId: "volunteer-sat",
+    changes: { startAt: "2026-09-16T10:00:00-05:00", endAt: "2026-09-16T12:00:00-05:00" },
+  };
+  for (const [{ changes, itemKind, message, targetId }, words, question] of [
+    [task, "to Wednesday", "What earliest start time and deadline should I set for Groceries on Wednesday?"],
+    [task, "to tomorrow", "What earliest start time and deadline should I set for Groceries tomorrow?"],
+    [task, "to tonight", "What earliest start time and deadline should I set for Groceries tonight?"],
+    [event, "to Thurs", "What start and end time should Community volunteering use on Thursday?"],
+    [event, "to today", "What start and end time should Community volunteering use today?"],
+    // Which of two days is meant, only the student knows.
+    [task, "from today to tomorrow", "What earliest start time and deadline should I set for Groceries?"],
+    [event, "to Sunday instead of Friday", "What start and end time should Community volunteering use?"],
+  ] as const) {
+    const { result } = await run(body({
+      message: `${message} ${words}.`,
+      selectedTarget: { id: targetId, kind: itemKind },
+    }), {
+      type: "change_proposal",
+      message: "I can move that.",
+      operation: "update",
+      itemKind,
+      targetId,
+      changes: { ...emptyCoachChanges(), ...changes },
+    });
+    assert.deepEqual(result, { type: "clarification", message: question }, words);
+  }
 });
 
 test("allows a day move when the student explicitly keeps the same event time", async () => {
@@ -813,23 +861,25 @@ test("validates Course commitment changes but keeps official sections and one-of
   assert.equal(officialCourse.result.type, "limitation");
   assert.equal("action" in officialCourse.result, false);
 
-  const oneOccurrence = await run(courseBody({
-    message: "Move Tuesday TA office hours later.",
-    selectedTarget: { id: "ta-hours", kind: "weekly-commitment" },
-  }), {
-    type: "change_proposal",
-    message: "I can propose moving that occurrence.",
-    operation: "update",
-    itemKind: "weekly-commitment",
-    targetId: "ta-hours",
-    changes: {
-      ...emptyCoachChanges(),
-      startMinute: 900,
-      endMinute: 1020,
-    },
-  });
-  assert.equal(oneOccurrence.result.type, "limitation");
-  assert.equal("action" in oneOccurrence.result, false);
+  for (const message of ["Move Tuesday TA office hours later.", "Move tomorrow's TA office hours later."]) {
+    const oneOccurrence = await run(courseBody({
+      message,
+      selectedTarget: { id: "ta-hours", kind: "weekly-commitment" },
+    }), {
+      type: "change_proposal",
+      message: "I can propose moving that occurrence.",
+      operation: "update",
+      itemKind: "weekly-commitment",
+      targetId: "ta-hours",
+      changes: {
+        ...emptyCoachChanges(),
+        startMinute: 900,
+        endMinute: 1020,
+      },
+    });
+    assert.equal(oneOccurrence.result.type, "limitation", message);
+    assert.equal("action" in oneOccurrence.result, false);
+  }
 });
 
 test("rejects batch, disallowed-field, unknown-citation, and model-authored impact output", async () => {
@@ -894,13 +944,15 @@ test("an answer about when something takes place shows its times, and no number 
   const rows = ({ facts }: { facts: Array<{ label: string; value: string }> }) =>
     facts.map(({ label, value }) => [label, value.split("\n")]);
 
-  const kept = await run(body(), { ...study, message: "You study on Tuesday and Wednesday, before the exam on Thursday." }, { warn });
+  // The dates of the demo week show their year in every year but their own.
+  const options = { now: Date.parse("2026-09-14T07:00:00-05:00"), warn };
+  const kept = await run(body(), { ...study, message: "You study on Tuesday and Wednesday, before the exam on Thursday." }, options);
   assert.equal(kept.response.status, 200);
   assert.equal(kept.result.message, "You study on Tuesday and Wednesday, before the exam on Thursday.");
   assert.deepEqual(rows(kept.result), times);
   assert.deepEqual(warnings, []);
 
-  const replaced = await run(body(), { ...study, message: "You study for 6 hours, from 7 PM on Monday." }, { warn });
+  const replaced = await run(body(), { ...study, message: "You study for 6 hours, from 7 PM on Monday." }, options);
   assert.equal(replaced.response.status, 200);
   assert.equal(replaced.result.message, "Here is what your week shows.");
   assert.deepEqual(rows(replaced.result), times);

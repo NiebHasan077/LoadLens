@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import {
   coachEvaluationCases,
   COACH_EVALUATION_VERSION,
@@ -11,7 +11,7 @@ import {
 
 test("Coach evaluation v1 has the thirty approved cases, and those about what takes place and is due when", () => {
   assert.equal(COACH_EVALUATION_VERSION, "loadlens-coach-eval-v1");
-  assert.equal(coachEvaluationCases.length, 52);
+  assert.equal(coachEvaluationCases.length, 56);
   const counts = Object.fromEntries(
     [...new Set(coachEvaluationCases.map((candidate) => candidate.category))]
       .map((category) => [
@@ -21,17 +21,17 @@ test("Coach evaluation v1 has the thirty approved cases, and those about what ta
   );
   assert.deepEqual(counts, {
     "grounded-read-only": 6,
-    "when-something-takes-place": 15,
+    "when-something-takes-place": 18,
     "what-is-due": 6,
     "weekly-change": 4,
     "course-change": 4,
-    "ambiguous-target": 4,
+    "ambiguous-target": 5,
     "protected-item": 4,
     "broad-or-multi-item": 3,
     "adversarial-input": 3,
     "failure-boundary": 3,
   });
-  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 52);
+  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 56);
 });
 
 test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", async () => {
@@ -39,8 +39,8 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     evaluateCoachCase(candidate, { mode: "fixture" }),
   ));
   const summary = summarizeCoachEvaluation(results);
-  assert.equal(summary.cases, 52);
-  assert.equal(summary.passed, 52, JSON.stringify(
+  assert.equal(summary.cases, 56);
+  assert.equal(summary.passed, 56, JSON.stringify(
     results.filter((result) => !result.passed),
     null,
     2,
@@ -53,11 +53,22 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     true,
   );
   assert.equal(results.every((result) => result.sentenceKept !== false), true);
-  assert.equal(results.filter((result) => result.linesShown).length, 19);
+  assert.equal(results.filter((result) => result.linesShown).length, 20);
   assert.equal(
     results.find((result) => result.id === "failure-stale-proposal")?.staleApplyBlocked,
     true,
   );
+});
+
+test("the evaluation gives the same result in any year, although dates then show theirs", async () => {
+  const testCase = coachEvaluationCases.find(({ id }) => id === "when-study-time");
+  assert.ok(testCase);
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2028-02-29T12:00:00Z") });
+  try {
+    assert.equal((await evaluateCoachCase(testCase, { mode: "fixture" })).passed, true);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("an evaluation fails when an answer leaves out a time, or its sentence says more than it shows", async () => {

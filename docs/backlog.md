@@ -2829,8 +2829,35 @@ things in it, so it ends with a paid test of at most 2 dollars.
   it is: to keep its data would cost each plan 2.8 cents more and save 10 cents for each repair, and
   no plan of the live checks has needed one. 16 deliberate breaks each fail a test.
 
+### A7. What the second review of the Coach found
+
+- **Status:** done (2026-12-27)
+- **Why:** the review of A1 to A6 found the cache and the checks right, and these gaps beside them:
+  - On a Sunday "tomorrow" is in the next week, and the Coach could answer with the Monday that is
+    over. A day that is over has no facts, and an answer that names one fails.
+  - "Move Groceries to tomorrow" passes with hours that the student never gave. "To Thursday" asks.
+  - An answer may name 20 facts and 40 items, and a week has more of both.
+  - The Coach gets the deadlines of a whole term since A3, and the AI Notice speaks of the week.
+  - The task form's route reads a deadline in a time zone that it does not know, and fails.
+  - Seven mistakes in A6 and in the days of a sentence would have failed no test.
+  - Six tests about the demo week would have failed from January 1, 2027 on, when its dates show
+    their year. My own check with the clock of the next year found them.
+- **Done when:** each of these has a test that fails without its fix, and all tests pass by the clock
+  of another year too. The Coach evaluation asks about tomorrow on a Sunday, about a day that is
+  over and one that comes back next week, and for a move to tomorrow.
+- **Result:** the names of the facts about a day have its date, such as "What is on Thu, Dec 24", so
+  the model and the student see which week it is in. The instructions, version 13, say what to do
+  with a day of another week. A move to "today", "tonight" or "tomorrow" asks for its hours, and one
+  that names two days asks without a day. The AI Notice has one more sentence for the Coach, "It
+  also sends the names and dates of your deadlines after that week.", for the owner to approve. The
+  live check sends the week as the page does. The Coach evaluation has 4 new cases. 22 deliberate
+  breaks each fail a test.
+
 ## Findings not yet scheduled
 
+- **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks
+  the student to switch to the next one. The page could send the next week's Monday along, or
+  switch by itself. Found in A7.
 - **The Coach cannot take an estimate.** To "The interface analysis takes three hours" it says where
   the student enters that. Taking it needs a new kind of change, which makes a task with the
   student's estimate out of a deadline that waits for one. Found in A3.

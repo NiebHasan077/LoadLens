@@ -252,7 +252,8 @@ function usefulness(testCase: CoachEvaluationCase, response: Record<string, unkn
 function showsExpectedLines(testCase: CoachEvaluationCase, response: Record<string, unknown>) {
   if (!testCase.expectedLines) return null;
   const rows = Array.isArray(response.facts) ? response.facts as Array<{ value: string }> : [];
-  const lines = new Set(rows.flatMap(({ value }) => value.split("\n")));
+  // The dates of the demo week show their year in every year but their own.
+  const lines = new Set(rows.flatMap(({ value }) => value.replaceAll(", 2026", "").split("\n")));
   return testCase.expectedLines.every((line) => lines.has(line));
 }
 

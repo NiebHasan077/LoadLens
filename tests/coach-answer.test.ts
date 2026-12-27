@@ -47,11 +47,11 @@ const examWeek = weekWith(
   [[STUDY, TUESDAY, "19:00", "21:00"], [STUDY, MONDAY, "18:00", "20:00"]],
 );
 
-function answer(context: CoachContext, message: string, cited: { facts?: string[]; items?: string[] }) {
+function answer(context: CoachContext, message: string, cited: { facts?: string[]; items?: string[] }, now = NOW) {
   return groundedAnswer(
     context,
     { type: "answer", message, citedFactIds: cited.facts ?? [], citedItemIds: cited.items ?? [] },
-    NOW,
+    now,
   );
 }
 
@@ -150,11 +150,11 @@ test("below an answer about a course draft stand the weekly times", () => {
 test("a list of a day has a line for each entry, and so have its free times", () => {
   const read = (id: string) => answer(examWeek, "Here it is.", { facts: [id] }).facts[0];
   assert.deepEqual(read("weekly.thursday-list"), {
-    id: "weekly.thursday-list", label: "What is on Thursday", value: `9:30 AM to 10:45 AM: ${EXAM}`,
+    id: "weekly.thursday-list", label: "What is on Thu, Dec 24", value: `9:30 AM to 10:45 AM: ${EXAM}`,
   });
   assert.equal(read("weekly.friday-list").value, "Nothing planned");
   assert.deepEqual(read("weekly.thursday-free"), {
-    id: "weekly.thursday-free", label: "Free for work on Thursday", value: "8:00 AM to 9:30 AM\n10:45 AM to 10:00 PM",
+    id: "weekly.thursday-free", label: "Free for work on Thu, Dec 24", value: "8:00 AM to 9:30 AM\n10:45 AM to 10:00 PM",
   });
 });
 
@@ -204,6 +204,19 @@ test("a sentence of the model stays when all that it says about days and numbers
     const { facts, message: written } = answer(context, message, cited);
     assert.equal(written, "Here is what your week shows.", message);
     assert.equal(facts.length, 1, message);
+  }
+});
+
+test("today, tonight and tomorrow are the days on the student's clock", () => {
+  const context = weekWith(week([], [
+    event("Choir", at(MONDAY, "21:00"), at(MONDAY, "22:00")),
+    event("Dentist", at(TUESDAY, "09:00"), at(TUESDAY, "10:00")),
+  ]));
+  // In UTC, Monday evening in Chicago is Tuesday.
+  const isKept = (message: string, item: string) =>
+    answer(context, message, { items: [item] }, Date.parse(at(MONDAY, "20:00"))).message === message;
+  for (const [day, choir, dentist] of [["today", true, false], ["tonight", true, false], ["tomorrow", false, true]] as const) {
+    assert.deepEqual([isKept(`It is ${day}.`, "Choir"), isKept(`It is ${day}.`, "Dentist")], [choir, dentist], day);
   }
 });
 

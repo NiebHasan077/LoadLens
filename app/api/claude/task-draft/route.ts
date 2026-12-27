@@ -86,7 +86,7 @@ async function draftTask(request: Request, ownerId: string): Promise<Response> {
       openRouterMaxTokens: 500,
       signal: incomingRequestSignal(request),
     });
-    return jsonResponse(parseTaskDraftOutput(output, context));
+    return jsonResponse(parseTaskDraftOutput(output, { ...context, timezone }));
   } catch (error) {
     return aiFailureResponse(error, { feature: "task draft", instead: "You can still enter the task manually." });
   }

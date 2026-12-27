@@ -7,7 +7,7 @@ export type AiProvider = "claude" | "openrouter";
  * Raise it when the text below comes to name something else, and every student
  * is asked again. `tests/rendered-ai-routes.test.mts` holds what each route sends.
  */
-const VERSION = 3;
+const VERSION = 4;
 
 export const AI_NOTICE_INTRODUCTION = "LoadLens plans your week without AI. Four features send your time zone and some of your data to an AI model, and only when you use them.";
 
@@ -18,7 +18,7 @@ export const AI_FEATURES = [
   },
   {
     name: "LoadLens Coach",
-    sends: "what you write to it, and everything in the week or course draft on your screen: your classes, events, and tasks, with their times and places.",
+    sends: "what you write to it, and everything in the week or course draft on your screen: your classes, events, and tasks, with their times and places. It also sends the names and dates of your deadlines after that week.",
   },
   {
     name: "Task in your own words",

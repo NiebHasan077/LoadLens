@@ -290,9 +290,9 @@ test("an answer can rest on items of the calendar as well as on facts, and nothi
     citedFactIds: [],
     citedItemIds: ["db-exam-study", "db-exam"],
   });
-  const ids = (count: number) => Array.from({ length: count }, (_, index) => `event-${index}`);
-  assert.equal(answer([], ids(40)).type, "answer");
-  assert.throws(() => answer([], ids(41)), /citation/i);
+  // A full week has three facts about each day, and more events than days.
+  const many = (name: string) => Array.from({ length: 100 }, (_, index) => `${name}-${index}`);
+  assert.equal(answer(many("weekly.fact"), many("event")).type, "answer");
   assert.throws(() => answer([], []), /citation/i);
   for (const type of ["clarification", "limitation"]) {
     assert.throws(() => parseBranch({ type, message: "Which one?", citedItemIds: ["db-exam"] }), /non-action response/);

@@ -231,22 +231,30 @@ function freeTimes(rest: SchedulingInput, blocks: readonly ScheduledTaskBlock[])
   return groupBy(stretches, ({ date }) => date);
 }
 
+/** A date of the week, such as "Thu, Dec 24". */
+function dateInWords(date: string, timeZone: string, now: number) {
+  return formatDay(zonedIso(date, "12:00", timeZone), timeZone, now);
+}
+
 /**
  * What each day of `rest` holds, as a sum and as a list, and when it is still free for
- * work. `rest` is what is still ahead of the week, or all of it.
+ * work. `rest` is what is still ahead of the week, or all of it. The student may ask about
+ * a Friday of another week than the one on screen, so each fact has the date of its day.
  */
 function weekdayFacts(
   loads: DayLoad[],
   rest: SchedulingInput,
   blocks: readonly ScheduledTaskBlock[],
   isUnderWay: boolean,
+  now: number,
 ): CoachFact[] {
   const { horizonStartAt, timezone } = rest.settings;
   const today = localDate(horizonStartAt, timezone);
   const freeByDate = freeTimes(rest, blocks);
   return loads.filter(({ date }) => date >= today).flatMap((load) => {
     const id = `weekly.${load.name.toLowerCase()}`;
-    const day = isUnderWay && load.date === today ? `${load.name}, from now on` : load.name;
+    const date = dateInWords(load.date, timezone, now);
+    const day = isUnderWay && load.date === today ? `${date}, from now on` : date;
     const free = freeByDate.get(load.date) ?? [];
     return [
       { id, label: day, value: dayInWords(load, minutesOf(free)) },
@@ -272,7 +280,7 @@ function dueAfter(from: number, tasks: readonly FlexibleTask[], waiting: readonl
 function deadlineFacts(due: readonly Due[], settings: PlanningSettings, now: number): CoachFact[] {
   const { dates, timeZone } = weekOf(settings);
   const sunday = dates[6];
-  const lastDay = formatDay(zonedIso(sunday, "12:00", timeZone), timeZone, now);
+  const lastDay = dateInWords(sunday, timeZone, now);
   const isInWeek = ({ deadlineAt }: Due) => localDate(deadlineAt, timeZone) <= sunday;
   // An estimate for what is due after the week can wait.
   const lines = (some: readonly Due[]) => some.map((one) =>
@@ -419,7 +427,7 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
     { id: "weekly.busiest-day", label: "Busiest planned day", value: busiest.days },
     { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiest.minutes },
-    ...weekdayFacts(loads, rest.input, state.plan.blocks, isUnderWay),
+    ...weekdayFacts(loads, rest.input, state.plan.blocks, isUnderWay, now),
     ...deadlineFacts(due, state.settings, now),
     { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
     { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: metrics.scheduledMinutes },

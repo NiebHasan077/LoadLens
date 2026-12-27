@@ -164,17 +164,23 @@ test("task draft: rejects bad input before any model call", async () => {
 
 test("task draft: the deadline is on the student's clock, also after the week and without an hour", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
+  const { timezone } = taskDraftRequest.context;
+  const nextWeek = { date: "2026-09-22", time: "17:00", partOfDay: null, doneBy: "end" };
   const replies = [
     validTaskDraft,
-    { ...validTaskDraft, draft: { ...validTaskDraft.draft, deadline: { date: "2026-09-22", time: "17:00", partOfDay: null, doneBy: "end" } } },
+    { ...validTaskDraft, draft: { ...validTaskDraft.draft, deadline: nextWeek } },
+    validTaskDraft,
   ];
   const fetchStub = stubFetch(() => claudeReply(replies.shift()));
   try {
-    for (const [deadlineAt, chosenHour] of [
-      ["2026-09-17T08:00:00-05:00", "the start of that morning"],
-      ["2026-09-22T17:00:00-05:00", null],
+    for (const [zone, deadlineAt, chosenHour] of [
+      [timezone, "2026-09-17T08:00:00-05:00", "the start of that morning"],
+      [timezone, "2026-09-22T17:00:00-05:00", null],
+      // LoadLens reads the clock of a zone that it does not know in UTC.
+      ["Mars/Base", "2026-09-17T08:00:00+00:00", "the start of that morning"],
     ]) {
-      const { status, body } = await post("/api/claude/task-draft", taskDraftRequest);
+      const context = { ...taskDraftRequest.context, timezone: zone };
+      const { status, body } = await post("/api/claude/task-draft", { ...taskDraftRequest, context });
       assert.equal(status, 200, JSON.stringify(body));
       assert.equal((body.draft as { deadlineAt: string }).deadlineAt, deadlineAt);
       assert.equal(body.chosenHour, chosenHour);
@@ -1908,7 +1914,14 @@ test("AI notice: each feature sends a model only what the notice names", async (
       ...conversation,
       planner: "weekly",
       selectedTarget: { id: "Term paper", kind: "flexible-task" },
-      state: { ...fullWeek, plan: fullPlan, waitingDeadlines: [{ id: "quiz", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") }] },
+      state: {
+        ...fullWeek,
+        plan: fullPlan,
+        waitingDeadlines: [
+          { id: "quiz", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") },
+          { id: "final", title: "Final project", deadlineAt: at("2027-04-30", "17:00") },
+        ],
+      },
     }],
     ["LoadLens Coach", "/api/claude/coach", {
       ...conversation,
@@ -1929,6 +1942,7 @@ test("AI notice: each feature sends a model only what the notice names", async (
   const restoreEnvironment = withEnvironment(claudeKey);
   try {
     const sent = new Map<string, Map<string, Set<string>>>();
+    const reachesBeyondTheWeek: string[] = [];
     for (const [feature, path, body] of requests) {
       const fetchStub = stubFetch(answers[path]);
       try {
@@ -1936,6 +1950,7 @@ test("AI notice: each feature sends a model only what the notice names", async (
         assert.equal(result.status, 200, `${feature}: ${JSON.stringify(result.body)}`);
         const payload = sentPayload(fetchStub.calls[0]);
         if (feature === "Plan with AI") assert.doesNotMatch(JSON.stringify(payload), /Biology lab/, "the notice says that no names of events are sent");
+        if (JSON.stringify(payload).includes("Final project")) reachesBeyondTheWeek.push(feature);
         const fields = sent.get(feature) ?? new Map<string, Set<string>>();
         sent.set(feature, fields);
         addFields(fields, payload);
@@ -1944,6 +1959,8 @@ test("AI notice: each feature sends a model only what the notice names", async (
       }
     }
     assert.deepEqual([...sent.keys()], AI_FEATURES.map(({ name }) => name));
+    assert.deepEqual(reachesBeyondTheWeek, ["LoadLens Coach"]);
+    assert.match(AI_FEATURES.find(({ name }) => name === "LoadLens Coach")?.sends ?? "", /your deadlines after that week/);
     assert.deepEqual(
       Object.fromEntries([...sent].map(([feature, fields]) => [
         feature,

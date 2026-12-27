@@ -1,3 +1,4 @@
+import { DAY_NAMES } from "./calendar-display.ts";
 import {
   CoachChangeProblem,
   validateCourseCoachIntent,
@@ -123,7 +124,7 @@ function targetResponse(
 }
 
 const CLOCK_TIME_PATTERN = /\b(?:[01]?\d|2[0-3]):[0-5]\d\b|\b(?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)\b|\b(?:noon|midnight)\b/gi;
-const WEEKDAY_PATTERN = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b/gi;
+const DAY_PATTERN = /\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)\b/g;
 const MOVE_PATTERN = /\b(move|shift|reschedule)\b/i;
 const PRESERVE_TIME_PATTERN = /\b(?:keep|use)\s+(?:the\s+)?(?:same|current|existing)\s+(?:time|hours?)\b|\bwithout changing (?:the )?time\b/i;
 
@@ -142,19 +143,13 @@ function followsMoveClarification(request: CoachRequest) {
   );
 }
 
-function requestedWeekday(message: string) {
-  const match = message.match(WEEKDAY_PATTERN)?.[0];
-  if (!match) return null;
-  const names: Record<string, string> = {
-    mon: "Monday",
-    tue: "Tuesday",
-    wed: "Wednesday",
-    thu: "Thursday",
-    fri: "Friday",
-    sat: "Saturday",
-    sun: "Sunday",
-  };
-  return names[match.slice(0, 3).toLocaleLowerCase()] ?? match;
+/** The days that a message names, each once, as a question can name them: "on Thursday" or "tomorrow". */
+function requestedDays(message: string) {
+  const words = message.toLowerCase().match(DAY_PATTERN) ?? [];
+  return [...new Set(words.map((word) => {
+    const weekday = DAY_NAMES.find((name) => name.toLowerCase().startsWith(word.slice(0, 3)));
+    return weekday ? `on ${weekday}` : word;
+  }))];
 }
 
 function moveTimeClarification(
@@ -169,10 +164,10 @@ function moveTimeClarification(
     PRESERVE_TIME_PATTERN.test(request.message)
   ) return null;
 
-  const weekday = requestedWeekday(request.message);
+  const days = requestedDays(request.message);
   const moveRequest = MOVE_PATTERN.test(request.message) || followsMoveClarification(request);
   const explicitTimes = request.message.match(CLOCK_TIME_PATTERN)?.length ?? 0;
-  if (!weekday || !moveRequest || explicitTimes > 0) return null;
+  if (days.length === 0 || !moveRequest || explicitTimes > 0) return null;
 
   const changesSchedule = output.itemKind === "fixed-event"
     ? output.changes.startAt !== null || output.changes.endAt !== null
@@ -183,14 +178,16 @@ function moveTimeClarification(
     item.id === output.targetId && item.kind === output.itemKind,
   );
   const name = target?.title ?? "that item";
+  // Which of two days is the new one, only the student knows.
+  const when = days.length === 1 ? ` ${days[0]}` : "";
   return output.itemKind === "fixed-event"
     ? {
         type: "clarification",
-        message: `What start and end time should ${name} use on ${weekday}?`,
+        message: `What start and end time should ${name} use${when}?`,
       }
     : {
         type: "clarification",
-        message: `What earliest start time and deadline should I set for ${name} on ${weekday}?`,
+        message: `What earliest start time and deadline should I set for ${name}${when}?`,
       };
 }
 
@@ -225,10 +222,7 @@ function requestsOneRecurringOccurrence(message: string) {
   const normalized = message.toLocaleLowerCase();
   if (/\b(one|single)\s+(occurrence|session|meeting)\b/.test(normalized)) return true;
   if (/\b(all|every|each|both|whole)\b/.test(normalized)) return false;
-  const weekdays = new Set(
-    [...normalized.matchAll(WEEKDAY_PATTERN)].map((match) => match[0].slice(0, 3)),
-  );
-  return weekdays.size === 1 && /\b(move|change|resize|delete|remove|shift)\b/.test(normalized);
+  return requestedDays(message).length === 1 && /\b(move|change|resize|delete|remove|shift)\b/.test(normalized);
 }
 
 export function buildCoachResponse(

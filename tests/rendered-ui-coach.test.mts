@@ -260,6 +260,9 @@ const CLARIFYING = {
   changes: [],
 };
 
+/** The dates of the demo week show their year in every year but their own, which is 2026. */
+const IN_ITS_YEAR = { now: at(MONDAY, "09:00") };
+
 test("the Coach says how busy one day is, and what is due next, in lines that the drawer has room for", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch(() => claudeReply({
@@ -268,7 +271,7 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
     message: "Thursday is one of your lighter days.",
     citedFactIds: ["weekly.thursday", "weekly.next-deadline", "weekly.conflict-count"],
   }));
-  const app = await openApp();
+  const app = await openApp(IN_ITS_YEAR);
   try {
     const { page } = app;
     const panel = coach(page);
@@ -277,7 +280,7 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
     const rows = panel.log.getByLabel("Validated schedule facts").locator("> div");
     await rows.first().waitFor();
     assert.deepEqual(await rows.evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent))), [
-      ["Thursday", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
+      ["Thu, Sep 17", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
       ["Next deadline", "Tue, Sep 15, 10:00 PM: Algorithms problem set"],
       ["Overlaps between events", "0"],
     ]);
@@ -305,7 +308,7 @@ test("asked when something takes place, the Coach shows each of its times on a l
     citedFactIds: ["weekly.thursday-list"],
     citedItemIds: ["db-exam-study"],
   }));
-  const app = await openApp();
+  const app = await openApp(IN_ITS_YEAR);
   try {
     const { page } = app;
     const panel = coach(page);
@@ -318,7 +321,7 @@ test("asked when something takes place, the Coach shows each of its times on a l
       [...row.children].flatMap((part) => (part as HTMLElement).innerText.split("\n"))));
     assert.deepEqual(shown, [
       [
-        "What is on Thursday",
+        "What is on Thu, Sep 17",
         "9:00 AM to 9:30 AM: Commute to campus",
         "9:30 AM to 10:45 AM: Database Systems exam",
         "10:45 AM to 11:15 AM: Commute home",
@@ -427,7 +430,7 @@ test("the card of a change names what changes in the planner's words, and what t
       { field: "priority", value: "must" },
     ],
   }));
-  const app = await openApp();
+  const app = await openApp(IN_ITS_YEAR);
   try {
     const { page } = app;
     const panel = coach(page);

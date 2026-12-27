@@ -98,8 +98,9 @@ flowchart LR
 - Sends the week or course draft that a Coach chat is about before the question,
   with a cache marker of its own. Nothing in it changes until the plan does or a
   quarter of an hour has passed, so for five minutes after each question Claude
-  reads it for a twentieth of the price. The time, which changes every minute,
-  stands beside the question
+  reads it for a twentieth of the price. To keep it costs a quarter more the
+  first time, which one more question in five makes up for. The time, which
+  changes every minute, stands beside the question
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, legal start choices, and what the student wishes for
 - Validates structured output before returning it to the UI
@@ -527,6 +528,8 @@ in an answer comes from LoadLens. An ID that the planner does not have makes the
 invalid. The rows are right whatever the sentence says, so a sentence with a number of its
 own, or with a day that no row shows, gives way to a plain one, and the server's log says
 so. The context has every time on the student's clock. In UTC, the evening is the next day.
+The facts about a day have its date, because the Coach sees one week at a time: on a
+Sunday, "tomorrow" is not the Monday that it knows.
 
 The planner and the Coach read one Verdict on a week, that of `lib/loadlens/verdict.ts`. A
 request brings the deadlines without a Task Estimate along, because they are in no plan. The
