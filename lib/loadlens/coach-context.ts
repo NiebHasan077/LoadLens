@@ -11,15 +11,16 @@ import type {
   FlexibleTask,
   Plan,
   PlanningSettings,
+  ScheduledTaskBlock,
   SchedulingInput,
 } from "./types.ts";
 import {
+  clockTimes,
   DAY_NAMES,
   formatCalendarMinute,
   formatDay,
   formatDayAndTime,
   formatDuration,
-  formatTime,
   namedDays,
 } from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
@@ -28,8 +29,8 @@ import { deadlinesLeftOut, waitingMinutes, workThatCanWait, type WaitingDeadline
 import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent } from "./routines.ts";
-import { buildSlots, problemsOf } from "./scheduler.ts";
-import { minutesOf, SLOT_MINUTES, stableHash } from "./scheduling-helpers.ts";
+import { buildSlots, problemsOf, stretchesOf } from "./scheduler.ts";
+import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
 import { verdictOf } from "./verdict.ts";
 import { localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
@@ -189,8 +190,7 @@ function dayLoads({ fixedEvents, plan, settings, tasks }: WeeklyCoachState, from
       name: DAY_NAMES[day],
       events: minutesAhead(ofDay.filter(({ isWork }) => !isWork)),
       work: minutesAhead(ofDay.filter(({ isWork }) => isWork)),
-      lines: ofDay.map(({ endAt, startAt, title }) =>
-        `${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}: ${title}`),
+      lines: ofDay.map((entry) => `${clockTimes(entry, timeZone)}: ${entry.title}`),
     };
   });
 }
@@ -220,17 +220,38 @@ function dayInWords({ events, work }: DayLoad, freeMinutes: number) {
   return `${planned}. ${left} for work.`;
 }
 
-/** What each day of `rest` holds, as a sum and as a list. `rest` is what is still ahead of the week, or all of it. */
-function weekdayFacts(loads: DayLoad[], rest: SchedulingInput, isUnderWay: boolean): CoachFact[] {
+/** The times on each date that are still free for work, next to the week's events and these blocks of planned work. */
+function freeTimes(rest: SchedulingInput, blocks: readonly ScheduledTaskBlock[]) {
+  const { slots } = buildSlots({ ...rest, fixedEvents: [...rest.fixedEvents, ...blocks] });
+  const stretches = stretchesOf(slots.filter(({ occupied }) => !occupied)).map((stretch) => ({
+    date: stretch[0].dayKey,
+    startAt: stretch[0].startAt,
+    endAt: toZonedIso(stretch[stretch.length - 1].end, rest.settings.timezone),
+  }));
+  return groupBy(stretches, ({ date }) => date);
+}
+
+/**
+ * What each day of `rest` holds, as a sum and as a list, and when it is still free for
+ * work. `rest` is what is still ahead of the week, or all of it.
+ */
+function weekdayFacts(
+  loads: DayLoad[],
+  rest: SchedulingInput,
+  blocks: readonly ScheduledTaskBlock[],
+  isUnderWay: boolean,
+): CoachFact[] {
   const { horizonStartAt, timezone } = rest.settings;
   const today = localDate(horizonStartAt, timezone);
-  const { days } = buildSlots(rest);
+  const freeByDate = freeTimes(rest, blocks);
   return loads.filter(({ date }) => date >= today).flatMap((load) => {
     const id = `weekly.${load.name.toLowerCase()}`;
     const day = isUnderWay && load.date === today ? `${load.name}, from now on` : load.name;
+    const free = freeByDate.get(load.date) ?? [];
     return [
-      { id, label: day, value: dayInWords(load, (days.get(load.date)?.freeSlots ?? 0) * SLOT_MINUTES - load.work) },
+      { id, label: day, value: dayInWords(load, minutesOf(free)) },
       { id: `${id}-list`, label: `What is on ${day}`, value: load.lines },
+      { id: `${id}-free`, label: `Free for work on ${day}`, value: free.map((time) => clockTimes(time, timezone)) },
     ];
   });
 }
@@ -398,7 +419,7 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
     { id: "weekly.busiest-day", label: "Busiest planned day", value: busiest.days },
     { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiest.minutes },
-    ...weekdayFacts(loads, rest.input, isUnderWay),
+    ...weekdayFacts(loads, rest.input, state.plan.blocks, isUnderWay),
     ...deadlineFacts(due, state.settings, now),
     { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
     { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: metrics.scheduledMinutes },

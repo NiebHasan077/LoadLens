@@ -2786,10 +2786,16 @@ things in it, so it ends with a paid test of at most 2 dollars.
 
 ### A4. The Coach says when the student is free
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Why:** "When am I free on Friday?" has the answer "12h still free for work", without the hours.
 - **Done when:** a fact for each day still ahead has its free times, which add up to the free time
   that the day's other fact names.
+- **Result:** "When am I free on Friday?" gets each free time on a line of its own, such as "5:00 PM
+  to 6:30 PM", and a full day says "No time left". These are the times within the hours for work that
+  hold neither an event, a meal nor planned work, and the day's other fact now adds up the same ones.
+  In a week under way today begins with the next free quarter hour. The context of the demo week
+  grows by 800 characters. The Coach evaluation has 2 new cases. BREAKS deliberate breaks each fail a
+  test.
 
 ### A5. The new instructions pass with the real model
 

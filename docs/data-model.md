@@ -429,7 +429,7 @@ type CoachContext = {
   currentTime?: string; // Weekly only, to the minute; absent in the demo week
   days?: Array<{ name: string; date: string }>; // Weekly only
   items: CoachContextItem[]; // stable id, display fields, and editability
-  // The Verdict, sums, two facts for each day (its load and a list), and what is due
+  // The Verdict, sums, what is due, and for each day its load, a list and its free times
   facts: CoachFact[];
 };
 

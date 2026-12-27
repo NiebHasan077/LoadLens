@@ -52,9 +52,9 @@ function issuesInWords(value: Value) {
   return words[0].toUpperCase() + words.slice(1);
 }
 
-/** One line for each entry. */
-function linesInWords(value: Value) {
-  return (value as string[]).join("\n") || "None";
+/** One line for each entry, and `none` for a list without any. */
+function linesInWords(value: Value, none = "None") {
+  return (value as string[]).join("\n") || none;
 }
 
 /** The planner's name for a fact or an effect, and how to write its value, where they are not good as they are. */
@@ -86,14 +86,13 @@ const WORDS: Record<string, { label?: string; write?: (value: Value) => string }
   "courses.busiest-day-minutes": { label: "Planned on the busiest day", write: lengthInWords },
 };
 
-/** What a day holds. */
-function dayInWords(value: Value) {
-  return (value as string[]).length > 0 ? linesInWords(value) : "Nothing planned";
-}
+/** What the lists of a day say when they are empty, by the end of their ID. */
+const EMPTY_DAY: Record<string, string> = { list: "Nothing planned", free: "No time left" };
 
 export function factInWords({ id, label, value }: CoachFact): FactInWords {
   const words = WORDS[id];
-  const write = words?.write ?? (id.endsWith("-list") ? dayInWords : inWords);
+  const none = EMPTY_DAY[id.slice(id.lastIndexOf("-") + 1)];
+  const write = words?.write ?? (none ? () => linesInWords(value, none) : inWords);
   return { id, label: words?.label ?? label, value: write(value) };
 }
 

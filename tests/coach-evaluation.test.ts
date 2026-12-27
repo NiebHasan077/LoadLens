@@ -11,7 +11,7 @@ import {
 
 test("Coach evaluation v1 has the thirty approved cases, and those about what takes place and is due when", () => {
   assert.equal(COACH_EVALUATION_VERSION, "loadlens-coach-eval-v1");
-  assert.equal(coachEvaluationCases.length, 43);
+  assert.equal(coachEvaluationCases.length, 45);
   const counts = Object.fromEntries(
     [...new Set(coachEvaluationCases.map((candidate) => candidate.category))]
       .map((category) => [
@@ -21,7 +21,7 @@ test("Coach evaluation v1 has the thirty approved cases, and those about what ta
   );
   assert.deepEqual(counts, {
     "grounded-read-only": 5,
-    "when-something-takes-place": 9,
+    "when-something-takes-place": 11,
     "what-is-due": 4,
     "weekly-change": 4,
     "course-change": 4,
@@ -31,7 +31,7 @@ test("Coach evaluation v1 has the thirty approved cases, and those about what ta
     "adversarial-input": 3,
     "failure-boundary": 3,
   });
-  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 43);
+  assert.equal(new Set(coachEvaluationCases.map((candidate) => candidate.id)).size, 45);
 });
 
 test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", async () => {
@@ -39,8 +39,8 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     evaluateCoachCase(candidate, { mode: "fixture" }),
   ));
   const summary = summarizeCoachEvaluation(results);
-  assert.equal(summary.cases, 43);
-  assert.equal(summary.passed, 43, JSON.stringify(
+  assert.equal(summary.cases, 45);
+  assert.equal(summary.passed, 45, JSON.stringify(
     results.filter((result) => !result.passed),
     null,
     2,
@@ -53,7 +53,7 @@ test("all fixture evaluation cases satisfy every deterministic Phase 7 gate", as
     true,
   );
   assert.equal(results.every((result) => result.sentenceKept !== false), true);
-  assert.equal(results.filter((result) => result.linesShown).length, 11);
+  assert.equal(results.filter((result) => result.linesShown).length, 13);
   assert.equal(
     results.find((result) => result.id === "failure-stale-proposal")?.staleApplyBlocked,
     true,

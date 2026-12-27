@@ -119,9 +119,14 @@ export function dateAndTimes({ endAt, startAt }: { startAt: string; endAt: strin
   return `${formatDayAndTime(startAt, timeZone, now)} to ${end}`;
 }
 
+/** The time of day at which something begins and ends, such as "3:00 PM to 4:00 PM". */
+export function clockTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
+  return `${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;
+}
+
 /** When something takes place on one day, such as "Wednesday, 3:00 PM to 4:00 PM". */
-export function dayAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
-  return `${dayName(localDate(startAt, timeZone))}, ${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;
+export function dayAndTimes(item: { startAt: string; endAt: string }, timeZone: string) {
+  return `${dayName(localDate(item.startAt, timeZone))}, ${clockTimes(item, timeZone)}`;
 }
 
 /** When events take place, by day, with the days that share a time together: "Mon, Wed 9:00 AM–9:50 AM". */

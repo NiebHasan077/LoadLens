@@ -50,6 +50,10 @@ test("a fact under an answer has the planner's name for it, and a length as peop
   assert.equal(read("weekly.waiting-count", 2), "Waiting for your estimate: 2 deadlines");
   assert.equal(read("weekly.deadlines", ["Mon: Essay", "Tue: Lab"]), "Named for the model: Mon: Essay\nTue: Lab");
   assert.equal(read("weekly.next-deadline", []), "Next deadline: None");
+  assert.equal(read("weekly.friday-list", ["Class", "Lab"]), "Named for the model: Class\nLab");
+  assert.equal(read("courses.friday-list", []), "Named for the model: Nothing planned");
+  assert.equal(read("weekly.friday-free", ["Morning", "Evening"]), "Named for the model: Morning\nEvening");
+  assert.equal(read("weekly.friday-free", []), "Named for the model: No time left");
   assert.equal(read("weekly.breathing-room", 312), "Weekly breathing room: 5h 12m");
   assert.equal(read("weekly.unscheduled-must", 0), "Must-do unscheduled: 0m");
   assert.equal(read("weekly.busiest-day", ["Tuesday", "Friday"]), "Busiest day: Tuesday and Friday");

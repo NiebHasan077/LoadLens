@@ -147,12 +147,15 @@ test("below an answer about a course draft stand the weekly times", () => {
   ]);
 });
 
-test("a list of a day has a line for each entry, and an empty day says so", () => {
-  const list = (day: string) => answer(examWeek, "Here it is.", { facts: [`weekly.${day}-list`] }).facts[0];
-  assert.deepEqual(list("thursday"), {
+test("a list of a day has a line for each entry, and so have its free times", () => {
+  const read = (id: string) => answer(examWeek, "Here it is.", { facts: [id] }).facts[0];
+  assert.deepEqual(read("weekly.thursday-list"), {
     id: "weekly.thursday-list", label: "What is on Thursday", value: `9:30 AM to 10:45 AM: ${EXAM}`,
   });
-  assert.equal(list("friday").value, "Nothing planned");
+  assert.equal(read("weekly.friday-list").value, "Nothing planned");
+  assert.deepEqual(read("weekly.thursday-free"), {
+    id: "weekly.thursday-free", label: "Free for work on Thursday", value: "8:00 AM to 9:30 AM\n10:45 AM to 10:00 PM",
+  });
 });
 
 test("facts stand before items, and an answer cannot rest on what is not there", () => {

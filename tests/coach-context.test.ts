@@ -118,7 +118,8 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
   assert.equal(later.stateFingerprint, context.stateFingerprint);
 });
 
-test("the Weekly facts say how busy each day is, and from today on in a week under way", () => {
+/** The facts whose ID ends so, for a week with a fair, a trip to campus, an exam that takes a whole day, and work on two days. */
+function factsOfDays(end: RegExp) {
   const input = week([
     task("essay", 120, { earliestStartAt: at(MONDAY, "18:00"), deadlineAt: at(MONDAY, "21:00") }),
     task("lab", 60, { earliestStartAt: at(FRIDAY, "15:00"), deadlineAt: at(FRIDAY, "17:00") }),
@@ -128,9 +129,13 @@ test("the Weekly facts say how busy each day is, and from today on in a week und
     event("exam", at(THURSDAY, "08:00"), at(THURSDAY, "22:00")),
   ], { [`routine-lunch-${THURSDAY}`]: null, [`routine-dinner-${THURSDAY}`]: null }, DECEMBER_WEEK));
   const state = { ...input, plan: buildPlan(input) };
-  const daysAt = (now: number) => buildWeeklyCoachContext(state, now).facts
-    .filter(({ id }) => /^weekly\.[a-z]+day$/.test(id))
+  return (now: number) => buildWeeklyCoachContext(state, now).facts
+    .filter(({ id }) => end.test(id))
     .map(({ id, label, value }) => [id, label, value]);
+}
+
+test("the Weekly facts say how busy each day is, and from today on in a week under way", () => {
+  const daysAt = factsOfDays(/^weekly\.[a-z]+day$/);
 
   // Monday has 14 hours for work. The fair takes 9 of them, dinner half an hour and the essay two.
   // The trip on Wednesday leaves no time for lunch.
@@ -148,6 +153,27 @@ test("the Weekly facts say how busy each day is, and from today on in a week und
     ["weekly.wednesday", "Wednesday, from now on", "45m of events and commutes. 5h 30m still free for work."],
     ["weekly.thursday", "Thursday", "14h of events and commutes. No time left for work."],
   ]);
+});
+
+test("one fact names the times of each day that are still free for work, which add up to what the day's sum says", () => {
+  const freeAt = factsOfDays(/-free$/);
+  assert.deepEqual(freeAt(Date.parse(at(MONDAY, "07:30"))), [
+    ["weekly.monday-free", "Free for work on Monday", ["5:00 PM to 6:30 PM", "9:00 PM to 10:00 PM"]],
+    ["weekly.tuesday-free", "Free for work on Tuesday", ["8:00 AM to 12:15 PM", "12:45 PM to 6:30 PM", "7:00 PM to 10:00 PM"]],
+    ["weekly.wednesday-free", "Free for work on Wednesday", ["8:00 AM to 8:30 AM", "4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM"]],
+    ["weekly.thursday-free", "Free for work on Thursday", []],
+    ["weekly.friday-free", "Free for work on Friday", [
+      "8:00 AM to 12:15 PM", "12:45 PM to 3:00 PM", "4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM",
+    ]],
+    ["weekly.saturday-free", "Free for work on Saturday", ["9:00 AM to 6:30 PM", "7:00 PM to 9:00 PM"]],
+    ["weekly.sunday-free", "Free for work on Sunday", ["9:00 AM to 6:30 PM", "7:00 PM to 9:00 PM"]],
+  ]);
+  // The trip on Wednesday lasts until 3:30 PM, and the way home until 4 PM.
+  assert.deepEqual(freeAt(NOW)[0], [
+    "weekly.wednesday-free", "Free for work on Wednesday, from now on", ["4:00 PM to 6:30 PM", "7:00 PM to 10:00 PM"],
+  ]);
+  // At 7:52 PM the next quarter hour is the first that is free.
+  assert.deepEqual(freeAt(Date.parse(at(WEDNESDAY, "19:52")))[0][2], ["8:00 PM to 10:00 PM"]);
 });
 
 test("one fact lists what each day holds, from today on in a week under way, and leaves the meals out", () => {

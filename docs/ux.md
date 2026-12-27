@@ -289,8 +289,9 @@ confirmed item.
 - Use typed text and contextual prompt chips; do not add voice, files, or web search
 - Under an answer, show what it rests on, in LoadLens's words. For a week that is its
   sums, each day from today on with its events, its work and the time still free for
-  work, a list of what is on that day, and lists of what is due next, until Sunday and
-  after it; for a course draft, its sums and each day, with a list too
+  work, lists of what is on that day and of its free times, and lists of what is due
+  next, until Sunday and after it; for a course draft, its sums and each day, with a
+  list of what is on it
 - When the student asks when something takes place, show its name and each of its times
   on a line of its own. For a task these are its planned work, what has no time yet, and
   its deadline
