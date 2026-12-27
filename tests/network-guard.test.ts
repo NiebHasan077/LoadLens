@@ -48,7 +48,6 @@ test("a nested stub hands back to the outer one", async () => {
 });
 
 test("code that kept the fetch it found at load time still reaches the active stub", async () => {
-  // vinext keeps the fetch it finds when the worker loads and wraps it later.
   const keptAtLoad = globalThis.fetch;
   const { stubFetch } = await import("./helpers/provider-harness.ts");
   const stub = stubFetch(() => new Response("stubbed"));

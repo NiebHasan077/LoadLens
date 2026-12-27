@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { ClaudePlanningContext } from "@/lib/loadlens/planning-context";
 import { EXAMPLE_ANSWER, EXAMPLE_CONTEXT } from "./claude-schedule-example.ts";
 import type { ScheduleRepair } from "./schedule-attempts.ts";

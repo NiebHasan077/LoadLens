@@ -1,48 +1,29 @@
-// Runs the built worker behind a local HTTP server and opens it in Chromium,
-// so a test can click through the real screens. Run `pnpm build` first.
+// Runs the built site (built-site.ts) behind a local HTTP server and opens it
+// in Chromium, so a test can click through the real screens. Run `pnpm build`
+// first.
 //
-// Static files come from dist/client before the worker sees the request, as
-// Cloudflare serves assets first. Everything else goes to the worker with an
-// in-memory D1, a fresh one unless the test passes its own. The page may
-// reach only this server, and the worker's
-// own outgoing calls still meet the network guard, so a test that lets the
-// page ask for AI stubs the provider with stubFetch.
+// The worker gets an in-memory D1, a fresh one unless the test passes its own.
+// The page may reach only this server, and the worker's own outgoing calls
+// still meet the network guard, so a test that lets the page ask for AI stubs
+// the provider with stubFetch.
 
-import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname } from "node:path";
 import { mock } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { aiNoticeId } from "../../lib/loadlens/ai-notice.ts";
 import { aiReceivers } from "../../lib/server/ai-provider.ts";
+import { askBuiltSite } from "./built-site.ts";
 import { createFakeD1 } from "./fake-d1.ts";
 
-const CLIENT_ROOT = new URL("../../dist/client/", import.meta.url);
-const WORKER_URL = new URL("../../dist/server/index.js", import.meta.url);
-
-const CONTENT_TYPES: Record<string, string> = {
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".json": "application/json",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".woff2": "font/woff2",
-};
-
-type Worker = {
-  fetch(request: Request, env: unknown, context: unknown): Promise<Response>;
-};
-
-/** A request the page sent to the worker. Static files are left out. */
+/** A request that the page sent to the API. Files are left out. */
 export type SeenRequest = { method: string; path: string; body: string };
 
 export type OpenApp = {
   page: Page;
-  /** Every request the page sent to the worker so far, oldest first. */
+  /** Every request that the page sent to the API so far, oldest first. */
   requests: SeenRequest[];
-  /** Uncaught errors in the page, and failures of the server itself. */
+  /** Uncaught errors in the page, what its Content-Security-Policy stopped, and failures of the server itself. */
   errors: string[];
   /**
    * Resolves once the server has answered every request and seen no new one
@@ -59,26 +40,6 @@ export type OpenApp = {
   openTab(): Promise<Page>;
   close(): Promise<void>;
 };
-
-async function staticFile(pathname: string) {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return null;
-  }
-  const file = new URL(`.${decoded}`, CLIENT_ROOT);
-  if (!file.href.startsWith(CLIENT_ROOT.href) || file.href === CLIENT_ROOT.href) return null;
-  try {
-    if (!(await stat(file)).isFile()) return null;
-  } catch {
-    return null;
-  }
-  return {
-    body: await readFile(file),
-    type: CONTENT_TYPES[extname(file.pathname)] ?? "application/octet-stream",
-  };
-}
 
 async function bodyOf(message: IncomingMessage) {
   const chunks: Buffer[] = [];
@@ -129,7 +90,6 @@ export async function openApp(options: {
   start?: "demo" | "new";
   timeZone?: string;
 } = {}): Promise<OpenApp> {
-  const { default: worker } = (await import(WORKER_URL.href)) as { default: Worker };
   const requests: SeenRequest[] = [];
   const errors: string[] = [];
   const pending: Promise<unknown>[] = [];
@@ -166,19 +126,13 @@ export async function openApp(options: {
     void (async () => {
       const url = new URL(message.url ?? "/", origin);
       const method = message.method ?? "GET";
-      if (method === "GET" || method === "HEAD") {
-        const file = await staticFile(url.pathname);
-        if (file) {
-          out.writeHead(200, { "content-type": file.type, "content-length": String(file.body.length) });
-          out.end(method === "HEAD" ? undefined : file.body);
-          return;
-        }
-      }
       const body = await bodyOf(message).catch(() => null);
       // A page that loads again gives up the requests that it still waits for.
       if (!body) return;
-      requests.push({ method, path: `${url.pathname}${url.search}`, body: body.toString("utf8") });
-      const response = await worker.fetch(
+      if (url.pathname.startsWith("/api/")) {
+        requests.push({ method, path: `${url.pathname}${url.search}`, body: body.toString("utf8") });
+      }
+      const response = await askBuiltSite(
         new Request(url, {
           method,
           headers: headersOf(message),
@@ -234,6 +188,10 @@ export async function openApp(options: {
       // has found a break; it fails now rather than after the 30 s default.
       tab.setDefaultTimeout(10_000);
       tab.on("pageerror", (error) => errors.push(`page: ${error.message}`));
+      // The browser stops what the policy does not allow, and says so in its console alone.
+      tab.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) errors.push(`policy: ${message.text()}`);
+      });
       await tab.goto(origin);
       await waitUntilLoaded(tab);
       return tab;

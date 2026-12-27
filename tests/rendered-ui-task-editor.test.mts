@@ -204,7 +204,11 @@ test("no field of the Add task form covers another or leaves its card, at any wi
     await form.getByLabel("Can be split?").selectOption("true");
     // At its own text size, and at the larger one that a reader can set in the browser.
     for (const textSize of ["10px", "16px"]) {
-      await page.addStyleTag({ content: `input, select { font-size: ${textSize} !important; }` });
+      await page.evaluate((size) => {
+        const style = new CSSStyleSheet();
+        style.replaceSync(`input, select { font-size: ${size} !important; }`);
+        document.adoptedStyleSheets = [style];
+      }, textSize);
       for (const width of [1600, 1280, 1000, 821, 700, 390]) {
         await page.setViewportSize({ width, height: 900 });
         // The card cuts off what sticks out of it.

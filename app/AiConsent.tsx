@@ -1,14 +1,13 @@
-"use client";
-
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { aiNoticeId, type AiProvider } from "@/lib/loadlens/ai-notice";
+import { aiNoticeId } from "@/lib/loadlens/ai-notice";
 import { ActionCard } from "./ActionCard";
 import { AiNotice } from "./AiNotice";
 import { agreedNotice } from "./agreed-notice";
 import { useBrowserValue } from "./browser-value";
+import { useOpening } from "./Opening";
 
 type AiConsent = {
-  /** Whether the server has an AI provider, without which nothing is sent to one. */
+  /** Whether the server has said that it has an AI provider, without which nothing is sent to one. */
   isAvailable: boolean;
   isOn: boolean;
   showNotice: () => void;
@@ -25,17 +24,16 @@ export function useAiConsent() {
 }
 
 /**
- * Asks a student before their data first goes to an AI model. `receivers` are
- * the providers that the server has set up. The notice opens over the whole
- * page, also over another dialog, and an answer of "Not now" changes nothing.
+ * Asks a student before their data first goes to an AI model. The notice opens
+ * over the whole page, also over another dialog, and an answer of "Not now"
+ * changes nothing.
+ *
+ * It names the providers that the server has set up. A page that could not learn
+ * them asks nothing. Its requests name no notice (noticeToName), so the server
+ * refuses them (consentRefusal).
  */
-export function AiConsentProvider({
-  children,
-  receivers,
-}: {
-  children: ReactNode;
-  receivers: readonly AiProvider[];
-}) {
+export function AiConsentProvider({ children }: { children: ReactNode }) {
+  const receivers = useOpening()?.aiReceivers ?? [];
   const notice = aiNoticeId(receivers);
   const isOn = useBrowserValue(agreedNotice) === notice;
   const [question, setQuestion] = useState<{ next?: () => void } | null>(null);

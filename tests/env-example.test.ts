@@ -28,16 +28,21 @@ function settingsReadByServerCode() {
   return [...names].sort();
 }
 
-test(".env.example names every setting the server reads", () => {
-  const read = settingsReadByServerCode();
-  assert.ok(["AI_PROVIDER", "ANTHROPIC_COACH_MODEL", "CANVAS_LINK_KEY", "GOOGLE_CLIENT_ID"].every((name) => read.includes(name)));
+function settingsReadByTheBuild() {
+  const config = readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8");
+  return [...config.matchAll(/loadEnv\(.*"([A-Z_]+)"\)/g)].map((match) => match[1]);
+}
+
+test(".env.example names every setting that the server and the build read", () => {
+  const read = [...settingsReadByServerCode(), ...settingsReadByTheBuild()];
+  assert.ok(["AI_PROVIDER", "ANTHROPIC_COACH_MODEL", "CANVAS_LINK_KEY", "GOOGLE_CLIENT_ID", "SITE_URL"].every((name) => read.includes(name)));
   for (const name of read) {
-    assert.ok(exampleSettings.has(name), `${name} is read by the server but missing from .env.example`);
+    assert.ok(exampleSettings.has(name), `${name} is read but missing from .env.example`);
   }
 });
 
-test(".env.example names no setting the server ignores", () => {
-  const read = new Set(settingsReadByServerCode());
+test(".env.example names no setting that nothing reads", () => {
+  const read = new Set([...settingsReadByServerCode(), ...settingsReadByTheBuild()]);
   for (const name of exampleSettings.keys()) {
     assert.ok(read.has(name), `${name} is in .env.example but nothing reads it`);
   }

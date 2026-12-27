@@ -4,9 +4,7 @@
 //
 // It is installed when this module loads. The test scripts preload it with
 // `--import`, and the provider harness imports it too, so it is in place
-// before any server code keeps a reference to `fetch`. vinext keeps the
-// `fetch` it finds when the worker loads and wraps it on the first request;
-// with this guard in place, that wrapper ends here as well.
+// before any server code keeps a reference to `fetch`.
 
 export type FetchResponder = (
   input: RequestInfo | URL,

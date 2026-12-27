@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { AccountCard, AccountNews } from "./Account";
 import { AiConsentCard } from "./AiConsent";

@@ -1,4 +1,5 @@
 import type { AiProvider } from "../loadlens/ai-notice.ts";
+import { AI_LIMIT_SETTINGS, isZero } from "./ai-limits.ts";
 import {
   type AiEffortSetting,
   type AiRoute,
@@ -151,7 +152,10 @@ function readAiSettings(env: Environment) {
       return null;
     },
   };
-  const primary = primaryOf(settings);
+  // No request allowed is the same as no AI. Otherwise a student would first be asked
+  // to agree to the AI, and then be refused.
+  const noRequests = AI_LIMIT_SETTINGS.find((setting) => isZero(settings.valueOf(setting)));
+  const primary = noRequests ? settings.cannotUse(noRequests, "is 0", AI_IS_OFF) : primaryOf(settings);
   const fallback = primary && fallbackOf(settings, primary.provider);
   const answering = new Map(ROUTES.map((route) => {
     const first = primary && choiceFor(route, settings, primary, "is off");

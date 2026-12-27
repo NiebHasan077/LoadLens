@@ -9,9 +9,7 @@ export type SyllabusText = { text: string } | { problem: string };
 async function textIn(file: File) {
   const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
   if (!isPdf) return file.text();
-  // The server's part of the build leaves out what follows, so the Worker does
-  // not carry a PDF reader that only the browser uses.
-  if (import.meta.env.SSR) return "";
+  // Large, and most students never need it.
   const { textOfPdf } = await import("./pdf-text");
   return textOfPdf(file, MOST_TEXT);
 }

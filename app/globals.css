@@ -11,7 +11,7 @@
  * Styles every screen shares: design tokens, element defaults, and the
  * components more than one feature uses, such as buttons, the calendar
  * grid and the editor dialog. Each feature keeps its own styles in its
- * own file, which app/layout.tsx imports after this one: app-header.css,
+ * own file, which app/main.tsx imports after this one: app-header.css,
  * weekly-planner/weekly-planner.css, course-planner/course-planner.css
  * and coach.css. A file's media queries come after its other rules.
  */

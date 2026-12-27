@@ -66,8 +66,8 @@ flowchart LR
 
 - Runs only on the server
 - Is one interface, `lib/server/structured-provider.ts`, with a Claude adapter
-  and an OpenRouter adapter behind it. Routes import it through
-  `lib/server/ai-gateway.ts`, which carries the `server-only` guard.
+  and an OpenRouter adapter behind it. The build stops when a file for the
+  browser imports it, or any other server code (`build/server-only.ts`)
 - Calls the provider that `AI_PROVIDER` names. Claude is the default, through
   the official SDK, with `claude-opus-5-5`. A key that is present never
   selects a provider by itself.
@@ -209,9 +209,8 @@ limit of its own in the same table, 30 a minute per address, in rows whose key
 begins with `calendar`.
 
 After the allowance comes a daily cap per client address, kept in D1
-(`ai_address_day`, one row per address reused each day, so it keeps only each
-address's latest day; 20 requests by default, set with
-`AI_DAILY_REQUESTS_PER_ADDRESS`). The address is the one the rate limit
+(`ai_address_day`, one row per address reused each day; 20 requests by default,
+set with `AI_DAILY_REQUESTS_PER_ADDRESS`). The address is the one the rate limit
 counts by. Past the cap the address gets status 429 until midnight UTC, so one
 place cannot use up the day's requests for everyone. With the defaults, a
 browser that stays on one network meets this cap before its own allowance;
@@ -228,6 +227,10 @@ the narrower limits let through, so those refusals cannot use it up. The
 consent and these four checks run through `admitAiRequest`
 (`lib/server/ai-admission.ts`). It asks and counts nothing when no AI provider is
 configured, and the four checks fail closed the same way.
+
+A limit of 0 turns the AI off, as if there were no key. The counts of earlier days are
+of no use, and most of them name a network address or a browser. So the daily job
+deletes them, as the owner chose (W7).
 
 ### Source adapters
 
@@ -248,9 +251,8 @@ Each source returns normalized imported items and source metadata:
   card, and nothing enters the week without the student.
 - The text of a syllabus, which the student pastes or takes from a file. The
   browser reads a PDF itself with Mozilla's pdf.js. That loads only when a
-  student chooses a PDF, and the build leaves it out of the Worker
-  (`app/weekly-planner/syllabus-file.ts`). Only the text goes to the server,
-  which keeps nothing of it.
+  student chooses a PDF (`app/weekly-planner/syllabus-file.ts`). Only the text
+  goes to the server, which keeps nothing of it.
 - The mock university and Canvas records of the demo week.
 - Planned: Canvas OAuth after institutional approval, and a university schedule
   when a supported source exists.
@@ -406,8 +408,8 @@ reads the two together, one row more than for a browser without a Sign-in, and
 sets `used_at` in both, at most once a day. The daily job deletes rows that nobody
 has used for a year.
 
-A sign-in leads to the page with `?signed-in`, and the server moves what the browser
-had saved when it draws that page. The request for it carries the new cookie, so the
+A sign-in leads to `/api/account/arrived`, where the server moves what the browser
+had saved, and from there to the page. That request carries the new cookie, so the
 sign-in has reached the browser. Moved any earlier, the plans of a browser that never
 got the answer would be gone from it (P27). Each plan moves unless the Account has
 one of its own. Whatever stays, also because moving it failed, waits in the browser,
@@ -416,10 +418,74 @@ but the browser's is deleted when the Account has one, because no page would sho
 second. Signing out changes nothing in the Account, and the browser is as if it were
 new, with a plan that it kept if there is one.
 
-The server draws the page with the account's address and what the browser has kept
-(`accountState`), so the page is drawn anew after every form, and no answer to a
-script holds the address. A tab that finds that the browser's account has changed
-loads itself again.
+The page loads anew after every form, and learns when it opens which account is open.
+A tab that finds that the browser's account has changed loads itself again.
+
+### The page and the worker
+
+The page is a file. While LoadLens is built, `build/first-page.ts` draws the screen
+that everybody sees first into `index.html`, and `app/main.tsx` takes over from it in
+the browser. [ADR 0009](adr/0009-serve-the-page-as-a-file.md) has the reasons.
+
+Cloudflare serves the page and its files without the worker, and `404.html` for every
+other address. Only what begins with `/api/` goes to the worker, by `run_worker_first`
+in `wrangler.jsonc`, also when a browser opens such an address, as it does on its way
+back from Google. `worker/api.ts` answers with the file at that path in `app/api/`.
+
+`build/headers.ts` writes the headers of these files into `_headers`. The browser may
+not keep the page, because with the Back button it would show the week of an account
+that the student has just signed out of. The names of the other built files change with
+their content, so the browser keeps them for a year. Each has a rule of its own: a rule
+for their folder would also be for a file that is not there, and a browser that asked
+for a new version's file too early would keep that answer for a year.
+
+### How a version gets online
+
+`pnpm release` builds LoadLens and puts it online (`scripts/release.ts`). GitHub does the
+same for each push to `main` that has passed all checks, as long as `main` has no newer
+version (`.github/workflows/ci.yml`). Cloudflare takes up to a minute until each of its
+places gives out a new version, and a browser may get the page from one place and ask
+another for its files. So `scripts/put-online.ts` goes in this order:
+
+1. The migrations of the database.
+2. The new worker and the new files, beside the page that is online.
+3. The new page, once the new files have come from everywhere for a minute.
+
+After each deployment it asks the site for the page, for the files that this page and the
+new one need, and for two answers for which the worker reads its settings and the
+database. When something stays wrong, or somebody stops the command, the version from
+before comes back, and the command fails. That version does not have the new files. So
+when the third step fails, some visitors can get the new page without its files for a
+minute.
+
+A page that somebody has open asks for more of its files later, as for the one that reads
+a PDF. So the site keeps the files of older versions for a month. It names all of its
+files in `files.json`, from where the next release takes them over. A site without that
+list, such as one that was deployed by hand, gets the new version in one step.
+
+Every change has to respect that two versions meet:
+
+- A page of the version before works with the new worker. It is online beside it for a
+  minute, and stays open in some browsers for longer.
+- The worker of the version before works with the migrated database, until the new one is
+  there and again when that is taken back. So a table or a column goes one release later
+  than the code that used it.
+
+### What the page asks when it opens
+
+While the planner on screen loads, the page asks
+`GET /api/opening` (`app/Opening.tsx`) for what only the server knows: whether a
+student can sign in, the address of the account that is open, the plans that the
+browser has kept beside it (`accountState`), and which AI providers there are. The
+planner opens once both answers are there, so that nothing about the account or the AI
+changes under the student's hands. Only the planner's load makes a new browser an
+owner. Two answers that set its cookie would make it two.
+
+A planner opens without that answer too, after ten seconds at the latest. It then says
+nothing of accounts, and shows no AI Notice. The browser may remember that a student
+agreed to the notice, but the page cannot know whether that was the one who uses it now.
+So its AI requests name no notice (`noticeToName`), and the server refuses them and asks
+the student to reload the page.
 
 ## Security boundaries
 
@@ -437,9 +503,19 @@ loads itself again.
 - Send the security headers with every answer: no other site can show LoadLens in a
   frame, a browser guesses no content type and comes back over HTTPS only, and other
   sites do not learn where their visitor comes from. The worker adds them to its own
-  answers (`lib/server/security-headers.ts`), and `public/_headers` gives them to the
-  files that Cloudflare serves without it. No rule says yet which scripts may run,
-  because vinext writes the page's data into inline scripts.
+  answers (`lib/server/security-headers.ts`), and the build gives them to the files that
+  Cloudflare serves without it (`build/headers.ts`).
+- Let the page load, run and talk to nothing but LoadLens. The Content-Security-Policy
+  among these headers says so, with one exception, the form that leads to Google's
+  sign-in. A script that gets into the page through a hole does not run then, and
+  nothing in the page can send a student's week to another site. So the page has no
+  inline script or style, and whoever wants to add something from another site, such as
+  a font or a counter of visits, has to name that site there.
+- Build LoadLens from packages without a known serious hole. GitHub compares those that
+  go online with the known holes once a week (`.github/workflows/weekly-audit.yml`), and
+  writes to the owner when the run fails. `pnpm audit` lists the holes of the build tools
+  too, and `pnpm audit --fix update` brings in the versions that close them. GitHub ends
+  a schedule after 60 days without a change in the repository, and says so before.
 - Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
   AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
   additional data. A copy of the database alone opens no calendar, and a row
@@ -477,7 +553,7 @@ loads itself again.
 - The whole app's daily AI budget used: refuse every AI request before any model call until midnight UTC, say so, and keep the local planner.
 - Malformed model output: reject it and keep the editable draft or the plan that is on screen.
 - An AI Plan that fails, or an answer to a request the student has since changed: drop it. An AI Plan from before stays too.
-- Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only.
+- Any error: the browser gets a plain message and a code. The detail, such as the validator's reason or a storage error, goes to the server log only. Of an error that nobody foresaw, the log gets its kind and its place in the code, since its message could hold what a student wrote.
 - Canvas refuses the link or does not answer: say which of the two it is, connect nothing new, and leave the calendar file as another way in. A Daily Look that fails shows nothing, and the next visit looks again.
 - No `CANVAS_LINK_KEY`, or a value that is no key: connect no calendar, and offer calendar files only.
 - Google refuses, does not answer, or names no account: say that signing in failed, leave everything as it was, and offer the button again. Cancel at Google says nothing.

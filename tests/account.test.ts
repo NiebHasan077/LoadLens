@@ -8,6 +8,7 @@ import type { PlannerStateScope } from "../lib/loadlens/persistence.ts";
 import {
   accountState,
   handleAccountAction,
+  handleArrival,
   handleReturnFromGoogle,
   SIGN_INS_PER_MINUTE,
 } from "../lib/server/account.ts";
@@ -31,7 +32,8 @@ const PHONE = "bbbbbbbbbbbbbbbb-phone";
 const OWNER_COOKIE = "__Host-loadlens_owner";
 const SIGN_IN_COOKIE = "__Host-loadlens_sign_in";
 const TRIP_COOKIE = "__Host-loadlens_to_google";
-const SIGNED_IN = "/?signed-in";
+/** Where a browser goes that is signed in now, on its way to the page. */
+const ARRIVED = "/api/account/arrived";
 
 let database: ReturnType<typeof createFakeD1>;
 let logged: unknown[][];
@@ -84,7 +86,13 @@ function openBrowser(owner = LAPTOP, env: Settings = SETTINGS) {
     return answer.headers.get("location") ?? "";
   };
   /** What the page shows about the account. */
-  const state = (path = "/") => accountState(request(path), env);
+  const state = () => accountState(request("/api/opening"), env);
+  /** Goes on from a sign-in to the page. */
+  const arrive = async () => {
+    const answer = await handleArrival(request(ARRIVED), env);
+    assert.deepEqual([answer.status, answer.headers.get("location")], [303, "/"]);
+    assert.equal(answer.headers.get("cache-control"), "no-store");
+  };
   /** Comes back from Google, and returns where the answer leads. */
   const comeBack = async (url: string) => {
     const answer = learn(await handleReturnFromGoogle(request(url), env));
@@ -95,16 +103,17 @@ function openBrowser(owner = LAPTOP, env: Settings = SETTINGS) {
   };
   return {
     act,
+    arrive,
     comeBack,
     cookies,
     ownerId: async () => (await ownerOf(request("/"))).ownerId,
     request,
-    /** Signs in and opens the page that this leads to, whose address it returns. */
+    /** Signs in and follows the answer to the page. Returns where it led first. */
     async signIn(student: { email?: string; sub: string } = ZOE, google = createGoogle()) {
       setFetchResponder(google.answer);
-      const page = await comeBack(google.choose(await act("sign-in"), student));
-      await state(page);
-      return page;
+      const next = await comeBack(google.choose(await act("sign-in"), student));
+      if (next === ARRIVED) await arrive();
+      return next;
     },
     state,
   };
@@ -140,7 +149,7 @@ test("signing in brings what the browser has saved into the account, and another
 
   const laptop = openBrowser(LAPTOP);
   assert.equal(await laptop.ownerId(), LAPTOP);
-  assert.equal(await laptop.signIn(), SIGNED_IN);
+  assert.equal(await laptop.signIn(), ARRIVED);
   const account = await laptop.ownerId();
   assert.match(account, /^account:[0-9a-f-]{36}$/);
   assert.equal(await saved(account, "weekly"), "laptop week");
@@ -148,12 +157,10 @@ test("signing in brings what the browser has saved into the account, and another
   assert.equal(await connectedCanvas(account), "https://school.instructure.com/feeds/calendars/user_1.ics");
   assert.equal(await saved(LAPTOP, "weekly"), null, "nothing stays behind for whoever uses this browser next");
   assert.equal(await readCanvasLink(LAPTOP), null);
-  assert.deepEqual(await laptop.state(), {
-    browserPlans: {}, canSignIn: true, email: ZOE.email, failed: null,
-  });
+  assert.deepEqual(await laptop.state(), { browserPlans: {}, canSignIn: true, email: ZOE.email });
 
   const phone = openBrowser(PHONE);
-  assert.equal(await phone.signIn(), SIGNED_IN);
+  assert.equal(await phone.signIn(), ARRIVED);
   assert.equal(await phone.ownerId(), account);
   assert.equal((await phone.state()).email, ZOE.email);
 
@@ -232,7 +239,7 @@ test("only a sign-in brings along what a browser has saved, and not every page a
   assert.deepEqual(Object.keys((await phone.state()).browserPlans), ["weekly"]);
   assert.equal(await saved(await phone.ownerId(), "weekly"), null);
   // Without a sign-in, the address alone does nothing.
-  await openBrowser(PHONE).state(SIGNED_IN);
+  await openBrowser(PHONE).arrive();
   assert.equal(await saved(PHONE, "weekly"), "phone week");
 });
 
@@ -256,7 +263,7 @@ test("only a browser that comes back from its own way to Google is signed in", a
 
   const used = google.choose(await browser.act("sign-in"), ZOE);
   const trip = browser.cookies.get(TRIP_COOKIE) ?? "";
-  assert.equal(await browser.comeBack(used), SIGNED_IN);
+  assert.equal(await browser.comeBack(used), ARRIVED);
   const again = openBrowser(PHONE);
   again.cookies.set(TRIP_COOKIE, trip);
   assert.equal(await again.comeBack(used), "/?failed=sign-in", "a code works once");
@@ -305,7 +312,7 @@ test("an ID token that is not for this sign-in, or no answer at all, signs nobod
 
   // Google writes its name both ways, and need not give an address.
   const browser = openBrowser();
-  assert.equal(await browser.signIn({ sub: ZOE.sub }, createGoogle({ claims: { iss: "accounts.google.com" } })), SIGNED_IN);
+  assert.equal(await browser.signIn({ sub: ZOE.sub }, createGoogle({ claims: { iss: "accounts.google.com" } })), ARRIVED);
   assert.equal((await browser.state()).email, "");
 });
 
@@ -318,8 +325,6 @@ test("a student who cancels at Google comes back as before, and one whom Google 
 
   assert.equal(await browser.comeBack("/api/account/callback?error=server_error"), "/?failed=sign-in");
   assert.deepEqual(logged, [["Signing in with Google failed", { reason: "google_answered server_error" }]]);
-  assert.equal((await browser.state("/?failed=sign-in")).failed, "sign-in");
-  assert.equal((await browser.state("/?failed=<b>nonsense")).failed, null);
 });
 
 test("signing out ends the sign-in here, or everywhere, and keeps the account's plans", async () => {
@@ -336,7 +341,7 @@ test("signing out ends the sign-in here, or everywhere, and keeps the account's 
   assert.equal(await saved(LAPTOP, "weekly"), null, "nothing of the account stays in the browser");
   laptop.cookies.set(SIGN_IN_COOKIE, old);
   assert.equal(await laptop.ownerId(), LAPTOP, "a copy of the cookie opens nothing any more");
-  assert.deepEqual(await laptop.state(), { browserPlans: {}, canSignIn: true, email: null, failed: null });
+  assert.deepEqual(await laptop.state(), { browserPlans: {}, canSignIn: true, email: null });
   assert.equal(await phone.ownerId(), account);
 
   await laptop.signIn();
@@ -469,14 +474,14 @@ test("without Google's settings nobody can sign in, and whoever is signed in sta
   ]) {
     assert.equal(googleClient(settings), null, JSON.stringify(settings));
     const browser = openBrowser(LAPTOP, settings);
-    assert.deepEqual(await browser.state(), { browserPlans: {}, canSignIn: false, email: null, failed: null });
+    assert.deepEqual(await browser.state(), { browserPlans: {}, canSignIn: false, email: null });
     assert.equal(await browser.act("sign-in"), "/?failed=sign-in");
     assert.equal(browser.cookies.has(TRIP_COOKIE), false);
   }
   const signedIn = openBrowser();
   await signedIn.signIn();
   assert.deepEqual(await accountState(signedIn.request("/"), {}), {
-    browserPlans: {}, canSignIn: false, email: ZOE.email, failed: null,
+    browserPlans: {}, canSignIn: false, email: ZOE.email,
   });
 });
 
@@ -526,7 +531,7 @@ test("one network can only ask Google so often in a minute", async ({ mock }) =>
     answers.push(await browser.comeBack(google.choose(await browser.act("sign-in"), ZOE)));
   }
   assert.equal(answers.pop(), "/?failed=sign-in");
-  assert.deepEqual(answers, Array(SIGN_INS_PER_MINUTE).fill(SIGNED_IN));
+  assert.deepEqual(answers, Array(SIGN_INS_PER_MINUTE).fill(ARRIVED));
   assert.equal(google.exchanges.length, SIGN_INS_PER_MINUTE);
 });
 
@@ -545,7 +550,7 @@ test("when storage fails the student hears of it, and nothing is half done", asy
   recover();
 
   fail("UPDATE", "planner_states");
-  assert.equal(await laptop.signIn(), SIGNED_IN, "the student is signed in all the same");
+  assert.equal(await laptop.signIn(), ARRIVED, "the student is signed in all the same");
   const account = await laptop.ownerId();
   assert.deepEqual(Object.keys((await laptop.state()).browserPlans), ["weekly"], "and the page offers the plan");
   assert.ok(await connectedCanvas(account), "one failure does not keep the rest behind");
@@ -572,6 +577,7 @@ test("when storage fails the student hears of it, and nothing is half done", asy
   setLoadLensRuntimeEnv({});
   await assert.rejects(laptop.ownerId(), /storage is unavailable/, "and never falls back to the browser's own plan");
   assert.equal((await laptop.state()).email, ZOE.email);
+  await laptop.arrive();
 });
 
 test("nothing that a student or Google keeps secret is logged", async () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { eventually, openApp, waitUntilLoaded } from "./helpers/browser-app.ts";
+import { at, MONDAY } from "./helpers/december-week.ts";
 import { createFakeD1, quietServerWarnings, withFailingPlanReads } from "./helpers/fake-d1.ts";
 import { createGoogle, GOOGLE_SETTINGS, SAM, showGoogleTo, ZOE, type Student } from "./helpers/google.ts";
 import { setFetchResponder } from "./helpers/network-guard.ts";
@@ -317,6 +318,56 @@ test("the other tabs follow a sign-in and a sign-out, and AI is off for whoever 
   }, { settings: { ...GOOGLE_SETTINGS, ANTHROPIC_API_KEY: "test-key" } });
 });
 
+test("signing out and deleting the account turn AI off in every tab, also when the next page cannot learn who uses it", async () => {
+  await withBrowsers(async (open) => {
+    for (const button of ["Sign out", "Sign out everywhere", "Delete account"]) {
+      const { andBack, app, card, page, reload, signIn } = await open({ agreedToAi: false });
+      await signIn();
+      await page.getByRole("button", { name: "See what is sent" }).click();
+      await page.getByRole("button", { name: "Turn on AI" }).click();
+      const otherTab = await app.openTab();
+      await otherTab.getByRole("heading", { name: "AI is on" }).waitFor();
+
+      await page.route("**/api/opening", (route) => route.abort());
+      await andBack(() => card.getByRole("button", { name: button, exact: true }).click());
+      await otherTab.getByRole("heading", { name: "AI is off" }).waitFor();
+
+      await page.unrouteAll();
+      await reload();
+      await page.getByRole("heading", { name: "AI is off" }).waitFor();
+    }
+  }, { settings: { ...GOOGLE_SETTINGS, ANTHROPIC_API_KEY: "test-key" } });
+});
+
+test("the guide of whoever comes next stays open until they close it, however late the page learns who that is", async () => {
+  await withBrowsers(async (open) => {
+    const { andBack, card, page, signIn } = await open({ now: at(MONDAY, "09:00"), start: "new" });
+    const guide = page.getByRole("region", { name: "Set up your week in four steps" });
+    const closeGuide = guide.getByRole("button", { name: "Close guide" });
+    const addTask = async () => {
+      await guide.getByRole("button", { name: "Add a task" }).click();
+      const form = page.getByRole("dialog", { name: "Add task and replan" });
+      await form.getByLabel("Task name").fill("Read chapter 4");
+      await form.getByLabel("Duration (minutes)").fill("60");
+      await form.getByRole("button", { name: "Confirm task and replan" }).click();
+      await form.waitFor({ state: "detached" });
+    };
+    await signIn();
+    await addTask();
+    await closeGuide.click();
+
+    // The empty week of the browser is there before the page knows that nobody is signed in.
+    await page.route("**/api/opening", async (route) => {
+      await page.waitForResponse("**/api/planner-state?*");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fallback();
+    });
+    await andBack(() => card.getByRole("button", { name: "Sign out", exact: true }).click());
+    await addTask();
+    await closeGuide.waitFor();
+  });
+});
+
 test("a student can cancel at Google, and hears once when a sign-in fails", async () => {
   const answers: Parameters<typeof createGoogle>[0] = {};
   await withBrowsers(async (open) => {
@@ -342,8 +393,14 @@ test("a student can cancel at Google, and hears once when a sign-in fails", asyn
     await reload();
     assert.equal(await failure.count(), 0, "it is no news any more");
 
-    await page.goto(new URL("/?failed=sign-in", page.url()).href);
-    await loaded();
+    const openAt = async (address: string) => {
+      await page.goto(new URL(address, page.url()).href);
+      await loaded();
+    };
+    await openAt("/?failed=<b>nonsense");
+    assert.equal(await page.getByRole("alert").count(), 0);
+    assert.equal(new URL(page.url()).search, "");
+    await openAt("/?failed=sign-in");
     delete answers.response;
     await signIn(ZOE, failure);
     assert.equal(await link.textContent(), ZOE.email);

@@ -1,7 +1,5 @@
-"use client";
-
-import { createContext, useContext, useEffect, type ReactNode } from "react";
-import type { AccountAction, AccountState } from "@/lib/loadlens/account";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { isAccountAction, type AccountAction, type AccountState } from "@/lib/loadlens/account";
 import {
   savesChanges,
   showsStoredPlanner,
@@ -10,17 +8,33 @@ import {
 } from "@/lib/loadlens/persistence";
 import { saveAll } from "@/lib/loadlens/planner-store";
 import { ActionCard } from "./ActionCard";
-import { agreedNotice } from "./agreed-notice";
+import { agreedNotice, trustAgreedNotice } from "./agreed-notice";
 import { browserValue } from "./browser-value";
+import { useOpening } from "./Opening";
 import { lastLook } from "./weekly-planner/useCanvasCalendar";
 import { openGuide } from "./weekly-planner/useSetupGuide";
 
-const AccountContext = createContext<AccountState | null>(null);
+type AccountOnPage = {
+  /** Null until the server has said how things stand, and also when it could not. */
+  account: AccountState | null;
+  /** What the student has just asked for and LoadLens could not do. */
+  failed: AccountAction | null;
+};
+
+const AccountContext = createContext<AccountOnPage | null>(null);
 
 export function useAccount() {
   const account = useContext(AccountContext);
   if (!account) throw new Error("useAccount needs an AccountProvider around it");
   return account;
+}
+
+/** What the address says that LoadLens could not do (lib/server/account.ts). The planners show it once they are there. */
+function failedAction(): AccountAction | null {
+  // There is no address where the page is first drawn.
+  if (typeof window === "undefined") return null;
+  const action = new URLSearchParams(window.location.search).get("failed");
+  return isAccountAction(action) ? action : null;
 }
 
 /** Whom this browser was last signed in as, or null when it was signed out. */
@@ -31,11 +45,15 @@ const lastAccount = browserValue("loadlens-account");
  * account than the last one forgets what the browser remembered for that
  * student. Every other tab still shows their plans, so it loads again.
  */
-export function AccountProvider({ account, children }: { account: AccountState; children: ReactNode }) {
-  const { email } = account;
-  const current = email === null ? null : `Signed in ${email}`;
+export function AccountProvider({ children }: { children: ReactNode }) {
+  const account = useOpening()?.account ?? null;
+  const [failed] = useState(failedAction);
+  /** As `lastAccount` keeps it, or undefined while it is not known. */
+  const current = account ? account.email === null ? null : `Signed in ${account.email}` : undefined;
 
-  useEffect(() => {
+  // The planners remember something for the new student in effects of their own, which run after this one.
+  useLayoutEffect(() => {
+    if (current === undefined) return;
     const last = lastAccount.read();
     if (last !== current) {
       lastLook.keep(null);
@@ -44,20 +62,24 @@ export function AccountProvider({ account, children }: { account: AccountState; 
       if (last !== null) agreedNotice.keep(null);
       lastAccount.keep(current);
     }
+    trustAgreedNotice();
     return lastAccount.subscribe(() => {
       if (lastAccount.read() !== current) window.location.reload();
     });
   }, [current]);
 
   useEffect(() => {
-    // The address says what the student has just done (lib/server/account.ts). A reload is not that again.
+    // The address says what the student has just done. A reload is not that again.
     if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
-  return <AccountContext value={account}>{children}</AccountContext>;
+  return <AccountContext value={{ account, failed }}>{children}</AccountContext>;
 }
 
 const PLANS: Record<PlannerStateScope, string> = { courses: "course draft", weekly: "week" };
+
+/** What leaves this browser to whoever comes next. */
+const LEAVES: readonly AccountAction[] = ["sign-out", "sign-out-everywhere", "delete-account"];
 
 /** Asks before the page goes away with changes that did not reach the server. */
 function agreesToLose(planners: PlannerStateScope[]) {
@@ -93,6 +115,8 @@ function AccountButton({
         const unsaved = await saveAll();
         // Whoever deletes the account has agreed to lose what is in it.
         if (unsaved.length > 0 && action !== "delete-account" && !agreesToLose(unsaved)) return;
+        // Whoever comes next has agreed to nothing, and their page may not learn that they are somebody else.
+        if (LEAVES.includes(action)) agreedNotice.keep(null);
         form.submit();
       }}
     >
@@ -110,10 +134,12 @@ function GoogleButton() {
 
 /** Leads from the top bar to the account's card, and says whose account is open. */
 export function AccountLink() {
-  const { canSignIn, email } = useAccount();
-  if (email === null && !canSignIn) return null;
+  const { account } = useAccount();
+  if (!account || (account.email === null && !account.canSignIn)) return null;
   return (
-    <a className="account-link" href="#account-title">{email === null ? "Sign in" : email || "Your account"}</a>
+    <a className="account-link" href="#account-title">
+      {account.email === null ? "Sign in" : account.email || "Your account"}
+    </a>
   );
 }
 
@@ -121,7 +147,9 @@ export const NOT_SAVING = "LoadLens is not saving your changes here at the momen
 
 /** Where a student signs in and out, below both planners. */
 export function AccountCard({ status }: { status: PersistenceStatus }) {
-  const { canSignIn, email } = useAccount();
+  const { account } = useAccount();
+  if (!account) return null;
+  const { canSignIn, email } = account;
   if (email === null) {
     return canSignIn && (
       <ActionCard
@@ -184,8 +212,8 @@ const FAILURES: Record<AccountAction, string> = {
  * planning. They choose between two plans only while they see the account's.
  */
 export function AccountNews({ planner, status }: { planner: PlannerStateScope; status: PersistenceStatus }) {
-  const { browserPlans, failed } = useAccount();
-  const keptAt = browserPlans[planner];
+  const { account, failed } = useAccount();
+  const keptAt = account?.browserPlans[planner];
   const plan = PLANS[planner];
   return (
     <>

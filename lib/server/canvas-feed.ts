@@ -4,6 +4,7 @@ import {
   markCanvasLinkUsed,
   readCanvasLink,
 } from "../../db/canvas-links.ts";
+import { loadLensSettings } from "../../db/runtime-env.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 import { LARGEST_CALENDAR } from "../loadlens/calendar-file.ts";
 import { canvasFeedUrl, NOT_CANVAS_LINK_MESSAGE } from "../loadlens/canvas-link.ts";
@@ -12,7 +13,6 @@ import { limitRequestRate } from "./ai-rate-limit.ts";
 import { canvasLinkKey, openLink, sealLink } from "./canvas-link-key.ts";
 import { ownerOf, withOwnerCookies, type Owner } from "./owner.ts";
 import { crossSiteRefusal, readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
-import { incomingRequestSignal } from "./request-signal.ts";
 
 // Connects a student's Canvas calendar, and fetches it for their browser,
 // because Canvas lets no page of another site read it. The calendar only passes
@@ -188,7 +188,7 @@ export async function moveCanvasLink(
 }
 
 /** Answers whether a calendar can be connected here, and which school's calendar the student has connected. */
-export async function handleCanvasState(request: Request, { env = process.env }: Options = {}): Promise<Response> {
+export async function handleCanvasState(request: Request, { env = loadLensSettings() }: Options = {}): Promise<Response> {
   const key = await canvasLinkKey(env);
   try {
     // This never sets the owner cookie: the planner's own first request does so at the same time.
@@ -216,7 +216,7 @@ export async function handleCanvasFeedRequest(request: Request, options: Options
     "This link is too long to be one of Canvas.",
   );
   if (typeof body !== "string") return body;
-  const key = await canvasLinkKey(options.env ?? process.env);
+  const key = await canvasLinkKey(options.env ?? loadLensSettings());
   if (!key) return refuse("cannot_connect");
 
   const newLink = linkIn(body);
@@ -243,7 +243,7 @@ export async function handleCanvasFeedRequest(request: Request, options: Options
   });
   if (limited) return limited;
 
-  const calendar = await fetchCalendar(url, incomingRequestSignal(request), options.timeoutMs ?? TIMEOUT_MS);
+  const calendar = await fetchCalendar(url, request.signal, options.timeoutMs ?? TIMEOUT_MS);
   if (typeof calendar === "string") {
     const isLinkRefused = calendar === "link_refused" || calendar === "not_a_calendar";
     return refuse(newLink === null && isLinkRefused ? "kept_link_refused" : calendar);

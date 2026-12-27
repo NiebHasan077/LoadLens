@@ -57,7 +57,8 @@ export function crossSiteRefusal(request: Request): Response | null {
   });
 }
 
-function refusal(status: number, body: { code: string; message: string; retryable: boolean }) {
+/** An answer that says why a request gets no other. */
+export function refusal(status: number, body: { code: string; message: string; retryable: boolean }) {
   return jsonResponse({ type: "error", ...body }, status);
 }
 

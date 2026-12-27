@@ -3,7 +3,7 @@ import { AI_CONSENT_HEADER, aiNoticeId, type AiProvider } from "../loadlens/ai-n
 /**
  * The refusal of a request whose student has not agreed to the notice for these
  * receivers, or null. The page asks before it sends anything, so this meets a
- * page that is older than the notice, or one that forgot to ask.
+ * page that is older than the notice, or one that could not learn who uses it.
  */
 export function consentRefusal(request: Request, receivers: readonly AiProvider[]): Response | null {
   if (request.headers.get(AI_CONSENT_HEADER) === aiNoticeId(receivers)) return null;

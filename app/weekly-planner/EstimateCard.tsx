@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useState } from "react";
 import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
 import { PRIORITY_LABELS } from "@/lib/loadlens/labels";

@@ -2,7 +2,9 @@ import { loadLensDatabase } from "./runtime-env.ts";
 
 // The daily job (worker/index.ts) deletes what no browser has used for a year:
 // saved plans, the links to connected Canvas calendars, accounts, and the
-// sign-ins to them.
+// sign-ins to them. It also deletes the counts of AI requests of earlier days, as
+// the owner chose (W7). Only today's limit anything, and most of them name the
+// network address or the browser that they are about.
 
 /**
  * How long something may stay unused before the daily job deletes it. The
@@ -19,34 +21,31 @@ export const UNUSED_RETENTION_DAYS = 365;
  */
 export const CLEANUP_BATCH_SIZE = 2000;
 
-/** The tables that the job cleans, and the column that says when a row was last used. */
-const LAST_USE = {
-  accounts: "used_at",
-  canvas_links: "used_at",
-  planner_states: "opened_at",
-  sign_ins: "used_at",
-} as const;
-
 /**
- * Deletes up to CLEANUP_BATCH_SIZE rows that nobody has used for
- * UNUSED_RETENTION_DAYS before `scheduledTime`, and returns how many it
- * deleted. It waits one day more, because the mark of the last use can lag it
- * by up to a day, so it never deletes a row used within the last year.
+ * It waits one day more, because the mark of the last use can lag it by up to a
+ * day, so it never deletes a row used within the last year.
  */
-export async function deleteUnusedRows(table: keyof typeof LAST_USE, scheduledTime: number) {
+const UNUSED_FOR_A_YEAR = `< datetime(?, 'unixepoch', '-${UNUSED_RETENTION_DAYS + 1} days')`;
+/** Days are those of UTC, as in the limits (lib/server/ai-limits.ts). */
+const OF_EARLIER_DAYS = "< date(?, 'unixepoch')";
+
+/** The rows that the job deletes from each table, given the time of its run. */
+const OLD_ROWS = {
+  accounts: `used_at ${UNUSED_FOR_A_YEAR}`,
+  ai_address_day: `day ${OF_EARLIER_DAYS}`,
+  ai_budget: `day ${OF_EARLIER_DAYS}`,
+  ai_rate: `window_start ${OF_EARLIER_DAYS}`,
+  ai_usage: `day ${OF_EARLIER_DAYS}`,
+  canvas_links: `used_at ${UNUSED_FOR_A_YEAR}`,
+  planner_states: `opened_at ${UNUSED_FOR_A_YEAR}`,
+  sign_ins: `used_at ${UNUSED_FOR_A_YEAR}`,
+};
+
+/** Deletes up to CLEANUP_BATCH_SIZE old rows of a table, and returns how many it deleted. */
+export async function deleteUnusedRows(table: keyof typeof OLD_ROWS, scheduledTime: number) {
   const result = await loadLensDatabase()
-    .prepare(`
-      DELETE FROM ${table} WHERE rowid IN (
-        SELECT rowid FROM ${table}
-        WHERE ${LAST_USE[table]} < datetime(?, 'unixepoch', ?)
-        LIMIT ?
-      )
-    `)
-    .bind(
-      Math.floor(scheduledTime / 1000),
-      `-${UNUSED_RETENTION_DAYS + 1} days`,
-      CLEANUP_BATCH_SIZE,
-    )
+    .prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${OLD_ROWS[table]} LIMIT ?)`)
+    .bind(Math.floor(scheduledTime / 1000), CLEANUP_BATCH_SIZE)
     .run();
   return result.meta.changes;
 }

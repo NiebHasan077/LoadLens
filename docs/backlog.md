@@ -2874,8 +2874,177 @@ things in it, so it ends with a paid test of at most 2 dollars.
   The Coach evaluation has a new case, 57 in all. 11 deliberate breaks each fail a test. The real
   model has not seen this yet: both approved rounds were over, and the next live check has the case.
 
+## Phase 10. A sturdier live site
+
+Branch `loop/phase-10-sturdier-site`. The owner chose this phase on December 27: "First visits need
+far less computing time, only LoadLens's own scripts may run, and a merge can go online without a
+sign-in code." It sends nothing to a paid model.
+
+**What the phase starts from.** The page is one screen, and nothing of it depends on who asks for it
+but the account and the AI providers. For that the worker carries React's server parts and vinext,
+draws the page anew for each visit, and takes 50 ms of computing time for the first one. A free
+worker has 10. vinext writes the page's data into inline scripts, so no rule can say which scripts
+may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js and vinext.
+
+### W1. The page asks for what only the server knows
+
+- **Status:** done (2026-12-27)
+- **Done when:** the page is the same for everybody. It asks `GET /api/opening` who is signed in and
+  which AI providers there are, at the same time as it asks for the saved week, and shows the week
+  when both are there. A sign-in brings along what the browser had saved before the page opens, on
+  the server's own way back from Google. When the answer does not come, the week still opens, and
+  no AI gets anything that the student has not agreed to.
+- **Result:** `GET /api/opening` answers with the account and the AI providers, and sets no cookie, so
+  a new browser stays one owner. Google sends a student back to `/api/account/arrived`, which brings
+  their plans along and leads to the page. What an action could not do stays in the address, where
+  the page reads it. Both planners wait for the answer, ten seconds at most. Without it they say
+  nothing of accounts, and the server refuses an AI request of a student who has not agreed. 12
+  deliberate breaks each fail a test.
+
+### W2. The first page is a file
+
+- **Status:** done (2026-12-27)
+- **Done when:** the build writes the page with its opening screen into a file, and Cloudflare serves
+  it without the worker. The worker answers `/api/` and nothing else, and holds no part of React,
+  Next.js or vinext. An address that is not there gets a small page that says so. Cloudflare's own
+  router shows both in a test. The screens look as before. The computing time of a first visit is
+  measured before and after.
+- **Result:** plain Vite builds LoadLens, with React's plugin and Cloudflare's, in place of vinext and
+  Next.js ([ADR 0009](adr/0009-serve-the-page-as-a-file.md) has the reasons). The page took a fresh
+  worker about 50 ms and takes none now. The worker is 1.8 MB instead of 3.7 MB, the browser loads
+  137 KB of code instead of 165 KB, and a build takes 3 seconds. 92 packages are gone, with 48 of the
+  106 known holes. 15 pictures of the screens are the same to the pixel. When an answer fails in a way
+  that nobody foresaw, the log says where, without the message, which could hold a student's words.
+  16 deliberate breaks each fail a test. The public demo on ChatGPT Sites was not tried with this.
+
+### W3. Only LoadLens's own scripts may run
+
+- **Status:** done (2026-12-27)
+- **Done when:** the Content-Security-Policy names what the page may load, run and talk to, which is
+  LoadLens itself, and Google for the sign-in form. A script that gets into the page does not run,
+  and neither does one from another site. Every browser test runs under the rule and fails when
+  the page breaks it.
+- **Result:** the policy in `lib/server/security-headers.ts` allows nothing but LoadLens's own files and
+  answers, and Google for the form that signs a student in. In Chromium an inline script, a script of
+  another site, an `onload` and a link that is a script do not run, and the page can send nothing to
+  another site by a request, a picture, a form, a frame or a style. The page needed no change for it:
+  a PDF, a saved copy and the sign-in work as before. What the policy stops is an error in every
+  browser test. 10 deliberate breaks each fail a test.
+
+### W4. No known hole in what LoadLens is made of
+
+- **Status:** done (2026-12-27)
+- **Done when:** `pnpm audit` names no serious or critical hole, or the backlog says why one cannot
+  reach anybody. GitHub looks once a week whether what is online has a new one, and tells the
+  owner. The tools are as new as they can be without a new way of working.
+- **Result:** `pnpm audit` found 106 known holes in what is online and in its tools, 49 of them serious or
+  critical. One is left, a moderate one in esbuild 0.18, which `drizzle-kit` brings along. It lets
+  other sites read what esbuild's own development server gives out, and `drizzle-kit` never starts
+  that server. Every package was resolved anew: React 19.3.1, Vite 8.4.6, Wrangler 4.176.1 with
+  Cloudflare's plugin 1.72.4, and the Claude SDK 1.25.0, whose newer types asked for one more check in
+  `claude-adapter.ts`. The worker runs with Cloudflare's rules of December 17, 2026. Wrangler needs Node.js
+  22.19. `.github/workflows/weekly-audit.yml` looks once a week. ESLint, TypeScript and Playwright
+  stay for now (see the findings).
+
+### W5. A new version never leaves a page without its files
+
+- **Status:** done (2026-12-27)
+- **Why:** 50 seconds after the third deployment the page came without its styles, because it was
+  new and its files were not everywhere yet. And a page that has been open since before a deployment
+  no longer finds the file that reads a PDF.
+- **Done when:** one command puts a version online: first the new files beside the old ones, then the
+  page. Files that a page may still ask for stay for a month. When the new version does not answer
+  as it should, the one before comes back by itself, and the command fails.
+- **Result:** `pnpm release` does it (`scripts/put-online.ts`), and takes about three minutes, because it
+  waits after each step until every answer has been right for a minute. The test looks at a
+  stand-in for Cloudflare with three places, one of which gets a version 45 seconds late, and asks
+  at every moment each place for the files of every other place's page. Three rehearsals ran with the
+  real Wrangler against a local stand-in for Cloudflare's API: from a site without a list, with a new
+  page, and with a worker that fails. When a token has too few rights, Wrangler writes the
+  owner's mail address and the name of the account, so the command passes on the reason alone. The
+  next version still goes online in one step, because the site has no list of its files yet.
+
+### W6. A merge goes online by itself
+
+- **Status:** done (2026-12-27). The first real run comes with the merge of this phase.
+- **Done when:** GitHub puts each new version of `main` online with the command of W5, once all of its
+  checks have passed, and applies the migrations before. Only `main` can use the token, and no log
+  shows the address of the site. Without the token, as in somebody's copy of the repository, the
+  step says so and passes. What the owner sets in Cloudflare's dashboard stays.
+- **Result:** the job `release` in `.github/workflows/ci.yml` runs `pnpm release` for each push to `main`
+  once both other jobs have passed. The three secrets lie in GitHub's environment `production`,
+  which the owner has set up. A newer push no longer stops a run on `main`, which could be in
+  the middle of putting its version online. `keep_vars` in `wrangler.jsonc` keeps the owner's own
+  settings.
+
+### W7. The limits forget, and can turn the AI off
+
+- **Status:** done (2026-12-27). The owner chose to delete the counts every night.
+- **Why:** the tables that count AI requests keep every row, with the network address of everybody who
+  has used the AI. Only the current day counts. And an owner who sets the daily limit to 0 to stop
+  the AI gets the default of 50.
+- **Done when:** the daily job deletes the counts of earlier days, and a daily limit of 0 for the whole
+  app turns the AI off, as the page then says.
+- **Result:** the daily job deletes the rows of earlier days from the four tables, at most 2,000 of
+  each a night. A limit of 0 turns the AI off, whichever of the four it is, since each of them alone
+  then allows nobody a request. Nothing is asked, counted or sent, a student who presses an AI
+  button reads that the AI is turned off for everybody, and the server's log names the setting.
+
+### W8. The first answer of a fresh worker takes half the time
+
+- **Status:** done (2026-12-27)
+- **Why:** found in W2. The first answer of a fresh worker with a saved week takes about 11 ms, where
+  Workers Free has 10. Half of that goes to the first look at `process.env`, for which Cloudflare's
+  runtime loads its own copy of a module of Node. The same settings lie in the `env` that comes with
+  each request, where they cost nothing.
+- **Done when:** the server reads its settings from there. The first answers of a fresh worker are
+  measured before and after, and a test fails when server code asks `process` again.
+- **Result:** server code gets its settings from `loadLensSettings` (`db/runtime-env.ts`). Measured in
+  Cloudflare's own runtime on this computer, with five fresh workers each: the first answer to a page
+  that opens takes 4.4 ms in place of 8.2, and the one with the saved week 6.8 in place of 10.6. Of
+  that, the tool that measures takes 3.2 and 5.4, so about a quarter of LoadLens's own share is left.
+  A test lets the worker use `process` nowhere while a page opens. The first AI request of a fresh
+  worker still pays for it, because the Claude SDK looks there for settings of its own.
+
+### W9. What the second review found
+
+- **Status:** done (2026-12-27)
+- **Why:** W1 to W8 change what everybody loads and who may put it online, so two reviewers read them
+  before the pull request. They found eleven weak spots, and none of them was online.
+- **Done when:** each of them has a test that fails without its correction, or is named as a limit.
+- **Result:**
+  - When the page that is online did not come, a release put an empty one there and passed. It now
+    stops before it changes anything.
+  - The first step of a release now looks for the new files too, so a build that lacks one reaches
+    nobody. A version that stays at its first step no longer loses the files of its page a month
+    later.
+  - The version from before comes back also when somebody presses Ctrl+C or cancels the job, and
+    Cloudflare gets that order for two minutes instead of once. Four rehearsals with the real
+    Wrangler tried it against the stand-in for Cloudflare. A stopped release was back after a second.
+  - On GitHub the build no longer sees the token, and a run of an older version leaves the newer one
+    online. A token that was stored with a line break stays out of the log. The tests find a file
+    whose name would stop the next release.
+  - Signing out takes back the consent to the AI in the browser at once. A page that could not learn
+    who uses it names no consent, so the next student's week goes to no AI under the one of the
+    student before.
+  - A limit that Cloudflare's dashboard stores as a number no longer stops the AI.
+  - One limit stays. When the last step of a release fails, some visitors get the new page without
+    its files for a minute.
+
 ## Findings not yet scheduled
 
+- **A page whose opening failed does not ask again.** Until the student reloads it, it says nothing of
+  accounts and gets no answer of an AI. When that happens right after a sign-out, the other tabs go
+  on showing the week of the student who has left. Found in W9.
+- **A new version could be tried before anybody gets it.** Cloudflare lets a version wait at 0 % of the
+  visitors and answers from it when a request asks for it by a header. A release could look there
+  first. Found in W9.
+- **The page asks for the Canvas connection in a request of its own.** `GET /api/canvas-feed` could
+  come with the opening, which saves one request to the worker for each visit. Found in W9.
+- **ESLint 9 gets no more corrections since August 6, 2026.** ESLint 10 does not work with
+  `eslint-plugin-react`, so the change needs another plugin for React's rules, such as
+  `@eslint-react/eslint-plugin`, and a look at which rule takes the place of which. TypeScript 7 waits
+  for `typescript-eslint`, which takes versions below 6.1. Neither runs on the site. Found in W4.
 - **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks
   the student to switch to the next one. The page could send the next week's Monday along, or
   switch by itself. Found in A7.
@@ -2885,15 +3054,6 @@ things in it, so it ends with a paid test of at most 2 dollars.
 - **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
   that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
   that it finds no nearer plan. Found in R3.
-- **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
-  a script that got into the page. vinext writes the page's data into inline scripts, so the rule
-  needs a nonce in each of them. Found in L1.
-- **The first request of a fresh worker takes up to 90 ms of CPU time.** The page takes 5 ms after
-  that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. It
-  stopped none of the first 272 requests. A page that the build writes as a file would take none.
-- **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
-  from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
-  Found in H14.
 - **Claude Opus 5.6 is out, at the price of Opus 5.5.** Opus 5.5 stays until September 22, 2027 at
   least. The newer model can end an answer with the stop reason `schema_enforcement_failed`,
   which `claude-adapter.ts` takes for an unfinished answer, and it needs an account that lets
@@ -2911,9 +3071,6 @@ things in it, so it ends with a paid test of at most 2 dollars.
   500 stay with the first provider, because the AI Notice says that data goes to the second one
   when the first "is too busy". Stepping in there too needs other words in the notice, which are
   the owner's to approve, and every student is then asked again. Found in Q10.
-- **A daily limit of 0 is no way to turn the AI off.** `AI_DAILY_REQUESTS_TOTAL=0` keeps the
-  default of 50, and since Q10 the log says so. An owner who means "none" has to take the key
-  out. Found in Q10.
 - **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
   cannot tell a corrected time from a class that moves once, so each week keeps its own, and
   the student has to change both. A notice could offer the same change for next week. Found
@@ -2969,13 +3126,6 @@ things in it, so it ends with a paid test of at most 2 dollars.
 - **A saved week keeps its time zone.** A student who moves, or first opened
   LoadLens while travelling, stays in the old zone from week to week, and only
   Reset changes it. Found in P1c.
-- **The AI limit tables keep their rows forever.** `ai_usage` gains a row for
-  each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
-  row for each network address, and nothing deletes them, although only the
-  current UTC day and minute count. The daily job from T10 could also delete
-  counts from earlier days, with the same batch limit. A script that drops its
-  cookie adds a row to `ai_usage` with every admitted request, but the rows are
-  small. It deletes data, so it needs the owner's go-ahead. Found in H8 and T10.
 - **Much of the text is very small on a phone.** At 390 pixels, 581 pieces of
   text in the Weekly Planner are under 12 pixels: block details at 8, hour
   labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
@@ -3004,12 +3154,6 @@ things in it, so it ends with a paid test of at most 2 dollars.
   Cloudflare Vite plugin does this for local previews. `dist/` is ignored by
   git and `wrangler deploy` does not upload the file, but a host that uploads
   the whole `dist/` folder would receive the keys. Check in H14. Found in H12.
-- **Wrangler 4.92 bundles a Workers runtime from May 2026.** Upgrading it and
-  the Cloudflare Vite plugin would allow a compatibility date past 2026-11-17
-  and drop the `enable_request_signal` flag. Found in H12.
-- **The SDK adds about 290 KB to the compressed worker.** Server code went
-  from 356 KB to 646 KB gzipped. Check it against the Workers Free size and
-  startup limits in H14.
 - **The schedule call is not streamed.** It works within the current
   timeouts. Revisit with the live latency numbers from G10 and the time
   budget in H2.

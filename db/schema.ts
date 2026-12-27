@@ -57,7 +57,8 @@ export const signIns = sqliteTable("sign_ins", {
 });
 
 // AI requests per owner and UTC day (YYYY-MM-DD), for the daily allowance in
-// lib/server/ai-allowance.ts.
+// lib/server/ai-allowance.ts. The daily job deletes the counts of earlier days
+// here and in the three tables below (db/unused-rows.ts).
 export const aiUsage = sqliteTable(
   "ai_usage",
   {
@@ -86,7 +87,7 @@ export const aiRate = sqliteTable("ai_rate", {
 
 // AI requests per client address in the current UTC day (YYYY-MM-DD), for the
 // daily cap per address in lib/server/ai-allowance.ts. One row per address,
-// reused each day, so it keeps only each address's latest day, not a history.
+// reused each day.
 export const aiAddressDay = sqliteTable("ai_address_day", {
   address: text("address").primaryKey().notNull(),
   day: text("day").notNull(),

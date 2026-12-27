@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { dayAndTimes } from "@/lib/loadlens/calendar-display";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";

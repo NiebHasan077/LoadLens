@@ -21,7 +21,7 @@ export function aiFailureResponse(
     return jsonResponse({ code: "request_cancelled", message: "The request was cancelled." }, 499);
   }
   if (error instanceof ClaudeUnavailableError) {
-    return jsonResponse({ code: "claude_unavailable", message: `The AI provider is not configured. ${instead}` }, 503);
+    return jsonResponse({ code: "claude_unavailable", message: `The AI is turned off for everybody. ${instead}` }, 503);
   }
   if (error instanceof ClaudeServiceError) {
     return jsonResponse(

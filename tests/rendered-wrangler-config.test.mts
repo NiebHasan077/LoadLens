@@ -15,6 +15,7 @@ type DeployConfig = {
   compatibility_flags?: string[];
   d1_databases?: D1Entry[];
   account_id?: string;
+  keep_vars?: boolean;
   vars?: Record<string, unknown>;
   triggers?: { crons?: string[] };
   observability?: { logs?: { invocation_logs?: boolean }; traces?: { enabled?: boolean } };
@@ -26,21 +27,20 @@ async function deployConfig(): Promise<DeployConfig> {
   return JSON.parse(await readFile(configUrl, "utf8")) as DeployConfig;
 }
 
-test("deploy config: Node compatibility is on, which AsyncLocalStorage needs", async () => {
+test("deploy config: Node compatibility is on, for the parts of the Claude SDK that import Node's modules", async () => {
   const config = await deployConfig();
   assert.ok(config.compatibility_flags?.includes("nodejs_compat"));
 });
 
 test("deploy config: request.signal aborts when the browser disconnects", async () => {
-  // Cloudflare turns this on from the 2026-11-17 compatibility date. Older
-  // dates need the enable_request_signal flag (changelog, 2026-11-02).
-  const config = await deployConfig();
-  const flags = config.compatibility_flags ?? [];
-  assert.ok(!flags.includes("disable_request_signal"));
-  assert.ok(
-    config.compatibility_date >= "2026-11-17" || flags.includes("enable_request_signal"),
-    `compatibility date ${config.compatibility_date} without enable_request_signal`,
-  );
+  // Cloudflare turns this on from the 2026-11-17 compatibility date.
+  const { compatibility_date, compatibility_flags = [] } = await deployConfig();
+  assert.ok(!compatibility_flags.includes("disable_request_signal"));
+  assert.ok(compatibility_date >= "2026-11-17", compatibility_date);
+});
+
+test("deploy config: a deployment keeps the settings that the owner made in Cloudflare's dashboard", async () => {
+  assert.equal((await deployConfig()).keep_vars, true);
 });
 
 test("deploy config: the DB binding is there", async () => {

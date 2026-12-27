@@ -6,7 +6,7 @@ the optional AI features, which use the Claude API by default.
 ## 1. Prerequisites
 
 - Git
-- Node.js 22.13 or newer
+- Node.js 22.19 or newer
 - pnpm 11 (the repository records `pnpm@11.16.0`)
 - Optional: a Claude API key from the Claude Console, or an OpenRouter key
 
@@ -228,7 +228,15 @@ Once, in your own account:
    in the dashboard you can change it, best before the first deployment.
 2. Create the database with `pnpm exec wrangler d1 create loadlens`, and put the
    `database_id` that it prints into `wrangler.jsonc`.
-3. Deploy the first version as below.
+3. Deploy the first version:
+
+   ```bash
+   pnpm build
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+   The last command prints the address of the site.
 4. Store the secrets that the features need, each with
    `pnpm exec wrangler secret put <name>`, or in the Cloudflare dashboard under the
    Worker's **Settings**, as type **Secret**:
@@ -239,17 +247,39 @@ Once, in your own account:
 | `CANVAS_LINK_KEY` | Connecting a Canvas calendar. `openssl rand -base64 32` makes one |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Signing in. The client at Google needs the deployment's own address with `/api/account/callback` behind it as a redirect URI |
 
-The other settings in `.env.example` are no secrets. All of them have a default.
+The other settings in `.env.example` are no secrets. All of them have a default. In the
+dashboard they are of type **Text**, and a new version leaves them as they are. To turn
+the AI off for a while, set `AI_DAILY_REQUESTS_TOTAL` to 0.
 
-For the first version and every one after it:
+Every version after the first goes online with one command, which takes about three
+minutes:
 
 ```bash
-pnpm build
-pnpm exec wrangler d1 migrations apply DB --remote
-pnpm exec wrangler deploy
+SITE_URL=https://loadlens.<public name>.workers.dev pnpm release
 ```
 
-The migrations come before the new version, which expects their tables.
+It applies the migrations, puts the new files online before the page that asks for them,
+and looks whether the site answers as it should. If not, or when you stop it with Ctrl+C,
+it brings the version from before back and fails. [docs/architecture.md](docs/architecture.md#how-a-version-gets-online)
+says why it goes in this order. `SITE_URL` is the address of the site. It also gets into
+the page, so that a link to LoadLens shows its picture elsewhere.
+
+### Let GitHub put every version online
+
+The job `release` in `.github/workflows/ci.yml` does the same for each push to `main` that
+has passed all checks. Once, it needs:
+
+1. An API token of your Cloudflare account, which the dashboard makes under **Manage
+   Account**, **Account API tokens**, with the permissions **Workers Scripts** (edit),
+   **D1** (edit) and **Account Settings** (read).
+2. An environment named `production` in the GitHub repository, under **Settings**,
+   **Environments**. Allow it for the branch `main` alone, so that no other branch gets
+   the token.
+3. Three secrets in that environment: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
+   which the dashboard shows under **Workers & Pages**, and `SITE_URL`, the address of
+   the site.
+
+Without the token the job says that the version stays offline, and passes.
 
 Do not place a key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is
@@ -262,7 +292,7 @@ not sufficient because it cannot run the server routes or D1 binding.
 Use the alternate URL printed by Vite, or start on a chosen port:
 
 ```bash
-pnpm dev -- --port 3001
+pnpm dev --port 3001
 ```
 
 ### AI generation or Coach says unavailable
@@ -295,6 +325,22 @@ pnpm dev -- --port 3001
   or that the browser keeps no cookies.
 - **There is no button:** one of the two settings is missing, or still has its
   placeholder.
+
+### A release fails
+
+`pnpm release` ends with a line that has the reason. On GitHub it is in the last step of
+the job `release`:
+
+- **`Authentication error [code: 10000]`:** the token has expired, or lacks one of its
+  permissions. Nothing has changed online.
+- **`Headers.set: "…`:** the token was stored with a line break in it. Store it again.
+  Nothing has changed online.
+- **An address answered 500, or it was not everywhere after five minutes:** the version
+  from before is online. The logs of the Worker in Cloudflare's dashboard have the error.
+  When the line above says that the version from before does not answer as it should
+  either, the cause lies outside of the new version, as in the database.
+- **It is still online:** the version from before could not be brought back. Run the
+  command that the line names.
 
 ### An AI schedule is rejected
 

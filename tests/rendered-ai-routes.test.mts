@@ -24,6 +24,7 @@ import { EXAMPLE_ANSWER, EXAMPLE_CONTEXT } from "../lib/server/claude-schedule-e
 import { REQUEST_BODY_LIMITS } from "../lib/server/request-guards.ts";
 import { hashOf } from "../lib/server/sign-in.ts";
 import { brokenUpload } from "./helpers/broken-upload.ts";
+import { askBuiltSite } from "./helpers/built-site.ts";
 import { at, event, FRIDAY, MONDAY, SUNDAY, task, week } from "./helpers/december-week.ts";
 import { createFakeD1 } from "./helpers/fake-d1.ts";
 import { collectGarbage } from "./helpers/gc.ts";
@@ -61,8 +62,6 @@ async function post(
     origin?: string;
   } = {},
 ) {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const headers = new Headers({
     "content-type": "application/json",
     // On Cloudflare every request carries its client address.
@@ -72,14 +71,13 @@ async function post(
   if (options.origin) headers.set("origin", options.origin);
   const notice = options.notice === undefined ? aiNoticeId(aiReceivers(process.env)) : options.notice;
   if (notice) headers.set(AI_CONSENT_HEADER, notice);
-  const response: Response = await worker.fetch(
+  const response = await askBuiltSite(
     new Request(`http://localhost${path}`, {
       method: "POST",
       headers,
       body: typeof body === "string" ? body : JSON.stringify(body),
     }),
     workerEnv(options.database),
-    { waitUntil() {}, passThroughOnException() {} },
   );
   return {
     status: response.status,
@@ -467,7 +465,7 @@ test("syllabus: every failure says how to go on without the AI, and only the log
   const failures: Array<
     [status: number, code: string, message: string, reply: () => Response, environment?: Record<string, string>]
   > = [
-    [503, "claude_unavailable", "The AI provider is not configured.", () => claudeReply(validSyllabus), {}],
+    [503, "claude_unavailable", "The AI is turned off for everybody.", () => claudeReply(validSyllabus), {}],
     [503, "claude_unavailable", "The AI provider is temporarily unavailable.", () => claudeError(529, "overloaded_error", "provider detail")],
     [502, "claude_refused", "The AI provider declined this request.", refusalReply],
     [502, "claude_truncated", "The AI answer was cut off before it finished.", () => claudeReply("{", { stop_reason: "max_tokens" })],
@@ -919,8 +917,6 @@ function coachRequest() {
 }
 
 test("cancel: aborting the request to a route stops its model call, even after a garbage collection", async () => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const requests: Array<[string, unknown]> = [
     ["/api/claude/plan-proposal", { input: demoInput() }],
     ["/api/claude/task-draft", taskDraftRequest],
@@ -933,7 +929,7 @@ test("cancel: aborting the request to a route stops its model call, even after a
       const controller = new AbortController();
       const fetchStub = stubFetch(neverAnswers);
       try {
-        const pending: Promise<Response> = worker.fetch(
+        const pending = askBuiltSite(
           new Request(`http://localhost${path}`, {
             method: "POST",
             headers: {
@@ -945,7 +941,6 @@ test("cancel: aborting the request to a route stops its model call, even after a
             signal: controller.signal,
           }),
           workerEnv(),
-          { waitUntil() {}, passThroughOnException() {} },
         );
         for (let waited = 0; fetchStub.calls.length === 0 && waited < 5_000; waited += 20) {
           await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1551,19 +1546,27 @@ test("AI routes: a database without the migrations refuses before any model call
   assert.equal(hints.length, aiRouteCalls().length);
 });
 
-test("daily allowance: with no provider key nothing is counted, and the route says AI is not configured", async () => {
-  const restoreEnvironment = withEnvironment({ AI_DAILY_REQUESTS_PER_OWNER: "1" });
-  const database = createFakeD1();
-  try {
-    for (let request = 1; request <= 2; request += 1) {
-      const result = await post("/api/claude/task-draft", taskDraftRequest, { cookie: OWNER_COOKIE, database });
-      assert.equal(result.status, 503);
-      assert.equal(result.body.code, "claude_unavailable");
+test("daily allowance: without a key, or with a daily limit of 0, each AI route says that it is off, and nothing is counted or sent", async () => {
+  for (const settings of [{ AI_DAILY_REQUESTS_PER_OWNER: "1" }, { ...claudeKey, AI_DAILY_REQUESTS_TOTAL: "0" }]) {
+    const restoreEnvironment = withEnvironment(settings);
+    const database = createFakeD1();
+    const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+    try {
+      for (const [path, body] of aiRouteCalls()) {
+        for (let request = 1; request <= 2; request += 1) {
+          const result = await post(path, body, { cookie: OWNER_COOKIE, database });
+          assert.equal(result.status, 503, path);
+          assert.equal(result.body.code, "claude_unavailable", path);
+          assert.match(String(result.body.message), / is turned off for everybody\. /, path);
+        }
+      }
+      assert.equal(fetchStub.calls.length, 0);
+      assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+      assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0);
+    } finally {
+      fetchStub.restore();
+      restoreEnvironment();
     }
-    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
-    assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0);
-  } finally {
-    restoreEnvironment();
   }
 });
 
@@ -2000,8 +2003,6 @@ test("origin: each AI route refuses a request from another site before any model
 });
 
 test("an upload that breaks off is refused by each AI route before any model call or count, and is no error of the server", async (t) => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  const { default: worker } = await import(workerUrl.href);
   const restoreEnvironment = withEnvironment(claudeKey);
   const logged = [t.mock.method(console, "warn", () => {}), t.mock.method(console, "error", () => {})];
   try {
@@ -2009,7 +2010,7 @@ test("an upload that breaks off is refused by each AI route before any model cal
       const database = createFakeD1();
       const fetchStub = stubFetch(reply);
       try {
-        const response: Response = await worker.fetch(
+        const response = await askBuiltSite(
           new Request(`http://localhost${path}`, {
             method: "POST",
             headers: {
@@ -2020,7 +2021,6 @@ test("an upload that breaks off is refused by each AI route before any model cal
             ...brokenUpload(JSON.stringify(body)),
           }),
           workerEnv(database),
-          { waitUntil() {}, passThroughOnException() {} },
         );
         assert.equal(response.status, 400, path);
         assert.equal(((await response.json()) as Json).code, "request_incomplete", path);

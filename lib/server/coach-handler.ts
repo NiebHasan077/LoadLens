@@ -15,7 +15,6 @@ import {
   COACH_SYSTEM_PROMPT,
 } from "./coach-prompt.ts";
 import { readBodyText, REQUEST_BODY_LIMITS } from "./request-guards.ts";
-import { incomingRequestSignal } from "./request-signal.ts";
 import type { ClaudeStructuredCallOptions } from "./structured-provider.ts";
 
 // OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
@@ -112,7 +111,7 @@ export async function handleCoachRequest(
       schema: COACH_MODEL_OUTPUT_SCHEMA,
       openRouterMaxTokens: COACH_MAX_OUTPUT_TOKENS,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,
-      signal: incomingRequestSignal(request),
+      signal: request.signal,
     });
     const output = parseCoachStructuredModelOutput(
       rawOutput,
@@ -138,7 +137,7 @@ export async function handleCoachRequest(
     if (errorName(error) === "ClaudeUnavailableError") {
       return errorResponse(
         "claude_unavailable",
-        "LoadLens Coach's AI provider is not configured. No calendar changes were made.",
+        "LoadLens Coach is turned off for everybody. No calendar changes were made.",
         503,
       );
     }

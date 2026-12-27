@@ -1,6 +1,7 @@
 import { accountFor, deleteAccount, endAllSignIns, keepSignIn } from "../../db/accounts.ts";
 import { deleteCanvasLink } from "../../db/canvas-links.ts";
 import { deletePlannerState, movePlans, replacePlan, savedPlans } from "../../db/planner-state.ts";
+import { loadLensSettings } from "../../db/runtime-env.ts";
 import { storageFailure } from "../../db/storage-error.ts";
 import { isAccountAction, type AccountAction, type AccountState } from "../loadlens/account.ts";
 import { isPlannerStateScope } from "../loadlens/persistence.ts";
@@ -36,8 +37,8 @@ const CALLBACK = "/api/account/callback";
 const TRIP_COOKIE = "loadlens_to_google";
 const TRIP_SECONDS = 600;
 
-/** In the address of the page that a browser is sent to once it is signed in. */
-const SIGNED_IN = "signed-in";
+/** Where a browser goes that has just been signed in, on its way to the page. */
+const ARRIVED = "/api/account/arrived";
 
 /** Many students can share the address of their campus. Each sign-in costs a request to Google. */
 export const SIGN_INS_PER_MINUTE = 30;
@@ -84,7 +85,7 @@ function unknownForm() {
 }
 
 /** Does what one of the page's forms asks for. */
-export async function handleAccountAction(request: Request, env: Environment = process.env): Promise<Response> {
+export async function handleAccountAction(request: Request, env: Environment = loadLensSettings()): Promise<Response> {
   const crossSite = crossSiteRefusal(request);
   if (crossSite) return crossSite;
   const body = await readBodyText(request, REQUEST_BODY_LIMITS.account, NO_SUCH_FORM);
@@ -132,7 +133,7 @@ async function bringAlong(request: Request, to: string, env: Environment) {
 }
 
 /** Signs in a browser that comes back from Google. */
-export async function handleReturnFromGoogle(request: Request, env: Environment = process.env): Promise<Response> {
+export async function handleReturnFromGoogle(request: Request, env: Environment = loadLensSettings()): Promise<Response> {
   const query = new URL(request.url).searchParams;
   const tripEnds = forgetCookie(request, TRIP_COOKIE);
   const refusal = query.get("error");
@@ -160,39 +161,41 @@ export async function handleReturnFromGoogle(request: Request, env: Environment 
     const token = randomToken();
     await signOut(request);
     await keepSignIn(await hashOf(token), account);
-    return sendTo(`/?${SIGNED_IN}`, [tripEnds, signInCookie(request, { email, token })]);
+    return sendTo(ARRIVED, [tripEnds, signInCookie(request, { email, token })]);
   } catch (error) {
     logFailure("Signing in with Google failed", error);
     return toPage([tripEnds], "sign-in");
   }
 }
 
+const LOOKUP_FAILED = "Looking an account up failed";
+
 /**
- * What the page shows about the account of the browser that asks for it.
- *
- * On the first page after a sign-in, it also brings along what the browser has
- * saved. That request shows that the sign-in has reached the browser. Before, the
+ * Brings along what a browser has saved, once it is signed in, and sends it on
+ * to the page. That it asks shows that the sign-in has reached it. Before, the
  * answer could still get lost, and the student would find their plans gone.
  */
-export async function accountState(request: Request, env: Environment = process.env): Promise<AccountState> {
-  const { searchParams } = new URL(request.url);
-  const failed = searchParams.get("failed");
-  const state: AccountState = {
-    browserPlans: {},
-    canSignIn: googleClient(env) !== null,
-    email: null,
-    failed: isAccountAction(failed) ? failed : null,
-  };
+export async function handleArrival(request: Request, env: Environment = loadLensSettings()): Promise<Response> {
+  try {
+    const account = await accountOf(request);
+    if (account) await bringAlong(request, account.ownerId, env);
+  } catch (error) {
+    logFailure(LOOKUP_FAILED, error);
+  }
+  return toPage();
+}
+
+/** What the page shows about the account of the browser that asks. It sets no cookie (app/api/opening/route.ts). */
+export async function accountState(request: Request, env: Environment = loadLensSettings()): Promise<AccountState> {
+  const state: AccountState = { browserPlans: {}, canSignIn: googleClient(env) !== null, email: null };
   const signIn = signInOf(request);
   if (!signIn) return state;
   try {
-    const account = await accountOf(request);
-    if (!account) return state;
-    if (searchParams.has(SIGNED_IN)) await bringAlong(request, account.ownerId, env);
+    if (!await accountOf(request)) return state;
     return { ...state, browserPlans: await savedPlans(browserOf(request).ownerId), email: signIn.email };
   } catch (error) {
     // The planners do not load then either, and say so.
-    logFailure("Looking an account up failed", error);
+    logFailure(LOOKUP_FAILED, error);
     return { ...state, email: signIn.email };
   }
 }

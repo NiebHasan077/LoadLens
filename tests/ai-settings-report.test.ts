@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { aiProvidersFor, aiReceivers } from "../lib/server/ai-provider.ts";
 import { aiSettingProblems } from "../lib/server/ai-settings-report.ts";
 
 const example = readFileSync(new URL("../.env.example", import.meta.url), "utf8");
@@ -39,7 +40,7 @@ test("a limit that is no whole number above 0 stays what it is without the setti
     ["AI_REQUESTS_PER_MINUTE_PER_ADDRESS", 10],
   ] as const;
   for (const [setting, standard] of limits) {
-    for (const value of ["0", "-5", "2.5", "ten"]) {
+    for (const value of ["-5", "2.5", "ten"]) {
       assert.deepEqual(aiSettingProblems({ ...allRight, [setting]: value }), [{
         message: `${setting} is no whole number above 0, so the limit stays ${standard}`,
       }]);
@@ -47,5 +48,19 @@ test("a limit that is no whole number above 0 stays what it is without the setti
     for (const value of ["7", " 7 ", "", "  "]) {
       assert.deepEqual(aiSettingProblems({ ...allRight, [setting]: value }), []);
     }
+  }
+});
+
+test("a limit of 0 turns the AI off, and the log says which one", () => {
+  for (const setting of [
+    "AI_DAILY_REQUESTS_PER_OWNER",
+    "AI_DAILY_REQUESTS_PER_ADDRESS",
+    "AI_DAILY_REQUESTS_TOTAL",
+    "AI_REQUESTS_PER_MINUTE_PER_ADDRESS",
+  ]) {
+    const env = { ...allRight, [setting]: " 0 " };
+    assert.deepEqual(aiReceivers(env), [], setting);
+    assert.deepEqual(aiProvidersFor("coach", env), [], setting);
+    assert.deepEqual(aiSettingProblems(env), [{ message: `${setting} is 0, so the AI features are off` }]);
   }
 });

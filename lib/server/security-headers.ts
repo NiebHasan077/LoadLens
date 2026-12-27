@@ -1,13 +1,28 @@
 /**
- * The security headers that every answer of LoadLens carries. The worker adds them to
- * its own answers (worker/index.ts). The files that Cloudflare serves without the worker
- * get the same ones from public/_headers, so a change here belongs there too.
+ * What the page may load, run and talk to, which is LoadLens itself. Whatever else gets
+ * into the page does not run, and can send nothing of the student's to another site.
  */
-const SECURITY_HEADERS = {
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "connect-src 'self'",
+  "img-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  // The form that signs a student in leads on to Google.
+  "form-action 'self' https://accounts.google.com",
   // No other site can show LoadLens in a frame and collect a student's presses.
-  // LoadLens itself has no plugin content and no <base> element.
-  "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
-  // The first of these rules, for browsers that do not know it.
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+];
+
+/**
+ * The security headers that every answer of LoadLens carries. The worker adds them to
+ * its own answers (worker/index.ts), and the build tells Cloudflare to add them to the
+ * files that it serves without the worker (build/headers.ts).
+ */
+export const SECURITY_HEADERS = {
+  "Content-Security-Policy": CONTENT_SECURITY_POLICY.join("; "),
+  // The same as frame-ancestors, for browsers that do not know it.
   "X-Frame-Options": "DENY",
   // A browser takes an answer for what its Content-Type says and never guesses.
   "X-Content-Type-Options": "nosniff",
