@@ -271,7 +271,8 @@ has passed all checks. Once, it needs:
 
 1. An API token of your Cloudflare account, which the dashboard makes under **Manage
    Account**, **Account API tokens**, with the permissions **Workers Scripts** (edit),
-   **D1** (edit) and **Account Settings** (read).
+   **D1** (edit) and **Account Settings** (read). Newer lists call the first one
+   **Workers** (editor).
 2. An environment named `production` in the GitHub repository, under **Settings**,
    **Environments**. Allow it for the branch `main` alone, so that no other branch gets
    the token.
@@ -331,15 +332,18 @@ pnpm dev --port 3001
 `pnpm release` ends with a line that has the reason. On GitHub it is in the last step of
 the job `release`:
 
-- **`Authentication error [code: 10000]`:** the token has expired, or lacks one of its
-  permissions. Nothing has changed online.
+- **Cloudflare refuses a request, as with `Authentication error [code: 10000]`:** the token
+  has expired, or lacks one of its permissions. A token that may only read gets as far as
+  `wrangler deploy failed`. Give it the permission in Cloudflare's dashboard. The token stays
+  the same, so GitHub keeps it, and **Re-run failed jobs** starts the release again. Nothing
+  has changed online.
 - **`Headers.set: "…`:** the token was stored with a line break in it. Store it again.
   Nothing has changed online.
 - **An address answered 500, or it was not everywhere after five minutes:** the version
   from before is online. The logs of the Worker in Cloudflare's dashboard have the error.
   When the line above says that the version from before does not answer as it should
   either, the cause lies outside of the new version, as in the database.
-- **It is still online:** the version from before could not be brought back. Run the
+- **The version from before did not come back:** the new one may still be online. Run the
   command that the line names.
 
 ### An AI schedule is rejected

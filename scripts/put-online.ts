@@ -63,6 +63,10 @@ type Surroundings = {
   stop: AbortSignal;
 };
 
+function reasonOf(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function outcome(path: string, { status }: Answer) {
   return status === 0 ? `${path} did not answer.` : `${path} answered ${status}.`;
 }
@@ -190,18 +194,20 @@ export async function putOnline({ ask, client, clock, say, stop, wrangler }: Sur
     }
   }
 
-  /** Brings a version back, and says whether Cloudflare has taken the order. */
-  async function bringBack(version: string): Promise<boolean> {
-    for (let attempt = 1; attempt <= ROLLBACKS; attempt += 1) {
-      if (attempt > 1) await clock.wait(ROLLBACK_PAUSE_MS);
+  /** Brings a version back, unless it is online anyway. Fails when Cloudflare never takes the order. */
+  async function bringBack(version: string): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
       try {
         await wrangler("rollback", version, "--yes", "--message", "The release of the version after it failed or was stopped");
-        return true;
-      } catch {
+        return;
+      } catch (error) {
+        // A token that may change nothing has not put the new version online either.
+        if (await versionOnline().catch(() => null) === version) return;
+        if (attempt === ROLLBACKS) throw error;
         // Cloudflare may hesitate now and take the order in a moment.
+        await clock.wait(ROLLBACK_PAUSE_MS);
       }
     }
-    return false;
   }
 
   /** What is still wrong with the answers of the worker once a version had a minute to get everywhere, or null. */
@@ -240,13 +246,16 @@ export async function putOnline({ ask, client, clock, say, stop, wrangler }: Sur
     }
     await deploy(pages, files);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = reasonOf(error);
     say(`${reason} Bringing the version from before back.`);
-    if (!await bringBack(before)) {
-      throw new Error(`${reason} It is still online. To take it back: pnpm exec wrangler rollback ${before}`);
+    try {
+      await bringBack(before);
+    } catch (refusal) {
+      throw new Error(`${reason} The version from before did not come back. ${reasonOf(refusal)} `
+        + `To bring it back: pnpm exec wrangler rollback ${before}`);
     }
     const wrong = await troubleThatStays();
-    say(`The version from before is online again.${wrong ? ` It does not answer as it should either: ${wrong}` : ""}`);
+    say(`The version from before is online.${wrong ? ` It does not answer as it should either: ${wrong}` : ""}`);
     throw error;
   }
   say(`The new version is online everywhere. The site has ${Object.keys(files).length} files, `

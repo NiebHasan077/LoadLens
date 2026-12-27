@@ -40,17 +40,28 @@ async function wait(ms: number): Promise<void> {
   }
 }
 
+/** The words of an error of Wrangler that everybody may read. */
+function wordsOf(error: string): string[] {
+  const [first, ...others] = error.replace("✘ [ERROR]", "").split("\n").map((line) => line.trim());
+  // Only an answer of Cloudflare comes with all its words. Another error may list the accounts.
+  const isAnswer = first.startsWith("A request to the Cloudflare API");
+  return [first, ...others.filter((line) => (
+    isAnswer ? line !== "" && !line.startsWith("If you think this is a bug") : /\[code: \d+\]/.test(line)
+  ))];
+}
+
 /** Why Wrangler failed, in the words of its error and of Cloudflare's own, without what is private. */
 function reasonIn(written: string): string {
   return stripVTControlCharacters(written)
-    .split("\n")
-    .filter((line) => /\[ERROR\]|\[code: \d+\]/.test(line))
-    .map((line) => line.replace("✘ [ERROR]", "").trim())
+    // Below the first line of a message, Wrangler indents what belongs to it.
+    .split(/\n(?=\S)/)
+    .filter((message) => message.startsWith("✘ [ERROR]"))
+    .flatMap(wordsOf)
     .join(" ")
     .replace(/Bearer .*/g, "…")
     .replace(/[0-9a-f]{32}/gi, "…")
     .replace(/\S+@\S+/g, "…")
-    .replace(/https?:\/\/\S+/g, "…");
+    .replace(/https?:\/\/(?!developers\.cloudflare\.com\/)\S+|\S+\.workers\.dev\S*/g, "…");
 }
 
 async function wrangler(...args: string[]): Promise<string> {

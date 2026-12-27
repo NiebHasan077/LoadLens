@@ -3031,6 +3031,20 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   - One limit stays. When the last step of a release fails, some visitors get the new page without
     its files for a minute.
 
+### W10. A refused release says why
+
+- **Status:** done (2026-12-27)
+- **Why:** the first release from GitHub failed. Cloudflare let the token read, and refused each
+  change. The site kept the version from before, but the log said that the new one "is still
+  online", and it lacked Cloudflare's own reason, which came without a code. The script also gave
+  the order to bring the version from before back ten times, although that had never gone.
+- **Done when:** the log has the reason in Cloudflare's words, with nothing private in it, and says at
+  once that the version from before is online.
+- **Result:** of an answer of Cloudflare the log now has every word, but no address of the site, no
+  account and no email address. Of any other error of Wrangler it has the first line, because one of
+  them lists the accounts. When Cloudflare does not take the order to bring a version back, the
+  script looks which one is online before it asks again. Three tests failed before the correction.
+
 ## Findings not yet scheduled
 
 - **A page whose opening failed does not ask again.** Until the student reloads it, it says nothing of

@@ -331,6 +331,18 @@ test("release: when Wrangler stops in the middle of a deployment, the version be
   assert.match(cloudflare.calls[cloudflare.calls.length - 1], /^rollback version-1 /);
 });
 
+test("release: when Cloudflare refuses the new version, the log soon says that the one from before is online", async (t) => {
+  const cloudflare = await site(t);
+  // A token that may only read is refused each change.
+  const refusal = { reason: "wrangler failed: no right to do so" };
+  cloudflare.refuses = { deploy: refusal, rollback: refusal };
+  const begun = cloudflare.time;
+  await assert.rejects(cloudflare.release(build("b")), { message: refusal.reason });
+
+  assert.equal(cloudflare.lines[cloudflare.lines.length - 1], "The version from before is online.");
+  assert.equal(cloudflare.time, begun);
+});
+
 test("release: when Cloudflare does not take the order to bring a version back, it gets it again for some minutes", async (t) => {
   const cloudflare = await site(t);
   cloudflare.worker = (path) => path === "/api/opening" ? 500 : 200;
@@ -341,16 +353,16 @@ test("release: when Cloudflare does not take the order to bring a version back, 
   };
   await assert.rejects(cloudflare.release(build("b")), { message: "/api/opening answered 500." });
   assert.equal(cloudflare.online["index.html"], build("a")["index.html"]);
-  assert.equal(cloudflare.lines[cloudflare.lines.length - 1], "The version from before is online again.");
+  assert.equal(cloudflare.lines[cloudflare.lines.length - 1], "The version from before is online.");
 
-  cloudflare.refuses = { rollback: { reason: "wrangler rollback failed: no answer" } };
+  cloudflare.refuses = { rollback: { reason: "wrangler rollback failed: no answer." } };
   let failedAt = 0;
   cloudflare.watch = () => {
     if (!cloudflare.calls.some((call) => call.startsWith("rollback"))) failedAt = cloudflare.time;
   };
   await assert.rejects(
     cloudflare.release(build("b")),
-    /^Error: \/api\/opening answered 500\. It is still online\. To take it back: .* rollback version-1$/,
+    /answered 500\. The version from before did not come back\. wrangler rollback failed: no answer\. .* rollback version-1$/,
   );
   const minutes = (cloudflare.time - failedAt) / (60 * SECOND);
   assert.ok(minutes > 2 && minutes < 5, `after ${minutes} minutes`);
@@ -362,7 +374,7 @@ test("release: when Cloudflare does not take the order to bring a version back, 
   await assert.rejects(cloudflare.release(build("c")), { message: "/api/opening answered 500." });
   assert.equal(
     cloudflare.lines[cloudflare.lines.length - 1],
-    "The version from before is online again. It does not answer as it should either: /api/opening answered 500.",
+    "The version from before is online. It does not answer as it should either: /api/opening answered 500.",
   );
 });
 
