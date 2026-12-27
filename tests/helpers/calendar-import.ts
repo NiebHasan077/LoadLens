@@ -21,6 +21,9 @@ export const problemSet = (date: string) =>
 export const SURVEY = ["UID:event-assignment-10", "DTSTART:20261226T180000Z", "SUMMARY:Course survey"];
 export const LAB_REPORT = ["UID:event-assignment-11", "DTSTART;VALUE=DATE:20261230", "SUMMARY:Lab report"];
 export const HOLIDAY = ["UID:holiday@home", "DTSTART;VALUE=DATE:20261225", "SUMMARY:Christmas Day"];
+/** An entry from long before the week and one from long after it, as a file of a whole calendar has them. */
+export const ORIENTATION = ["UID:orientation@school", "DTSTART:20260824T150000Z", "DTEND:20260824T160000Z", "SUMMARY:Orientation"];
+export const SPRING = ["UID:spring@school", "DTSTART:20270111T150000Z", "DTEND:20270111T160000Z", "SUMMARY:Spring orientation"];
 export const UNDATED = ["UID:undated@home", "SUMMARY:No date"];
 
 /** The text of a calendar called "School" that holds these events. */

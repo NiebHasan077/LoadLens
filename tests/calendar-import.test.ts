@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { timesLabel } from "../lib/loadlens/calendar-display.ts";
+import { decidedAfter } from "../lib/loadlens/calendar-decisions.ts";
 import type { Calendar, ImportedItem } from "../lib/loadlens/calendar-file.ts";
 import {
   categoryOf,
   changePlan,
   daysToRead,
-  decidedAfter,
   importMessage,
   offersFrom,
   offersIn,
@@ -53,7 +53,7 @@ function due(title: string, date: string, time = "23:59", kind: "deadline" | "al
 
 /** A calendar with these items that says nothing of what it does not hold. */
 function calendarOf(...items: ImportedItem[]): Calendar {
-  return { items, unreadable: 0, entries: new Map(), id: undefined, isWhole: true };
+  return { items, unreadable: 0, entries: new Map(), id: undefined, isWhole: true, span: { startMs: Infinity, endMs: -Infinity } };
 }
 
 function offersOf(items: ImportedItem[], current: WeekItems = EMPTY, now = NOW) {

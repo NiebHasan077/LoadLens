@@ -396,8 +396,15 @@ test("the daily look tells what Canvas has no longer, until the student has deci
     assert.equal(calls.length, 3);
     assert.equal(await view.news.count() + await view.goneNews.count(), 0);
     await view.update();
-    assert.deepEqual(await view.offers("No longer in your calendar"), [[false, "Organic Lab | Thu 1:00 PM–3:50 PM | You kept this before"]]);
+    const kept = [[false, "Organic Lab | Thu 1:00 PM–3:50 PM | You kept this before"]];
+    assert.deepEqual(await view.offers("No longer in your calendar"), kept);
     await view.button("Cancel").click();
+    // LoadLens has it again next week, where they keep it too.
+    await app.page.getByRole("button", { name: "Next week" }).click();
+    await view.update();
+    assert.deepEqual(await view.offers("No longer in your calendar"), kept);
+    await view.button("Cancel").click();
+    await app.page.getByRole("button", { name: "This week" }).click();
 
     // Then one deadline takes the place of another.
     const readingLog = ["UID:event-assignment-12", "DTSTART:20261226T180000Z", "SUMMARY:Reading log"];

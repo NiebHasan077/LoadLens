@@ -6,7 +6,7 @@ import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, ImportedTaskDraft } from "../lib/loadlens/types.ts";
 import { type OpenApp, openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
-import { chemistry, icsFile, importScreen, LAB, problemSet } from "./helpers/calendar-import.ts";
+import { chemistry, icsFile, importScreen, LAB, ORIENTATION, problemSet } from "./helpers/calendar-import.ts";
 import { at, event, MONDAY, SUNDAY, task, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
@@ -308,7 +308,7 @@ test("an import brings its classes into both weeks, and one press takes them out
     // Once the calendar has lectures in the place of the lab, both weeks have them there.
     await calendar.bringIn(LAB, recital);
     const withLab = await lastSavedWeek(app);
-    await calendar.bringIn(chemistry("09"), recital);
+    await calendar.bringIn(ORIENTATION, chemistry("09"), recital);
     await calendar.told(
       "LoadLens added 3 events, and removed 1 event. It changed the classes and work shifts of next week too and planned that week again.",
     ).waitFor();

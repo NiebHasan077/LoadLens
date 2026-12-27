@@ -270,6 +270,7 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
   };
   const [labNextWeek] = weekAhead({ ...busy, coreFixedEvents: [lab] }).next.coreFixedEvents;
   const typedIn: FixedEvent = { ...event("Seminar", at("2027-01-01", "09:00"), at("2027-01-01", "10:00")), category: "class" };
+  const onceInJanuary = { id: "imported-2", startAt: at("2027-01-08", "13:00"), endAt: at("2027-01-08", "15:00") };
   const { nextWeek } = planningAhead(busy, (next) => ({
     ...next,
     coreFixedEvents: [
@@ -291,6 +292,10 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
     ["a class that comes back", others, before],
     ["a class that is one again", [...others, { ...statistics, category: "personal" }], before],
     ["the calendar's class of this week", before, [...before, lab]],
+    ["a date of a class that its calendar has moved to a later week", before, [
+      ...before,
+      { ...lab, ...onceInJanuary, title: "Recitation", source: { ...lab.source, externalId: "recitation@school" } },
+    ]],
     ["the same class typed in", before, [...before, { ...typedIn, id: "event-2", startAt: at("2026-12-25", "09:00"), endAt: at("2026-12-25", "10:00") }]],
   ];
   for (const [name, earlier, later] of changes) {

@@ -113,7 +113,7 @@ export type WeeklyPlannerSnapshot = PlannedWeek & {
   nextWeek?: PlannedWeek;
   /** How the current week took the place of the one before it, until the student has read that. */
   handover?: Handover;
-  /** What the student has decided about items of their Canvas calendar, from `decidedAfter` in calendar-import.ts. */
+  /** What the student has decided about items of their Canvas calendar, from calendar-decisions.ts. */
   calendarDecisions?: string[];
 };
 

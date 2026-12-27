@@ -1,3 +1,4 @@
+import { decidedForCopies } from "./calendar-decisions.ts";
 import { idLater } from "./calendar-file.ts";
 import { isDemoWeek } from "./fixtures.ts";
 import type { Handover, PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
@@ -206,8 +207,8 @@ export type ChangedRepeats = { added: string[]; removed: string[] };
  * A next week that the student has planned already, once a change has turned the
  * current one from `before` into `after`. The classes and work shifts that come
  * into the current week come into it too, and those that the student deletes leave
- * both. Null when it stays as it is. One that only moves in the current week, or is
- * cancelled there, is as it was next week.
+ * both. Null when it stays as it is. One that only moves, or is cancelled in the
+ * current week, is as it was next week.
  */
 export function withSameRepeats(
   nextWeek: PlannedWeek,
@@ -216,10 +217,13 @@ export function withSameRepeats(
 ): ChangedRepeats & { week: PlannedWeek } | null {
   const [eventsAfter, repeatedBefore] = [eventsWithCancelled(after), eventsWithCancelled(before).filter(repeatsWeekly)];
   const isIn = (events: FixedEvent[], { id }: FixedEvent) => events.some((event) => event.id === id);
-  const nextWeekday = (event: FixedEvent) => onSameWeekday(event, weekOf(nextWeek.settings));
+  const week = weekOf(nextWeek.settings);
+  const nextWeekday = (event: FixedEvent) => onSameWeekday(event, week);
+  // A date that a calendar has moved out of the current week is one alone.
+  const isInCurrent = (event: FixedEvent) => localDate(event.startAt, week.timeZone) < week.dates[0];
   const known = eventsWithCancelled(nextWeek);
   const added = eventsAfter
-    .filter((event) => repeatsWeekly(event) && !isIn(repeatedBefore, event))
+    .filter((event) => repeatsWeekly(event) && isInCurrent(event) && !isIn(repeatedBefore, event))
     .map(nextWeekday)
     .filter((event) => !known.some((other) => isSameEvent(event, other)));
   const deleted = repeatedBefore.filter((event) => !isIn(eventsAfter, event)).map(nextWeekday);
@@ -247,36 +251,41 @@ export function newWeekAfter(
   now: number,
 ): { week: WeeklyPlannerSnapshot; handover: Handover } {
   const { nextWeek } = saved;
-  // What the student has decided about their calendar is about no week in particular.
-  const decided = saved.calendarDecisions && { calendarDecisions: saved.calendarDecisions };
-  if (nextWeek && hasEnded(nextWeek.settings, now)) {
-    // The student was away for that week too, so it is the one to go on from.
-    const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
-    const { handover, week } = newWeekAfter(
-      { ...nextWeek, ...decided, drafts: saved.drafts, tasks: withMoreWork(nextWeek.tasks, left) },
-      now,
-    );
-    const { doneWork } = workLeft(saved, week.settings, now);
-    return { handover: { ...handover, doneWork: withMoreWork(doneWork, handover.doneWork ?? []) }, week };
-  }
   const settings = nextWeek?.settings
     ?? { ...saved.settings, ...currentHorizon(now, saved.settings.timezone) };
-  const endedWeek = weekOf(saved.settings);
+  const [endedWeek, week] = [saved.settings, settings].map(weekOf);
 
   const isAhead = (event: FixedEvent) => Date.parse(event.endAt) > now;
   // A shift late on Sunday may still be ahead, but the next Sunday has one too.
   const comesAlong = (event: FixedEvent) => repeatsWeekly(event)
     && (!isAhead(event) || localDate(event.startAt, settings.timezone) <= endedWeek.dates[6]);
-  const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
-  const { done, doneWork, drafts, tasks, tooLate } = workLeft(saved, settings, now);
+  const later = (event: FixedEvent) => onSameWeekday(event, week);
   // What was cancelled was so for that week alone.
   const events = eventsWithCancelled(saved);
+  // What the student has decided about their calendar is about no week in particular.
+  const decided = saved.calendarDecisions && {
+    calendarDecisions: decidedForCopies(
+      saved.calendarDecisions,
+      events.filter(comesAlong).map((event) => ({ copy: later(event), event })),
+    ),
+  };
+  if (nextWeek && hasEnded(nextWeek.settings, now)) {
+    // The student was away for that week too, so it is the one to go on from.
+    const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
+    const { handover, week: found } = newWeekAfter(
+      { ...nextWeek, ...decided, drafts: saved.drafts, tasks: withMoreWork(nextWeek.tasks, left) },
+      now,
+    );
+    const { doneWork } = workLeft(saved, found.settings, now);
+    return { handover: { ...handover, doneWork: withMoreWork(doneWork, handover.doneWork ?? []) }, week: found };
+  }
+  const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
+  const { done, doneWork, drafts, tasks, tooLate } = workLeft(saved, settings, now);
 
   function followingWeek() {
-    const week = weekOf(settings);
     const coreFixedEvents = events
       .filter((event) => !staysBehind(event))
-      .map((event) => comesAlong(event) ? onSameWeekday(event, week) : event);
+      .map((event) => comesAlong(event) ? later(event) : event);
     const routineExceptions = changedRoutines(saved, coreFixedEvents, week);
     return startingWeek({ coreFixedEvents, drafts, routineExceptions, settings, tasks }, now);
   }

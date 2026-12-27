@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
+import { decidedAfter } from "@/lib/loadlens/calendar-decisions";
 import {
   changePlan,
-  decidedAfter,
   importMessage,
   withOffers,
   type ImportTarget,
@@ -490,7 +490,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   const otherWeek = ahead?.current ?? nextWeek;
   const importTarget: ImportTarget = {
     current: { cancelled, coreFixedEvents, drafts, tasks },
-    decisions: calendarDecisions ?? [],
+    // Next week also has what the student keeps in this one although the calendar has it no longer.
+    decisions: [...calendarDecisions ?? [], ...ahead?.next.calendarDecisions ?? []],
     otherWeek,
     settings,
   };

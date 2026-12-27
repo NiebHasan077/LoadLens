@@ -3178,15 +3178,66 @@ tells the Coach how long something takes is sent to a form.
 - **Status:** todo
 - **Done when:** a second reviewer has read E2 to E7, and each weak spot has a test that fails without its
   correction, or is named as a limit.
+- **Found:** 18 weak spots, 10 in what is saved and 8 in the Coach. They are corrected in E10, E11 and E12.
+
+### E10. A calendar takes nothing away that it still has
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes what is saved.
+- **Why:** seven spots of E4. A calendar that says "No longer there" with a tick takes a task with its
+  estimate along at one press, so it has to be sure.
+- **Done when:**
+  - a deadline that Canvas moves for one section, which gives it another UID, has moved and is not gone;
+  - a second calendar with the same name that shares one invitation says nothing of the first;
+  - a file that covers only some days says nothing of the others;
+  - a class whose one date moves to a later week takes place in the weeks between;
+  - a class that is dropped after its Monday does not come back each Monday;
+  - a class that the student has moved is known to its calendar in the next week too;
+  - what the student keeps although it is gone stays kept in the weeks after.
+- **Result:** the import asks first what is still there, and only then what is gone. An assignment is known
+  by the number in Canvas's link, whatever UID its entry has. A file must still hold half of what the week
+  has from it, and speaks only of the days that it covers. A deadline that a new entry may stand for comes
+  without a tick, with a note. When one date of a class moves to another week, the week after has the class
+  at its usual time. A class without a date ahead leaves with its dates of this week that are over. 9,600
+  readings of unchanged calendars, over six weeks each and with random changes by the student, called
+  nothing gone that the calendar still had, except for one of the two when the week had a class twice. The
+  largest calendar file takes 1.3 s instead of about 1, and one whose entries all have the title of a class
+  2.5 s instead of about 20. A deadline that came in under a section's own UID before this is offered as new
+  when it moves.
+
+### E11. A new week and Undo lose no work
+
+- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Why:** three spots of E1, E2 and E3.
+- **Done when:** the Undo of an import still knows what was done of a task, the question of E2 about work
+  that was done is there after one more week, and to delete one of two equal classes leaves the planned
+  next week as it is.
+
+### E12. The Coach takes only what the student said
+
+- **Status:** todo. **Second reviewer:** it changes the gateway.
+- **Why:** eight spots of E5, E6 and E7.
+- **Done when:** a corrected estimate gets the splitting that suits it, the number in a proposal is one that
+  the student named as a length, a new task or class cannot stand in for the deadline that waits or the
+  class that is cancelled, and what the Coach says of a cancelled class is what the change does.
 
 ## Findings not yet scheduled
 
 - **A class that its calendar takes back and then has again stays cancelled.** When it is there again at
   the same time, an import counts it as known and says nothing. The student can put it back by hand.
   Found in E4.
-- **A Canvas class that a student has renamed leaves for good.** Canvas gives each date of a class an id of
-  its own, so LoadLens finds the later ones by their title. When one of a renamed class is cancelled, the
-  week after lacks it, and the next import offers it as something new. Found in E4.
+- **A Canvas class that a student has renamed can leave for good.** Canvas gives each date of a class an id
+  of its own, so LoadLens finds the later ones by the title that the calendar has for the other dates of this
+  week. A class with one date a week has no other. When that is cancelled, the week after lacks the class,
+  and the next import offers it as something new. Found in E4.
+- **A file of Google Calendar could tell of more.** It holds the whole calendar, but LoadLens takes each file
+  to cover only the time from its first entry to its last. So it says nothing when what is gone was the last
+  one. The `PRODID` line and the calendar's name tell such a file from an invitation. Found in E10.
+- **A date that moves into a planned next week does not get there.** The current week keeps it, and the next one
+  opens as the student planned it. They find it when they read their calendar with that week on screen. Found
+  in E10.
+- **A class date that has moved once is copied into the weeks after it.** It is a class, so LoadLens repeats
+  it. An import of the calendar then offers to take the copies out. A student who imports no more deletes one
+  of them. Found in E10.
 - **A page whose opening failed does not ask again.** Until the student reloads it, it says nothing of
   accounts and gets no answer of an AI. When that happens right after a sign-out, the other tabs go
   on showing the week of the student who has left. Found in W9.

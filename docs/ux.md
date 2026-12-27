@@ -171,7 +171,9 @@ semester and **Course planner** for start-of-semester section selection.
   entries, and what has moved since the last import. It also lists what the week
   has from this calendar and the calendar has no longer. Only what the student ticks
   changes the week. A class that the calendar has again later is only canceled this
-  week, which its row says. The dialog says why something is not ticked at first, such as
+  week, and when one date of it moves to another week, the others stay. The row says so.
+  A deadline that the calendar may have under another name starts without a tick. The
+  dialog says why something is not ticked at first, such as
   an overlap, and in the demo week or a week that is over it says what to do first.
   Once the student has decided, a notice at the bottom of the window says how much
   came in, moved or left. Its **Undo** takes all of that back until the next change

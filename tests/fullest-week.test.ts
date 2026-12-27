@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MOST_DECISIONS, MOST_DRAFTS, MOST_WEEK_ITEMS } from "../lib/loadlens/calendar-import.ts";
+import { MOST_DECISIONS } from "../lib/loadlens/calendar-decisions.ts";
+import { MOST_DRAFTS, MOST_WEEK_ITEMS } from "../lib/loadlens/calendar-import.ts";
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { LARGEST_PLANNER_FILE, plannerFile, readPlannerFile } from "../lib/loadlens/planner-file.ts";

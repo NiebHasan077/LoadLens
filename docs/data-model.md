@@ -144,7 +144,9 @@ file or feed, for a stretch of days in the student's time zone:
   deadline, at the end of its last day.
 - The `id` stays the same each time the calendar is read: the entry's UID, with
   the date for one of a series. A UID of more than 100 characters is cut and
-  ends in a hash of the whole.
+  ends in a hash of the whole. Once a section or a student has a date of their own,
+  Canvas writes the assignment under another UID. Its `id` stays the assignment's,
+  which the entry's link names, unless the calendar has that assignment twice.
 - A time is read in the zone the file names, by the browser's rules for that zone
   or by the file's own, and otherwise on the student's clock.
 - Entries that make no sense are counted and passed over. Descriptions,
@@ -161,33 +163,46 @@ and the Offers that the student takes into Fixed Events and drafts:
   else takes place then.
 - Deadlines are offered from now to the end of next week, and this week's are
   ticked. An all-day entry never is.
-- An item is known when its `id`, or its title and time, are in the planner. If
-  the calendar has moved it since the import, the new time is an Offer.
+- An item is known when its `id` or its title is in the planner at the time that the
+  calendar has for it (`calendar-match.ts`). What only the student has moved is known by
+  its `externalTime`. If the calendar has moved it since the import, the new time is an
+  Offer.
 - What the week has from the calendar and the calendar has no longer is an Offer to
   let it leave the week (`calendar-gone.ts`): events that are still ahead, and
   deadlines with time left. An entry can also be missing because this is another
-  calendar, or because the calendar tells only of some stretch of time. So an item
-  counts as gone only in these cases:
+  calendar, or because the calendar covers other days. So an item counts as gone only
+  in these cases:
   - The calendar has the item's series, but not on this date.
-  - The calendar has an entry with the item's UID, such as a cancelled one, and tells
-    of the time after the item.
-  - The calendar is the one that the item came from (`calendarId`), still holds
-    something else of the week, and tells of the time after the item.
+  - The calendar has an entry with the item's UID, such as a cancelled one, and covers
+    the time of the item.
+  - The calendar is the one that the item came from (`calendarId`), and covers its time.
+    Two files can have one name, so a file must still hold half of what the week has
+    from it, where a series counts once.
 
-  A calendar file tells of the time up to its last item. A Canvas calendar tells of all
-  that is ahead, unless it has the 1,000 entries that Canvas sends at most. One whose
-  text breaks off can be trusted only about its series.
+  A calendar file covers the days that it says it was saved for (`X-CLIPSTART` and
+  `X-CLIPEND`, from Outlook), or else the time from its first entry to its last, without
+  the series. A Canvas calendar covers all that is ahead, unless it has the 1,000 entries
+  that Canvas sends at most. One whose text breaks off can be trusted only about its
+  series.
+- What is there as a new entry is not gone: an event at the same time, or the only
+  deadline of that title, which has moved. A deadline is offered without a tick when a
+  new one may be the same work, because it is due at the same moment or has the name of
+  a section in its title.
 - A class or shift that the calendar has again in a later week, on the same weekday
-  at the same time, moves to the week's `cancelled`. Everything else that is gone
-  leaves the week for good.
+  at the same time, moves to the week's `cancelled`. So does one that moves to another
+  week, and its new date enters the week as an event of its own, which the weeks between
+  leave alone. Everything else that is gone leaves the week for good. A class that has no
+  date ahead takes those of this week that are over along, since a new week would copy
+  them.
 - For a connected Canvas calendar the weekly snapshot holds what the student has
   decided (`calendarDecisions`): which items they added, which ones they left
   out although those were ticked, and which ones they kept although the calendar has
   them no longer (`<time> kept <id>`). The next update offers such an item without a
   tick, also when it was added and then deleted, until the calendar moves it. An item
-  that has left the week with its calendar is new once the calendar has it again. A
-  decision is kept until a week after the time of its item, at most 500 of them,
-  and a reset of the week ends it.
+  that has left the week with its calendar is new once the calendar has it again. What
+  the student keeps of a class stays kept for the copy in a new week. A decision is
+  kept until a week after the time of its item, at most 500 of them, and a reset of
+  the week ends it.
 - An import brings a week to at most 100 events and tasks, and the planner to at
   most 100 drafts, which stays under the limits of the Coach, the AI plan and the
   saved week.

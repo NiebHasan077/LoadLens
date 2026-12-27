@@ -1,4 +1,4 @@
-import { MOST_DECISIONS } from "./calendar-import.ts";
+import { MOST_DECISIONS } from "./calendar-decisions.ts";
 import {
   PLANNER_STATE_SCHEMA_VERSION,
   type CoursePlannerSnapshot,

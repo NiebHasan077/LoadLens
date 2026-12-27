@@ -10,6 +10,7 @@ import {
   importScreen,
   LAB,
   LAB_REPORT,
+  ORIENTATION,
   problemSet,
   SEMINAR,
   SURVEY,
@@ -206,7 +207,7 @@ test("what the calendar has no longer leaves the week as the student ticks it, a
     // There is no class on Wednesday, the lab is over, and the teacher has taken the problem set back.
     await view.open();
     const wednesdayOff = [...chemistry("09"), "EXDATE;TZID=America/Chicago:20261223T090000"];
-    await view.file.setInputFiles(icsFile(wednesdayOff, SURVEY));
+    await view.file.setInputFiles(icsFile(ORIENTATION, wednesdayOff, SURVEY));
     await view.summary.getByText(
       "Tick what should change in your week of December 21–27. 3 entries of it are in your planner already.",
     ).waitFor();
@@ -235,6 +236,32 @@ test("what the calendar has no longer leaves the week as the student ticks it, a
     await view.undo.click();
     await view.undo.waitFor({ state: "detached" });
     assert.deepEqual(await lastSavedWeek(app), before);
+
+    // One class moves to January, and what takes the place of the problem set may be the same work.
+    await view.open();
+    const wednesdayLater = [
+      "UID:chem@school",
+      "RECURRENCE-ID;TZID=America/Chicago:20261223T090000",
+      "DTSTART;TZID=America/Chicago:20270107T140000",
+      "DURATION:PT50M",
+      "SUMMARY:CHEM 101",
+    ];
+    const problemSetAgain = ["UID:event-assignment-12", "DTSTART;VALUE=DATE:20261225", "SUMMARY:Problem set 9 and 10 [CHEM 101]"];
+    await view.file.setInputFiles(icsFile(chemistry("09"), wednesdayLater, LAB, problemSetAgain, SURVEY));
+    assert.deepEqual(await view.offers("Moved in your calendar"), [[true,
+      "CHEM 101 | Now Thu, Jan 7, 2027, 2:00 PM–2:50 PM, before Wed, Dec 23, 9:00 AM–9:50 AM | "
+        + "Only this date moves, as your calendar has it at its usual time again later",
+    ]]);
+    assert.deepEqual(await view.offers("No longer in your calendar"), [
+      [false, "Problem set 9 [CHEM 101] | Due Fri, Dec 25, 11:59 PM | A new deadline in your calendar may be the same work"],
+    ]);
+    await view.dialog.getByRole("button", { name: "Update my week" }).click();
+    await view.dialog.waitFor({ state: "detached" });
+    // A planned next week is told nothing of a date that is in neither.
+    await view.told("LoadLens added 1 deadline, and moved 1 event.").waitFor();
+    const later = await lastSavedWeek(app);
+    assert.deepEqual([titlesOf(later.cancelled), later.nextWeek], [["CHEM 101"], before.nextWeek]);
+    assert.equal(later.coreFixedEvents.find(({ title, startAt }) => title === "CHEM 101" && startAt.startsWith("2027-01-07"))?.category, "class");
 
     // A deadline waits outside the plan, so without it the plan stays as it is.
     await openSavedWeek(app, { ...before, planSource: "claude" });

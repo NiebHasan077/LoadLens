@@ -79,14 +79,20 @@ function whenOf(offer: Offer, timeZone: string) {
 }
 
 function noteOn(offer: Offer) {
-  if (offer.kind === "gone") {
-    if (offer.isDecided) return "You kept this before";
-    return offer.comesAgain ? "Your calendar has it again later, so it comes back the week after" : null;
-  }
   if (offer.kind === "events" && offer.overlaps.length > 0) return `Overlaps ${listOf(offer.overlaps)}`;
-  if (offer.isDecided) return "You left this out or deleted it before";
-  if ("double" in offer && offer.double) return `May be the same as ${offer.double}, which is due that day too`;
-  return offer.kind === "events" && offer.isFree ? "Your calendar shows this time as free" : null;
+  if (offer.isDecided) return offer.kind === "gone" ? "You kept this before" : "You left this out or deleted it before";
+  switch (offer.kind) {
+    case "change":
+      return offer.comesAgain ? "Only this date moves, as your calendar has it at its usual time again later" : null;
+    case "gone":
+      if (offer.isUnsure) return "A new deadline in your calendar may be the same work";
+      return offer.comesAgain ? "Your calendar has it again later, so it comes back the week after" : null;
+    case "events":
+      return offer.isFree ? "Your calendar shows this time as free" : null;
+    case "deadline":
+    case "all-day":
+      return offer.double ? `May be the same as ${offer.double}, which is due that day too` : null;
+  }
 }
 
 function summaryOf({ known, offers, unreadable }: Found, week: PlannerWeek) {

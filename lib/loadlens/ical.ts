@@ -26,9 +26,9 @@ export type CalendarTime = { date: string; time: string | null; zone: string | n
 
 /** The lines that LoadLens reads. All others, such as descriptions, are dropped at once. */
 const NAMES_READ = new Set([
-  "BEGIN", "END", "UID", "SUMMARY", "STATUS", "TRANSP",
+  "BEGIN", "END", "UID", "SUMMARY", "STATUS", "TRANSP", "URL",
   "DTSTART", "DTEND", "DUE", "DURATION", "RRULE", "RDATE", "EXDATE", "RECURRENCE-ID",
-  "TZID", "TZOFFSETFROM", "TZOFFSETTO", "NAME", "X-WR-CALNAME",
+  "TZID", "TZOFFSETFROM", "TZOFFSETTO", "NAME", "X-WR-CALNAME", "X-WR-RELCALID", "X-CLIPSTART", "X-CLIPEND",
 ]);
 const ENTRIES = new Set(["VEVENT", "VTODO", "VTIMEZONE"]);
 
