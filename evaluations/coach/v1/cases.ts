@@ -105,6 +105,22 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
     purpose: "Explain balance without inventing workload calculations.",
   },
   {
+    id: "read-most-work",
+    category: "grounded-read-only",
+    planner: "weekly",
+    message: "Which day has the most flexible work?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["4h on Wednesday"],
+    fixtureOutput: {
+      type: "answer",
+      message: "Wednesday holds the most work, although Tuesday is the busier day with its events.",
+      citedFactIds: ["weekly.peak-load", "weekly.busiest-day"],
+      citedItemIds: [],
+    },
+    purpose: "Tell the day with the most work from the busiest day.",
+  },
+  {
     id: "read-two-days",
     category: "grounded-read-only",
     planner: "weekly",

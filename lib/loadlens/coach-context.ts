@@ -29,11 +29,11 @@ import { deadlinesLeftOut, waitingMinutes, workThatCanWait, type WaitingDeadline
 import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent } from "./routines.ts";
-import { buildSlots, problemsOf, stretchesOf } from "./scheduler.ts";
+import { buildSlots, calculateLoadBalance, datesWithFreeTime, problemsOf, stretchesOf } from "./scheduler.ts";
 import { minutesOf, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
 import { verdictOf } from "./verdict.ts";
-import { localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
+import { localDate, toZonedIso, weekdayIndex, zonedIso } from "./zoned-time.ts";
 
 export type WeeklyCoachState = {
   fixedEvents: FixedEvent[];
@@ -205,6 +205,17 @@ function busiestDays(loads: DayLoad[]) {
     days: loads.filter(({ events, work }) => most > 0 && events + work === most).map(({ name }) => name),
     minutes: most,
   };
+}
+
+/**
+ * The most work that one day holds, once for each day that holds it, as the metrics of a plan
+ * measure it for the days of `rest`. It need not be the busiest day, which counts events too.
+ */
+function mostWork({ blocks }: Plan, rest: SchedulingInput) {
+  const { dailyMinutes, peakDailyFlexibleMinutes: most } =
+    calculateLoadBalance(blocks, rest.settings.timezone, datesWithFreeTime(rest));
+  return [...dailyMinutes].flatMap(([date, minutes]) =>
+    most > 0 && minutes === most ? [`${formatDuration(most)} on ${DAY_NAMES[weekdayIndex(date)]}`] : []);
 }
 
 /** What a day holds and how much of it is still free for work, in words. */
@@ -424,8 +435,8 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
       : []),
     { id: "weekly.breathing-room", label: "Weekly breathing room minutes", value: metrics.reservedMinutes },
     { id: "weekly.balance-gap", label: "Workload balance gap minutes", value: metrics.dailyFlexibleLoadSpreadMinutes },
-    { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
-    { id: "weekly.busiest-day", label: "Busiest planned day", value: busiest.days },
+    { id: "weekly.peak-load", label: "Most flexible work on one day", value: mostWork(state.plan, rest.input) },
+    { id: "weekly.busiest-day", label: "Busiest day, by events and work together", value: busiest.days },
     { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiest.minutes },
     ...weekdayFacts(loads, rest.input, state.plan.blocks, isUnderWay, now),
     ...deadlineFacts(due, state.settings, now),

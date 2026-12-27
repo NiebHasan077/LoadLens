@@ -112,8 +112,13 @@ test("rejects a Course proposal after course selection or commitment state chang
   );
 });
 
+test("the Coach's example about the busiest day does not take it for the day with the most work", () => {
+  assert.match(COACH_SYSTEM_PROMPT, /"message":"Monday is your busiest day\."/);
+  assert.doesNotMatch(COACH_SYSTEM_PROMPT, /workload\."/);
+});
+
 test("Course Coach prompt explicitly refuses one-occurrence exceptions", () => {
-  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v13");
+  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v14");
   assert.match(COACH_SYSTEM_PROMPT, /changes to an empty list/i);
   assert.doesNotMatch(COACH_SYSTEM_PROMPT, /"changes":\{/);
   assert.match(COACH_SYSTEM_PROMPT, /only one occurrence/i);

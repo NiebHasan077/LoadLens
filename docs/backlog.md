@@ -2859,6 +2859,21 @@ things in it, so it ends with a paid test of at most 2 dollars.
   live check sends the week as the page does. The Coach evaluation has 4 new cases. 22 deliberate
   breaks each fail a test.
 
+### A8. The Coach knows which day holds the most work
+
+- **Status:** done (2026-12-27)
+- **Why:** in the second paid round of A5, to "Is my flexible work balanced across the week?" Claude
+  wrote that Tuesday carries the heaviest day. Tuesday is the busiest day with its events, and
+  Wednesday holds the most work. The fact said "4h" without a day, and an example in the instructions
+  took the busiest day for the one with the most work.
+- **Done when:** the fact names the day, or each day that ties for it, by the same measure as the
+  planner's summary, also in a week under way. The example says no more than its fact. The Coach
+  evaluation asks for the day with the most work.
+- **Result:** the row now says "Most flexible work on one day: 4h on Wednesday". The name of the busiest
+  day's fact tells the model that it counts events and work together. The instructions are version 14.
+  The Coach evaluation has a new case, 57 in all. 11 deliberate breaks each fail a test. The real
+  model has not seen this yet: both approved rounds were over, and the next live check has the case.
+
 ## Findings not yet scheduled
 
 - **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks

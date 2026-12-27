@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v13";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v14";
 
 function example(value: Record<string, unknown>) {
   return JSON.stringify({
@@ -57,7 +57,7 @@ ONE-SHOT EXAMPLES
 Answer:
 ${example({
   type: "answer",
-  message: "Monday carries the highest flexible workload.",
+  message: "Monday is your busiest day.",
   citedFactIds: ["weekly.busiest-day"],
 })}
 

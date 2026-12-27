@@ -27,6 +27,7 @@ import {
   SUNDAY,
   THURSDAY,
   task,
+  TUESDAY,
   WEDNESDAY,
   week,
 } from "./helpers/december-week.ts";
@@ -353,6 +354,23 @@ test("the busiest day is every day that ties for it, and none in a week that hol
     busiest(shifts, task("lab", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at(FRIDAY, "11:00") })),
     [["Friday"], 180],
   );
+});
+
+test("the most work on one day names each day that holds it, which need not be the busiest one", () => {
+  const evening = (id: string, date: string, minutes: number) =>
+    task(id, minutes, { deadlineAt: at(date, "21:00"), earliestStartAt: at(date, "18:00") });
+  const fair = event("fair", at(TUESDAY, "08:00"), at(TUESDAY, "17:00"));
+  const told = (tasks: FlexibleTask[], now: string) => {
+    const input = week(tasks, [fair]);
+    const { facts } = buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, Date.parse(now));
+    return ["weekly.peak-load", "weekly.busiest-day"].map((id) => facts.find((fact) => fact.id === id)?.value);
+  };
+  const work = [evening("essay", MONDAY, 120), evening("walk", THURSDAY, 60), evening("lab", FRIDAY, 120)];
+  assert.deepEqual(told(work, at(MONDAY, "07:00")), [["2h on Monday", "2h on Friday"], ["Tuesday"]]);
+  // A day that is over is no longer named, and today still counts with the work that has started.
+  assert.deepEqual(told(work, at(TUESDAY, "07:00")), [["2h on Friday"], ["Tuesday"]]);
+  assert.deepEqual(told(work, at(FRIDAY, "19:00"))[0], ["2h on Friday"]);
+  assert.deepEqual(told([], at(MONDAY, "07:00")), [[], ["Tuesday"]]);
 });
 
 test("the Coach reads what puts a week at risk among its issues, and work at less liked hours not", () => {

@@ -56,6 +56,8 @@ test("a fact under an answer has the planner's name for it, and a length as peop
   assert.equal(read("weekly.friday-free", []), "Named for the model: No time left");
   assert.equal(read("weekly.breathing-room", 312), "Weekly breathing room: 5h 12m");
   assert.equal(read("weekly.unscheduled-must", 0), "Must-do unscheduled: 0m");
+  assert.equal(read("weekly.peak-load", ["2h on Monday", "2h on Friday"]), "Most flexible work on one day: 2h on Monday and 2h on Friday");
+  assert.equal(read("weekly.peak-load", []), "Most flexible work on one day: None");
   assert.equal(read("weekly.busiest-day", ["Tuesday", "Friday"]), "Busiest day: Tuesday and Friday");
   assert.equal(read("weekly.busiest-day", []), "Busiest day: None");
   assert.equal(
