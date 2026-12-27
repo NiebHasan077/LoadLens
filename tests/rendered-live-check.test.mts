@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { coachEvaluationCases } from "../evaluations/coach/v1/cases.ts";
 
 // `scripts/live-check.ts` spends money when it runs for real, so what it sends
 // and when it stops is checked here, where Claude's part is played by the script
@@ -62,15 +63,17 @@ test("the live check sends each AI feature's requests and adds up what they cost
     assert.deepEqual(JSON.parse(run.stdout), report);
 
     assert.equal(report.dryRun, true);
-    // Two of the 30 cases of the Coach never ask Claude.
+    // Two of the Coach's cases never ask Claude.
+    const requests = { taskDraft: 1, syllabus: 1, schedule: 2, coach: coachEvaluationCases.length - 2 };
     assert.deepEqual(
       Object.fromEntries(Object.entries(report.usage).map(([route, { providerRequests }]) => [route, providerRequests])),
-      { taskDraft: 1, syllabus: 1, schedule: 2, coach: 28 },
+      requests,
     );
-    assert.equal(report.checks.coach.summary.cases, 30);
+    assert.equal(report.checks.coach.summary.cases, coachEvaluationCases.length);
     assert.equal(report.checks.coach.skippedForBudget, 0);
     // 1,000 tokens in at 4 dollars a million and 200 out at 20 dollars a million.
-    assert.equal(report.spentUsd, Number((32 * 0.008).toFixed(4)));
+    const sent = Object.values(requests).reduce((total, count) => total + count, 0);
+    assert.equal(report.spentUsd, Number((sent * 0.008).toFixed(4)));
     assert.doesNotMatch(run.stdout + run.stderr, /sk-ant-/u);
   } finally {
     await rm(folder, { recursive: true, force: true });

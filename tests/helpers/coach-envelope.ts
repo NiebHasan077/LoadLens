@@ -21,12 +21,13 @@ function changeList(changes: unknown) {
 export function asCoachEnvelope(output: unknown): unknown {
   // An envelope already carries both of these; a branch never does.
   if (!isRecord(output) || ("citedFactIds" in output && "operation" in output)) return output;
-  const { type, message, citedFactIds, operation, itemKind, targetId, changes, ...extra } = output;
+  const { type, message, citedFactIds, citedItemIds, operation, itemKind, targetId, changes, ...extra } = output;
   return {
     ...extra,
     type,
     message,
     citedFactIds: citedFactIds ?? [],
+    citedItemIds: citedItemIds ?? [],
     operation: operation ?? "none",
     itemKind: itemKind ?? "none",
     targetId: targetId === null || targetId === undefined ? "none" : targetId,

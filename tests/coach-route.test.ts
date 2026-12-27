@@ -775,8 +775,8 @@ test("rejects batch, disallowed-field, unknown-citation, and model-authored impa
     },
     {
       type: "answer",
-      message: "You have 99 conflicts.",
-      citedFactIds: ["weekly.busiest-day"],
+      message: "The answer is grounded.",
+      citedItemIds: ["dentist"],
     },
     {
       type: "change_proposal",
@@ -794,6 +794,38 @@ test("rejects batch, disallowed-field, unknown-citation, and model-authored impa
     assert.equal(result.result.type, "error");
     assert.equal("action" in result.result, false);
   }
+});
+
+test("an answer about when something takes place shows its times, and no number of the model", async () => {
+  const warnings: Array<[string, Record<string, unknown>]> = [];
+  const warn = (message: string, details: Record<string, unknown>) => { warnings.push([message, details]); };
+  const study = { type: "answer", citedItemIds: ["db-exam-study", "db-exam"] };
+  const times = [
+    ["Study for Database Systems exam", [
+      "Tue, Sep 15, 7:00 PM to 9:00 PM",
+      "Wed, Sep 16, 4:30 PM to 6:30 PM",
+      "Wed, Sep 16, 7:00 PM to 9:00 PM",
+      "Due Thu, Sep 17, 9:30 AM",
+    ]],
+    ["Database Systems exam", ["Thu, Sep 17, 9:30 AM to 10:45 AM"]],
+  ];
+  const rows = ({ facts }: { facts: Array<{ label: string; value: string }> }) =>
+    facts.map(({ label, value }) => [label, value.split("\n")]);
+
+  const kept = await run(body(), { ...study, message: "You study on Tuesday and Wednesday, before the exam on Thursday." }, { warn });
+  assert.equal(kept.response.status, 200);
+  assert.equal(kept.result.message, "You study on Tuesday and Wednesday, before the exam on Thursday.");
+  assert.deepEqual(rows(kept.result), times);
+  assert.deepEqual(warnings, []);
+
+  const replaced = await run(body(), { ...study, message: "You study for 6 hours, from 7 PM on Monday." }, { warn });
+  assert.equal(replaced.response.status, 200);
+  assert.equal(replaced.result.message, "Here is what your week shows.");
+  assert.deepEqual(rows(replaced.result), times);
+  assert.deepEqual(warnings, [[
+    "LoadLens Coach replaced a sentence of the model",
+    { reason: "It has a number or a day that its citations do not show" },
+  ]]);
 });
 
 test("keeps prompt injection in untrusted payload data and outside the system prompt", async () => {

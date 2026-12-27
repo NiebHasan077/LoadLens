@@ -23,6 +23,8 @@ import {
   event,
   FRIDAY,
   MONDAY,
+  SATURDAY,
+  SUNDAY,
   THURSDAY,
   task,
   WEDNESDAY,
@@ -111,7 +113,6 @@ test("midweek, the Weekly facts cover what is still ahead, and the context says 
 
   // What the week holds, and so whether a proposal is stale, does not depend on the time.
   const later = buildWeeklyCoachContext(state, NOW + 3 * 3_600_000);
-  assert.deepEqual(context.items, weeklyCoachItems(state));
   assert.deepEqual(later.items, context.items);
   assert.equal(context.stateFingerprint, weeklyStateFingerprint(state));
   assert.equal(later.stateFingerprint, context.stateFingerprint);
@@ -147,6 +148,83 @@ test("the Weekly facts say how busy each day is, and from today on in a week und
     ["weekly.wednesday", "Wednesday, from now on", "45m of events and commutes. 5h 30m still free for work."],
     ["weekly.thursday", "Thursday", "14h of events and commutes. No time left for work."],
   ]);
+});
+
+test("one fact lists what each day holds, from today on in a week under way, and leaves the meals out", () => {
+  const input = week([
+    task("essay", 120, { earliestStartAt: at(MONDAY, "18:00"), deadlineAt: at(MONDAY, "21:00") }),
+    task("lab", 60, { earliestStartAt: at(FRIDAY, "15:00"), deadlineAt: at(FRIDAY, "16:00") }),
+  ], withRoutines([
+    { ...event("field trip", at(WEDNESDAY, "09:00"), at(WEDNESDAY, "15:30")), location: "campus" },
+    event("call", at(WEDNESDAY, "20:00"), at(WEDNESDAY, "20:15")),
+    event("night shift", at(FRIDAY, "22:00"), at(SATURDAY, "02:00")),
+  ], {}, DECEMBER_WEEK));
+  const state = { ...input, plan: buildPlan(input) };
+  const listsAt = (now: number) => buildWeeklyCoachContext(state, now).facts
+    .filter(({ id }) => id.endsWith("-list"))
+    .map(({ id, label, value }) => [id, label, value]);
+
+  assert.deepEqual(listsAt(Date.parse(at(MONDAY, "07:30"))), [
+    ["weekly.monday-list", "What is on Monday", ["7:00 PM to 9:00 PM: essay"]],
+    ["weekly.tuesday-list", "What is on Tuesday", []],
+    ["weekly.wednesday-list", "What is on Wednesday", [
+      "8:30 AM to 9:00 AM: Commute to campus",
+      "9:00 AM to 3:30 PM: field trip",
+      "3:30 PM to 4:00 PM: Commute home",
+      "8:00 PM to 8:15 PM: call",
+    ]],
+    ["weekly.thursday-list", "What is on Thursday", []],
+    ["weekly.friday-list", "What is on Friday", ["3:00 PM to 4:00 PM: lab", "10:00 PM to 2:00 AM: night shift"]],
+    ["weekly.saturday-list", "What is on Saturday", []],
+    ["weekly.sunday-list", "What is on Sunday", []],
+  ]);
+  // The trip lasts until 3:30 PM.
+  assert.deepEqual(listsAt(NOW)[0], ["weekly.wednesday-list", "What is on Wednesday, from now on", [
+    "9:00 AM to 3:30 PM: field trip",
+    "3:30 PM to 4:00 PM: Commute home",
+    "8:00 PM to 8:15 PM: call",
+  ]]);
+});
+
+test("the model reads every time on the student's clock, with the date of each weekday", () => {
+  const input = week([
+    task("essay", 120, { earliestStartAt: "2026-12-22T00:00:00.000Z", deadlineAt: "2026-12-22T03:00:00.000Z" }),
+  ], [event("call", "2026-12-24T01:00:00.000Z", "2026-12-24T01:30:00.000Z")]);
+  const state = { ...input, plan: buildPlan(input) };
+  const context = buildWeeklyCoachContext(state, Date.parse(at(MONDAY, "07:30")));
+  assert.deepEqual(context.items.map((item) => item.kind === "flexible-task"
+    ? [item.id, item.earliestStartAt, item.deadlineAt]
+    : [item.id, item.startAt, item.endAt]), [
+    ["call", "2026-12-23T19:00:00-06:00", "2026-12-23T19:30:00-06:00"],
+    ["essay", "2026-12-21T18:00:00-06:00", "2026-12-21T21:00:00-06:00"],
+    [state.plan.blocks[0].id, "2026-12-21T18:00:00-06:00", "2026-12-21T20:00:00-06:00"],
+  ]);
+  assert.deepEqual([context.horizonStartAt, context.horizonEndAt], ["2026-12-21T08:00:00-06:00", "2026-12-27T21:00:00-06:00"]);
+  assert.deepEqual(context.days.slice(0, 2), [{ name: "Monday", date: MONDAY }, { name: "Tuesday", date: "2026-12-22" }]);
+  assert.deepEqual(context.days[6], { name: "Sunday", date: SUNDAY });
+
+  // An open page compares fingerprints of the week as it is saved.
+  assert.equal(context.stateFingerprint, weeklyStateFingerprint(state));
+  assert.deepEqual(weeklyCoachItems(state).map((item) => "startAt" in item && item.startAt)[0], "2026-12-24T01:00:00.000Z");
+});
+
+test("the model is told what of a task the plan has no time for, and whether that can wait", () => {
+  const input = week([
+    task("report", 240, { earliestStartAt: at(MONDAY, "18:00"), deadlineAt: at(MONDAY, "21:00") }),
+    task("thesis", 6_000, { deadlineAt: at("2027-01-29", "17:00"), priority: "could" }),
+    task("walk", 60),
+  ]);
+  const plan = buildPlan(input);
+  const { items } = buildWeeklyCoachContext({ ...input, plan }, Date.parse(at(MONDAY, "07:30")));
+  const left = (id: string) => plan.unscheduled.find(({ taskId }) => taskId === id)?.remainingMinutes;
+  const itemOf = (id: string) => items.find((item) => item.id === id);
+  assert.deepEqual(itemOf("report"), {
+    ...itemOf("report"), unscheduled: { minutes: left("report"), canWait: false },
+  });
+  assert.deepEqual(itemOf("thesis"), {
+    ...itemOf("thesis"), unscheduled: { minutes: left("thesis"), canWait: true },
+  });
+  assert.equal("unscheduled" in (itemOf("walk") ?? {}), false);
 });
 
 test("each day of a week holds as much as the busiest day says", () => {
@@ -247,6 +325,24 @@ test("the Course facts say how busy each day is, by its name", () => {
     ["courses.wednesday", "Wednesday", "Nothing planned"],
     ["courses.thursday", "Thursday", "1h of classes and commitments"],
     ["courses.friday", "Friday", "Nothing planned"],
+  ]);
+});
+
+test("one fact lists what each day of a course draft holds, in order", () => {
+  const [course] = demoCourseSections;
+  const { facts } = buildCourseCoachContext({
+    selectedCourses: [{ ...course, meetings: [
+      { day: 3, startMinute: 540, endMinute: 600 },
+      { day: 0, startMinute: 780, endMinute: 885 },
+    ] }],
+    commitments: [{ id: "lunch", title: "Lunch", meetings: [{ day: 0, startMinute: 720, endMinute: 750 }], effort: "light" }],
+  });
+  assert.deepEqual(facts.filter(({ id }) => id.endsWith("-list")).map(({ id, label, value }) => [id, label, value]), [
+    ["courses.monday-list", "What is on Monday", ["12:00 PM to 12:30 PM: Lunch", `1:00 PM to 2:45 PM: ${course.title}`]],
+    ["courses.tuesday-list", "What is on Tuesday", []],
+    ["courses.wednesday-list", "What is on Wednesday", []],
+    ["courses.thursday-list", "What is on Thursday", [`9:00 AM to 10:00 AM: ${course.title}`]],
+    ["courses.friday-list", "What is on Friday", []],
   ]);
 });
 

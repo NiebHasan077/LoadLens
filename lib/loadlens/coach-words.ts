@@ -18,6 +18,7 @@ type Value = CoachFact["value"];
 
 type Field = { label: string; value: string };
 
+/** A row below an answer. Its value can have several lines. */
 export type FactInWords = Field & { id: string };
 
 export type EffectInWords = { id: string; label: string; before: string; after: string };
@@ -72,9 +73,15 @@ const WORDS: Record<string, { label: string; write?: (value: Value) => string }>
   "courses.busiest-day-minutes": { label: "Planned on the busiest day", write: lengthInWords },
 };
 
+/** What a day holds, one line for each entry. */
+function linesInWords(value: Value) {
+  return (value as string[]).join("\n") || "Nothing planned";
+}
+
 export function factInWords({ id, label, value }: CoachFact): FactInWords {
   const words = WORDS[id];
-  return { id, label: words?.label ?? label, value: (words?.write ?? inWords)(value) };
+  const write = words?.write ?? (id.endsWith("-list") ? linesInWords : inWords);
+  return { id, label: words?.label ?? label, value: write(value) };
 }
 
 /** The effects of a change that a card names: the first, which is the verdict, and those that differ. */

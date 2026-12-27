@@ -19,7 +19,7 @@ import { incomingRequestSignal } from "./request-signal.ts";
 import type { ClaudeStructuredCallOptions } from "./structured-provider.ts";
 
 // OpenRouter only. On Claude the Coach's limit comes from ai-route-settings.ts.
-export const COACH_MAX_OUTPUT_TOKENS = 400;
+export const COACH_MAX_OUTPUT_TOKENS = 800;
 export const COACH_REQUEST_TIMEOUT_MS = AI_REQUEST_BUDGET_MS.coach;
 
 export type CoachClaudeCall = (
@@ -123,6 +123,11 @@ export async function handleCoachRequest(
       createId: dependencies.createId ?? ((prefix) => `${prefix}-${crypto.randomUUID()}`),
       now,
     });
+    if (output.type === "answer" && result.message !== output.message) {
+      dependencies.warn?.("LoadLens Coach replaced a sentence of the model", {
+        reason: "It has a number or a day that its citations do not show",
+      });
+    }
     return json(result);
   } catch (error) {
     const record = errorRecord(error);

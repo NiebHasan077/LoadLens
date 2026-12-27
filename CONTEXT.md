@@ -208,6 +208,10 @@ _Avoid_: AI action, automatic edit, recommendation
 One of five bounded outcomes: Answer, Clarification, Coach Change Proposal, Limitation, or Error.
 _Avoid_: Free-form response
 
+**Citation**:
+A fact or an item of the Coach Context that an Answer names as what it rests on. LoadLens writes it out below the Answer, with its numbers, dates and times.
+_Avoid_: Source, reference
+
 **Undo Opportunity**:
 The temporary ability to reverse the last change before another modification is applied: a confirmed Coach Change Proposal, an import, or work that the student said was not done.
 _Avoid_: Version history, persistent undo

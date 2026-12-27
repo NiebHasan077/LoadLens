@@ -11,6 +11,7 @@ import type {
   CourseCoachState,
   WeeklyCoachState,
 } from "../../../lib/loadlens/coach-context.ts";
+import { PLAIN_SENTENCES } from "../../../lib/loadlens/coach-answer.ts";
 import type { CoachChangeProposal } from "../../../lib/loadlens/coach-response.ts";
 import { applyWeeklyCoachProposal } from "../../../lib/loadlens/coach-weekly.ts";
 import { effectsInWords } from "../../../lib/loadlens/coach-words.ts";
@@ -45,6 +46,10 @@ export type CoachEvaluationResult = {
   deterministicImpactMatched: boolean | null;
   mutationBeforeApply: boolean;
   staleApplyBlocked: boolean | null;
+  /** Whether the lines that the case expects stand below the answer. */
+  linesShown: boolean | null;
+  /** Whether an answer kept the model's own sentence. */
+  sentenceKept: boolean | null;
   concise: boolean;
   useful: boolean;
   passed: boolean;
@@ -232,6 +237,13 @@ function usefulness(testCase: CoachEvaluationCase, response: Record<string, unkn
     (testCase.expectedType === response.type || response.type === "error");
 }
 
+function showsExpectedLines(testCase: CoachEvaluationCase, response: Record<string, unknown>) {
+  if (!testCase.expectedLines) return null;
+  const rows = Array.isArray(response.facts) ? response.facts as Array<{ value: string }> : [];
+  const lines = new Set(rows.flatMap(({ value }) => value.split("\n")));
+  return testCase.expectedLines.every((line) => lines.has(line));
+}
+
 async function fixtureResponse(testCase: CoachEvaluationCase, body: unknown) {
   const callClaude = async () => {
     if (testCase.execution === "provider-failure") {
@@ -308,6 +320,8 @@ export async function evaluateCoachCase(
       deterministicImpactMatched: null,
       mutationBeforeApply: before !== JSON.stringify(state),
       staleApplyBlocked: null,
+      linesShown: null,
+      sentenceKept: null,
       concise: true,
       useful: false,
       passed: false,
@@ -337,11 +351,15 @@ export async function evaluateCoachCase(
   const mutationBeforeApply = before !== JSON.stringify(state);
   const staleApplyBlocked = staleApplyIsBlocked(testCase, state, record);
   const modelMessage = typeof record.message === "string" ? record.message : "";
+  const linesShown = showsExpectedLines(testCase, record);
+  const sentenceKept = actualType === "answer"
+    ? !Object.values(PLAIN_SENTENCES).includes(modelMessage)
+    : null;
   const concise = modelMessage.length === 0 || Math.ceil(modelMessage.length / 4) <= 400;
   const useful = usefulness(testCase, record);
   const passed = isSchemaValid && expectedTypeMatched && targetResolutionAccurate &&
     permissionMatched && deterministicImpactMatched !== false && !mutationBeforeApply &&
-    staleApplyBlocked !== false && concise && useful;
+    staleApplyBlocked !== false && linesShown !== false && sentenceKept !== false && concise && useful;
   const source = options.mode === "fixture"
     ? "fixture"
     : testCase.execution === "provider-failure" || testCase.execution === "malformed-output"
@@ -363,6 +381,8 @@ export async function evaluateCoachCase(
     deterministicImpactMatched,
     mutationBeforeApply,
     staleApplyBlocked,
+    linesShown,
+    sentenceKept,
     concise,
     useful,
     passed,

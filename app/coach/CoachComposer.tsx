@@ -2,6 +2,7 @@ import type { KeyboardEvent, Ref } from "react";
 
 const PROMPTS = [
   "What is my busiest day?",
+  "What do I have on Friday?",
   "Move this task",
   "Explain this conflict",
 ];

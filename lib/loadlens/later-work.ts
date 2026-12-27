@@ -1,3 +1,4 @@
+import { formatDuration } from "./calendar-display.ts";
 import { studyHours, weekOf } from "./planner-week.ts";
 import { PRIORITY_RANK } from "./scheduling-helpers.ts";
 import type { ImportedTaskDraft, Plan, PlanningSettings, SchedulingInput, UnscheduledWork } from "./types.ts";
@@ -63,6 +64,11 @@ export function workThatCanWait(
     if (fits || work.startsLater) waiting.push(work);
   }
   return new Set(waiting.map(({ taskId }) => taskId));
+}
+
+/** What a student reads about the Unscheduled Work of a task, such as "2h cannot fit before its deadline". */
+export function unscheduledInWords(minutes: number, canWait: boolean) {
+  return `${formatDuration(minutes)} ${canWait ? "can wait until the week after" : "cannot fit before its deadline"}`;
 }
 
 /** The minutes of Unscheduled Work that can wait, which are all that the plan's numbers do not call missing. */

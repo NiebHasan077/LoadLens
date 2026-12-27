@@ -94,6 +94,7 @@ const coachStub = {
   type: "limitation",
   message: "Stub.",
   citedFactIds: [],
+  citedItemIds: [],
   operation: "none",
   itemKind: "none",
   targetId: "none",
@@ -1834,9 +1835,11 @@ const SENT_FIELDS = {
     "payload": "activePlanner currentContext promptVersion recentConversation selectedTarget studentRequest",
     "payload.recentConversation[]": "role text",
     "payload.selectedTarget": "id kind",
-    "payload.currentContext": "currentTime facts horizonEndAt horizonStartAt items planner stateFingerprint timezone",
+    "payload.currentContext": "currentTime days facts horizonEndAt horizonStartAt items planner stateFingerprint timezone",
+    "payload.currentContext.days[]": "date name",
     "payload.currentContext.facts[]": "id label value",
-    "payload.currentContext.items[]": "category code credits deadlineAt earliestStartAt editable effort endAt estimatedMinutes id kind location meetings preferredLocation priority section source sourceKind splitting startAt taskId title",
+    "payload.currentContext.items[]": "category code credits deadlineAt earliestStartAt editable effort endAt estimatedMinutes id kind location meetings preferredLocation priority section source sourceKind splitting startAt taskId title unscheduled",
+    "payload.currentContext.items[].unscheduled": "canWait minutes",
     "payload.currentContext.items[].splitting": "allowed minimumBlockMinutes",
     "payload.currentContext.items[].meetings[]": "day endMinute startMinute",
   },
@@ -1851,10 +1854,15 @@ const SENT_FIELDS = {
 
 test("AI notice: each feature sends a model only what the notice names", async () => {
   const lab = { ...event("Biology lab", at(MONDAY, "10:00"), at(MONDAY, "12:00")), location: "campus" as const };
-  const input = week([task("Term paper", 120, { preferredLocation: "home" })], [lab]);
+  const paper = task("Term paper", 120, { preferredLocation: "home" });
+  const input = week([paper], [lab]);
+  const plan = buildPlan(input);
+  // Only the Coach is asked about a week in which some work does not fit.
+  const report = task("Lab report", 240, { earliestStartAt: at(MONDAY, "18:00"), deadlineAt: at(MONDAY, "20:00") });
+  const fullWeek = week([paper, report], [lab]);
   // The Coach's request has the wishes of an AI plan in it, but no model needs them there.
   const read = [{ words: "Keep Friday light", kind: "light-day", dates: [FRIDAY] }];
-  const plan = { ...buildPlan(input), wishes: { inWords: "Keep Friday light", read } };
+  const fullPlan = { ...buildPlan(fullWeek), wishes: { inWords: "Keep Friday light", read } };
   const conversation = {
     message: "What is my busiest day?",
     recentMessages: [{ role: "student", text: "Hello" }],
@@ -1878,7 +1886,7 @@ test("AI notice: each feature sends a model only what the notice names", async (
       ...conversation,
       planner: "weekly",
       selectedTarget: { id: "Term paper", kind: "flexible-task" },
-      state: { ...input, plan },
+      state: { ...fullWeek, plan: fullPlan },
     }],
     ["LoadLens Coach", "/api/claude/coach", {
       ...conversation,

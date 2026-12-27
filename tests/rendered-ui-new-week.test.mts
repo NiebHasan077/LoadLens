@@ -277,6 +277,7 @@ test("a new week drops the AI plan request and the Coach's Undo of the week befo
       type: "change_proposal",
       message: "Delete the groceries.",
       citedFactIds: [],
+      citedItemIds: [],
       operation: "delete",
       itemKind: "flexible-task",
       targetId: "groceries",

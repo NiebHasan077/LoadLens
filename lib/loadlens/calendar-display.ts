@@ -103,6 +103,16 @@ export function formatDayAndTime(value: string, timeZone: string, now = Date.now
   return `${formatDay(value, timeZone, now)}, ${formatTime(value, timeZone)}`;
 }
 
+/**
+ * When something takes place, with its date, such as "Wed, Dec 23, 3:00 PM to 4:00 PM".
+ * The end has a date of its own when it is on a later day, which midnight is not.
+ */
+export function dateAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string, now = Date.now()) {
+  const endsThatDay = localDate(startAt, timeZone) === localDate(Date.parse(endAt) - 1, timeZone);
+  const end = endsThatDay ? formatTime(endAt, timeZone) : formatDayAndTime(endAt, timeZone, now);
+  return `${formatDayAndTime(startAt, timeZone, now)} to ${end}`;
+}
+
 /** When something takes place on one day, such as "Wednesday, 3:00 PM to 4:00 PM". */
 export function dayAndTimes({ endAt, startAt }: { startAt: string; endAt: string }, timeZone: string) {
   return `${dayName(localDate(startAt, timeZone))}, ${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}`;

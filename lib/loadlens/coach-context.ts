@@ -13,16 +13,23 @@ import type {
   PlanningSettings,
   SchedulingInput,
 } from "./types.ts";
-import { DAY_NAMES, formatDayAndTime, formatDuration } from "./calendar-display.ts";
+import {
+  DAY_NAMES,
+  formatCalendarMinute,
+  formatDayAndTime,
+  formatDuration,
+  formatTime,
+} from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
-import { waitingMinutes } from "./later-work.ts";
+import { groupBy } from "./group-by.ts";
+import { waitingMinutes, workThatCanWait } from "./later-work.ts";
 import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent } from "./routines.ts";
 import { buildSlots, problemsOf } from "./scheduler.ts";
 import { minutesOf, SLOT_MINUTES, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
-import { localDate } from "./zoned-time.ts";
+import { localDate, toZonedIso } from "./zoned-time.ts";
 
 export type WeeklyCoachState = {
   fixedEvents: FixedEvent[];
@@ -68,6 +75,8 @@ export type WeeklyCoachItem =
       splitting: FlexibleTask["splitting"];
       preferredLocation: FlexibleTask["preferredLocation"] | null;
       sourceKind: FlexibleTask["source"]["kind"];
+      /** Its Unscheduled Work, when it has any. Only the Coach Context has it. */
+      unscheduled?: { minutes: number; canWait: boolean };
     })
   | (CoachItemBase & {
       kind: "scheduled-block";
@@ -100,6 +109,7 @@ export type WeeklyCoachContext = {
   currentTime?: string;
   horizonStartAt: string;
   horizonEndAt: string;
+  days: Array<{ name: string; date: string }>;
   items: WeeklyCoachItem[];
   facts: CoachFact[];
 };
@@ -147,25 +157,34 @@ export function assertCoachStateFingerprint(expected: string, current: string) {
   }
 }
 
-/** What a day of the week holds, in minutes. */
-type DayLoad = { date: string; name: string; events: number; work: number };
+/** What a day of the week holds: its events and its work in minutes, and one line for each of them, in order. */
+type DayLoad = { date: string; name: string; events: number; work: number; lines: string[] };
 
 /** What each day of the week holds after `from`. Meals take up every day, so they do not count. */
-function dayLoads({ fixedEvents, plan, settings }: WeeklyCoachState, from: number): DayLoad[] {
+function dayLoads({ fixedEvents, plan, settings, tasks }: WeeklyCoachState, from: number): DayLoad[] {
   const { dates, timeZone } = weekOf(settings);
-  const minutesByDate = (items: ReadonlyArray<{ startAt: string; endAt: string }>) => {
-    const minutes = new Map<string, number>();
-    for (const { endAt, startAt } of items) {
-      const date = localDate(startAt, timeZone);
-      const ahead = Math.max(0, Date.parse(endAt) - Math.max(Date.parse(startAt), from)) / 60_000;
-      minutes.set(date, (minutes.get(date) ?? 0) + ahead);
-    }
-    return minutes;
-  };
-  const events = minutesByDate(fixedEvents.filter((event) => !isRoutineEvent(event) || isCommute(event)));
-  const work = minutesByDate(plan.blocks);
-  return dates.map((date, day) =>
-    ({ date, name: DAY_NAMES[day], events: events.get(date) ?? 0, work: work.get(date) ?? 0 }));
+  const titles = titlesById(tasks);
+  const entries = [
+    ...fixedEvents.filter((event) => !isRoutineEvent(event) || isCommute(event))
+      .map(({ endAt, startAt, title }) => ({ endAt, isWork: false, startAt, title })),
+    ...plan.blocks.map(({ endAt, startAt, taskId }) =>
+      ({ endAt, isWork: true, startAt, title: titles.get(taskId) ?? UNKNOWN_WORK })),
+  ].filter(({ endAt }) => Date.parse(endAt) > from)
+    .sort((left, right) => Date.parse(left.startAt) - Date.parse(right.startAt));
+  const byDate = groupBy(entries, ({ startAt }) => localDate(startAt, timeZone));
+  const minutesAhead = (some: typeof entries) => some.reduce((minutes, { endAt, startAt }) =>
+    minutes + (Date.parse(endAt) - Math.max(Date.parse(startAt), from)) / 60_000, 0);
+  return dates.map((date, day) => {
+    const ofDay = byDate.get(date) ?? [];
+    return {
+      date,
+      name: DAY_NAMES[day],
+      events: minutesAhead(ofDay.filter(({ isWork }) => !isWork)),
+      work: minutesAhead(ofDay.filter(({ isWork }) => isWork)),
+      lines: ofDay.map(({ endAt, startAt, title }) =>
+        `${formatTime(startAt, timeZone)} to ${formatTime(endAt, timeZone)}: ${title}`),
+    };
+  });
 }
 
 /**
@@ -193,16 +212,19 @@ function dayInWords({ events, work }: DayLoad, freeMinutes: number) {
   return `${planned}. ${left} for work.`;
 }
 
-/** One fact for each day of `rest`, which is what is still ahead of the week, or all of it. */
+/** What each day of `rest` holds, as a sum and as a list. `rest` is what is still ahead of the week, or all of it. */
 function weekdayFacts(loads: DayLoad[], rest: SchedulingInput, isUnderWay: boolean): CoachFact[] {
   const { horizonStartAt, timezone } = rest.settings;
   const today = localDate(horizonStartAt, timezone);
   const { days } = buildSlots(rest);
-  return loads.filter(({ date }) => date >= today).map((load) => ({
-    id: `weekly.${load.name.toLowerCase()}`,
-    label: isUnderWay && load.date === today ? `${load.name}, from now on` : load.name,
-    value: dayInWords(load, (days.get(load.date)?.freeSlots ?? 0) * SLOT_MINUTES - load.work),
-  }));
+  return loads.filter(({ date }) => date >= today).flatMap((load) => {
+    const id = `weekly.${load.name.toLowerCase()}`;
+    const day = isUnderWay && load.date === today ? `${load.name}, from now on` : load.name;
+    return [
+      { id, label: day, value: dayInWords(load, (days.get(load.date)?.freeSlots ?? 0) * SLOT_MINUTES - load.work) },
+      { id: `${id}-list`, label: `What is on ${day}`, value: load.lines },
+    ];
+  });
 }
 
 /** The work that is due first after `from`, with its deadline. */
@@ -219,6 +241,13 @@ export function weeklyFixedEventEditable(event: FixedEvent) {
 
 export function weeklyFlexibleTaskEditable(task: FlexibleTask) {
   return task.source.kind === "manual";
+}
+
+/** The name of a block whose task is not in the week. */
+const UNKNOWN_WORK = "Scheduled work";
+
+function titlesById(tasks: readonly FlexibleTask[]) {
+  return new Map(tasks.map(({ id, title }) => [id, title]));
 }
 
 /** The week's events, tasks and planned blocks as the Coach names them. */
@@ -251,7 +280,7 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
     })),
     ...sortById(state.plan.blocks).map((block): WeeklyCoachItem => ({
       id: block.id,
-      title: taskById.get(block.taskId)?.title ?? "Scheduled work",
+      title: taskById.get(block.taskId)?.title ?? UNKNOWN_WORK,
       kind: "scheduled-block",
       editable: false,
       taskId: block.taskId,
@@ -260,6 +289,27 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
       priority: taskById.get(block.taskId)?.priority ?? null,
     })),
   ];
+}
+
+/**
+ * The items as the Coach Context has them: with their times on the student's clock, since
+ * in UTC a model takes the evening for the next day, and with the Unscheduled Work of a task.
+ */
+function itemsOnStudentClock(state: WeeklyCoachState): WeeklyCoachItem[] {
+  const { plan: { unscheduled }, settings: { timezone } } = state;
+  const clock = (instant: string) => toZonedIso(instant, timezone);
+  const canWait = workThatCanWait(state, unscheduled);
+  const minutesLeft = new Map(unscheduled.map(({ remainingMinutes, taskId }) => [taskId, remainingMinutes]));
+  return weeklyCoachItems(state).map((item): WeeklyCoachItem => {
+    if (item.kind !== "flexible-task") return { ...item, startAt: clock(item.startAt), endAt: clock(item.endAt) };
+    const minutes = minutesLeft.get(item.id);
+    return {
+      ...item,
+      earliestStartAt: clock(item.earliestStartAt),
+      deadlineAt: clock(item.deadlineAt),
+      ...(minutes && { unscheduled: { minutes, canWait: canWait.has(item.id) } }),
+    };
+  });
 }
 
 /**
@@ -290,6 +340,7 @@ export function weeklyStateFingerprint(state: WeeklyCoachState) {
  * work that has started.
  */
 export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): WeeklyCoachContext {
+  const { timezone } = state.settings;
   const rest = restOfWeek(state, state.plan, now);
   const isUnderWay = rest.input !== state;
   const { feasibility, issues, metrics, unscheduled } = planAsOf(state, state.plan, now);
@@ -324,16 +375,26 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
   return {
     planner: "weekly",
     stateFingerprint: weeklyStateFingerprint(state),
-    timezone: state.settings.timezone,
+    timezone,
     ...currentTimeField(state.settings, now),
-    horizonStartAt: state.settings.horizonStartAt,
-    horizonEndAt: state.settings.horizonEndAt,
-    items: weeklyCoachItems(state),
+    horizonStartAt: toZonedIso(state.settings.horizonStartAt, timezone),
+    horizonEndAt: toZonedIso(state.settings.horizonEndAt, timezone),
+    days: weekOf(state.settings).dates.map((date, day) => ({ name: DAY_NAMES[day], date })),
+    items: itemsOnStudentClock(state),
     facts,
   };
 }
 
-function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
+/** What a day of a course draft holds, one line for each meeting, in order. */
+function meetingLines(items: readonly CourseCoachItem[], day: number) {
+  return items
+    .flatMap(({ meetings, title }) => meetings.filter((meeting) => meeting.day === day).map((meeting) => ({ ...meeting, title })))
+    .sort((left, right) => left.startMinute - right.startMinute)
+    .map(({ endMinute, startMinute, title }) =>
+      `${formatCalendarMinute(startMinute)} to ${formatCalendarMinute(endMinute)}: ${title}`);
+}
+
+function courseFacts(analysis: CoursePlanAnalysis, items: readonly CourseCoachItem[]): CoachFact[] {
   return [
     { id: "courses.selected-count", label: "Selected courses", value: analysis.selectedCourseCount },
     { id: "courses.selected-credits", label: "Selected credits", value: analysis.selectedCredits },
@@ -342,11 +403,18 @@ function courseFacts(analysis: CoursePlanAnalysis): CoachFact[] {
     { id: "courses.busiest-day-minutes", label: "Busiest day occupied minutes", value: analysis.busiestDayMinutes },
     { id: "courses.lunch-pressure-days", label: "Lunch pressure days", value: analysis.lunchPressureDays.map((day) => WEEKDAY_NAMES[day]) },
     { id: "courses.tight-transitions", label: "Tight transitions", value: analysis.tightTransitions },
-    ...analysis.dailyLoad.map(({ day, occupiedMinutes }) => ({
-      id: `courses.${WEEKDAY_NAMES[day].toLowerCase()}`,
-      label: WEEKDAY_NAMES[day],
-      value: occupiedMinutes > 0 ? `${formatDuration(occupiedMinutes)} of classes and commitments` : "Nothing planned",
-    })),
+    ...analysis.dailyLoad.flatMap(({ day, occupiedMinutes }) => {
+      const name = WEEKDAY_NAMES[day];
+      const id = `courses.${name.toLowerCase()}`;
+      return [
+        {
+          id,
+          label: name,
+          value: occupiedMinutes > 0 ? `${formatDuration(occupiedMinutes)} of classes and commitments` : "Nothing planned",
+        },
+        { id: `${id}-list`, label: `What is on ${name}`, value: meetingLines(items, day) },
+      ];
+    }),
   ];
 }
 
@@ -390,6 +458,6 @@ export function buildCourseCoachContext(state: CourseCoachState): CourseCoachCon
       analysis,
     }),
     items,
-    facts: courseFacts(analysis),
+    facts: courseFacts(analysis, items),
   };
 }

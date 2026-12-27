@@ -511,6 +511,15 @@ facts and proposal LoadLens has to validate before any of it is shown. LoadLens 
 writes them out for the student (`lib/loadlens/coach-words.ts`), with the words of the
 planner's forms and the times of the week's zone. The model gets the same facts as data.
 
+An answer of the model is one or two sentences and what they rest on: the IDs of facts,
+and of items of the calendar. `lib/loadlens/coach-answer.ts` writes the rows below it. A
+fact gives a number or the list of a day, an item gives when it takes place, and a task
+all of its planned work, its Unscheduled Work and its deadline. So every number and time
+in an answer comes from LoadLens. An ID that the planner does not have makes the answer
+invalid. The rows are right whatever the sentence says, so a sentence with a number of its
+own, or with a day that no row shows, gives way to a plain one, and the server's log says
+so. The context has every time on the student's clock. In UTC, the evening is the next day.
+
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item
 ID and kind against the newly rebuilt context. A surviving item refreshes its

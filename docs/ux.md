@@ -285,9 +285,14 @@ confirmed item.
 - Open a right-side overlay drawer on desktop and a bottom sheet on mobile
 - Keep separate in-memory conversations of at most twenty messages per planner
 - Use typed text and contextual prompt chips; do not add voice, files, or web search
-- Under an answer, show LoadLens's own facts that it rests on. For a week they are its
+- Under an answer, show what it rests on, in LoadLens's words. For a week that is its
   sums, each day from today on with its events, its work and the time still free for
-  work, and the next deadline; for a course draft, its sums and each day
+  work, a list of what is on that day, and the next deadline; for a course draft, its
+  sums and each day, with a list too
+- When the student asks when something takes place, show its name and each of its times
+  on a line of its own. For a task these are its planned work, what has no time yet, and
+  its deadline
+- Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no
   longer contains the selected item; a later pronoun request must ask for

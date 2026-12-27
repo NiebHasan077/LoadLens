@@ -28,6 +28,7 @@ function stubCoach() {
             type: "change_proposal",
             message: "Rename the selected task.",
             citedFactIds: [],
+            citedItemIds: [],
             operation: "update",
             itemKind: "flexible-task",
             targetId: "groceries",
@@ -37,6 +38,7 @@ function stubCoach() {
             type: "clarification",
             message: longAnswer,
             citedFactIds: [],
+            citedItemIds: [],
             operation: "none",
             itemKind: "none",
             targetId: "none",
@@ -190,6 +192,7 @@ test("a Coach change adds an event or deletes a routine, and Undo leaves the wee
     type: "change_proposal",
     message: "Done as you asked.",
     citedFactIds: [],
+    citedItemIds: [],
     itemKind: "fixed-event",
     ...rest,
   });
@@ -249,6 +252,7 @@ const CLARIFYING = {
   type: "clarification",
   message: "Which day do you mean?",
   citedFactIds: [],
+  citedItemIds: [],
   operation: "none",
   itemKind: "none",
   targetId: "none",
@@ -282,6 +286,58 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
         .filter((part) => part.scrollWidth > part.clientWidth + 1 || part.clientWidth < 20 && part.textContent !== "0")
         .map((part) => part.textContent)));
       assert.deepEqual(cramped, [], `at ${width} px`);
+    }
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("asked when something takes place, the Coach shows each of its times on a line of its own", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const fetchStub = stubFetch(() => claudeReply({
+    ...CLARIFYING,
+    type: "answer",
+    message: "You study on Tuesday evening and on Wednesday, and the exam is on Thursday morning.",
+    citedFactIds: ["weekly.thursday-list"],
+    citedItemIds: ["db-exam-study"],
+  }));
+  const app = await openApp();
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    await panel.open();
+    await panel.send("When do I study for the database exam, and what else is on that day?");
+    const rows = panel.log.getByLabel("Validated schedule facts").locator("> div");
+    await rows.first().waitFor();
+    // What a reader sees: `innerText` has a line break only where the page shows one.
+    const shown = await rows.evaluateAll((all) => all.map((row) =>
+      [...row.children].flatMap((part) => (part as HTMLElement).innerText.split("\n"))));
+    assert.deepEqual(shown, [
+      [
+        "What is on Thursday",
+        "9:00 AM to 9:30 AM: Commute to campus",
+        "9:30 AM to 10:45 AM: Database Systems exam",
+        "10:45 AM to 11:15 AM: Commute home",
+        "12:30 PM to 1:00 PM: Commute to campus",
+        "1:00 PM to 2:15 PM: Human–Computer Interaction",
+        "2:15 PM to 2:45 PM: Commute home",
+        "2:45 PM to 4:45 PM: Grade weekly lab submissions",
+      ],
+      [
+        "Study for Database Systems exam",
+        "Tue, Sep 15, 7:00 PM to 9:00 PM",
+        "Wed, Sep 16, 4:30 PM to 6:30 PM",
+        "Wed, Sep 16, 7:00 PM to 9:00 PM",
+        "Due Thu, Sep 17, 9:30 AM",
+      ],
+    ]);
+    for (const width of [1_280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await rows.evaluateAll((all) => all.some((row) =>
+        [...row.children].some((part) => part.scrollWidth > part.clientWidth + 1))), false, `at ${width} px`);
     }
     assert.deepEqual(app.errors, []);
   } finally {

@@ -5,9 +5,9 @@ import {
   type ValidatedCoachAction,
   type WeeklyCoachAction,
 } from "./coach-actions.ts";
+import { groundedAnswer, type CoachGroundedAnswer } from "./coach-answer.ts";
 import type { CoachContext } from "./coach-context.ts";
 import type {
-  CoachAnswer,
   CoachClarification,
   CoachLimitation,
   CoachModelOutput,
@@ -20,17 +20,11 @@ import type { CoachRequest } from "./coach-request.ts";
 import {
   courseChangeInWords,
   effectsInWords,
-  factInWords,
   weeklyChangeInWords,
   type ChangeInWords,
   type EffectInWords,
-  type FactInWords,
 } from "./coach-words.ts";
 import { problemsOf } from "./scheduler.ts";
-
-export type CoachGroundedAnswer = CoachAnswer & {
-  facts: FactInWords[];
-};
 
 export type CoachChangeProposal = ChangeInWords & {
   type: "change_proposal";
@@ -58,7 +52,7 @@ export type CoachSuccessfulResponse =
 
 export type CoachResponseBuildOptions = {
   createId: (prefix: string) => string;
-  /** The time that a change to the week is replanned at, in milliseconds. */
+  /** The time of the answer, at which a change to the week is replanned too, in milliseconds. */
   now: number;
 };
 
@@ -91,19 +85,6 @@ function warningsForCourse(
     warnings.push("This change adds lunch-window pressure.");
   }
   return warnings;
-}
-
-function groundedAnswer(context: CoachContext, answer: CoachAnswer): CoachGroundedAnswer {
-  if (/\d/.test(answer.message)) {
-    throw new Error("Coach answer contains an ungrounded numeric claim");
-  }
-  const factsById = new Map(context.facts.map((fact) => [fact.id, fact]));
-  const facts = answer.citedFactIds.map((id) => {
-    const fact = factsById.get(id);
-    if (!fact) throw new Error("Coach answer cites an unknown fact");
-    return factInWords(fact);
-  });
-  return { ...answer, facts };
 }
 
 /** For a change to what an item already is. */
@@ -249,7 +230,7 @@ export function buildCoachResponse(
   output: CoachModelOutput,
   options: CoachResponseBuildOptions,
 ): CoachSuccessfulResponse {
-  if (output.type === "answer") return groundedAnswer(context, output);
+  if (output.type === "answer") return groundedAnswer(context, output, options.now);
   if (output.type === "clarification" || output.type === "limitation") return output;
 
   const safeTargetResponse = targetResponse(context, output);

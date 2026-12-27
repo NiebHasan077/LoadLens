@@ -17,6 +17,7 @@ import type { WeeklyEffort, WeekdayIndex } from "./course-planner.ts";
 export const COACH_MAX_MESSAGES = 20;
 export const COACH_MAX_MESSAGE_CHARACTERS = 1_000;
 export const COACH_MAX_FACT_CITATIONS = 20;
+export const COACH_MAX_ITEM_CITATIONS = 40;
 export const COACH_MAX_CONTEXT_ITEMS = 250;
 
 export type CoachPlanner = "weekly" | "courses";
@@ -99,6 +100,8 @@ export type CoachAnswer = {
   type: "answer";
   message: string;
   citedFactIds: string[];
+  /** The items of the planner that the answer is about. LoadLens shows when each takes place. */
+  citedItemIds: string[];
 };
 
 export type CoachClarification = {
@@ -155,6 +158,7 @@ const COACH_ENVELOPE = object({
   type: oneOf(COACH_RESPONSE_TYPES),
   message: string(),
   citedFactIds: arrayOf(string()),
+  citedItemIds: arrayOf(string()),
   operation: oneOf(["none", ...COACH_OPERATIONS]),
   itemKind: oneOf(["none", ...COACH_EDITABLE_ITEM_KINDS]),
   targetId: string(),
@@ -274,10 +278,14 @@ function checkEnvelope(value: unknown): CoachEnvelope {
 export function parseCoachStructuredModelOutput(value: unknown, timeZone: string): CoachModelOutput {
   const envelope = checkEnvelope(value);
   const message = parseMessage(envelope.message);
-  const citedFactIds = envelope.citedFactIds;
+  const { citedFactIds, citedItemIds } = envelope;
   if (citedFactIds.length > COACH_MAX_FACT_CITATIONS || !citedFactIds.every((id) => FACT_ID.test(id))) {
     throw new Error("Coach fact citations are invalid");
   }
+  if (citedItemIds.length > COACH_MAX_ITEM_CITATIONS) {
+    throw new Error("Coach item citations are invalid");
+  }
+  const cites = citedFactIds.length + citedItemIds.length > 0;
   if (envelope.targetId.length === 0 || envelope.targetId.length > 120) {
     throw new Error("Coach target is invalid");
   }
@@ -287,21 +295,26 @@ export function parseCoachStructuredModelOutput(value: unknown, timeZone: string
   const { type, operation, itemKind } = envelope;
 
   if (type === "answer") {
-    if (citedFactIds.length === 0) {
-      throw new Error("Coach answer requires at least one fact citation");
+    if (!cites) {
+      throw new Error("Coach answer requires at least one citation");
     }
     if (operation !== "none" || itemKind !== "none" || targetId !== null || changed) {
       throw new Error("Coach answer contains mutation fields");
     }
-    return { type, message, citedFactIds: [...new Set(citedFactIds)] };
+    return {
+      type,
+      message,
+      citedFactIds: [...new Set(citedFactIds)],
+      citedItemIds: [...new Set(citedItemIds)],
+    };
   }
   if (type === "clarification" || type === "limitation") {
-    if (citedFactIds.length > 0 || operation !== "none" || itemKind !== "none" || targetId !== null || changed) {
+    if (cites || operation !== "none" || itemKind !== "none" || targetId !== null || changed) {
       throw new Error("Coach non-action response contains proposal fields");
     }
     return { type, message };
   }
-  if (citedFactIds.length > 0 || operation === "none" || itemKind === "none") {
+  if (cites || operation === "none" || itemKind === "none") {
     throw new Error("Coach proposal envelope is inconsistent");
   }
   if (operation === "create" && targetId !== null) {
