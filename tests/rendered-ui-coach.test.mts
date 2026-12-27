@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator, Page } from "playwright";
+import { addDays } from "../lib/loadlens/zoned-time.ts";
 import { eventually, focusedName, openApp } from "./helpers/browser-app.ts";
-import { at, DECEMBER_WEEK, event, MONDAY } from "./helpers/december-week.ts";
+import { at, DECEMBER_WEEK, event, MONDAY, SUNDAY, WEDNESDAY } from "./helpers/december-week.ts";
 import { claudeReply, holdBack, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
@@ -277,7 +278,7 @@ test("the Coach says how busy one day is, and what is due next, in lines that th
     await rows.first().waitFor();
     assert.deepEqual(await rows.evaluateAll((all) => all.map((row) => [...row.children].map((part) => part.textContent))), [
       ["Thursday", "6h 30m planned: 4h 30m of events and commutes, 2h of work. 6h 30m still free for work."],
-      ["Next deadline", "Algorithms problem set: Tue, Sep 15, 10:00 PM"],
+      ["Next deadline", "Tue, Sep 15, 10:00 PM: Algorithms problem set"],
       ["Overlaps between events", "0"],
     ]);
     for (const width of [1_280, 390]) {
@@ -347,6 +348,70 @@ test("asked when something takes place, the Coach shows each of its times on a l
   }
 });
 
+test("the Coach gives each week the planner's verdict, and knows the deadlines that wait for an estimate", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const sent: string[] = [];
+  const fetchStub = stubFetch((call) => {
+    sent.push(JSON.stringify(call.body));
+    return claudeReply({
+      ...CLARIFYING,
+      type: "answer",
+      message: "LoadLens can say so much for now.",
+      citedFactIds: ["weekly.feasibility"],
+      citedItemIds: [sent.at(-1)?.includes("Quiz") ? "quiz" : "survey"],
+    });
+  });
+  const app = await openApp({ now: at(WEDNESDAY, "12:00") });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const waiting = (id: string, title: string, deadlineAt: string) => ({
+      id, title, deadlineAt, source: { kind: "calendar", label: "Calendar" }, confirmationState: "estimate-needed",
+    } as const);
+    await openSavedWeek(app, {
+      ...savedWeek(DECEMBER_WEEK),
+      drafts: [
+        waiting("reading", "Reading log", at(MONDAY, "17:00")),
+        waiting("survey", "Survey", at(addDays(MONDAY, 7), "12:00")),
+        waiting("quiz", "Quiz", at(SUNDAY, "17:00")),
+      ],
+    });
+    const verdict = page.locator(".status-panel strong").first();
+    const ask = async () => {
+      await panel.open();
+      const answers = panel.log.getByLabel("Validated schedule facts");
+      const before = await answers.count();
+      await panel.send("Is my week doable?");
+      await answers.nth(before).waitFor();
+      const rows = await answers.nth(before).locator("> div").evaluateAll((all) => all.map((row) =>
+        [...row.children].flatMap((part) => (part as HTMLElement).innerText.split("\n"))));
+      await page.keyboard.press("Escape");
+      await panel.drawer.waitFor({ state: "detached" });
+      return rows;
+    };
+
+    assert.equal(await verdict.innerText(), "Feasible so far");
+    assert.deepEqual(await ask(), [
+      ["Weekly feasibility", "Feasible so far"],
+      ["Quiz", "Waits for your estimate", "Due Sun, Dec 27, 5:00 PM"],
+    ]);
+    // What is over is no deadline any more.
+    assert.ok(sent[0].includes("Survey") && !sent[0].includes("Reading log"));
+
+    await page.getByRole("button", { name: "Next week" }).click();
+    assert.equal(await verdict.innerText(), "Not known yet");
+    assert.deepEqual(await ask(), [
+      ["Weekly feasibility", "Not known yet"],
+      ["Survey", "Waits for your estimate", "Due Mon, Dec 28, 12:00 PM"],
+    ]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
 test("the card of a change names what changes in the planner's words, and what that does to the week", async () => {
   const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
   const fetchStub = stubFetch(() => claudeReply({
@@ -381,7 +446,7 @@ test("the card of a change names what changes in the planner's words, and what t
     ]);
     assert.deepEqual(await pairs(".coach-impact-list"), [
       [
-        "Weekly feasibility: Feasible, as before",
+        "Weekly feasibility: Feasible so far, as before",
         "Flexible work placed: 18h 30m → 19h 30m",
         "Workload balance gap: 2h 30m → 3h 30m",
         "Most flexible work on one day: 4h → 4h 30m",

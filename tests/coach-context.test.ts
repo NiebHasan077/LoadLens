@@ -192,9 +192,9 @@ test("the model reads every time on the student's clock, with the date of each w
   ], [event("call", "2026-12-24T01:00:00.000Z", "2026-12-24T01:30:00.000Z")]);
   const state = { ...input, plan: buildPlan(input) };
   const context = buildWeeklyCoachContext(state, Date.parse(at(MONDAY, "07:30")));
-  assert.deepEqual(context.items.map((item) => item.kind === "flexible-task"
-    ? [item.id, item.earliestStartAt, item.deadlineAt]
-    : [item.id, item.startAt, item.endAt]), [
+  assert.deepEqual(context.items.map((item) => [item.id, ...("startAt" in item
+    ? [item.startAt, item.endAt]
+    : [item.kind === "flexible-task" && item.earliestStartAt, item.deadlineAt])]), [
     ["call", "2026-12-23T19:00:00-06:00", "2026-12-23T19:30:00-06:00"],
     ["essay", "2026-12-21T18:00:00-06:00", "2026-12-21T21:00:00-06:00"],
     [state.plan.blocks[0].id, "2026-12-21T18:00:00-06:00", "2026-12-21T20:00:00-06:00"],
@@ -246,14 +246,72 @@ test("the Coach is told the next deadline of the work that is left", () => {
     return facts.find((fact) => fact.id === "weekly.next-deadline")?.value;
   };
   const early = Date.parse(at(MONDAY, "07:30"));
-  assert.deepEqual(next(early, thesis, lab, essay), ["essay: Mon, Dec 21, 9:00 PM"]);
-  assert.deepEqual(next(early, lab, { ...lab, id: "quiz", title: "quiz" }), ["lab: Fri, Dec 25, 5:00 PM", "quiz: Fri, Dec 25, 5:00 PM"]);
+  assert.deepEqual(next(early, thesis, lab, essay), ["Mon, Dec 21, 9:00 PM: essay"]);
+  assert.deepEqual(next(early, lab, { ...lab, id: "quiz", title: "quiz" }), ["Fri, Dec 25, 5:00 PM: lab", "Fri, Dec 25, 5:00 PM: quiz"]);
   assert.deepEqual(next(early), []);
   // By Wednesday the essay's work has started, and so counts as done.
-  assert.deepEqual(next(NOW, thesis, lab, essay), ["lab: Fri, Dec 25, 5:00 PM"]);
-  assert.deepEqual(next(NOW, thesis), ["thesis: Fri, Jan 8, 2027, 5:00 PM"]);
+  assert.deepEqual(next(NOW, thesis, lab, essay), ["Fri, Dec 25, 5:00 PM: lab"]);
+  assert.deepEqual(next(NOW, thesis), ["Fri, Jan 8, 2027, 5:00 PM: thesis"]);
   // Once the week is over, its last deadline is no longer the next one, although work is left.
   assert.deepEqual(next(Date.parse(at("2026-12-28", "08:00")), task("marathon", 6_000)), []);
+});
+
+test("the Coach is told every deadline that is still ahead, also those that wait for an estimate", () => {
+  const input = week([
+    task("thesis", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at("2027-01-08", "17:00") }),
+    task("lab", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at(FRIDAY, "17:00") }),
+    // In UTC this is on the Monday after the week.
+    task("review", 60, { earliestStartAt: at(FRIDAY, "09:00"), deadlineAt: at(SUNDAY, "20:00") }),
+    task("outline", 60, { deadlineAt: at(THURSDAY, "17:00") }),
+    task("essay", 120, { deadlineAt: at(MONDAY, "21:00") }),
+  ]);
+  const waitingDeadlines = [
+    { id: "canvas-1", title: "Project", deadlineAt: at("2027-01-29", "23:59") },
+    { id: "canvas-2", title: "Quiz", deadlineAt: at(THURSDAY, "09:00") },
+    { id: "canvas-3", title: "Reading", deadlineAt: "2026-12-21T15:00:00.000Z" },
+  ];
+  const state = { ...input, plan: buildPlan(input), waitingDeadlines };
+  const told = (now: number) => {
+    const { facts, items } = buildWeeklyCoachContext(state, now);
+    return {
+      facts: facts.filter(({ id }) => id.endsWith("deadline") || id.endsWith("deadlines"))
+        .map(({ label, value }) => [label, value]),
+      waiting: items.filter(({ kind }) => kind === "waiting-deadline"),
+      verdict: ["weekly.feasibility", "weekly.waiting-count"].map((id) => facts.find((fact) => fact.id === id)?.value),
+    };
+  };
+  const later = ["Fri, Jan 8, 2027, 5:00 PM: thesis", "Fri, Jan 29, 2027, 11:59 PM: Project"];
+  const [quiz, reading] = ["Thu, Dec 24, 9:00 AM: Quiz, waits for your estimate", "Mon, Dec 21, 9:00 AM: Reading, waits for your estimate"];
+  const [lab, review] = ["Fri, Dec 25, 5:00 PM: lab", "Sun, Dec 27, 8:00 PM: review"];
+
+  const early = told(Date.parse(at(MONDAY, "07:30")));
+  assert.deepEqual(early.facts, [
+    ["Next deadline", [reading]],
+    ["Deadlines until Sun, Dec 27", [
+      reading, "Mon, Dec 21, 9:00 PM: essay", quiz, "Thu, Dec 24, 5:00 PM: outline", lab, review,
+    ]],
+    ["Deadlines after Sun, Dec 27", later],
+  ]);
+  assert.deepEqual(early.verdict, ["feasible-so-far", 2]);
+
+  // On Wednesday two are over, and the outline's work has started, so it is no longer due.
+  const midweek = told(NOW);
+  assert.deepEqual(midweek.facts, [
+    ["Next deadline", [quiz]],
+    ["Deadlines until Sun, Dec 27", [quiz, lab, review]],
+    ["Deadlines after Sun, Dec 27", later],
+  ]);
+  assert.deepEqual(midweek.verdict, ["feasible-so-far", 1]);
+  assert.deepEqual(midweek.waiting, [
+    { id: "canvas-2", title: "Quiz", kind: "waiting-deadline", editable: false, deadlineAt: "2026-12-24T09:00:00-06:00" },
+    { id: "canvas-1", title: "Project", kind: "waiting-deadline", editable: false, deadlineAt: "2027-01-29T23:59:00-06:00" },
+  ]);
+
+  // On Friday only the project waits, which is no matter of this week.
+  assert.deepEqual(told(Date.parse(at(FRIDAY, "08:00"))).verdict, ["feasible", undefined]);
+
+  // A change to the week does not depend on them, so none of them makes it stale.
+  assert.equal(weeklyStateFingerprint(state), weeklyStateFingerprint({ ...state, waitingDeadlines: [] }));
 });
 
 test("the busiest day is every day that ties for it, and none in a week that holds only its meals", () => {

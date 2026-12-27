@@ -674,6 +674,61 @@ test("the Coach reads what came from a calendar, and changes none of it", async 
   assert.ok(!payload.includes(externalId));
 });
 
+test("the Coach knows the deadlines that wait for an estimate, and leaves the estimate to the student", async () => {
+  const input = week([task("essay", 60)]);
+  const state = { ...input, plan: buildPlan(input) };
+  const quiz = { id: "canvas-1", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") };
+  const ask = async (waitingDeadlines: unknown, output: unknown = {
+    type: "answer", message: "So far everything fits.", citedFactIds: ["weekly.feasibility"], citedItemIds: ["canvas-1"],
+  }) => {
+    let payload = "";
+    const { calls, response, result } = await run(body({ state: { ...state, waitingDeadlines } }), output, {
+      inspectCall: (call) => { payload = JSON.stringify(call.payload); },
+      now: Date.parse(at(MONDAY, "07:30")),
+    });
+    return { calls, payload, result, status: response.status };
+  };
+
+  const known = await ask([quiz]);
+  assert.deepEqual(known.result.facts.map(({ label, value }: { label: string; value: string }) => [label, value]), [
+    ["Weekly feasibility", "Feasible so far"],
+    ["Quiz", "Waits for your estimate\nDue Sun, Dec 27, 5:00 PM"],
+  ]);
+  assert.ok(known.payload.includes("Quiz"));
+
+  // The model may take one for a task, but there is nothing of it to change yet.
+  for (const operation of ["update", "delete"]) {
+    const changes = { ...emptyCoachChanges(), ...(operation === "update" && { estimatedMinutes: 120 }) };
+    const { result } = await ask([quiz], {
+      type: "change_proposal", message: "I can set it.", operation, itemKind: "flexible-task", targetId: "canvas-1", changes,
+    });
+    assert.deepEqual(result, {
+      type: "limitation",
+      message: "Quiz waits for your estimate, which the Coach cannot give for you. Enter it in the planner, under Before planning.",
+    });
+  }
+
+  // A page from before the Coach knew them sends none, and gets its answer.
+  const older = await run(body({ state }), {
+    type: "answer", message: "Everything fits.", citedFactIds: ["weekly.feasibility"], citedItemIds: [],
+  });
+  assert.deepEqual([older.response.status, older.result.facts[0].value], [200, "Feasible"]);
+
+  for (const wrong of [
+    "Quiz",
+    [{ ...quiz, deadlineAt: "Sunday" }],
+    [{ ...quiz, title: "" }],
+    [{ ...quiz, title: "Q".repeat(121) }],
+    [{ ...quiz, source: { kind: "canvas" } }],
+    [{ ...quiz, id: "essay" }],
+    [quiz, quiz],
+    Array.from({ length: 251 }, (_, index) => ({ ...quiz, id: `canvas-${index}` })),
+  ]) {
+    const { calls, result, status } = await ask(wrong);
+    assert.deepEqual([status, result.code, calls], [400, "invalid_input", 0], JSON.stringify(wrong).slice(0, 100));
+  }
+});
+
 test("turns unknown and protected proposal targets into safe non-action responses", async () => {
   const unknown = await run(body(), {
     type: "change_proposal",

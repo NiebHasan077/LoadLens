@@ -152,6 +152,10 @@ _Avoid_: Backlog, overflow, deferred work
 An explainable classification of a plan as Feasible, At Risk, or Infeasible. It says whether the work fits, and a sacrificed Soft Preference does not count against it.
 _Avoid_: Wellness score, productivity score
 
+**Verdict**:
+What LoadLens says of a week: its Feasibility State, as far as that is known. A plan leaves out the deadlines without a Task Estimate, so a week that fits does so only so far while it has one, and nothing is known yet of a week without work or events of the student's own.
+_Avoid_: Status, result
+
 **Tradeoff**:
 A disclosed sacrifice or change that would improve feasibility, such as consuming reserve time or deferring lower-priority work.
 _Avoid_: Recommendation

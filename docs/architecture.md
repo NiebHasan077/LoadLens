@@ -523,6 +523,11 @@ invalid. The rows are right whatever the sentence says, so a sentence with a num
 own, or with a day that no row shows, gives way to a plain one, and the server's log says
 so. The context has every time on the student's clock. In UTC, the evening is the next day.
 
+The planner and the Coach read one Verdict on a week, that of `lib/loadlens/verdict.ts`. A
+request brings the deadlines without a Task Estimate along, because they are in no plan. The
+context has them as items that no change can target, since only the student gives an
+estimate. Three facts list what is due: next, until the end of the week, and after it.
+
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item
 ID and kind against the newly rebuilt context. A surviving item refreshes its

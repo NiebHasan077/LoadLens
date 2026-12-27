@@ -4,10 +4,10 @@ import type {
   Plan,
   PlanningSettings,
 } from "@/lib/loadlens/types";
-import { verdictOn } from "./plan-text";
+import { verdictInWords } from "./plan-text";
 
 /** Whether the week fits, beside the planner's title. */
-export function PlanStatus({ label, note, sentence, state }: ReturnType<typeof verdictOn>) {
+export function PlanStatus({ label, note, sentence, state }: ReturnType<typeof verdictInWords>) {
   return (
     <div className={`status-panel ${state ?? ""}`}>
       <div>

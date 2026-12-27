@@ -44,6 +44,12 @@ test("a fact under an answer has the planner's name for it, and a length as peop
   };
   assert.equal(read("weekly.feasibility", "at-risk"), "Weekly feasibility: At risk");
   assert.equal(read("weekly.feasibility", "infeasible"), "Weekly feasibility: Needs a change");
+  assert.equal(read("weekly.feasibility", "feasible-so-far"), "Weekly feasibility: Feasible so far");
+  assert.equal(read("weekly.feasibility", "not-known-yet"), "Weekly feasibility: Not known yet");
+  assert.equal(read("weekly.waiting-count", 1), "Waiting for your estimate: 1 deadline");
+  assert.equal(read("weekly.waiting-count", 2), "Waiting for your estimate: 2 deadlines");
+  assert.equal(read("weekly.deadlines", ["Mon: Essay", "Tue: Lab"]), "Named for the model: Mon: Essay\nTue: Lab");
+  assert.equal(read("weekly.next-deadline", []), "Next deadline: None");
   assert.equal(read("weekly.breathing-room", 312), "Weekly breathing room: 5h 12m");
   assert.equal(read("weekly.unscheduled-must", 0), "Must-do unscheduled: 0m");
   assert.equal(read("weekly.busiest-day", ["Tuesday", "Friday"]), "Busiest day: Tuesday and Friday");
@@ -67,7 +73,10 @@ test("no fact about a week or a course draft reads like the data behind it", () 
     ],
     [event("shift", at(WEDNESDAY, "16:00"), at(WEDNESDAY, "18:00")), event("call", at(WEDNESDAY, "17:00"), at(WEDNESDAY, "19:00"))],
   );
-  const { facts } = buildWeeklyCoachContext({ ...input, plan: buildPlan(input) }, Date.parse(at(WEDNESDAY, "12:00")));
+  const waitingDeadlines = [{ id: "quiz", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") }];
+  const { facts } = buildWeeklyCoachContext(
+    { ...input, plan: buildPlan(input), waitingDeadlines }, Date.parse(at(WEDNESDAY, "12:00")),
+  );
   const courses = buildCourseCoachContext({ selectedCourses: demoCourseSections.slice(0, 4), commitments: demoWeeklyCommitments });
   const lengths = [...facts, ...courses.facts].filter(({ label }) => /minutes/.test(label));
   assert.ok(lengths.length > 9, `only ${lengths.length} lengths`);

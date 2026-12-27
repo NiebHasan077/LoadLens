@@ -16,6 +16,7 @@ import type {
 import {
   DAY_NAMES,
   formatCalendarMinute,
+  formatDay,
   formatDayAndTime,
   formatDuration,
   formatTime,
@@ -23,14 +24,15 @@ import {
 } from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { groupBy } from "./group-by.ts";
-import { waitingMinutes, workThatCanWait } from "./later-work.ts";
+import { deadlinesLeftOut, waitingMinutes, workThatCanWait, type WaitingDeadline } from "./later-work.ts";
 import { weekOf } from "./planner-week.ts";
 import { planAsOf, restOfWeek } from "./replan.ts";
 import { isCommute, isRoutineEvent } from "./routines.ts";
 import { buildSlots, problemsOf } from "./scheduler.ts";
 import { minutesOf, SLOT_MINUTES, stableHash } from "./scheduling-helpers.ts";
 import { currentTimeField } from "./starting-week.ts";
-import { localDate, toZonedIso } from "./zoned-time.ts";
+import { verdictOf } from "./verdict.ts";
+import { localDate, toZonedIso, zonedIso } from "./zoned-time.ts";
 
 export type WeeklyCoachState = {
   fixedEvents: FixedEvent[];
@@ -38,6 +40,8 @@ export type WeeklyCoachState = {
   availability: AvailabilityWindow[];
   settings: PlanningSettings;
   plan: Plan;
+  /** The deadlines without an estimate. A page that is older than this field sends none. */
+  waitingDeadlines?: WaitingDeadline[];
 };
 
 export type CourseCoachState = {
@@ -58,7 +62,8 @@ type CoachItemBase = {
   editable: boolean;
 };
 
-export type WeeklyCoachItem =
+/** What a week holds: an event, a task or a block of planned work. */
+type WeekItem =
   | (CoachItemBase & {
       kind: "fixed-event";
       startAt: string;
@@ -86,6 +91,8 @@ export type WeeklyCoachItem =
       endAt: string;
       priority: FlexibleTask["priority"] | null;
     });
+
+export type WeeklyCoachItem = WeekItem | (CoachItemBase & { kind: "waiting-deadline"; deadlineAt: string });
 
 export type CourseCoachItem =
   | (CoachItemBase & {
@@ -228,12 +235,33 @@ function weekdayFacts(loads: DayLoad[], rest: SchedulingInput, isUnderWay: boole
   });
 }
 
-/** The work that is due first after `from`, with its deadline. */
-function nextDeadline({ settings: { timezone }, tasks }: SchedulingInput, from: number, now: number) {
-  const ahead = tasks.filter(({ deadlineAt }) => Date.parse(deadlineAt) > from);
-  const first = Math.min(...ahead.map(({ deadlineAt }) => Date.parse(deadlineAt)));
-  return ahead.filter(({ deadlineAt }) => Date.parse(deadlineAt) === first)
-    .map(({ deadlineAt, title }) => `${title}: ${formatDayAndTime(deadlineAt, timezone, now)}`);
+/** A deadline of a task, or one that waits for an estimate. */
+type Due = WaitingDeadline & { isWaiting: boolean };
+
+/** What is due after `from`, the first one first: the work that is left, and what waits for an estimate. */
+function dueAfter(from: number, tasks: readonly FlexibleTask[], waiting: readonly WaitingDeadline[]): Due[] {
+  return [
+    ...tasks.map(({ deadlineAt, id, title }) => ({ id, title, deadlineAt, isWaiting: false })),
+    ...waiting.map((deadline) => ({ ...deadline, isWaiting: true })),
+  ].filter(({ deadlineAt }) => Date.parse(deadlineAt) > from)
+    .sort((left, right) => Date.parse(left.deadlineAt) - Date.parse(right.deadlineAt));
+}
+
+/** What is due next, which can be several things at once, what is due until the end of the week, and what after it. */
+function deadlineFacts(due: readonly Due[], settings: PlanningSettings, now: number): CoachFact[] {
+  const { dates, timeZone } = weekOf(settings);
+  const sunday = dates[6];
+  const lastDay = formatDay(zonedIso(sunday, "12:00", timeZone), timeZone, now);
+  const isInWeek = ({ deadlineAt }: Due) => localDate(deadlineAt, timeZone) <= sunday;
+  // An estimate for what is due after the week can wait.
+  const lines = (some: readonly Due[]) => some.map((one) =>
+    `${formatDayAndTime(one.deadlineAt, timeZone, now)}: ${one.title}${one.isWaiting && isInWeek(one) ? ", waits for your estimate" : ""}`);
+  const next = due.filter(({ deadlineAt }) => Date.parse(deadlineAt) === Date.parse(due[0].deadlineAt));
+  return [
+    { id: "weekly.next-deadline", label: "Next deadline", value: lines(next) },
+    { id: "weekly.deadlines", label: `Deadlines until ${lastDay}`, value: lines(due.filter(isInWeek)) },
+    { id: "weekly.later-deadlines", label: `Deadlines after ${lastDay}`, value: lines(due.filter((one) => !isInWeek(one))) },
+  ];
 }
 
 export function weeklyFixedEventEditable(event: FixedEvent) {
@@ -252,10 +280,10 @@ function titlesById(tasks: readonly FlexibleTask[]) {
 }
 
 /** The week's events, tasks and planned blocks as the Coach names them. */
-export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
+export function weeklyCoachItems(state: WeeklyCoachState): WeekItem[] {
   const taskById = new Map(state.tasks.map((task) => [task.id, task]));
   return [
-    ...sortById(state.fixedEvents).map((event): WeeklyCoachItem => ({
+    ...sortById(state.fixedEvents).map((event): WeekItem => ({
       id: event.id,
       title: event.title,
       kind: "fixed-event",
@@ -266,7 +294,7 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
       location: event.location ?? null,
       sourceKind: event.source.kind,
     })),
-    ...sortById(state.tasks).map((task): WeeklyCoachItem => ({
+    ...sortById(state.tasks).map((task): WeekItem => ({
       id: task.id,
       title: task.title,
       kind: "flexible-task",
@@ -279,7 +307,7 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
       preferredLocation: task.preferredLocation ?? null,
       sourceKind: task.source.kind,
     })),
-    ...sortById(state.plan.blocks).map((block): WeeklyCoachItem => ({
+    ...sortById(state.plan.blocks).map((block): WeekItem => ({
       id: block.id,
       title: taskById.get(block.taskId)?.title ?? UNKNOWN_WORK,
       kind: "scheduled-block",
@@ -294,14 +322,15 @@ export function weeklyCoachItems(state: WeeklyCoachState): WeeklyCoachItem[] {
 
 /**
  * The items as the Coach Context has them: with their times on the student's clock, since
- * in UTC a model takes the evening for the next day, and with the Unscheduled Work of a task.
+ * in UTC a model takes the evening for the next day, with the Unscheduled Work of a task, and
+ * with these deadlines that wait for an estimate.
  */
-function itemsOnStudentClock(state: WeeklyCoachState): WeeklyCoachItem[] {
+function itemsOnStudentClock(state: WeeklyCoachState, waiting: readonly WaitingDeadline[]): WeeklyCoachItem[] {
   const { plan: { unscheduled }, settings: { timezone } } = state;
   const clock = (instant: string) => toZonedIso(instant, timezone);
   const canWait = workThatCanWait(state, unscheduled);
   const minutesLeft = new Map(unscheduled.map(({ remainingMinutes, taskId }) => [taskId, remainingMinutes]));
-  return weeklyCoachItems(state).map((item): WeeklyCoachItem => {
+  const inWeek = weeklyCoachItems(state).map((item): WeeklyCoachItem => {
     if (item.kind !== "flexible-task") return { ...item, startAt: clock(item.startAt), endAt: clock(item.endAt) };
     const minutes = minutesLeft.get(item.id);
     return {
@@ -311,11 +340,14 @@ function itemsOnStudentClock(state: WeeklyCoachState): WeeklyCoachItem[] {
       ...(minutes && { unscheduled: { minutes, canWait: canWait.has(item.id) } }),
     };
   });
+  return [...inWeek, ...waiting.map(({ deadlineAt, id, title }): WeeklyCoachItem =>
+    ({ id, title, kind: "waiting-deadline", editable: false, deadlineAt: clock(deadlineAt) }))];
 }
 
 /**
  * Identifies the week and its plan. The time is no part of it, so a proposal
- * does not go stale while the student reads it.
+ * does not go stale while the student reads it, and neither is what waits for an
+ * estimate, which no proposal changes.
  */
 export function weeklyStateFingerprint(state: WeeklyCoachState) {
   return coachStateFingerprint({
@@ -344,22 +376,30 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
   const { timezone } = state.settings;
   const rest = restOfWeek(state, state.plan, now);
   const isUnderWay = rest.input !== state;
-  const { feasibility, issues, metrics, unscheduled } = planAsOf(state, state.plan, now);
-  const waiting = waitingMinutes({ metrics, unscheduled });
-  const loads = dayLoads(state, isUnderWay ? Date.parse(rest.input.settings.horizonStartAt) : -Infinity);
+  const { horizonStartAt } = rest.input.settings;
+  const planNow = planAsOf(state, state.plan, now);
+  const { issues, metrics } = planNow;
+  const canWait = waitingMinutes(planNow);
+  const due = dueAfter(isUnderWay ? now : -Infinity, rest.input.tasks, state.waitingDeadlines ?? []);
+  const waiting = due.filter(({ isWaiting }) => isWaiting);
+  const leftOut = deadlinesLeftOut(waiting, state.settings, horizonStartAt);
+  const loads = dayLoads(state, isUnderWay ? Date.parse(horizonStartAt) : -Infinity);
   const busiest = busiestDays(loads);
   const conflictCount = issues.filter(
     (issue) => issue.code === "fixed-event-overlap",
   ).length;
   const facts: CoachFact[] = [
-    { id: "weekly.feasibility", label: "Weekly feasibility", value: feasibility },
+    { id: "weekly.feasibility", label: "Weekly feasibility", value: verdictOf(state, planNow, horizonStartAt) },
+    ...(leftOut > 0
+      ? [{ id: "weekly.waiting-count", label: "Deadlines of the week that wait for an estimate and are in no plan", value: leftOut }]
+      : []),
     { id: "weekly.breathing-room", label: "Weekly breathing room minutes", value: metrics.reservedMinutes },
     { id: "weekly.balance-gap", label: "Workload balance gap minutes", value: metrics.dailyFlexibleLoadSpreadMinutes },
     { id: "weekly.peak-load", label: "Peak daily flexible minutes", value: metrics.peakDailyFlexibleMinutes },
     { id: "weekly.busiest-day", label: "Busiest planned day", value: busiest.days },
     { id: "weekly.busiest-day-minutes", label: "Busiest planned day minutes", value: busiest.minutes },
     ...weekdayFacts(loads, rest.input, isUnderWay),
-    { id: "weekly.next-deadline", label: "Next deadline", value: nextDeadline(rest.input, isUnderWay ? now : -Infinity, now) },
+    ...deadlineFacts(due, state.settings, now),
     { id: "weekly.conflict-count", label: "Fixed-event conflicts", value: conflictCount },
     { id: "weekly.scheduled-minutes", label: "Flexible work scheduled minutes", value: metrics.scheduledMinutes },
     ...(isUnderWay
@@ -368,8 +408,8 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     { id: "weekly.unscheduled-must", label: "Unscheduled Must minutes", value: metrics.unscheduledMustMinutes },
     { id: "weekly.unscheduled-should", label: "Unscheduled Should minutes", value: metrics.unscheduledShouldMinutes },
     { id: "weekly.unscheduled-could", label: "Unscheduled Could minutes", value: metrics.unscheduledCouldMinutes },
-    ...(waiting > 0
-      ? [{ id: "weekly.can-wait", label: "Unscheduled minutes that can wait until the week after", value: waiting }]
+    ...(canWait > 0
+      ? [{ id: "weekly.can-wait", label: "Unscheduled minutes that can wait until the week after", value: canWait }]
       : []),
     { id: "weekly.issue-codes", label: "Plan issue codes", value: problemsOf({ issues }).map((issue) => issue.code).sort() },
   ];
@@ -381,7 +421,7 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     horizonStartAt: toZonedIso(state.settings.horizonStartAt, timezone),
     horizonEndAt: toZonedIso(state.settings.horizonEndAt, timezone),
     days: namedDays(weekOf(state.settings).dates[0], 7),
-    items: itemsOnStudentClock(state),
+    items: itemsOnStudentClock(state, waiting),
     facts,
   };
 }

@@ -5,6 +5,7 @@ import {
   buildCourseCoachContext,
   buildWeeklyCoachContext,
   type CoachContext,
+  type WeeklyCoachState,
 } from "../lib/loadlens/coach-context.ts";
 import { demoCourseSections } from "../lib/loadlens/course-planner.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
@@ -29,7 +30,7 @@ const STUDY = "Study for the exam";
 
 /** A week with these blocks of work, each given as its task, its day, and its first and last hour. */
 function weekWith(
-  input: SchedulingInput,
+  input: SchedulingInput & Pick<WeeklyCoachState, "waitingDeadlines">,
   work: Array<[taskId: string, date: string, from: string, to: string]> = [],
   unscheduled: UnscheduledWork[] = [],
 ) {
@@ -108,6 +109,26 @@ test("a task says what of it has no time, as the planner does, and is last when 
     ["Report", "Mon, Dec 21, 6:00 PM to 8:00 PM", "2h cannot fit before its deadline", "Due Tue, Dec 22, 9:00 PM"],
     [EXAM, "Thu, Dec 24, 9:30 AM to 10:45 AM"],
     ["Thesis", "15h can wait until the week after", "Due Fri, Jan 29, 2027, 5:00 PM"],
+  ]);
+});
+
+test("a deadline that waits for an estimate says so, and when it is due", () => {
+  const context = weekWith({
+    ...week([task("Report", 60, { deadlineAt: at(TUESDAY, "21:00") })]),
+    waitingDeadlines: [
+      { id: "canvas-2", title: "Term paper", deadlineAt: at("2027-01-29", "17:00") },
+      { id: "canvas-1", title: "Quiz", deadlineAt: at(THURSDAY, "09:00") },
+    ],
+  }, [["Report", MONDAY, "18:00", "19:00"]]);
+  assert.deepEqual(shown(context, "canvas-2", "canvas-1", "Report"), [
+    ["Report", "Mon, Dec 21, 6:00 PM to 7:00 PM", "Due Tue, Dec 22, 9:00 PM"],
+    ["Quiz", "Waits for your estimate", "Due Thu, Dec 24, 9:00 AM"],
+    ["Term paper", "Waits for your estimate", "Due Fri, Jan 29, 2027, 5:00 PM"],
+  ]);
+  const lines = answer(context, "The quiz is due on Thursday.", { facts: ["weekly.deadlines"] });
+  assert.equal(lines.message, "The quiz is due on Thursday.");
+  assert.deepEqual(lines.facts.map(({ label, value }) => [label, ...value.split("\n")]), [
+    ["Deadlines until Sun, Dec 27", "Tue, Dec 22, 9:00 PM: Report", "Thu, Dec 24, 9:00 AM: Quiz, waits for your estimate"],
   ]);
 });
 

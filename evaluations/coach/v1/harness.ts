@@ -21,6 +21,7 @@ import {
   demoWeeklyCommitments,
 } from "../../../lib/loadlens/course-planner.ts";
 import { createDemoScenario } from "../../../lib/loadlens/fixtures.ts";
+import { waitingDeadlines } from "../../../lib/loadlens/later-work.ts";
 import { buildPlan } from "../../../lib/loadlens/scheduler.ts";
 import { handleCoachRequest } from "../../../lib/server/coach-handler.ts";
 import { evaluationConsent } from "../../consent.ts";
@@ -86,6 +87,7 @@ function weeklyState(variant: CoachEvaluationStateVariant = "default"): WeeklyCo
     availability: scenario.availability,
     settings: scenario.settings,
     plan,
+    waitingDeadlines: waitingDeadlines(scenario.drafts),
   };
 }
 

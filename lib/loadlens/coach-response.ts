@@ -97,6 +97,13 @@ function targetResponse(
   output: Extract<CoachModelOutput, { type: "change_proposal" }>,
 ): CoachClarification | CoachLimitation | null {
   if (output.operation === "create") return null;
+  const waiting = context.items.find((item) => item.id === output.targetId && item.kind === "waiting-deadline");
+  if (waiting) {
+    return {
+      type: "limitation",
+      message: `${waiting.title} waits for your estimate, which the Coach cannot give for you. Enter it in the planner, under Before planning.`,
+    };
+  }
   const matches = context.items.filter((item) =>
     item.id === output.targetId && item.kind === output.itemKind,
   );

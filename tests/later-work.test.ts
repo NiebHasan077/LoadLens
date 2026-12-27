@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareClaudeSchedule } from "../lib/loadlens/claude-schedule.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
-import { deadlinesLeftOut, draftsByDeadline, workThatCanWait } from "../lib/loadlens/later-work.ts";
+import { deadlinesLeftOut, draftsByDeadline, waitingDeadlines, workThatCanWait } from "../lib/loadlens/later-work.ts";
 import { planAsOf } from "../lib/loadlens/replan.ts";
 import { buildPlan, reserveConsumedMinutes } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, ImportedTaskDraft, SchedulingInput } from "../lib/loadlens/types.ts";
@@ -194,4 +194,10 @@ test("a plan leaves out the deadlines of its week that have no estimate, until t
   assert.equal(deadlinesLeftOut(drafts, settings, settings.horizonStartAt), 3);
   assert.equal(deadlinesLeftOut(drafts, settings, at(MONDAY, "09:00")), 2);
   assert.equal(deadlinesLeftOut(drafts, settings, at(SUNDAY, "23:59")), 0);
+});
+
+test("the Coach gets the title and the time of a deadline without an estimate, and none without a time", () => {
+  assert.deepEqual(waitingDeadlines([draft("essay", at("2027-03-01", "17:00")), draft("undated")]), [
+    { id: "essay", title: "essay", deadlineAt: at("2027-03-01", "17:00") },
+  ]);
 });

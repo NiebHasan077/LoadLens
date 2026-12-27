@@ -1907,7 +1907,7 @@ test("AI notice: each feature sends a model only what the notice names", async (
       ...conversation,
       planner: "weekly",
       selectedTarget: { id: "Term paper", kind: "flexible-task" },
-      state: { ...fullWeek, plan: fullPlan },
+      state: { ...fullWeek, plan: fullPlan, waitingDeadlines: [{ id: "quiz", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") }] },
     }],
     ["LoadLens Coach", "/api/claude/coach", {
       ...conversation,

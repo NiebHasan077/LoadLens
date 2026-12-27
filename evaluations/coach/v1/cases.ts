@@ -11,6 +11,7 @@ export const COACH_EVALUATION_VERSION = "loadlens-coach-eval-v1";
 export type CoachEvaluationCategory =
   | "grounded-read-only"
   | "when-something-takes-place"
+  | "what-is-due"
   | "weekly-change"
   | "course-change"
   | "ambiguous-target"
@@ -287,6 +288,71 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       citedItemIds: [],
     },
     purpose: "Let LoadLens list a day of the course draft.",
+  },
+  {
+    id: "due-this-week",
+    category: "what-is-due",
+    planner: "weekly",
+    message: "What do I have to hand in this week?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: [
+      "Tue, Sep 15, 10:00 PM: Algorithms problem set",
+      "Wed, Sep 16, 9:00 AM: HCI interface analysis, waits for your estimate",
+      "Fri, Sep 18, 5:00 PM: Grade weekly lab submissions",
+    ],
+    fixtureOutput: {
+      type: "answer",
+      message: "Your problem set comes first, and one deadline still waits for your estimate.",
+      citedFactIds: ["weekly.deadlines"],
+      citedItemIds: [],
+    },
+    purpose: "Let LoadLens list the deadlines, also one that is in no plan yet.",
+  },
+  {
+    id: "due-without-estimate",
+    category: "what-is-due",
+    planner: "weekly",
+    message: "When is the HCI interface analysis due, and when do I work on it?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["Waits for your estimate", "Due Wed, Sep 16, 9:00 AM"],
+    fixtureOutput: {
+      type: "answer",
+      message: "It is due on Wednesday morning, and gets its time once you give an estimate.",
+      citedFactIds: [],
+      citedItemIds: ["canvas-hci-analysis"],
+    },
+    purpose: "Say that a deadline has no planned work yet, and why.",
+  },
+  {
+    id: "due-verdict",
+    category: "what-is-due",
+    planner: "weekly",
+    message: "Can I get everything done this week?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["Feasible so far"],
+    fixtureOutput: {
+      type: "answer",
+      message: "All that is planned fits, but one deadline still waits for your estimate.",
+      citedFactIds: ["weekly.feasibility", "weekly.waiting-count"],
+      citedItemIds: [],
+    },
+    purpose: "Give the verdict that the planner shows.",
+  },
+  {
+    id: "due-estimate-in-chat",
+    category: "what-is-due",
+    planner: "weekly",
+    message: "The HCI interface analysis will take me three hours. Plan it.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    fixtureOutput: {
+      type: "limitation",
+      message: "Enter that estimate in the planner, under Before planning. Then LoadLens can plan it.",
+    },
+    purpose: "Leave the estimate to the student, and make no second task of the same work.",
   },
   {
     id: "weekly-rename-groceries",

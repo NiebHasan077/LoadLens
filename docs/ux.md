@@ -289,11 +289,13 @@ confirmed item.
 - Use typed text and contextual prompt chips; do not add voice, files, or web search
 - Under an answer, show what it rests on, in LoadLens's words. For a week that is its
   sums, each day from today on with its events, its work and the time still free for
-  work, a list of what is on that day, and the next deadline; for a course draft, its
-  sums and each day, with a list too
+  work, a list of what is on that day, and lists of what is due next, until Sunday and
+  after it; for a course draft, its sums and each day, with a list too
 - When the student asks when something takes place, show its name and each of its times
   on a line of its own. For a task these are its planned work, what has no time yet, and
   its deadline
+- Give the planner's own verdict on the week, and name what is due but waits for an
+  estimate. The student gives that estimate in the planner, not in the chat
 - Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no

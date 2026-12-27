@@ -1,5 +1,5 @@
 import { DAY_NAMES, dateAndTimes, formatDayAndTime, meetingTimes } from "./calendar-display.ts";
-import type { CoachContext } from "./coach-context.ts";
+import type { CoachContext, WeeklyCoachItem } from "./coach-context.ts";
 import type { CoachAnswer } from "./coach-contracts.ts";
 import { factInWords, type FactInWords } from "./coach-words.ts";
 import { groupBy } from "./group-by.ts";
@@ -15,6 +15,12 @@ export type CoachGroundedAnswer = CoachAnswer & {
 
 type Line = { title: string; text: string };
 
+/** What of an item with a deadline has no time in the plan, and why. */
+function notInPlan(item: Extract<WeeklyCoachItem, { deadlineAt: string }>) {
+  if (item.kind === "waiting-deadline") return ["Waits for your estimate"];
+  return item.unscheduled ? [unscheduledInWords(item.unscheduled.minutes, item.unscheduled.canWait)] : [];
+}
+
 /** What the planner knows about when these items take place. What has a time comes first, in order. */
 function linesAbout(context: CoachContext, cited: ReadonlySet<string>, now: number): Line[] {
   if (context.planner === "courses") {
@@ -23,15 +29,15 @@ function linesAbout(context: CoachContext, cited: ReadonlySet<string>, now: numb
   }
   const { items, timezone } = context;
   // The planned work of a task is part of it.
-  const takesPlace = items.flatMap((item) => item.kind !== "flexible-task"
+  const takesPlace = items.flatMap((item) => "startAt" in item
     && (cited.has(item.id) || item.kind === "scheduled-block" && cited.has(item.taskId)) ? [item] : [])
     .sort((left, right) => Date.parse(left.startAt) - Date.parse(right.startAt));
-  const tasks = items.flatMap((item) => item.kind === "flexible-task" && cited.has(item.id) ? [item] : []);
+  const isDue = items.flatMap((item) => "deadlineAt" in item && cited.has(item.id) ? [item] : []);
   return [
     ...takesPlace.map((item) => ({ title: item.title, text: dateAndTimes(item, timezone, now) })),
-    ...tasks.flatMap(({ deadlineAt, title, unscheduled }) => [
-      ...(unscheduled ? [{ title, text: unscheduledInWords(unscheduled.minutes, unscheduled.canWait) }] : []),
-      { title, text: `Due ${formatDayAndTime(deadlineAt, timezone, now)}` },
+    ...isDue.flatMap((item) => [
+      ...notInPlan(item).map((text) => ({ title: item.title, text })),
+      { title: item.title, text: `Due ${formatDayAndTime(item.deadlineAt, timezone, now)}` },
     ]),
   ];
 }

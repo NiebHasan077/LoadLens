@@ -2765,14 +2765,24 @@ things in it, so it ends with a paid test of at most 2 dollars.
 
 ### A3. The Coach knows every deadline
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Why:** an assignment from Canvas waits for the student's estimate, and the Coach does not hear of
   it. So it can call the week feasible while the planner says **Feasible so far**, and name a later
   deadline as the next one. An empty week is feasible for the Coach too, where the planner says "Not
   known yet". Found in P31 and R2.
 - **Done when:** the Coach's facts and items hold the deadlines that wait for an estimate, and the
-  verdict that the planner shows. One fact lists every deadline that is still ahead, in order. The AI
+  verdict that the planner shows. The facts list every deadline that is still ahead, in order. The AI
   Notice covers what is sent.
+- **Result:** the page sends the deadlines that wait for an estimate too. Two facts list what is due,
+  one until the end of the week and one after it, so that "What is due this week?" does not get a
+  whole term, and an entry says when it waits for an estimate. `lib/loadlens/verdict.ts` decides the
+  verdict for the planner, the Coach's fact and the card of a change. A week that holds nothing of
+  the student's own but a changed meal is **Not known yet** now, as every week without work is. No
+  change can target such a deadline: the Coach says where the student enters the estimate. The
+  context of the demo week grows by 450 characters with its one such deadline, and by about 260 for
+  each more. The limit of a request is 120,000 bytes, since a term of deadlines brings the largest
+  one to 93 KB. The Coach evaluation has 4 new cases. The AI Notice already names what is sent. 37
+  deliberate breaks each fail a test.
 
 ### A4. The Coach says when the student is free
 

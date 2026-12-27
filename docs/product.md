@@ -162,7 +162,7 @@ Course systems and calendars expose meetings and deadlines, but they do not comb
   calculated from the current planner rather than from model prose.
 - Protected, ambiguous, stale, malformed, and multi-item requests fail closed.
 
-The versioned Coach evaluation currently passes all 30 acceptance cases. See
+The versioned Coach evaluation currently passes all of its acceptance cases. See
 [LoadLens Coach evaluation v1](./evals/loadlens-coach-eval-v1.md).
 
 ## Post-MVP integration order

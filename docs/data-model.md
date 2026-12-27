@@ -429,7 +429,8 @@ type CoachContext = {
   currentTime?: string; // Weekly only, to the minute; absent in the demo week
   days?: Array<{ name: string; date: string }>; // Weekly only
   items: CoachContextItem[]; // stable id, display fields, and editability
-  facts: CoachFact[]; // sums, two facts for each day (its load and a list), the next deadline
+  // The Verdict, sums, two facts for each day (its load and a list), and what is due
+  facts: CoachFact[];
 };
 
 type CoachResponse =
@@ -448,6 +449,9 @@ items that it rests on, at least one, and LoadLens writes them out below it. The
 facts, fields and metrics of a response are in the words that the student reads
 (`lib/loadlens/coach-words.ts`), and the `action` beside them holds the item as it is
 stored. The model gets the facts of the context as data, with lengths in minutes.
+
+The deadlines without an estimate are items too, of the kind `waiting-deadline`. No
+proposal can change them, so they are no part of the fingerprint.
 
 The following state is intentionally memory-only and disappears on refresh:
 

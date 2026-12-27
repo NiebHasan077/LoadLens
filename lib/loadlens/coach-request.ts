@@ -10,15 +10,18 @@ import {
   type CoachMessage,
   type CoachPlanner,
 } from "./coach-contracts.ts";
+import type { WaitingDeadline } from "./later-work.ts";
 import {
   assertUniqueIds,
   isRecord,
+  LONGEST_TITLE,
   oneOf,
   parseCommitment,
   parseCourse,
   parsePlan,
   parseSchedulingInput,
   text,
+  timestamp,
 } from "./planner-items.ts";
 
 export type CoachSelectedTarget = {
@@ -50,15 +53,37 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]) {
   return actual.length === expected.length && actual.every((key, index) => key === expected[index]);
 }
 
+function parseWaitingDeadlines(value: unknown) {
+  if (!Array.isArray(value) || value.length > COACH_MAX_CONTEXT_ITEMS) {
+    throw new Error("Waiting deadlines are invalid");
+  }
+  return value.map((deadline): WaitingDeadline => {
+    if (!isRecord(deadline) || !hasExactKeys(deadline, ["id", "title", "deadlineAt"])) {
+      throw new Error("Waiting deadline is invalid");
+    }
+    return {
+      id: text(deadline.id, "Waiting deadline id", 120),
+      title: text(deadline.title, "Waiting deadline title", LONGEST_TITLE),
+      deadlineAt: timestamp(deadline.deadlineAt, "Waiting deadline"),
+    };
+  });
+}
+
+const WEEKLY_STATE_KEYS = ["fixedEvents", "tasks", "availability", "settings", "plan"];
+
 function parseWeeklyState(value: unknown): WeeklyCoachState {
-  if (
-    !isRecord(value) ||
-    !hasExactKeys(value, ["fixedEvents", "tasks", "availability", "settings", "plan"])
-  ) {
+  if (!isRecord(value)) throw new Error("Weekly planner state is invalid");
+  const { waitingDeadlines: waiting } = value;
+  if (!hasExactKeys(value, waiting === undefined ? WEEKLY_STATE_KEYS : [...WEEKLY_STATE_KEYS, "waitingDeadlines"])) {
     throw new Error("Weekly planner state is invalid");
   }
-  const state: WeeklyCoachState = { ...parseSchedulingInput(value), plan: parsePlan(value.plan) };
-  const { availability, fixedEvents, plan, tasks } = state;
+  const state: WeeklyCoachState = {
+    ...parseSchedulingInput(value),
+    plan: parsePlan(value.plan),
+    ...(waiting !== undefined && { waitingDeadlines: parseWaitingDeadlines(waiting) }),
+  };
+  const { availability, fixedEvents, plan, tasks, waitingDeadlines = [] } = state;
+  assertUniqueIds([...fixedEvents, ...tasks, ...waitingDeadlines], "Weekly planner items");
   if (
     fixedEvents.length + tasks.length + plan.blocks.length > COACH_MAX_CONTEXT_ITEMS ||
     availability.length > COACH_MAX_CONTEXT_ITEMS

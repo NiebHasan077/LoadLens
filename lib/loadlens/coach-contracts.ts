@@ -31,6 +31,7 @@ export type CoachItemKind =
   | "fixed-event"
   | "flexible-task"
   | "scheduled-block"
+  | "waiting-deadline"
   | "weekly-commitment"
   | "course-section";
 
