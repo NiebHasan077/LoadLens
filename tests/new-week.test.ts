@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { newWeekAfter, weekIsOver } from "../lib/loadlens/new-week.ts";
+import { newWeekAfter, weekIsOver, withWorkBack } from "../lib/loadlens/new-week.ts";
 import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAt, withBlockEnding } from "../lib/loadlens/replan.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import { minutesOf, roundUpToSlot } from "../lib/loadlens/scheduling-helpers.ts";
+import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, FlexibleTask } from "../lib/loadlens/types.ts";
 import {
   at,
@@ -170,6 +171,45 @@ test("what is left of each task comes along while there is time before its deadl
     [handover.stillToDo, handover.done, handover.tooLate],
     [["thesis", "reading"], ["essay"], ["poster"]],
   );
+  // What counts as done and is still due can be taken back, also of a task that goes on.
+  assert.deepEqual(handover.doneWork, ["essay", "thesis"].map((id, index) => ({
+    ...before.tasks[index], estimatedMinutes: planned(id), earliestStartAt: at("2026-12-28", "08:00"),
+  })));
+});
+
+test("work that a new week counts as done comes back, all of it or the part that was not done", () => {
+  const later = { deadlineAt: at("2027-01-15", "17:00") };
+  // Only Monday and Tuesday have time for work, which is less than the thesis needs.
+  const retreat = DECEMBER_WEEK.dates.slice(2).map((date) => event(`retreat ${date}`, at(date, "08:00"), at(date, "22:00")));
+  const before = saved(week([task("essay", 300, later), task("thesis", 1_440, { ...later, priority: "should" })], retreat));
+  const { handover, week: next } = newWeekAfter(before, NOW);
+  const [essay, thesis] = handover.doneWork ?? [];
+  const begun = { handover, tasks: next.tasks };
+  assert.deepEqual(next.tasks.map(({ id }) => id), ["thesis"]);
+  assert.ok(thesis.estimatedMinutes > 60);
+
+  // None of the essay was done, so it is to do as it was, and nothing of it is left to correct.
+  const allBack = withWorkBack(begun, essay, 0);
+  assert.deepEqual(allBack.tasks, [next.tasks[0], essay]);
+  assert.deepEqual(allBack.handover, { ...handover, stillToDo: ["thesis", "essay"], done: [], doneWork: [thesis] });
+
+  // An hour and a half of it was done, which stays named as done.
+  const partBack = withWorkBack(begun, essay, 90);
+  assert.deepEqual(partBack.tasks[1], { ...essay, estimatedMinutes: 210 });
+  assert.deepEqual(partBack.handover.doneWork, [{ ...essay, estimatedMinutes: 90 }, thesis]);
+
+  // The thesis goes on in the new week, so the minutes join it there.
+  const joined = withWorkBack(begun, thesis, 60);
+  assert.deepEqual(joined.tasks, [{ ...next.tasks[0], estimatedMinutes: 1_440 - 60 }]);
+  assert.deepEqual(joined.handover.stillToDo, ["thesis"]);
+  assert.deepEqual(joined.handover.doneWork, [essay, { ...thesis, estimatedMinutes: 60 }]);
+});
+
+test("no more work comes back than the student still expects the task to take", () => {
+  const input = week([task("essay", 240, { deadlineAt: at("2027-01-15", "17:00") })]);
+  const before = saved(input);
+  const { handover } = newWeekAfter({ ...before, tasks: [{ ...before.tasks[0], estimatedMinutes: 90 }] }, NOW);
+  assert.deepEqual(handover.doneWork?.map(({ estimatedMinutes }) => estimatedMinutes), [90]);
 });
 
 test("work that was not done comes along, although its time had passed", () => {
@@ -291,6 +331,13 @@ test("any week can be followed by a new one, and no work is lost or done twice",
         [isDue && left > 0, isDue && left === 0, !isDue && left > 0],
         `${label}: ${old.id}`,
       );
+      // A student who did none of it gets all of it back.
+      const done = handover.doneWork?.find((candidate) => candidate.id === old.id);
+      assert.equal(done?.estimatedMinutes ?? 0, isDue ? planned : 0, `${label}: ${old.id}`);
+      if (!done) continue;
+      const back = withWorkBack({ handover, tasks: next.tasks }, done, 0);
+      assert.equal(back.tasks.find(({ id }) => id === old.id)?.estimatedMinutes, old.estimatedMinutes, label);
+      assert.doesNotThrow(() => planAt(schedulingInputOf({ ...next, tasks: back.tasks }), next.plan, now), label);
     }
     const local = (events: FixedEvent[], { settings }: WeeklyPlannerSnapshot) => asLocalTimes(events, weekOf(settings));
     assert.deepEqual(

@@ -3,10 +3,11 @@ import test from "node:test";
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
+import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import { currentWeek } from "../lib/loadlens/starting-week.ts";
 import type { FlexibleTask } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
-import { type OpenApp, openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
+import { focusedName, type OpenApp, openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
@@ -38,6 +39,8 @@ function task(id: string, title: string, changes: Partial<FlexibleTask> = {}): F
 
 function screen({ page }: OpenApp) {
   const planner = page.getByTestId("weekly-planner");
+  const notice = planner.getByRole("region", { name: "Your week of December 21–27 is over, so here is a new one to plan" });
+  const countedAsDone = notice.getByRole("list", { name: /^Counted as done, since their planned time has passed/ });
   return {
     planner,
     dates: planner.locator(".intro-row .eyebrow"),
@@ -50,7 +53,11 @@ function screen({ page }: OpenApp) {
       await this.drawer.getByRole("textbox", { name: "Message LoadLens Coach" }).fill(message);
       await this.drawer.getByRole("button", { name: "Send message to LoadLens Coach" }).click();
     },
-    notice: planner.getByRole("region", { name: "Your week of December 21–27 is over, so here is a new one to plan" }),
+    notice,
+    /** What the notice says of the week before, without the work that the student can take back. */
+    lines: () => notice.getByRole("list").first().getByRole("listitem").allTextContents(),
+    /** The work that the student can take back, as the notice names it. */
+    countedAsDone: () => countedAsDone.getByRole("listitem").locator("> span").allTextContents(),
     /** The classes, work shifts and one-off events of each day in the week grid, with their times. */
     async events() {
       const days = await planner.locator(".day-track").evaluateAll((tracks) => tracks.map((track) =>
@@ -97,11 +104,11 @@ test("a student who returns after their week finds the new one, with their class
     const lines = [
       "At their usual times: Data Structures, Algorithms, TA office hours, Database Systems, Human–Computer Interaction",
       "Still to do: Term paper",
-      "Counted as done, since their planned time has passed: Reading for January",
       "Left behind, with no time before the deadline: HCI interface analysis",
       "Left behind, as events that happen once: Project team meeting, Database Systems exam, Research lab meeting, Community volunteering",
     ];
-    assert.deepEqual(await view.notice.getByRole("listitem").allTextContents(), lines);
+    assert.deepEqual(await view.lines(), lines);
+    assert.deepEqual(await view.countedAsDone(), ["Reading for January, 1h"]);
     const oneOff = /^(Project team meeting|Database Systems exam|Research lab meeting|Community volunteering),/;
     assert.deepEqual(await view.events(), eventsBefore.map((day) => day.filter((label) => !oneOff.test(label))));
     assert.equal((await view.events()).flat().length, 10);
@@ -115,7 +122,8 @@ test("a student who returns after their week finds the new one, with their class
     await page.reload();
     await waitUntilLoaded(page);
     assert.equal(await view.dates.textContent(), NEXT);
-    assert.deepEqual(await view.notice.getByRole("listitem").allTextContents(), lines);
+    assert.deepEqual(await view.lines(), lines);
+    assert.deepEqual(await view.countedAsDone(), ["Reading for January, 1h"]);
 
     await view.notice.getByRole("button", { name: "Got it" }).click();
     await view.notice.waitFor({ state: "detached" });
@@ -124,6 +132,85 @@ test("a student who returns after their week finds the new one, with their class
     await waitUntilLoaded(page);
     assert.equal(await view.dates.textContent(), NEXT);
     assert.equal(await view.notice.count(), 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("work that the new week counts as done comes back once the student says so, until they take that back", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const whole = { estimatedMinutes: 120, splitting: { allowed: false } } as const;
+    await openSavedWeek(app, savedWeek(WEEK, {
+      tasks: [task("reading", "Reading", whole), task("essay", "Essay", { ...whole, deadlineAt: "2026-12-30T18:00:00-06:00" })],
+    }), NEXT_WEDNESDAY);
+    const undo = view.planner.getByRole("button", { name: "Undo", exact: true });
+    const readings = view.planner.getByRole("button", { name: /^Reading, .* task$/ });
+    assert.deepEqual(await view.countedAsDone(), ["Reading, 2h", "Essay, 2h"]);
+    assert.equal(await readings.count(), 0);
+    const [repeated, ...others] = await view.lines();
+    const begun = await lastSavedWeek(app);
+    assert.deepEqual(begun.tasks, []);
+
+    // The student did half an hour of the reading.
+    await view.notice.getByLabel("I did only: Reading").selectOption("30m of it");
+    await view.notice.getByRole("button", { name: "Plan the other 1h 30m again: Reading" }).click();
+    await view.planner.getByRole("status").getByText("LoadLens no longer counts 1h 30m of Reading as done.").waitFor();
+    assert.deepEqual(await view.countedAsDone(), ["Reading, 30m", "Essay, 2h"]);
+    assert.deepEqual(await view.lines(), [repeated, "Still to do: Reading", ...others]);
+    await readings.first().waitFor();
+    // What the student pressed is gone, so the focus is where they can take this back.
+    assert.equal(await focusedName(page), "Undo");
+    const partly = await lastSavedWeek(app);
+    assert.deepEqual(partly.tasks.map(({ estimatedMinutes, id }) => [id, estimatedMinutes]), [["reading", 90]]);
+    assert.equal(minutesOf(partly.plan.blocks), 90);
+    assert.ok(partly.plan.blocks.every(({ startAt }) => Date.parse(startAt) >= Date.parse(NEXT_WEDNESDAY)));
+
+    await undo.click();
+    await readings.waitFor({ state: "detached" });
+    assert.deepEqual([await view.countedAsDone(), await view.lines()], [["Reading, 2h", "Essay, 2h"], [repeated, ...others]]);
+    assert.deepEqual(await lastSavedWeek(app), begun);
+
+    // After a reload the student can still say it, and that they did none of it takes the row away.
+    await page.reload();
+    await waitUntilLoaded(page);
+    await view.notice.getByRole("button", { name: "I did not do it: Reading" }).click();
+    await readings.first().waitFor();
+    assert.deepEqual(await view.countedAsDone(), ["Essay, 2h"]);
+    assert.equal(minutesOf((await lastSavedWeek(app)).plan.blocks), 120);
+
+    // A card that the student has closed stays closed, also when they take the change back.
+    await view.notice.getByRole("button", { name: "Got it" }).click();
+    await undo.click();
+    await readings.waitFor({ state: "detached" });
+    assert.equal(await view.notice.count(), 0);
+    const { handover, ...after } = begun;
+    assert.deepEqual(handover?.doneWork?.map(({ id }) => id), ["reading", "essay"]);
+    assert.deepEqual(await lastSavedWeek(app), after);
+
+    // The essay was due at 6 PM on Wednesday, so it is no question any more on Thursday.
+    await openSavedWeek(app, begun, "2026-12-31T10:07:00-06:00");
+    assert.deepEqual(await view.countedAsDone(), ["Reading, 2h"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a new week from before LoadLens kept the work itself still names it", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const view = screen(app);
+    const { handover, ...begun } = weekAfter(savedWeek(WEEK, { tasks: [task("reading", "Reading")] }), NEXT_WEDNESDAY);
+    assert.ok(handover?.doneWork);
+    const { doneWork, ...titles } = handover;
+    assert.equal(doneWork.length, 1);
+    await openSavedWeek(app, { ...begun, handover: titles }, NEXT_WEDNESDAY);
+    await view.notice.getByText("Counted as done, since their planned time has passed: Reading").waitFor();
+    assert.equal(await view.notice.getByRole("button", { name: /^I did not do it/ }).count(), 0);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

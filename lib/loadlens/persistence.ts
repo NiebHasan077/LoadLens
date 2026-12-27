@@ -90,6 +90,12 @@ export type Handover = {
   stillToDo: string[];
   /** Tasks that are still due, but whose planned time has all gone by. */
   done: string[];
+  /**
+   * The planned work of every task that is still due, whose time has gone by. It
+   * counts as done until the student says that it was not. A hand-over that an
+   * earlier version of LoadLens saved has none.
+   */
+  doneWork?: FlexibleTask[];
   /** Tasks and drafts with work left and no time before their deadline. */
   tooLate: string[];
   /** Events that happened once. */

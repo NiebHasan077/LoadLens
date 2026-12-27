@@ -91,7 +91,7 @@ The bounded period over which LoadLens evaluates and schedules work.
 _Avoid_: Calendar range
 
 **Week Handover**:
-The step from a saved week that is over to the week that follows it, with what comes along and what stays behind.
+The step from a saved week that is over to the week that follows it, with what comes along and what stays behind. Its Started Work counts as done, also after it, until the student says that they did not do it.
 _Avoid_: Rollover, migration, week reset
 
 **Next Week**:

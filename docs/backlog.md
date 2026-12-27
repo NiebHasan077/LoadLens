@@ -3072,11 +3072,17 @@ tells the Coach how long something takes is sent to a form.
 
 ### E2. Bring back what a new week counts as done
 
-- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes what is saved.
 - **Done when:** the card of a new week names each task that is still due and has planned time that
   counts as done, with how long that was. A student can say that they did none of it, or how much, and
   the rest comes into the new week, until they take that back. It is so after a reload and in a Planner
   Copy as well. A week from before this opens as it did.
+- **Result:** the hand-over holds that work itself (`doneWork`), as tasks with the minutes that count as
+  done. The ended week is gone once the new one is saved, so nothing else could bring it back. The titles
+  in `done` stay, because the page of the version before reads them. Also a task that goes on is named
+  now, since a part of it counts as done, and a student who was away for two weeks finds the work of
+  both. A row goes once its task is due. When the student expects a task to take less by now than was
+  planned of it, no more than that comes back.
 
 ### E3. A class that is cancelled once comes back
 

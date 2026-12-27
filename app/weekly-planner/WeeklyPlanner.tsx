@@ -136,7 +136,12 @@ export function WeeklyPlanner({
 
       <AccountNews planner="weekly" status={planner.persistenceStatus} />
       {planner.handover && !planner.isNextWeek && !planner.isCurrentWeekOver && (
-        <NewWeekCard handover={planner.handover} onClose={planner.hideHandover} />
+        <NewWeekCard
+          handover={planner.handover}
+          nextSlot={planner.nextSlot}
+          onClose={planner.hideHandover}
+          onWorkBack={planner.bringWorkBack}
+        />
       )}
       <div role="status">
         {canvas.news && <CanvasNewsCard news={canvas.news} onClose={canvas.endNews} onShow={openImport} />}

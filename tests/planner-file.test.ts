@@ -5,7 +5,7 @@ import { clashesOf } from "../lib/loadlens/clashes.ts";
 import { buildWeeklyCoachContext } from "../lib/loadlens/coach-context.ts";
 import { selectWeeklyContextualPrompt } from "../lib/loadlens/contextual-prompts.ts";
 import { defaultSelectedCourseIds, demoWeeklyCommitments } from "../lib/loadlens/course-planner.ts";
-import { newWeekAfter, savedWithNext, weekAhead, weekIsOver } from "../lib/loadlens/new-week.ts";
+import { newWeekAfter, savedWithNext, weekAhead, weekIsOver, withWorkBack } from "../lib/loadlens/new-week.ts";
 import type {
   CoursePlannerSnapshot,
   Handover,
@@ -101,6 +101,8 @@ function fullWeek(): WeeklyPlannerSnapshot {
       repeated: ["Data Structures", "TA office hours"],
       stillToDo: ["Grant"],
       done: ["Reading"],
+      // The grant goes on this week.
+      doneWork: [task("Reading", 45, { splitting: { allowed: false } }), { ...grant, estimatedMinutes: 60 }],
       tooLate: ["Poster"],
       oneOff: ["Dentist"],
     },
@@ -271,6 +273,12 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["what came along from a week planned perhaps", (week) => { week.handover!.isPlanned = "perhaps" as never; }],
     ["what came along without what is done", (week) => { delete (week.handover as Partial<Handover>).done; }],
     ["a title that came along and is no text", (week) => { week.handover!.repeated = [7 as never]; }],
+    ["work that counts as done, by its title alone", (week) => { week.handover!.doneWork = ["Reading" as never]; }],
+    ["a title as all work that counts as done", (week) => { week.handover!.doneWork = "Reading" as never; }],
+    ["20 minutes of work that count as done", (week) => { week.handover!.doneWork![0].estimatedMinutes = 20; }],
+    ["work that counts as done under an event's id", (week) => { week.handover!.doneWork![0].id = LAB.id; }],
+    ["work that counts as done under a draft's id", (week) => { week.handover!.doneWork![0].id = week.drafts[0].id; }],
+    ["work that counts as done twice", (week) => { week.handover!.doneWork!.push(week.handover!.doneWork![0]); }],
     ["wishes that are no text", (week) => { week.wishes = ["x"] as never; }],
     ["wishes that say nothing", (week) => { week.wishes = " "; }],
     ["wishes longer than the field takes", (week) => { week.wishes = "x".repeat(501); }],
@@ -355,6 +363,10 @@ function useWeek(week: PlannedWeek, now: number) {
 
 /** The same for both weeks of a planner, and what it needs to go on once the current one is over. */
 function useWeeks(weeks: WeeklyPlannerSnapshot, now: number, isNextChanged: boolean) {
+  const { handover, tasks } = weeks;
+  for (const work of handover?.doneWork ?? []) {
+    planAt(schedulingInputOf({ ...weeks, tasks: withWorkBack({ handover: handover!, tasks }, work, 0).tasks }), weeks.plan, now);
+  }
   useWeek(isNextChanged ? weekAhead(weeks).next : weeks, now);
   const later = now + 7 * 24 * 60 * 60_000;
   if (weekIsOver(weeks.settings, later)) planAt(schedulingInputOf(newWeekAfter(weeks, later).week), null, later);
@@ -374,7 +386,12 @@ test("a file with any one value changed is refused, or its week still works", ()
       task("Grant", 60, { earliestStartAt: NEXT_MONDAY, deadlineAt: at("2027-01-08", "17:00") }),
     ],
   }, Date.parse(settings.horizonStartAt));
-  const wished = { ...small, plan: { ...small.plan, wishes: wishesFor("Essay") }, wishes: WISHES };
+  const wished = {
+    ...small,
+    plan: { ...small.plan, wishes: wishesFor("Essay") },
+    wishes: WISHES,
+    handover: { ...FULL_WEEK.handover!, doneWork: [task("Grant", 30, { splitting: { allowed: true, minimumBlockMinutes: 30 } })] },
+  };
   const { text } = plannerFile("weekly", withNextWeek(wished), NOW);
 
   /** The place of every value in the file's week, objects and lists included, but not the numbers that a plan only shows. */

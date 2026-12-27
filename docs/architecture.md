@@ -352,7 +352,9 @@ weeks show one list of them.
 When a week takes the place of one that is over, the snapshot also keeps the
 `handover`, the titles of what came along and what stayed behind, until the student
 closes the card that shows them (Q8). The ended week is gone by then, so they could
-not be found again.
+not be found again. For the same reason `doneWork` in it holds the tasks whose planned
+time counts as done, each with those minutes: they are all that is left of work that
+the student did not do, and `withWorkBack` brings it into the new week (E2).
 
 A student can keep a Planner Copy (P7): both planners put what they save in a
 file and load it again, in the same browser or another one. The browser writes

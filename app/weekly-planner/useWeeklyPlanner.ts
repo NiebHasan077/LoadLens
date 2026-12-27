@@ -15,6 +15,7 @@ import {
   weekAhead,
   weekIsOver,
   withNewRepeats,
+  withWorkBack,
   type WeekAhead,
 } from "@/lib/loadlens/new-week";
 import { comparePlans } from "@/lib/loadlens/plan-comparison";
@@ -82,7 +83,7 @@ type WeekWithPlan = WeekContents & PlanOrigin & { plan: Plan };
 type Undo = {
   /** What the change did. */
   message: string;
-  before: Pick<WeeklyPlannerSnapshot, "calendarDecisions" | "drafts" | "nextWeek"> & {
+  before: Pick<WeeklyPlannerSnapshot, "calendarDecisions" | "drafts" | "handover" | "nextWeek"> & {
     /** Null when taking it back leaves the week on screen and its plan alone. */
     week: WeekWithPlan | null;
   };
@@ -294,7 +295,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
 
   /** Says what the last change did, and offers to put the planner back as it is in this render, before that change. */
   function offerUndo(message: string, week: WeekWithPlan | null, takenOut: ScheduledTaskBlock[] = []) {
-    setUndo({ message, before: { calendarDecisions, drafts, nextWeek, week }, takenOut });
+    setUndo({ message, before: { calendarDecisions, drafts, handover, nextWeek, week }, takenOut });
   }
 
   /**
@@ -309,6 +310,18 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
   }
 
   /**
+   * For work that this week took over as done, of which the student did only
+   * `doneMinutes`. The rest is planned from now on.
+   */
+  function bringWorkBack(work: FlexibleTask, doneMinutes: number) {
+    if (!handover) return;
+    const back = withWorkBack({ handover, tasks }, work, doneMinutes);
+    replan({ tasks: back.tasks });
+    setHandover(back.handover);
+    offerUndo(notDoneMessage(work.title, work.estimatedMinutes - doneMinutes), shown);
+  }
+
+  /**
    * Takes the last change back. The plan from before it returns as it was, unless
    * other work has started since. Then the scheduler plans the rest again.
    */
@@ -319,6 +332,8 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     setDrafts(before.drafts);
     setCalendarDecisions(before.calendarDecisions);
     setNextWeek(before.nextWeek);
+    // A card that the student has closed since then stays closed.
+    setHandover((card) => card && before.handover);
     if (!before.week) return;
     const now = Date.now();
     const followed = withBlocksBack(input, plan, takenOut, now);
@@ -456,6 +471,7 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
     /** The student's wishes, asking for an AI plan and, while one is on screen, what it changes. */
     aiPlan: { ...aiPlan, changeWishes: setWishes, comparison, returnToLocalPlan, wishes },
     availability: input.availability,
+    bringWorkBack,
     changeWorkRhythm,
     commitWeeklyCoachAction,
     confirmDraft,

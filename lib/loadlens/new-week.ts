@@ -6,7 +6,7 @@ import { weekOf, type PlannerWeek } from "./planner-week.ts";
 import { restOfWeek, withEstimate, withoutMinutes } from "./replan.ts";
 import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { measurePlan } from "./scheduler.ts";
-import { roundUpToSlot } from "./scheduling-helpers.ts";
+import { minutesOf, roundUpToSlot } from "./scheduling-helpers.ts";
 import {
   currentHorizon,
   hasEnded,
@@ -103,18 +103,25 @@ function workLeft(saved: WeeklyPlannerSnapshot, settings: PlanningSettings, now:
     { deadlineAt, earliestStartAt }: { deadlineAt?: string; earliestStartAt?: string },
   ) => !deadlineAt
     || Date.parse(deadlineAt) > Math.max(firstStart, Date.parse(earliestStartAt ?? settings.horizonStartAt));
-  const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
+  /** The Coach changes only tasks that start in the week it shows. */
+  const fromNewWeek = (task: FlexibleTask): FlexibleTask => ({
+    ...task,
+    earliestStartAt: Date.parse(task.earliestStartAt) < Date.parse(settings.horizonStartAt)
+      ? settings.horizonStartAt
+      : task.earliestStartAt,
+  });
+  const { input: { tasks: left }, started } = restOfWeek(schedulingInputOf(saved), saved.plan, now);
   const isDone = ({ id }: { id: string }) => !left.some((task) => task.id === id);
+  // The student may expect a task to take less by now than what was planned of it.
+  const doneMinutes = ({ estimatedMinutes, id }: FlexibleTask) =>
+    Math.min(estimatedMinutes, minutesOf(started.filter(({ taskId }) => taskId === id)));
   return {
-    tasks: left.filter(hasTime).map((task) => ({
-      ...task,
-      // The Coach changes only tasks that start in the week it shows.
-      earliestStartAt: Date.parse(task.earliestStartAt) < Date.parse(settings.horizonStartAt)
-        ? settings.horizonStartAt
-        : task.earliestStartAt,
-    })),
+    tasks: left.filter(hasTime).map(fromNewWeek),
     drafts: saved.drafts.filter(hasTime),
     done: saved.tasks.filter((task) => isDone(task) && hasTime(task)),
+    doneWork: saved.tasks
+      .filter((task) => doneMinutes(task) > 0 && hasTime(task))
+      .map((task) => fromNewWeek(withEstimate(task, doneMinutes(task)))),
     tooLate: [...left, ...saved.drafts].filter((item) => !hasTime(item)),
   };
 }
@@ -129,6 +136,27 @@ function withMoreWork(tasks: FlexibleTask[], more: FlexibleTask[]): FlexibleTask
     }),
     ...more.filter(({ id }) => !tasks.some((task) => task.id === id)),
   ];
+}
+
+/**
+ * The tasks of a new week, and what its card says, once the student has said that
+ * they did only this many minutes of `work`, which counts as done. The rest is to do.
+ */
+export function withWorkBack(
+  { handover, tasks }: { handover: Handover; tasks: FlexibleTask[] },
+  work: FlexibleTask,
+  doneMinutes: number,
+): { handover: Handover; tasks: FlexibleTask[] } {
+  const back = work.estimatedMinutes - doneMinutes;
+  return {
+    tasks: withMoreWork(tasks, [withEstimate(work, back)]),
+    handover: {
+      ...handover,
+      stillToDo: [...new Set([...handover.stillToDo, work.title])],
+      done: handover.done.filter((title) => title !== work.title),
+      doneWork: handover.doneWork?.flatMap((task) => task.id === work.id ? withoutMinutes(task, back) : [task]),
+    },
+  };
 }
 
 /** A planned week, planned again at `now` with this change. What the student accepted and wished for stays with it. */
@@ -198,10 +226,12 @@ export function newWeekAfter(
   if (nextWeek && hasEnded(nextWeek.settings, now)) {
     // The student was away for that week too, so it is the one to go on from.
     const left = restOfWeek(schedulingInputOf(saved), saved.plan, now).input.tasks;
-    return newWeekAfter(
+    const { handover, week } = newWeekAfter(
       { ...nextWeek, ...decided, drafts: saved.drafts, tasks: withMoreWork(nextWeek.tasks, left) },
       now,
     );
+    const { doneWork } = workLeft(saved, week.settings, now);
+    return { handover: { ...handover, doneWork: withMoreWork(doneWork, handover.doneWork ?? []) }, week };
   }
   const settings = nextWeek?.settings
     ?? { ...saved.settings, ...currentHorizon(now, saved.settings.timezone) };
@@ -212,7 +242,7 @@ export function newWeekAfter(
   const comesAlong = (event: FixedEvent) => repeatsWeekly(event)
     && (!isAhead(event) || localDate(event.startAt, settings.timezone) <= endedWeek.dates[6]);
   const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
-  const { done, drafts, tasks, tooLate } = workLeft(saved, settings, now);
+  const { done, doneWork, drafts, tasks, tooLate } = workLeft(saved, settings, now);
 
   function followingWeek() {
     const week = weekOf(settings);
@@ -232,6 +262,7 @@ export function newWeekAfter(
       repeated: nextWeek ? [] : titles(saved.coreFixedEvents.filter(comesAlong)),
       stillToDo: titles(tasks),
       done: titles(done.filter((task) => !goesOn(task))),
+      doneWork,
       tooLate: titles(tooLate),
       oneOff: titles(saved.coreFixedEvents.filter(staysBehind)),
     },

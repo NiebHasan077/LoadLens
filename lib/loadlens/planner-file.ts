@@ -141,9 +141,18 @@ function parseShared(value: Record<string, unknown>): Pick<WeeklyPlannerSnapshot
   };
 }
 
-/** How the current week took the place of the one before it. */
-function parseHandover(value: unknown): Handover {
-  const { done, endedWeek, isPlanned, oneOff, repeated, stillToDo, tooLate } = isRecord(value) ? value : {};
+/** The planned work of the week before `week` that can come back into it, where it becomes a task under its id. */
+function parseDoneWork(value: unknown, { coreFixedEvents, settings }: PlannedWeek, drafts: ImportedTaskDraft[]) {
+  if (!Array.isArray(value)) throw new Error("Hand-over is invalid");
+  const work = value.map(parseFlexibleTask);
+  assertUniqueIds([...coreFixedEvents, ...work, ...drafts], "Hand-over");
+  assertPlannable({ fixedEvents: [], tasks: work, availability: [], settings });
+  return work;
+}
+
+/** How this week took the place of the one before it. */
+function parseHandover(value: unknown, week: PlannedWeek, drafts: ImportedTaskDraft[]): Handover {
+  const { done, doneWork, endedWeek, isPlanned, oneOff, repeated, stillToDo, tooLate } = isRecord(value) ? value : {};
   if (!isRecord(endedWeek) || !Array.isArray(endedWeek.dates) || typeof isPlanned !== "boolean") {
     throw new Error("Hand-over is invalid");
   }
@@ -160,6 +169,7 @@ function parseHandover(value: unknown): Handover {
     repeated: titlesOf(repeated),
     stillToDo: titlesOf(stillToDo),
     done: titlesOf(done),
+    ...(doneWork !== undefined && { doneWork: parseDoneWork(doneWork, week, drafts) }),
     tooLate: titlesOf(tooLate),
     oneOff: titlesOf(oneOff),
   };
@@ -169,9 +179,10 @@ function parseHandover(value: unknown): Handover {
 function parseWeeks(value: unknown): WeeklyPlannerSnapshot {
   if (!isRecord(value)) throw new Error("Planner is invalid");
   const shared = parseShared(value);
+  const current = parseWeek(value, shared.drafts);
   const week = {
-    ...parseWeek(value, shared.drafts),
-    ...(value.handover !== undefined && { handover: parseHandover(value.handover) }),
+    ...current,
+    ...(value.handover !== undefined && { handover: parseHandover(value.handover, current, shared.drafts) }),
   };
   if (value.nextWeek === undefined) return { ...week, ...shared };
   const nextWeek = parseWeek(value.nextWeek, shared.drafts);

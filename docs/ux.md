@@ -111,7 +111,10 @@ semester and **Course planner** for start-of-semester section selection.
 - When the saved week is over, the planner opens on the current week instead,
   with the classes, the work shifts and what is left of each task that is still
   due; a card names what came along and what stayed behind, and stays, also after
-  a reload, until the student closes it
+  a reload, until the student closes it. It names each task that is still due and
+  has planned time that counts as done, with how long that was, and takes the same
+  two answers as a started block: **I did not do it** and **I did only** a part of
+  it. What was not done is planned in the new week, with **Undo**
 - **This week** and **Next week** above the dates switch between the current week
   and the one after it, which has everything that the planner does for a week. It
   begins with the classes, the work shifts and the work that the current week has

@@ -374,6 +374,8 @@ test("a student who was away for the planned week too goes on from it", () => {
   // The thesis was planned to its end in the week that is over now, and the grant never got any time.
   assert.deepEqual(minutesById(opened.tasks), { grant: 1_440, "club budget": 120 });
   assert.deepEqual([handover.done, handover.tooLate], [["thesis"], ["poster", "fees", "quiz"]]);
+  // Work that counts as done in either week can come back, and the thesis was planned in both.
+  assert.deepEqual(minutesById(handover.doneWork ?? []), { essay: 300, thesis: 1_440 });
 });
 
 test("work that joins a task in the planned week gets blocks that its new length can be divided into", () => {
