@@ -189,6 +189,7 @@ test("every button of both planners has a name of its own", async () => {
     await page.getByRole("button", { name: "Course planner", exact: true }).click();
     await waitUntilLoaded(page);
     assert.deepEqual(await sharedButtonNames(page), []);
+    assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }

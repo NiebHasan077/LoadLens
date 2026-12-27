@@ -468,6 +468,12 @@ the server refuses it unless the student has agreed to the notice before.
   sites do not learn where their visitor comes from. The worker adds them to its own
   answers (`lib/server/security-headers.ts`), and the build gives them to the files that
   Cloudflare serves without it (`build/headers.ts`).
+- Let the page load, run and talk to nothing but LoadLens. The Content-Security-Policy
+  among these headers says so, with one exception, the form that leads to Google's
+  sign-in. A script that gets into the page through a hole does not run then, and
+  nothing in the page can send a student's week to another site. So the page has no
+  inline script or style, and whoever wants to add something from another site, such as
+  a font or a counter of visits, has to name that site there.
 - Keep that link in D1 only encrypted (`lib/server/canvas-link-key.ts`):
   AES-256-GCM under the Worker secret `CANVAS_LINK_KEY`, with the owner's ID as
   additional data. A copy of the database alone opens no calendar, and a row

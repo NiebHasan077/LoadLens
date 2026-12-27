@@ -285,6 +285,7 @@ test("the demo week and a week that is over take no calendar, and say what to do
     await view.open();
     await view.dialog.getByText("Reset weekly data starts your own week").waitFor();
     assert.equal(await view.file.count(), 0);
+    assert.deepEqual(demo.errors, []);
   } finally {
     await demo.close();
   }
@@ -300,6 +301,7 @@ test("the demo week and a week that is over take no calendar, and say what to do
     await view.open();
     await view.dialog.getByText("This week is over. Start the new week first").waitFor();
     assert.equal(await view.file.count(), 0);
+    assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }

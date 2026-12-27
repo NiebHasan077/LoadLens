@@ -153,7 +153,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   a test with rows in the old shape checks the data (as for 0005).
 - Every answer carries the security headers of `lib/server/security-headers.ts`. The
   build writes them into `_headers` as well (`build/headers.ts`), for the files that
-  Cloudflare serves without the worker.
+  Cloudflare serves without the worker. Their Content-Security-Policy lets the page load
+  and run nothing but LoadLens's own files: no inline script or style in a page, and
+  nothing of another site. What it stops is in the `errors` of a browser test.
 - `wrangler.jsonc` is the Cloudflare config that the build and Wrangler use.
   It holds no account id, token or key; the provider keys, `CANVAS_LINK_KEY` and
   the settings of the Google client are Worker secrets.

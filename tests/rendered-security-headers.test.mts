@@ -9,7 +9,16 @@ import { createFakeD1 } from "./helpers/fake-d1.ts";
 // `pnpm build` first.
 
 const SECURITY_HEADERS = {
-  "content-security-policy": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+  "content-security-policy": [
+    "default-src 'none'",
+    "connect-src 'self'",
+    "img-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "form-action 'self' https://accounts.google.com",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+  ].join("; "),
   "referrer-policy": "same-origin",
   "strict-transport-security": "max-age=31536000",
   "x-content-type-options": "nosniff",

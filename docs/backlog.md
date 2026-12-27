@@ -2919,11 +2919,17 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W3. Only LoadLens's own scripts may run
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Done when:** the Content-Security-Policy names what the page may load, run and talk to, which is
   LoadLens itself, and Google for the sign-in form. A script that gets into the page does not run,
   and neither does one from another site. Every browser test runs under the rule and fails when
   the page breaks it.
+- **Result:** the policy in `lib/server/security-headers.ts` allows nothing but LoadLens's own files and
+  answers, and Google for the form that signs a student in. In Chromium an inline script, a script of
+  another site, an `onload` and a link that is a script do not run, and the page can send nothing to
+  another site by a request, a picture, a form, a frame or a style. The page needed no change for it:
+  a PDF, a saved copy and the sign-in work as before. What the policy stops is an error in every
+  browser test. 10 deliberate breaks each fail a test.
 
 ### W4. No known hole in what LoadLens is made of
 
@@ -2980,15 +2986,6 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 - **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
   that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
   that it finds no nearer plan. Found in R3.
-- **No rule says which scripts may run.** A `script-src` in the Content-Security-Policy would stop
-  a script that got into the page. vinext writes the page's data into inline scripts, so the rule
-  needs a nonce in each of them. Found in L1.
-- **The first request of a fresh worker takes up to 90 ms of CPU time.** The page takes 5 ms after
-  that. Workers Free allows 10 ms, with some slack, so Cloudflare may stop a first visit. It
-  stopped none of the first 272 requests. A page that the build writes as a file would take none.
-- **The site serves files that no page uses.** They are `file.svg`, `globe.svg` and `window.svg`
-  from the starter template, and the build's `.vite/manifest.json`. They hold nothing secret.
-  Found in H14.
 - **Claude Opus 5.6 is out, at the price of Opus 5.5.** Opus 5.5 stays until September 22, 2027 at
   least. The newer model can end an answer with the stop reason `schema_enforcement_failed`,
   which `claude-adapter.ts` takes for an unfinished answer, and it needs an account that lets

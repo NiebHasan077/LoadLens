@@ -78,6 +78,7 @@ test("small text and the mark of the focus can be seen, and the draft schedule n
     await page.getByTestId("course-heatmap-toggle").click();
     await readable(".course-heatmap-insight span");
     assert.equal(await planner.locator(".corner-label").textContent(), "");
+    assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }
@@ -97,6 +98,7 @@ test("the sentence of the verdict has room beside a short label and under a long
     }));
     assert.ok(sentence >= 220, `the sentence is ${sentence} px wide`);
     assert.ok(height <= 240, `the card is ${height} px high`);
+    assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
   }

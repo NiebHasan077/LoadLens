@@ -23,7 +23,7 @@ export type OpenApp = {
   page: Page;
   /** Every request that the page sent to the API so far, oldest first. */
   requests: SeenRequest[];
-  /** Uncaught errors in the page, and failures of the server itself. */
+  /** Uncaught errors in the page, what its Content-Security-Policy stopped, and failures of the server itself. */
   errors: string[];
   /**
    * Resolves once the server has answered every request and seen no new one
@@ -188,6 +188,10 @@ export async function openApp(options: {
       // has found a break; it fails now rather than after the 30 s default.
       tab.setDefaultTimeout(10_000);
       tab.on("pageerror", (error) => errors.push(`page: ${error.message}`));
+      // The browser stops what the policy does not allow, and says so in its console alone.
+      tab.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) errors.push(`policy: ${message.text()}`);
+      });
       await tab.goto(origin);
       await waitUntilLoaded(tab);
       return tab;
