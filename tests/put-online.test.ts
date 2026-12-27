@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { SECURITY_HEADERS } from "../lib/server/security-headers.ts";
-import { putOnline } from "../scripts/put-online.ts";
+import { type Answer, putOnline } from "../scripts/put-online.ts";
 
 const SECOND = 1_000;
 const DAY = 24 * 60 * 60 * SECOND;
@@ -39,14 +39,19 @@ class Cloudflare {
   time = Date.parse("2026-12-27T16:00:00Z");
   /** What the worker of the next version answers. */
   worker: Worker = () => 200;
-  /** The commands that Wrangler cannot carry out, each with the reason. */
-  refuses: Record<string, string> = {};
+  /** The commands that Wrangler cannot carry out, each with the reason, and how often when it can later. */
+  refuses: Record<string, { reason: string; times?: number }> = {};
+  /** What becomes of an answer on its way. */
+  way = (_path: string, answer: Answer) => answer;
+  /** Stops the release. */
+  stop = new AbortController();
   /** Is called whenever something has changed. */
   watch = () => {};
+  /** How many requests there were. */
+  asked = 0;
 
   private readonly versions: { files: Files; worker: Worker }[];
   private readonly deployments = [{ at: 0, version: 0 }];
-  private asked = 0;
   private readonly client: string;
 
   constructor(client: string, online: Files) {
@@ -72,7 +77,8 @@ class Cloudflare {
 
   private async wrangler(...args: string[]) {
     this.calls.push(args.join(" "));
-    if (args[0] in this.refuses) throw new Error(this.refuses[args[0]]);
+    const refusal = this.refuses[args[0]];
+    if (refusal && (refusal.times === undefined || refusal.times-- > 0)) throw new Error(refusal.reason);
     if (args[0] === "deployments") {
       const { version } = this.deployments[this.deployments.length - 1];
       return JSON.stringify({ versions: [{ percentage: 100, version_id: `version-${version}` }] });
@@ -96,13 +102,14 @@ class Cloudflare {
   async release(files: Files) {
     this.calls.length = 0;
     this.lines.length = 0;
+    this.stop = new AbortController();
     await rm(this.client, { force: true, recursive: true });
     for (const [name, text] of Object.entries(files)) {
       await mkdir(dirname(join(this.client, name)), { recursive: true });
       await writeFile(join(this.client, name), text);
     }
     await putOnline({
-      ask: async (path) => this.answer(this.asked++ % PLACES.length, path),
+      ask: async (path) => this.way(path, this.answer(this.asked++ % PLACES.length, path)),
       client: this.client,
       clock: {
         now: () => this.time,
@@ -112,6 +119,7 @@ class Cloudflare {
         },
       },
       say: (line) => this.lines.push(line),
+      stop: this.stop.signal,
       wrangler: (...args) => this.wrangler(...args),
     });
   }
@@ -134,8 +142,8 @@ async function site(t: TestContext) {
   return cloudflare;
 }
 
-test("release: whichever places answer, a page has its files at every moment", async (t) => {
-  const cloudflare = await site(t);
+/** Fails as soon as a page comes from any place without its files. Gives every page that came. */
+function watchPages(cloudflare: Cloudflare) {
   const pages = new Set<string>();
   cloudflare.watch = () => {
     for (const place of PLACES.keys()) {
@@ -148,9 +156,30 @@ test("release: whichever places answer, a page has its files at every moment", a
       }
     }
   };
+  return pages;
+}
+
+test("release: whichever places answer, a page has its files at every moment", async (t) => {
+  const cloudflare = await site(t);
+  const pages = watchPages(cloudflare);
   await cloudflare.release(build("b"));
 
   assert.deepEqual([...pages], [build("a")["index.html"], build("b")["index.html"]]);
+});
+
+test("release: when the page that is online does not come as it should, nothing changes", async (t) => {
+  const lost = { body: Buffer.alloc(0), headers: new Headers(), status: 0 };
+  const broken = { body: Buffer.from("Internal Server Error"), headers: new Headers(), status: 500 };
+  for (const [path, answer, reason] of [
+    ["/", lost, "/ did not answer."],
+    ["/", broken, "/ answered 500."],
+    ["/there-is-nothing-here", broken, "/there-is-nothing-here answered 500."],
+  ] as const) {
+    const cloudflare = await site(t);
+    cloudflare.way = (asked, usual) => asked === path && cloudflare.deploys === 0 ? answer : usual;
+    await assert.rejects(cloudflare.release(build("b")), { message: reason });
+    assert.deepEqual(cloudflare.calls, ["deployments status --json"]);
+  }
 });
 
 test("release: the database gets its migrations before the site changes", async (t) => {
@@ -226,14 +255,56 @@ test("release: a version whose worker fails is taken back soon, before anybody g
   assert.ok(cloudflare.time - begun < PLACES[2] + 60 * SECOND, `after ${(cloudflare.time - begun) / SECOND} s`);
 });
 
-test("release: a page that comes without its files or without its security headers is taken back", async (t) => {
-  for (const missing of ["assets/index-b.js", "_headers"]) {
+test("release: a page that would come without its files or without its security headers reaches nobody", async (t) => {
+  for (const missing of ["assets/index-b.js", "assets/404-b.css", "_headers"]) {
     const cloudflare = await site(t);
+    const pages = watchPages(cloudflare);
     const files = build("b");
     delete files[missing];
     await assert.rejects(cloudflare.release(files), /not everywhere/, missing);
-    assert.equal(cloudflare.online["index.html"], build("a")["index.html"], missing);
+    assert.deepEqual([...pages], [build("a")["index.html"]], missing);
   }
+});
+
+test("release: the page of a version that stopped after its first step keeps its files", async (t) => {
+  const cloudflare = await site(t);
+  cloudflare.watch = () => {
+    if (cloudflare.deploys === 1) throw new Error("the computer went off");
+  };
+  cloudflare.refuses = { rollback: { reason: "the computer is off" } };
+  await assert.rejects(cloudflare.release(build("b")), /the computer went off/);
+  assert.equal(cloudflare.online["index.html"], build("a")["index.html"]);
+
+  cloudflare.time += 31 * DAY;
+  cloudflare.refuses = {};
+  const pages = watchPages(cloudflare);
+  await cloudflare.release(build("c"));
+  assert.deepEqual([...pages], [build("a")["index.html"], build("c")["index.html"]]);
+});
+
+test("release: whoever stops it gets the version from before back at once", async (t) => {
+  const cloudflare = await site(t);
+  let stoppedAt = 0;
+  cloudflare.watch = () => {
+    if (cloudflare.deploys === 0 || stoppedAt > 0) return;
+    stoppedAt = cloudflare.time;
+    cloudflare.stop.abort(new Error("Somebody stopped it."));
+  };
+  await assert.rejects(cloudflare.release(build("b")), /Somebody stopped it/);
+  assert.match(cloudflare.calls[cloudflare.calls.length - 1], /^rollback version-1 /);
+  assert.equal(cloudflare.time, stoppedAt);
+
+  // Before there is a deployment, nothing has to come back.
+  cloudflare.watch = () => cloudflare.stop.abort(new Error("Somebody stopped it."));
+  await assert.rejects(cloudflare.release(build("b")), /Somebody stopped it/);
+  assert.equal(cloudflare.calls[cloudflare.calls.length - 1], "d1 migrations apply DB --remote --force");
+
+  cloudflare.way = (_path, answer) => {
+    cloudflare.stop.abort(new Error("Somebody stopped it."));
+    return answer;
+  };
+  await assert.rejects(cloudflare.release(build("b")), /Somebody stopped it/);
+  assert.deepEqual(cloudflare.calls, ["deployments status --json"]);
 });
 
 test("release: a database that hesitates for a moment takes nothing back", async (t) => {
@@ -246,7 +317,7 @@ test("release: a database that hesitates for a moment takes nothing back", async
 
 test("release: without its migrations a version does not get online", async (t) => {
   const cloudflare = await site(t);
-  cloudflare.refuses = { d1: "wrangler d1 failed: no right to do so" };
+  cloudflare.refuses = { d1: { reason: "wrangler d1 failed: no right to do so" } };
   await assert.rejects(cloudflare.release(build("b")), /no right to do so/);
 
   assert.equal(cloudflare.deploys, 0);
@@ -255,15 +326,51 @@ test("release: without its migrations a version does not get online", async (t) 
 
 test("release: when Wrangler stops in the middle of a deployment, the version before comes back", async (t) => {
   const cloudflare = await site(t);
-  cloudflare.refuses = { deploy: "wrangler deploy failed: a schedule is wrong" };
+  cloudflare.refuses = { deploy: { reason: "wrangler deploy failed: a schedule is wrong" } };
   await assert.rejects(cloudflare.release(build("b")), /a schedule is wrong/);
   assert.match(cloudflare.calls[cloudflare.calls.length - 1], /^rollback version-1 /);
+});
 
-  cloudflare.refuses.rollback = "wrangler rollback failed: no answer";
+test("release: when Cloudflare does not take the order to bring a version back, it gets it again for some minutes", async (t) => {
+  const cloudflare = await site(t);
+  cloudflare.worker = (path) => path === "/api/opening" ? 500 : 200;
+  cloudflare.refuses = { rollback: { reason: "wrangler rollback failed: no answer", times: 3 } };
+  cloudflare.watch = () => {
+    // The place that is the last to have the version from before answers next.
+    if (cloudflare.calls[cloudflare.calls.length - 1].startsWith("rollback")) cloudflare.asked = 2;
+  };
+  await assert.rejects(cloudflare.release(build("b")), { message: "/api/opening answered 500." });
+  assert.equal(cloudflare.online["index.html"], build("a")["index.html"]);
+  assert.equal(cloudflare.lines[cloudflare.lines.length - 1], "The version from before is online again.");
+
+  cloudflare.refuses = { rollback: { reason: "wrangler rollback failed: no answer" } };
+  let failedAt = 0;
+  cloudflare.watch = () => {
+    if (!cloudflare.calls.some((call) => call.startsWith("rollback"))) failedAt = cloudflare.time;
+  };
   await assert.rejects(
     cloudflare.release(build("b")),
-    /a schedule is wrong It is still online\. To take it back: .* rollback version-1$/,
+    /^Error: \/api\/opening answered 500\. It is still online\. To take it back: .* rollback version-1$/,
   );
+  const minutes = (cloudflare.time - failedAt) / (60 * SECOND);
+  assert.ok(minutes > 2 && minutes < 5, `after ${minutes} minutes`);
+
+  // The version that it left there is no good one to go back to, and the next release says so.
+  cloudflare.watch = () => {};
+  cloudflare.refuses = {};
+  cloudflare.time += DAY;
+  await assert.rejects(cloudflare.release(build("c")), { message: "/api/opening answered 500." });
+  assert.equal(
+    cloudflare.lines[cloudflare.lines.length - 1],
+    "The version from before is online again. It does not answer as it should either: /api/opening answered 500.",
+  );
+});
+
+test("release: a file whose name the next release would refuse stops this one", async (t) => {
+  const cloudflare = await site(t);
+  await assert.rejects(cloudflare.release({ ...build("b"), "icon@2x.png": "icon" }), /icon@2x\.png/);
+
+  assert.deepEqual(cloudflare.calls, ["deployments status --json"]);
 });
 
 test("release: a list that names a file outside of the site is refused", async (t) => {

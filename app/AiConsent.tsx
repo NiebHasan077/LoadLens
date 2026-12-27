@@ -29,8 +29,8 @@ export function useAiConsent() {
  * changes nothing.
  *
  * It names the providers that the server has set up. A page that could not learn
- * them asks nothing, and the server then refuses what the student has not agreed
- * to (consentRefusal).
+ * them asks nothing. Its requests name no notice (noticeToName), so the server
+ * refuses them (consentRefusal).
  */
 export function AiConsentProvider({ children }: { children: ReactNode }) {
   const receivers = useOpening()?.aiReceivers ?? [];

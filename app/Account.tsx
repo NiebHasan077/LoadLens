@@ -8,7 +8,7 @@ import {
 } from "@/lib/loadlens/persistence";
 import { saveAll } from "@/lib/loadlens/planner-store";
 import { ActionCard } from "./ActionCard";
-import { agreedNotice } from "./agreed-notice";
+import { agreedNotice, trustAgreedNotice } from "./agreed-notice";
 import { browserValue } from "./browser-value";
 import { useOpening } from "./Opening";
 import { lastLook } from "./weekly-planner/useCanvasCalendar";
@@ -62,6 +62,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       if (last !== null) agreedNotice.keep(null);
       lastAccount.keep(current);
     }
+    trustAgreedNotice();
     return lastAccount.subscribe(() => {
       if (lastAccount.read() !== current) window.location.reload();
     });
@@ -76,6 +77,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 }
 
 const PLANS: Record<PlannerStateScope, string> = { courses: "course draft", weekly: "week" };
+
+/** What leaves this browser to whoever comes next. */
+const LEAVES: readonly AccountAction[] = ["sign-out", "sign-out-everywhere", "delete-account"];
 
 /** Asks before the page goes away with changes that did not reach the server. */
 function agreesToLose(planners: PlannerStateScope[]) {
@@ -111,6 +115,8 @@ function AccountButton({
         const unsaved = await saveAll();
         // Whoever deletes the account has agreed to lose what is in it.
         if (unsaved.length > 0 && action !== "delete-account" && !agreesToLose(unsaved)) return;
+        // Whoever comes next has agreed to nothing, and their page may not learn that they are somebody else.
+        if (LEAVES.includes(action)) agreedNotice.keep(null);
         form.submit();
       }}
     >

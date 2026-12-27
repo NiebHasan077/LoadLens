@@ -441,19 +441,22 @@ for a new version's file too early would keep that answer for a year.
 
 ### How a version gets online
 
-`pnpm release` builds LoadLens and puts it online (`scripts/release.ts`). GitHub runs it
-for each push to `main` that has passed all checks (`.github/workflows/ci.yml`). Cloudflare
-takes up to a minute until each of its places gives out a new version, and a browser may
-get the page from one place and ask another for its files. So `scripts/put-online.ts`
-goes in this order:
+`pnpm release` builds LoadLens and puts it online (`scripts/release.ts`). GitHub does the
+same for each push to `main` that has passed all checks, as long as `main` has no newer
+version (`.github/workflows/ci.yml`). Cloudflare takes up to a minute until each of its
+places gives out a new version, and a browser may get the page from one place and ask
+another for its files. So `scripts/put-online.ts` goes in this order:
 
 1. The migrations of the database.
 2. The new worker and the new files, beside the page that is online.
-3. The new page, once the files have come from everywhere for a minute.
+3. The new page, once the new files have come from everywhere for a minute.
 
-After each deployment it asks the site for the page, for the files of the page, and for
-two answers for which the worker reads its settings and the database. When something
-stays wrong, the version from before comes back, and the command fails.
+After each deployment it asks the site for the page, for the files that this page and the
+new one need, and for two answers for which the worker reads its settings and the
+database. When something stays wrong, or somebody stops the command, the version from
+before comes back, and the command fails. That version does not have the new files. So
+when the third step fails, some visitors can get the new page without its files for a
+minute.
 
 A page that somebody has open asks for more of its files later, as for the one that reads
 a PDF. So the site keeps the files of older versions for a month. It names all of its
@@ -479,8 +482,10 @@ changes under the student's hands. Only the planner's load makes a new browser a
 owner. Two answers that set its cookie would make it two.
 
 A planner opens without that answer too, after ten seconds at the latest. It then says
-nothing of accounts, and shows no AI Notice. An AI request goes out all the same, and
-the server refuses it unless the student has agreed to the notice before.
+nothing of accounts, and shows no AI Notice. The browser may remember that a student
+agreed to the notice, but the page cannot know whether that was the one who uses it now.
+So its AI requests name no notice (`noticeToName`), and the server refuses them and asks
+the student to reload the page.
 
 ## Security boundaries
 

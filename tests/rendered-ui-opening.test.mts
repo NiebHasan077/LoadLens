@@ -136,3 +136,26 @@ test("without the server's word the week opens and is saved, and no AI gets anyt
     assert.equal(await link.textContent(), "Sign in");
   });
 });
+
+test("a page that cannot learn whose browser it is sends nothing to an AI under the agreement that the browser remembers", async () => {
+  await withApp({ agreedToAi: false }, async (app) => {
+    const { page } = app;
+    const { aiCard, planner, planWithAi } = screen(page);
+    await aiCard.getByRole("button", { name: "See what is sent" }).click();
+    await page.getByRole("button", { name: "Turn on AI" }).click();
+    await aiCard.getByRole("heading", { name: "AI is on" }).waitFor();
+
+    await page.route(OPENING, (route) => route.abort());
+    await page.reload();
+    await waitUntilLoaded(page);
+    await planner.waitFor();
+    await planWithAi.click();
+    await page.getByText("LoadLens sent nothing to the AI, because it first has to show you what it sends. Reload the page, then try again.").waitFor();
+
+    // It was this student's own, so nothing of it is lost.
+    await page.unrouteAll();
+    await page.reload();
+    await waitUntilLoaded(page);
+    await aiCard.getByRole("heading", { name: "AI is on" }).waitFor();
+  });
+});

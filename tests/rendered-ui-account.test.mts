@@ -318,6 +318,27 @@ test("the other tabs follow a sign-in and a sign-out, and AI is off for whoever 
   }, { settings: { ...GOOGLE_SETTINGS, ANTHROPIC_API_KEY: "test-key" } });
 });
 
+test("signing out and deleting the account turn AI off in every tab, also when the next page cannot learn who uses it", async () => {
+  await withBrowsers(async (open) => {
+    for (const button of ["Sign out", "Sign out everywhere", "Delete account"]) {
+      const { andBack, app, card, page, reload, signIn } = await open({ agreedToAi: false });
+      await signIn();
+      await page.getByRole("button", { name: "See what is sent" }).click();
+      await page.getByRole("button", { name: "Turn on AI" }).click();
+      const otherTab = await app.openTab();
+      await otherTab.getByRole("heading", { name: "AI is on" }).waitFor();
+
+      await page.route("**/api/opening", (route) => route.abort());
+      await andBack(() => card.getByRole("button", { name: button, exact: true }).click());
+      await otherTab.getByRole("heading", { name: "AI is off" }).waitFor();
+
+      await page.unrouteAll();
+      await reload();
+      await page.getByRole("heading", { name: "AI is off" }).waitFor();
+    }
+  }, { settings: { ...GOOGLE_SETTINGS, ANTHROPIC_API_KEY: "test-key" } });
+});
+
 test("the guide of whoever comes next stays open until they close it, however late the page learns who that is", async () => {
   await withBrowsers(async (open) => {
     const { andBack, card, page, signIn } = await open({ now: at(MONDAY, "09:00"), start: "new" });

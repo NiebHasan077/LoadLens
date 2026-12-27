@@ -3006,8 +3006,41 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   A test lets the worker use `process` nowhere while a page opens. The first AI request of a fresh
   worker still pays for it, because the Claude SDK looks there for settings of its own.
 
+### W9. What the second review found
+
+- **Status:** done (2026-12-27)
+- **Why:** W1 to W8 change what everybody loads and who may put it online, so two reviewers read them
+  before the pull request. They found eleven weak spots, and none of them was online.
+- **Done when:** each of them has a test that fails without its correction, or is named as a limit.
+- **Result:**
+  - When the page that is online did not come, a release put an empty one there and passed. It now
+    stops before it changes anything.
+  - The first step of a release now looks for the new files too, so a build that lacks one reaches
+    nobody. A version that stays at its first step no longer loses the files of its page a month
+    later.
+  - The version from before comes back also when somebody presses Ctrl+C or cancels the job, and
+    Cloudflare gets that order for two minutes instead of once. Four rehearsals with the real
+    Wrangler tried it against the stand-in for Cloudflare. A stopped release was back after a second.
+  - On GitHub the build no longer sees the token, and a run of an older version leaves the newer one
+    online. A token that was stored with a line break stays out of the log. The tests find a file
+    whose name would stop the next release.
+  - Signing out takes back the consent to the AI in the browser at once. A page that could not learn
+    who uses it names no consent, so the next student's week goes to no AI under the one of the
+    student before.
+  - A limit that Cloudflare's dashboard stores as a number no longer stops the AI.
+  - One limit stays. When the last step of a release fails, some visitors get the new page without
+    its files for a minute.
+
 ## Findings not yet scheduled
 
+- **A page whose opening failed does not ask again.** Until the student reloads it, it says nothing of
+  accounts and gets no answer of an AI. When that happens right after a sign-out, the other tabs go
+  on showing the week of the student who has left. Found in W9.
+- **A new version could be tried before anybody gets it.** Cloudflare lets a version wait at 0 % of the
+  visitors and answers from it when a request asks for it by a header. A release could look there
+  first. Found in W9.
+- **The page asks for the Canvas connection in a request of its own.** `GET /api/canvas-feed` could
+  come with the opening, which saves one request to the worker for each visit. Found in W9.
 - **ESLint 9 gets no more corrections since August 6, 2026.** ESLint 10 does not work with
   `eslint-plugin-react`, so the change needs another plugin for React's rules, such as
   `@eslint-react/eslint-plugin`, and a look at which rule takes the place of which. TypeScript 7 waits

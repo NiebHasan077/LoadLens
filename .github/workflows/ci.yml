@@ -125,15 +125,28 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The build runs code of many packages, so it does not get the token.
+      - name: Build
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: pnpm build
+
+      # A run that somebody starts again, or that had to wait, may be of an older version
+      # than the one that is online. "exec" lets the script itself hear that somebody
+      # cancels the job, so that it brings the version from before back.
       - name: Put this version online
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           SITE_URL: ${{ secrets.SITE_URL }}
           WRANGLER_SEND_METRICS: "false"
         run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
-            pnpm release
-          else
+          newest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::notice::This version stays offline, because there is no token for Cloudflare (QUICKSTART.md, section 7)."
+          elif [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice::This version stays offline, because main has a newer one."
+          else
+            exec node --experimental-strip-types --no-warnings scripts/release.ts
           fi

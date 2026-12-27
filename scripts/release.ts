@@ -21,6 +21,25 @@ const WRANGLER = join(ROOT, "node_modules/wrangler/bin/wrangler.js");
 // The build takes the address of the site from the same places (vite.config.ts).
 const { SITE_URL } = loadEnv("production", ROOT, "SITE_URL");
 
+// Ctrl+C stops a release, and so does GitHub when somebody cancels the job.
+const stop = new AbortController();
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => stop.abort(new Error("The release was stopped.")));
+}
+
+/** Ends what is going on when somebody stops the release. What begins later brings the version from before back. */
+function untilStopped(...others: AbortSignal[]): AbortSignal {
+  return AbortSignal.any(stop.signal.aborted ? others : [...others, stop.signal]);
+}
+
+async function wait(ms: number): Promise<void> {
+  try {
+    await setTimeout(ms, undefined, { signal: untilStopped() });
+  } catch {
+    stop.signal.throwIfAborted();
+  }
+}
+
 /** Why Wrangler failed, in the words of its error and of Cloudflare's own, without what is private. */
 function reasonIn(written: string): string {
   return stripVTControlCharacters(written)
@@ -28,6 +47,7 @@ function reasonIn(written: string): string {
     .filter((line) => /\[ERROR\]|\[code: \d+\]/.test(line))
     .map((line) => line.replace("✘ [ERROR]", "").trim())
     .join(" ")
+    .replace(/Bearer .*/g, "…")
     .replace(/[0-9a-f]{32}/gi, "…")
     .replace(/\S+@\S+/g, "…")
     .replace(/https?:\/\/\S+/g, "…");
@@ -36,9 +56,14 @@ function reasonIn(written: string): string {
 async function wrangler(...args: string[]): Promise<string> {
   try {
     // Without a terminal Wrangler asks nothing and goes on.
-    const { stdout } = await promisify(execFile)(process.execPath, [WRANGLER, ...args], { cwd: ROOT, maxBuffer: Infinity });
+    const { stdout } = await promisify(execFile)(process.execPath, [WRANGLER, ...args], {
+      cwd: ROOT,
+      maxBuffer: Infinity,
+      signal: untilStopped(),
+    });
     return stdout;
   } catch (error) {
+    stop.signal.throwIfAborted();
     const { stderr = "" } = error as { stderr?: string };
     throw new Error(`wrangler ${args[0]} failed. ${reasonIn(stderr) || "It gave no reason."}`);
   }
@@ -46,7 +71,10 @@ async function wrangler(...args: string[]): Promise<string> {
 
 async function ask(path: string): Promise<Answer> {
   try {
-    const response = await fetch(new URL(path, SITE_URL), { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(new URL(path, SITE_URL), {
+      redirect: "manual",
+      signal: untilStopped(AbortSignal.timeout(30_000)),
+    });
     return { body: Buffer.from(await response.arrayBuffer()), headers: response.headers, status: response.status };
   } catch {
     return { body: Buffer.alloc(0), headers: new Headers(), status: 0 };
@@ -58,8 +86,9 @@ try {
   await putOnline({
     ask,
     client: join(ROOT, "dist/client"),
-    clock: { now: Date.now, wait: setTimeout },
+    clock: { now: Date.now, wait },
     say: console.log,
+    stop: stop.signal,
     wrangler,
   });
 } catch (error) {

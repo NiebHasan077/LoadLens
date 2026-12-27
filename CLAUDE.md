@@ -149,7 +149,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `lib/loadlens/planner-file.ts`, or a copy that a student loads loses it.
 - What a browser keeps outside the saved work, such as the AI Notice that the
   student agreed to, goes through `browserValue` (`app/browser-value.ts`), which
-  copes with a browser that keeps nothing.
+  copes with a browser that keeps nothing. `AccountProvider` (`app/Account.tsx`)
+  forgets it when another student comes. A page whose opening failed cannot know
+  that, so no consent may rest on the value there (`app/agreed-notice.ts`).
 - When drizzle-kit's SQL cannot do a change, such as moving data between
   columns, write it by hand in a `pnpm db:generate --custom` migration, then
   run `pnpm db:generate` again so drizzle/meta records the new schema.

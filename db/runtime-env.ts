@@ -26,8 +26,12 @@ export function getLoadLensRuntimeEnv() {
  * without a worker reads them there: a script, or a unit test.
  */
 export function loadLensSettings(): LoadLensSettings {
-  const env: unknown = getLoadLensRuntimeEnv() ?? process.env;
-  return env as LoadLensSettings;
+  const settings: Record<string, string> = {};
+  for (const [name, value] of Object.entries(getLoadLensRuntimeEnv() ?? process.env)) {
+    // Cloudflare's dashboard can store a limit as the number that it is.
+    if (["string", "number", "boolean"].includes(typeof value)) settings[name] = String(value);
+  }
+  return settings;
 }
 
 /**

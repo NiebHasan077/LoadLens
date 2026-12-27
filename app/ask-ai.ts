@@ -1,7 +1,7 @@
 import { AI_CONSENT_HEADER } from "@/lib/loadlens/ai-notice";
 import { browserWaitMs, type AiRouteName } from "@/lib/loadlens/ai-time-budgets";
 import { fetchJson } from "@/lib/loadlens/fetch-json";
-import { agreedNotice } from "./agreed-notice";
+import { agreedNotice, noticeToName } from "./agreed-notice";
 
 const PATHS: Record<AiRouteName, string> = {
   coach: "/api/claude/coach",
@@ -28,7 +28,7 @@ const TURNED_OFF = {
  * another tab. The server then ends the model's work on it too.
  */
 export async function askAi(route: AiRouteName, body: unknown, signal?: AbortSignal) {
-  const notice = agreedNotice.read();
+  const notice = noticeToName();
   const turnedOff = new AbortController();
   const unsubscribe = agreedNotice.subscribe(() => {
     if (notice !== null && agreedNotice.read() === null) turnedOff.abort();

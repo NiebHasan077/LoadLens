@@ -80,12 +80,12 @@ async function fileAnswer(request: Request): Promise<Response | null> {
 }
 
 /**
- * Asks the built site. `env` holds the worker's bindings, which are a database and
- * nothing else. The settings of this process come beside them, as on Cloudflare.
+ * Asks the built site. The worker gets the settings of this process, and beside them
+ * what `env` holds: its database, and a setting that no process can have, as a number.
  */
 export async function askBuiltSite(
   request: Request,
-  env: { DB?: unknown } = {},
+  env: Readonly<Record<string, unknown>> = {},
   context: unknown = NO_CONTEXT,
 ): Promise<Response> {
   const { default: worker } = (await import(WORKER_URL.href)) as { default: BuiltWorker };

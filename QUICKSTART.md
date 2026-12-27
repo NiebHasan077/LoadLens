@@ -259,15 +259,15 @@ SITE_URL=https://loadlens.<public name>.workers.dev pnpm release
 ```
 
 It applies the migrations, puts the new files online before the page that asks for them,
-and looks whether the site answers as it should. If not, it brings the version from
-before back and fails. [docs/architecture.md](docs/architecture.md#how-a-version-gets-online)
+and looks whether the site answers as it should. If not, or when you stop it with Ctrl+C,
+it brings the version from before back and fails. [docs/architecture.md](docs/architecture.md#how-a-version-gets-online)
 says why it goes in this order. `SITE_URL` is the address of the site. It also gets into
 the page, so that a link to LoadLens shows its picture elsewhere.
 
 ### Let GitHub put every version online
 
-The job `release` in `.github/workflows/ci.yml` runs that command for each push to `main`
-that has passed all checks. Once, it needs:
+The job `release` in `.github/workflows/ci.yml` does the same for each push to `main` that
+has passed all checks. Once, it needs:
 
 1. An API token of your Cloudflare account, which the dashboard makes under **Manage
    Account**, **Account API tokens**, with the permissions **Workers Scripts** (edit),
@@ -333,9 +333,12 @@ the job `release`:
 
 - **`Authentication error [code: 10000]`:** the token has expired, or lacks one of its
   permissions. Nothing has changed online.
+- **`Headers.set: "…`:** the token was stored with a line break in it. Store it again.
+  Nothing has changed online.
 - **An address answered 500, or it was not everywhere after five minutes:** the version
-  from before is online again. The logs of the Worker in Cloudflare's dashboard have
-  the error.
+  from before is online. The logs of the Worker in Cloudflare's dashboard have the error.
+  When the line above says that the version from before does not answer as it should
+  either, the cause lies outside of the new version, as in the database.
 - **It is still online:** the version from before could not be brought back. Run the
   command that the line names.
 
