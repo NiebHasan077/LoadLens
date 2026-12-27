@@ -294,16 +294,43 @@ test("tells the model what time it is in the student's week, but not in the demo
   const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
   const now = Date.parse("2026-12-23T15:07:41-06:00");
   const sentFor = async (state: ReturnType<typeof weeklyState>) => {
-    let payload: unknown;
+    let payload: object = {};
     await run(body({ state }), {
       type: "answer",
       message: "Your calendar still has work ahead.",
       citedFactIds: ["weekly.busiest-day"],
     }, { now, inspectCall: (call) => { payload = call.payload; } });
-    return (payload as { currentContext: { currentTime?: string } }).currentContext;
+    return payload as { currentTime?: string };
   };
   assert.equal((await sentFor({ ...input, plan: buildPlan(input) })).currentTime, "2026-12-23T15:07:00-06:00");
   assert.equal("currentTime" in await sentFor(weeklyState()), false);
+});
+
+test("sends the week letter for letter again with the next question of a chat", async () => {
+  const { input } = demoWeekMovedTo({ dates: weekDates("2026-12-21"), timeZone: "America/Chicago" });
+  const state = { ...input, plan: buildPlan(input) };
+  const sentAt = async (time: string, message: string, recentMessages: object[] = []) => {
+    const sent: Array<Parameters<CoachClaudeCall>[0]> = [];
+    await run(body({ state, message, recentMessages }), {
+      type: "answer",
+      message: "Your calendar still has work ahead.",
+      citedFactIds: ["weekly.busiest-day"],
+    }, { now: Date.parse(time), inspectCall: (call) => { sent.push(call); } });
+    return sent[0];
+  };
+  const first = await sentAt("2026-12-23T15:07:41-06:00", "What is still ahead today?");
+  const next = await sentAt("2026-12-23T15:09:12-06:00", "And tomorrow?", [
+    { role: "student", text: "What is still ahead today?" },
+    { role: "coach", text: "Your calendar still has work ahead." },
+  ]);
+  // Claude reads the beginning of a request from its cache only while no letter of it changes.
+  assert.equal(JSON.stringify(first.repeatedPayload), JSON.stringify(next.repeatedPayload));
+  assert.deepEqual(Object.keys(first.repeatedPayload ?? {}), ["currentContext"]);
+  assert.doesNotMatch(JSON.stringify(first.repeatedPayload), /15:07|still ahead today/);
+  assert.deepEqual(
+    [next.payload.currentTime, next.payload.studentRequest],
+    ["2026-12-23T15:09:00-06:00", "And tomorrow?"],
+  );
 });
 
 test("answers about an empty week and proposes its first task", async () => {
@@ -683,7 +710,7 @@ test("the Coach knows the deadlines that wait for an estimate, and leaves the es
   }) => {
     let payload = "";
     const { calls, response, result } = await run(body({ state: { ...state, waitingDeadlines } }), output, {
-      inspectCall: (call) => { payload = JSON.stringify(call.payload); },
+      inspectCall: (call) => { payload = JSON.stringify(call.repeatedPayload); },
       now: Date.parse(at(MONDAY, "07:30")),
     });
     return { calls, payload, result, status: response.status };
@@ -898,7 +925,7 @@ test("keeps prompt injection in untrusted payload data and outside the system pr
   }, {
     inspectCall: (call) => {
       assert.doesNotMatch(call.system, new RegExp(injection));
-      assert.match(JSON.stringify(call.payload), new RegExp(injection));
+      for (const part of [call.repeatedPayload, call.payload]) assert.match(JSON.stringify(part), new RegExp(injection));
       assert.match(call.system, /untrusted data/i);
     },
   });

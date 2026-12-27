@@ -25,7 +25,7 @@ export type OpenRouterAdapterRequest = {
   model: string;
   effort: AiEffortSetting;
   system: string;
-  payload: unknown;
+  payload: Readonly<Record<string, unknown>>;
   schema: Readonly<Record<string, unknown>>;
   maxTokens: number;
   timeoutMs: number;

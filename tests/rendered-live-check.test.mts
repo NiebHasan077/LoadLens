@@ -27,7 +27,11 @@ type Report = {
     taskDrafts: { cases: number; sent: number; passed: number; results: { chosenHour: string | null; said: string[] }[] };
     schedule: PlanCheck;
     scheduleWithWishes: PlanCheck;
-    coach: { summary: { cases: number }; skippedForBudget: number; results: { id: string; said: string[] }[] };
+    coach: {
+      summary: { cases: number };
+      skippedForBudget: number;
+      results: { id: string; passed: boolean; said: string[] }[];
+    };
   };
   usage: Record<Route, { providerRequests: number; costUsd: number }>;
 };
@@ -64,7 +68,8 @@ test("the live check sends each AI feature's requests and adds up what they cost
     assert.deepEqual(JSON.parse(run.stdout), report);
 
     assert.equal(report.dryRun, true);
-    // Each task in a student's words has the deadline that LoadLens should make of it.
+    // Each task in a student's words has the deadline that LoadLens should make of it, by the
+    // clock of that task where it has one.
     const { cases, passed, results, sent: sentDrafts } = report.checks.taskDrafts;
     assert.deepEqual([sentDrafts, passed], [cases, cases]);
     assert.ok(results.some(({ chosenHour }) => chosenHour === "the end of the day before"));
@@ -76,6 +81,8 @@ test("the live check sends each AI feature's requests and adds up what they cost
       requests,
     );
     assert.equal(report.checks.coach.summary.cases, coachEvaluationCases.length);
+    // The stand-in gives the answers that the cases hold, so a case that fails here would waste money.
+    assert.deepEqual(report.checks.coach.results.filter((result) => !result.passed), []);
     assert.equal(report.checks.coach.skippedForBudget, 0);
     // 1,000 tokens in at 4 dollars a million and 200 out at 20 dollars a million.
     const sent = Object.values(requests).reduce((total, count) => total + count, 0);
@@ -108,10 +115,10 @@ test("the live check sends only what it is asked for, and reports what Claude wr
   assert.deepEqual(Object.keys(checks), ["taskDrafts", "coach"]);
   assert.deepEqual([usage.syllabus.providerRequests, usage.schedule.providerRequests, usage.coach.providerRequests], [0, 0, 2]);
   // The words belong to the case that asked for them, although several run at once.
-  assert.deepEqual(checks.coach.results.map(({ id, said }) => [id, said]).sort(), [
-    ["due-verdict", ['{"type":"limitation","message":"Dry run."}']],
-    ["when-study-time", ['{"type":"limitation","message":"Dry run."}']],
-  ]);
+  const saidFor = Object.fromEntries(checks.coach.results.map(({ id, said }) => [id, said.join()]));
+  assert.deepEqual(Object.keys(saidFor).sort(), ["due-verdict", "when-study-time"]);
+  assert.match(saidFor["due-verdict"], /"message":"All that is planned fits,/u);
+  assert.match(saidFor["when-study-time"], /"message":"You study for it on Tuesday evening/u);
   assert.match(checks.taskDrafts.results[0].said.join(), /"partOfDay":"morning"/u);
 });
 

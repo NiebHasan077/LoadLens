@@ -23,9 +23,11 @@ const baseUrl = argument("base-url") ?? process.env.LOADLENS_EVAL_URL ?? "http:/
 const caseId = argument("case");
 const reportedModel = argument("model") ?? (mode === "live" ? "server-configured" : "fixture");
 const reportedEffort = argument("effort") ?? (mode === "live" ? "server-configured" : "fixture");
+// A server that is running reads its own clock. `scripts/live-check.ts` sends the cases with a time.
+const possibleCases = coachEvaluationCases.filter(({ now }) => mode === "fixture" || !now);
 const selectedCases = caseId
-  ? coachEvaluationCases.filter((candidate) => candidate.id === caseId)
-  : coachEvaluationCases;
+  ? possibleCases.filter((candidate) => candidate.id === caseId)
+  : possibleCases;
 if (selectedCases.length === 0) throw new Error(`Unknown evaluation case: ${caseId}`);
 const requestedConcurrency = Number(argument("concurrency") ?? (mode === "live" ? 3 : 8));
 const concurrency = Number.isInteger(requestedConcurrency)

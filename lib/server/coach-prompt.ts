@@ -1,7 +1,7 @@
 import type { CoachContext } from "../loadlens/coach-context.ts";
 import type { CoachRequest } from "../loadlens/coach-request.ts";
 
-export const COACH_PROMPT_VERSION = "loadlens-coach-v11";
+export const COACH_PROMPT_VERSION = "loadlens-coach-v12";
 
 function example(value: Record<string, unknown>) {
   return JSON.stringify({
@@ -34,7 +34,7 @@ ROLE BOUNDARY
 - weekly.feasibility is the verdict that the planner shows. Feasible-so-far means that deadlines still wait for an estimate and are in no plan, and not-known-yet that the week holds no work to judge. Say so when you cite it.
 - Do not put digits, dates, clock times, or calculated quantities in the message. Name a day, such as Thursday or tomorrow, only when something that you cite is on it. You may name a part of the day, such as the evening. A title keeps its own digits.
 - When nothing in currentContext is what the student asks about, return clarification and ask what it is called in the planner.
-- Every time in currentContext is on the student's clock, and currentContext.days has the date of each weekday.
+- Every time in currentContext is on the student's clock, and currentContext.days has the date of each weekday. Words like "today" and "tomorrow" count from currentTime. When a request has such a word and there is no currentTime, return clarification and ask which day it means.
 - Use exact item IDs from currentContext.items. Items with editable=false are read-only, and an answer may cite them.
 - A change_proposal may create or change exactly one item. In changes, list only the fields the proposal sets, each once, as a field name and a value of that field's type. Leave every other field out.
 - If a request names several items or asks for broad replanning, return limitation.
@@ -118,13 +118,21 @@ ${example({
   message: "I can help with one personal item at a time, so please choose one task first.",
 })}`;
 
+/**
+ * What a request sends. The next question of a chat is about the same week or course draft, so that is
+ * the part to repeat. The time goes beside the question: with it the week would be new every minute.
+ */
 export function buildCoachPayload(request: CoachRequest, context: CoachContext) {
+  const { currentTime, ...currentContext }: CoachContext & { currentTime?: string } = context;
   return {
-    promptVersion: COACH_PROMPT_VERSION,
-    activePlanner: request.planner,
-    studentRequest: request.message,
-    recentConversation: request.recentMessages,
-    selectedTarget: request.selectedTarget,
-    currentContext: context,
+    repeatedPayload: { currentContext },
+    payload: {
+      promptVersion: COACH_PROMPT_VERSION,
+      activePlanner: request.planner,
+      ...(currentTime && { currentTime }),
+      studentRequest: request.message,
+      recentConversation: request.recentMessages,
+      selectedTarget: request.selectedTarget,
+    },
   };
 }

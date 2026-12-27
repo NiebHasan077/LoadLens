@@ -108,7 +108,7 @@ export async function handleCoachRequest(
     const rawOutput = await dependencies.callClaude({
       route: "coach",
       system: COACH_SYSTEM_PROMPT,
-      payload: buildCoachPayload(parsedRequest, context),
+      ...buildCoachPayload(parsedRequest, context),
       schema: COACH_MODEL_OUTPUT_SCHEMA,
       openRouterMaxTokens: COACH_MAX_OUTPUT_TOKENS,
       timeoutMs: COACH_REQUEST_TIMEOUT_MS,

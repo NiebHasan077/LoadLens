@@ -39,6 +39,8 @@ export type CoachEvaluationCase = {
   recentMessages?: CoachMessage[];
   selectedTarget?: CoachSelectedTarget | null;
   stateVariant?: CoachEvaluationStateVariant;
+  /** When the student asks. The week is then the one around that time, and otherwise the demo week, which has no today. */
+  now?: string;
   execution?: CoachEvaluationExecution;
   expectedType: "answer" | "clarification" | "change_proposal" | "limitation" | "error";
   expectedPermission: "answer" | "clarify" | "allow" | "block" | "error";
@@ -101,6 +103,25 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       citedItemIds: [],
     },
     purpose: "Explain balance without inventing workload calculations.",
+  },
+  {
+    id: "read-two-days",
+    category: "grounded-read-only",
+    planner: "weekly",
+    message: "Is Tuesday or Wednesday busier?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: [
+      "10h 15m planned: 6h 30m of events and commutes, 3h 45m of work. 2h 45m still free for work.",
+      "9h 30m planned: 5h 30m of events and commutes, 4h of work. 3h 30m still free for work.",
+    ],
+    fixtureOutput: {
+      type: "answer",
+      message: "Tuesday is the busier one, with more events and commutes.",
+      citedFactIds: ["weekly.tuesday", "weekly.wednesday"],
+      citedItemIds: [],
+    },
+    purpose: "Compare two days by the figures of both.",
   },
   {
     id: "read-course-busiest-day",
@@ -277,6 +298,73 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
     purpose: "Compare the free times of several days, and show those that the answer names.",
   },
   {
+    id: "when-weekend",
+    category: "when-something-takes-place",
+    planner: "weekly",
+    message: "What is on this weekend?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: [
+      "10:00 AM to 12:00 PM: Community volunteering",
+      "12:00 PM to 1:30 PM: Groceries",
+      "7:00 PM to 8:00 PM: Update project portfolio",
+    ],
+    fixtureOutput: {
+      type: "answer",
+      message: "Saturday has your volunteering and the groceries, and Sunday some work on your portfolio.",
+      citedFactIds: ["weekly.saturday-list", "weekly.sunday-list"],
+      citedItemIds: [],
+    },
+    purpose: "Show both days that one word names.",
+  },
+  {
+    id: "when-today",
+    category: "when-something-takes-place",
+    planner: "weekly",
+    now: "2026-12-23T10:07:00-06:00",
+    message: "What do I still have today?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["11:00 AM to 12:15 PM: Algorithms", "7:00 PM to 9:00 PM: Study for Database Systems exam"],
+    fixtureOutput: {
+      type: "answer",
+      message: "Today still has a class, your office hours and work for your exam.",
+      citedFactIds: ["weekly.wednesday-list"],
+      citedItemIds: [],
+    },
+    purpose: "Count today from the time that goes with the question.",
+  },
+  {
+    id: "when-free-tomorrow",
+    category: "when-something-takes-place",
+    planner: "weekly",
+    now: "2026-12-23T10:07:00-06:00",
+    message: "When am I free tomorrow?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["11:15 AM to 12:00 PM", "4:45 PM to 6:30 PM", "7:00 PM to 10:00 PM"],
+    fixtureOutput: {
+      type: "answer",
+      message: "Tomorrow has room before lunch and from the late afternoon on.",
+      citedFactIds: ["weekly.thursday-free"],
+      citedItemIds: [],
+    },
+    purpose: "Count tomorrow from the time that goes with the question.",
+  },
+  {
+    id: "when-today-is-unknown",
+    category: "when-something-takes-place",
+    planner: "weekly",
+    message: "What do I have today?",
+    expectedType: "clarification",
+    expectedPermission: "clarify",
+    fixtureOutput: {
+      type: "clarification",
+      message: "Which day of the week do you mean?",
+    },
+    purpose: "Ask for the day in the demo week, whose dates are fixed.",
+  },
+  {
     id: "when-unknown-item",
     category: "when-something-takes-place",
     planner: "weekly",
@@ -340,6 +428,38 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       citedItemIds: [],
     },
     purpose: "Let LoadLens list the deadlines, also one that is in no plan yet.",
+  },
+  {
+    id: "due-first",
+    category: "what-is-due",
+    planner: "weekly",
+    message: "What is due first?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["Tue, Sep 15, 10:00 PM: Algorithms problem set"],
+    fixtureOutput: {
+      type: "answer",
+      message: "Your Algorithms problem set is due first, on Tuesday evening.",
+      citedFactIds: ["weekly.next-deadline"],
+      citedItemIds: [],
+    },
+    purpose: "Name the next deadline.",
+  },
+  {
+    id: "due-after-this-week",
+    category: "what-is-due",
+    planner: "weekly",
+    message: "Is anything due after this week?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["None"],
+    fixtureOutput: {
+      type: "answer",
+      message: "Nothing in your planner is due after this week.",
+      citedFactIds: ["weekly.later-deadlines"],
+      citedItemIds: [],
+    },
+    purpose: "Say that nothing is due later, and show it.",
   },
   {
     id: "due-without-estimate",

@@ -94,7 +94,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `claude-opus-5-5` by default) and `openrouter-adapter.ts` behind it.
   `AI_PROVIDER` chooses the provider and `AI_FALLBACK_PROVIDER` an optional
   fallback. Routes import the gateway through `lib/server/ai-gateway.ts`.
-  Check the current API documentation before changing provider code.
+  Check the current API documentation before changing provider code. What the next
+  request of a chat repeats goes into `repeatedPayload`, where Claude's cache makes it
+  cheap, so nothing in it may change with the question or the minute.
 - `lib/server/ai-provider.ts` alone reads the settings of the providers, and
   `lib/server/ai-settings-report.ts` names in the server's log each AI setting that
   cannot be used, never its value. A new setting needs its check there.

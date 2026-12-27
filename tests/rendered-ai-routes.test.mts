@@ -15,6 +15,7 @@ import {
   claudeReply,
   neverAnswers,
   openRouterReply,
+  sentPayload,
   stubFetch,
   withEnvironment,
 } from "./helpers/provider-harness.ts";
@@ -1852,10 +1853,10 @@ const SENT_FIELDS = {
     "payload.planningContext.tasks[].requiredBlocks[]": "candidateStartAts durationMinutes id preferredCandidateStartAts workRhythmCandidateStartAts",
   },
   "LoadLens Coach": {
-    "payload": "activePlanner currentContext promptVersion recentConversation selectedTarget studentRequest",
+    "payload": "activePlanner currentContext currentTime promptVersion recentConversation selectedTarget studentRequest",
     "payload.recentConversation[]": "role text",
     "payload.selectedTarget": "id kind",
-    "payload.currentContext": "currentTime days facts horizonEndAt horizonStartAt items planner stateFingerprint timezone",
+    "payload.currentContext": "days facts horizonEndAt horizonStartAt items planner stateFingerprint timezone",
     "payload.currentContext.days[]": "date name",
     "payload.currentContext.facts[]": "id label value",
     "payload.currentContext.items[]": "category code credits deadlineAt earliestStartAt editable effort endAt estimatedMinutes id kind location meetings preferredLocation priority section source sourceKind splitting startAt taskId title unscheduled",
@@ -1933,11 +1934,11 @@ test("AI notice: each feature sends a model only what the notice names", async (
       try {
         const result = await post(path, body);
         assert.equal(result.status, 200, `${feature}: ${JSON.stringify(result.body)}`);
-        const [message] = fetchStub.calls[0].body.messages as Array<{ content: string }>;
-        if (feature === "Plan with AI") assert.doesNotMatch(message.content, /Biology lab/, "the notice says that no names of events are sent");
+        const payload = sentPayload(fetchStub.calls[0]);
+        if (feature === "Plan with AI") assert.doesNotMatch(JSON.stringify(payload), /Biology lab/, "the notice says that no names of events are sent");
         const fields = sent.get(feature) ?? new Map<string, Set<string>>();
         sent.set(feature, fields);
-        addFields(fields, JSON.parse(message.content));
+        addFields(fields, payload);
       } finally {
         fetchStub.restore();
       }

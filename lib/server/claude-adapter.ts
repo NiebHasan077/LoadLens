@@ -38,7 +38,9 @@ export type ClaudeAdapterRequest = {
   model: string;
   effort: ClaudeEffortLevel;
   system: string;
-  payload: unknown;
+  /** The part of the student's data that the next request is likely to repeat. */
+  repeatedPayload?: Readonly<Record<string, unknown>>;
+  payload: Readonly<Record<string, unknown>>;
   schema: Readonly<Record<string, unknown>>;
   maxTokens: number;
   timeoutMs: number;
@@ -93,6 +95,17 @@ function replyUsage(message: ClaudeMessage, usage: AiRequestUsage) {
   usage.cacheWriteInputTokens = tokenCount(message.usage?.cache_creation_input_tokens);
 }
 
+/** Everything up to a block with this marker can be read from the prompt cache for the next five minutes. */
+const CACHE_MARKER = { cache_control: { type: "ephemeral" } } as const;
+
+/** The student's data, with what the next request is likely to repeat in a block of its own before the rest. */
+function userContent({ payload, repeatedPayload }: ClaudeAdapterRequest) {
+  const block = (part: object) => ({ type: "text", text: JSON.stringify(part) }) as const;
+  return repeatedPayload
+    ? [{ ...block(repeatedPayload), ...CACHE_MARKER }, block(payload)]
+    : JSON.stringify(payload);
+}
+
 async function sendOnce(
   request: ClaudeAdapterRequest,
   maxTokens: number,
@@ -120,11 +133,11 @@ async function sendOnce(
         max_tokens: maxTokens,
         thinking: { type: "adaptive" },
         // Each route's system prompt is fixed, and the student's data follows
-        // it in the user message, so everything up to the marker can be served
-        // from the prompt cache (S4). A prompt under the model's minimum, 512
-        // tokens on Claude Opus 5.5, is simply not cached.
-        system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: JSON.stringify(request.payload) }],
+        // it in the user message, so the prompt can be served from the cache
+        // (S4). One under the model's minimum, 512 tokens on Claude Opus 5.5,
+        // is simply not cached.
+        system: [{ type: "text", text: request.system, ...CACHE_MARKER }],
+        messages: [{ role: "user", content: userContent(request) }],
         output_config: {
           effort: request.effort,
           format: { type: "json_schema", schema: request.schema },

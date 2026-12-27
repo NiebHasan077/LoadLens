@@ -39,11 +39,20 @@ const BUSY_STATUSES: readonly number[] = [408, 429, 503, 504, 529];
 
 type JsonSchema = Readonly<Record<string, unknown>>;
 
+/** A part of what a request tells a model about the student. */
+type Payload = Readonly<Record<string, unknown>>;
+
 export type ClaudeStructuredCallOptions = {
   /** Which route is calling. It selects each provider's settings for the call. */
   route: AiRoute;
   system: string;
-  payload: unknown;
+  /**
+   * What the next request is likely to repeat letter for letter, such as the week
+   * that a chat is about. It goes before the payload, where Claude can read it from
+   * its prompt cache, for much less than the first time.
+   */
+  repeatedPayload?: Payload;
+  payload: Payload;
   schema: JsonSchema;
   /** Output limit on OpenRouter. Claude takes its limit from the route. */
   openRouterMaxTokens: number;
@@ -74,7 +83,7 @@ function callProvider(
   call: ClaudeStructuredCallOptions,
   timeoutMs: number,
 ): Promise<unknown> {
-  const { route, system, payload, schema, attempt = 1 } = call;
+  const { route, system, repeatedPayload, payload, schema, attempt = 1 } = call;
   const usageLogger = (effort: string) => (usage: AiRequestUsage) =>
     logAiUsage({ event: "ai_call", route, provider, model, effort, attempt, ...usage });
 
@@ -86,6 +95,7 @@ function callProvider(
       model,
       effort,
       system,
+      repeatedPayload,
       payload,
       schema,
       maxTokens: CLAUDE_ROUTE_SETTINGS[route].maxTokens,
@@ -100,7 +110,7 @@ function callProvider(
     model,
     effort: configured.effort,
     system,
-    payload,
+    payload: { ...repeatedPayload, ...payload },
     schema,
     maxTokens: call.openRouterMaxTokens,
     timeoutMs,

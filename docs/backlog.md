@@ -2794,7 +2794,7 @@ things in it, so it ends with a paid test of at most 2 dollars.
   to 6:30 PM", and a full day says "No time left". These are the times within the hours for work that
   hold neither an event, a meal nor planned work, and the day's other fact now adds up the same ones.
   In a week under way today begins with the next free quarter hour. The context of the demo week
-  grows by 800 characters. The Coach evaluation has 2 new cases. BREAKS deliberate breaks each fail a
+  grows by 800 characters. The Coach evaluation has 2 new cases. 13 deliberate breaks each fail a
   test.
 
 ### A5. The new instructions pass with the real model
@@ -2807,8 +2807,33 @@ things in it, so it ends with a paid test of at most 2 dollars.
   cases that it is asked for (`--checks`, `--coach`), and refuses a name that it does not know. Its
   report has what Claude wrote, as it came, since LoadLens may replace a sentence or refuse an answer.
 
+### A6. A chat pays for its week once
+
+- **Status:** built (2026-12-27). A5's second round has to show that the week comes from the cache.
+- **Why:** each question to the Coach sends the whole week again. In the first paid round of A5 a
+  question cost 4.3 cents, 3.6 of them for the week, which this phase has made a quarter longer.
+  Claude can keep the beginning of a request for five minutes and read it again for a twentieth of
+  the price, but the question stands before the week, and a week under way says the time to the
+  minute.
+- **Done when:** the week or course draft comes first, letter for letter the same until the plan
+  changes or a quarter of an hour passes, with a marker for Claude's cache. What changes with each
+  question follows it, with the time. OpenRouter gets the same data in one text. What is sent stays
+  the same, and so does the AI Notice. The live check shows that the week comes from the cache, and
+  that the real model still knows what "today" and "tomorrow" mean.
+- **Result:** Claude gets the week first, with the marker, and then the time, the question and the
+  chat. A first question pays about 4.5 cents for the demo week instead of 3.6, since Claude takes a
+  quarter more to keep it, and one within the next five minutes about 0.2. So it pays off once one
+  question in five follows another. The Coach evaluation has 7 new cases, some of them at a fixed
+  time in a week under way, such as "What is left for today?", and so has the live check. A dry run
+  of the live check answers each case now, so it finds a broken case for free. An AI plan stays as
+  it is: to keep its data would cost each plan 2.8 cents more and save 10 cents for each repair, and
+  no plan of the live checks has needed one. 16 deliberate breaks each fail a test.
+
 ## Findings not yet scheduled
 
+- **The Coach cannot take an estimate.** To "The interface analysis takes three hours" it says where
+  the student enters that. Taking it needs a new kind of change, which makes a task with the
+  student's estimate out of a deadline that waits for one. Found in A3.
 - **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
   that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
   that it finds no nearer plan. Found in R3.

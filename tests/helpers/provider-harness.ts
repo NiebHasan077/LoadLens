@@ -89,6 +89,13 @@ export function stubFetch(responder: Responder) {
   };
 }
 
+/** What a request to Claude says about the student: its one text, or the texts of its blocks as one object. */
+export function sentPayload({ body }: CapturedCall) {
+  const [{ content }] = body.messages as Array<{ content: string | Array<{ text: string }> }>;
+  const texts = typeof content === "string" ? [content] : content.map(({ text }) => text);
+  return Object.assign({}, ...texts.map((text) => JSON.parse(text) as object)) as Record<string, unknown>;
+}
+
 /** A complete Messages API reply whose single text block is `output` as JSON. */
 export function claudeReply(
   output: unknown,

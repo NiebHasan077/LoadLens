@@ -95,6 +95,11 @@ flowchart LR
 - Requests structured JSON for task parsing and schedule generation
 - Marks each route's fixed system prompt for the prompt cache; the student's
   data follows it in the user message, so the shared prefix can be reused
+- Sends the week or course draft that a Coach chat is about before the question,
+  with a cache marker of its own. Nothing in it changes until the plan does or a
+  quarter of an hour has passed, so for five minutes after each question Claude
+  reads it for a twentieth of the price. The time, which changes every minute,
+  stands beside the question
 - Receives confirmed task data, derived free windows, daily limits, exact block
   durations, legal start choices, and what the student wishes for
 - Validates structured output before returning it to the UI
