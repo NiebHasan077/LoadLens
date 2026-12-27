@@ -2803,6 +2803,9 @@ things in it, so it ends with a paid test of at most 2 dollars.
   on their Mac, where the key is.
 - **Done when:** the new cases of A1 to A4 and a part of the old ones pass with `claude-opus-5-5`,
   and `docs/evals/` has the results.
+- **Prepared (2026-12-27):** `scripts/live-check.ts` makes only the checks and sends only the Coach
+  cases that it is asked for (`--checks`, `--coach`), and refuses a name that it does not know. Its
+  report has what Claude wrote, as it came, since LoadLens may replace a sentence or refuse an answer.
 
 ## Findings not yet scheduled
 

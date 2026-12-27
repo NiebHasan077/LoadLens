@@ -211,6 +211,7 @@ node --env-file=.env.local --experimental-strip-types \
 ```
 
 With `--dry-run` it answers in place of Claude, so it costs nothing and needs no key.
+With `--checks=coach --coach=when-study-time`, for example, it sends only that.
 
 ## 7. Production configuration
 

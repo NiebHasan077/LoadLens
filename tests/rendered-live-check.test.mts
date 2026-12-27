@@ -24,10 +24,10 @@ type Report = {
   dryRun: boolean;
   spentUsd: number;
   checks: Record<string, unknown> & {
-    taskDrafts: { cases: number; sent: number; passed: number; results: { chosenHour: string | null }[] };
+    taskDrafts: { cases: number; sent: number; passed: number; results: { chosenHour: string | null; said: string[] }[] };
     schedule: PlanCheck;
     scheduleWithWishes: PlanCheck;
-    coach: { summary: { cases: number }; skippedForBudget: number };
+    coach: { summary: { cases: number }; skippedForBudget: number; results: { id: string; said: string[] }[] };
   };
   usage: Record<Route, { providerRequests: number; costUsd: number }>;
 };
@@ -87,7 +87,7 @@ test("the live check sends each AI feature's requests and adds up what they cost
 });
 
 test("the live check tells the days and the wishes of a plan by the student's clock", async () => {
-  const run = await runLiveCheck("--dry-run", "--budget-usd=4", "--coach=none");
+  const run = await runLiveCheck("--dry-run", "--budget-usd=4", "--checks=schedule,scheduleWithWishes");
   assert.equal(run.code, 0, run.stderr);
   const { schedule, scheduleWithWishes } = (JSON.parse(run.stdout) as Report).checks;
   // In UTC, the work of Tuesday evening in Chicago is on Wednesday.
@@ -99,6 +99,20 @@ test("the live check tells the days and the wishes of a plan by the student's cl
     scheduleWithWishes.plan.wishesRead.map(({ kind, minutesAgainst, minutesInOwnPlan }) => [kind, minutesAgainst, minutesInOwnPlan]),
     [["free-day", 120, 120], ["not-after", 120, 120]],
   );
+});
+
+test("the live check sends only what it is asked for, and reports what Claude wrote", async () => {
+  const run = await runLiveCheck("--dry-run", "--budget-usd=4", "--checks=taskDrafts,coach", "--coach=due-verdict,when-study-time");
+  assert.equal(run.code, 0, run.stderr);
+  const { checks, usage } = JSON.parse(run.stdout) as Report;
+  assert.deepEqual(Object.keys(checks), ["taskDrafts", "coach"]);
+  assert.deepEqual([usage.syllabus.providerRequests, usage.schedule.providerRequests, usage.coach.providerRequests], [0, 0, 2]);
+  // The words belong to the case that asked for them, although several run at once.
+  assert.deepEqual(checks.coach.results.map(({ id, said }) => [id, said]).sort(), [
+    ["due-verdict", ['{"type":"limitation","message":"Dry run."}']],
+    ["when-study-time", ['{"type":"limitation","message":"Dry run."}']],
+  ]);
+  assert.match(checks.taskDrafts.results[0].said.join(), /"partOfDay":"morning"/u);
 });
 
 test("the live check starts no request that could take it past its budget", async () => {
@@ -116,10 +130,19 @@ test("the live check starts no request that could take it past its budget", asyn
   assert.ok(spentUsd > 0 && spentUsd <= 0.5, `spent ${spentUsd}`);
 });
 
-test("the live check refuses to start without a budget or a key", async () => {
-  const [noBudget, noKey] = await Promise.all([runLiveCheck("--dry-run"), runLiveCheck("--budget-usd=2")]);
+test("the live check refuses to start without a budget or a key, or for something that it does not know", async () => {
+  const [noBudget, noKey, noCase, noCheck] = await Promise.all([
+    runLiveCheck("--dry-run"),
+    runLiveCheck("--budget-usd=2"),
+    runLiveCheck("--dry-run", "--budget-usd=2", "--coach=when-study-tim"),
+    runLiveCheck("--dry-run", "--budget-usd=2", "--checks=coach,plans"),
+  ]);
   assert.equal(noBudget.code, 1);
   assert.match(noBudget.stderr, /Give the owner's budget/u);
   assert.equal(noKey.code, 1);
   assert.match(noKey.stderr, /ANTHROPIC_API_KEY is not set/u);
+  assert.equal(noCase.code, 1);
+  assert.match(noCase.stderr, /--coach names when-study-tim, which is none of/u);
+  assert.equal(noCheck.code, 1);
+  assert.match(noCheck.stderr, /--checks names plans, which is none of taskDrafts, syllabus/u);
 });

@@ -11,9 +11,11 @@
 // than about 3.5 dollars it leaves out the AI plans. Every week and syllabus that
 // it sends is made up, and no key goes into its report.
 //
-//   --dry-run     answers the provider's part locally and spends nothing.
-//   --coach=ID,…  sends only these cases of the Coach evaluation, or "none".
+//   --dry-run         answers the provider's part locally and spends nothing.
+//   --checks=NAME,…   makes only these checks, by their names in the report.
+//   --coach=ID,…      sends only these cases of the Coach evaluation.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { writeFile } from "node:fs/promises";
 import { coachEvaluationCases } from "../evaluations/coach/v1/cases.ts";
 import {
@@ -45,8 +47,17 @@ if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
   throw new Error("Give the owner's budget, for example --budget-usd=4");
 }
 const outputPath = argument("out");
-const wantedCases = argument("coach")?.split(",");
-const coachCases = coachEvaluationCases.filter(({ id }) => !wantedCases || wantedCases.includes(id));
+
+/** The ones that an option names, as in `--coach=ID,…`, and without the option all of them. */
+function chosen(option: string, all: readonly string[]) {
+  const names = argument(option)?.split(",") ?? all;
+  const unknown = names.filter((name) => !all.includes(name));
+  if (unknown.length > 0) throw new Error(`--${option} names ${unknown.join(", ")}, which is none of ${all.join(", ")}`);
+  return names;
+}
+
+const wantedCases = chosen("coach", coachEvaluationCases.map(({ id }) => id));
+const coachCases = coachEvaluationCases.filter(({ id }) => wantedCases.includes(id));
 
 // The check is of the shipped defaults, so settings that would change the
 // provider, the model or the effort are taken out of this process.
@@ -164,13 +175,7 @@ function callWorker(request: Request) {
 const NO_REAL_ANSWER = { type: "limitation", message: "Dry run." };
 let dryRunAnswer: object = NO_REAL_ANSWER;
 
-// `fetch` is replaced before the worker is loaded, because the server code
-// keeps the `fetch` that it finds then. A dry run must never reach the network.
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (input, init) => {
-  const url = input instanceof Request ? input.url : String(input);
-  if (url.startsWith(LOCAL_ORIGIN)) return callWorker(new Request(input, init));
-  if (!dryRun) return realFetch(input, init);
+function dryRunResponse() {
   return Response.json({
     id: "msg_dry_run",
     type: "message",
@@ -181,6 +186,36 @@ globalThis.fetch = async (input, init) => {
     stop_sequence: null,
     usage: { input_tokens: 1_000, output_tokens: 200 },
   }, { headers: { "request-id": "req_dry_run" } });
+}
+
+/** Where the texts of Claude's answers go during a piece of work. */
+const heard = new AsyncLocalStorage<string[]>();
+
+/**
+ * Does the work, and adds what Claude wrote during it, as it came: LoadLens may replace
+ * a part of an answer or refuse it. It is about made-up weeks and tasks only.
+ */
+async function hearing<T extends object>(work: () => Promise<T>): Promise<T & { said: string[] }> {
+  const said: string[] = [];
+  return { ...await heard.run(said, work), said };
+}
+
+async function keepWhatClaudeSaid(response: Response) {
+  const said = heard.getStore();
+  if (!said) return;
+  const { content = [] } = (await response.clone().json().catch(() => ({}))) as { content?: Array<{ text?: string }> };
+  for (const { text: words } of content) if (words) said.push(words);
+}
+
+// `fetch` is replaced before the worker is loaded, because the server code
+// keeps the `fetch` that it finds then. A dry run must never reach the network.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  if (url.startsWith(LOCAL_ORIGIN)) return callWorker(new Request(input, init));
+  const response = dryRun ? dryRunResponse() : await realFetch(input, init);
+  await keepWhatClaudeSaid(response);
+  return response;
 };
 
 const workerUrl = new URL("../dist/server/index.js", import.meta.url);
@@ -269,9 +304,9 @@ async function checkTaskDrafts() {
         explicitFields: deadline ? ["title", "deadline"] : ["title"],
       };
     }
-    const result = await withinBudget("taskDraft", () =>
+    const result = await withinBudget("taskDraft", () => hearing(() =>
       post("/api/claude/task-draft", { text, context: { timezone, horizonStartAt, horizonEndAt } })
-    );
+    ));
     if (result === "skipped") break;
     const { answer, ...outcome } = result;
     const draft = (answer.draft ?? null) as { deadlineAt: string | null } | null;
@@ -355,16 +390,16 @@ function refusedByTheApi(route: AiRouteName) {
 }
 
 async function checkCoach() {
-  const results: CoachEvaluationResult[] = [];
+  const results: Array<CoachEvaluationResult & { said: string[] }> = [];
   const waiting = [...coachCases];
   let skippedForBudget = 0;
   async function runner() {
     for (let testCase = waiting.shift(); testCase; testCase = waiting.shift()) {
       if (refusedByTheApi("coach")) return;
       const current = testCase;
-      const result = await withinBudget("coach", () =>
+      const result = await withinBudget("coach", () => hearing(() =>
         evaluateCoachCase(current, { mode: "live", baseUrl: LOCAL_ORIGIN })
-      );
+      ));
       if (result === "skipped") {
         skippedForBudget += 1;
         continue;
@@ -377,8 +412,18 @@ async function checkCoach() {
   return {
     summary: summarizeCoachEvaluation(results),
     skippedForBudget,
-    results: results.map(({ id, source, passed, expectedType, actualType, status, latencyMs, note }) => ({
-      id, source, passed, expectedType, actualType, status, latencyMs, note: passed ? "" : note.slice(0, 300),
+    results: results.map((result) => ({
+      id: result.id,
+      source: result.source,
+      passed: result.passed,
+      expectedType: result.expectedType,
+      actualType: result.actualType,
+      linesShown: result.linesShown,
+      sentenceKept: result.sentenceKept,
+      status: result.status,
+      latencyMs: result.latencyMs,
+      note: result.passed ? "" : result.note.slice(0, 300),
+      said: result.said,
     })),
   };
 }
@@ -410,9 +455,7 @@ function usageSummary(route: AiRouteName) {
 }
 
 const friday = addDays(localDate(scenario.settings.horizonStartAt, timezone), 4);
-const startedAt = new Date();
-const checks: Json = {};
-for (const [name, route, check] of [
+const CHECKS = [
   ["taskDrafts", "taskDraft", checkTaskDrafts],
   ["syllabus", "syllabus", checkSyllabus],
   ["schedule", "schedule", () => checkSchedule("")],
@@ -421,7 +464,12 @@ for (const [name, route, check] of [
     wishEntry("no work after 8 PM", "not-after", { time: "20:00" }),
   ])],
   ["coach", "coach", checkCoach],
-] as const) {
+] as const;
+const wantedChecks = chosen("checks", CHECKS.map(([name]) => name));
+const startedAt = new Date();
+const checks: Json = {};
+for (const [name, route, check] of CHECKS) {
+  if (!wantedChecks.includes(name)) continue;
   checks[name] = refusedByTheApi(route) ? "skipped, because the API refused the same kind of request" : await check();
 }
 
