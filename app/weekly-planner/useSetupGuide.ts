@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { repeatsWeekly } from "@/lib/loadlens/new-week";
 import type { WorkRhythm } from "@/lib/loadlens/types";
+import { eventsWithCancelled } from "@/lib/loadlens/week-events";
 import { browserValue, useBrowserValue } from "../browser-value";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 
@@ -23,7 +24,10 @@ export function useSetupGuide(planner: WeeklyPlannerState, isCanvasConnected: bo
     if (isEmpty && !isBegun) openGuide.keep(monday);
   }, [isBegun, isEmpty, monday]);
 
-  const { coreFixedEvents, drafts, tasks } = planner.importTarget.current;
+  const { current } = planner.importTarget;
+  const { drafts, tasks } = current;
+  // A class that is cancelled this week was added all the same.
+  const events = eventsWithCancelled(current);
   const { workRhythm } = planner.settings;
   // Every week starts as flexible, which a student can choose as well.
   const rhythm = workRhythm !== "flexible" || (isBegun && rhythmChosen) ? workRhythm : null;
@@ -36,8 +40,8 @@ export function useSetupGuide(planner: WeeklyPlannerState, isCanvasConnected: bo
     close: () => openGuide.keep(null),
     done: {
       calendar: isCanvasConnected
-        || [...coreFixedEvents, ...drafts, ...tasks].some(({ source }) => source.kind === "calendar"),
-      classes: coreFixedEvents.some(repeatsWeekly),
+        || [...events, ...drafts, ...tasks].some(({ source }) => source.kind === "calendar"),
+      classes: events.some(repeatsWeekly),
       rhythm: rhythm !== null,
       work: tasks.length > 0,
     },

@@ -119,7 +119,7 @@ export function NewWeekCard({
         </ul>
       )}
       {stillDue.length > 0 && (
-        <div className="done-work">
+        <div className="choice-rows">
           <p id="done-work-title"><b>{COUNTED_AS_DONE}.</b> Say so if you did not do all of it:</p>
           <ul aria-labelledby="done-work-title">
             {stillDue.map((work) => (

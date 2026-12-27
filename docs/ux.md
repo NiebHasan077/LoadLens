@@ -122,11 +122,15 @@ semester and **Course planner** for start-of-semester section selection.
   task. Looking at it saves nothing; the first change does, and the
   current week keeps its plan. Once that week is over, the planned one opens as
   the student left it. The demo week and a week that is over have no switch
+- A class or work shift stands in every week until the student deletes it. **Canceled
+  this week** in its editor takes it out of one week only. A list below the calendar
+  names it until that week is over, with **Put it back**, and the week after has it
+  at its usual time
 - A class or work shift that comes into this week once next week is planned goes
   into next week too, whether the student adds it, imports it or has the Coach add
-  it. A notice says so. Its **Undo** takes it out of next week again, and after an
-  import out of both. An event that the student only changes or deletes stays as it
-  is in the other week
+  it. One that they delete leaves both weeks. A notice says so. Its **Undo** changes
+  next week back, and after an import both. An event that the student only changes
+  stays as it is in the other week
 - A student who left from the Course planner comes back to it, and the week that
   is over waits in the Weekly planner until they choose **Start the new week**
 - No week shows until the saved one has loaded, turned out not to exist, or

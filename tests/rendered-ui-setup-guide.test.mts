@@ -154,6 +154,37 @@ test("the guide belongs to the week that it began in, and to a student without a
   }
 });
 
+test("a week whose only class is canceled is not empty, and a class added after that is another one", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const { page } = app;
+    const guide = guideOf(page);
+    const block = (title: string) => page.locator(".calendar-block", { hasText: title });
+    const canceled = page.getByRole("region", { name: "Canceled this week" });
+    await guide.addEvent("CHEM 101");
+    for (const day of ["Monday", "Wednesday"]) {
+      await block("CHEM 101").first().click();
+      await page.getByRole("button", { name: "Canceled this week" }).click();
+      await canceled.getByText(`CHEM 101, ${day}, 10:00 AM to 10:50 AM`, { exact: true }).waitFor();
+    }
+    assert.equal(await block("CHEM 101").count(), 0);
+    assert.deepEqual(await guide.marks(), ["Step 1", "✓ Step 2 done", "Step 3", "Step 4"]);
+    assert.equal(await guide.button("Load demo week").count(), 0);
+
+    // It is still the same minute, which the ids of new events are made from.
+    await guide.addEvent("PHYS 101");
+    for (const left of [1, 0]) {
+      await canceled.getByRole("button", { name: /^Put it back/ }).first().click();
+      assert.equal(await canceled.getByRole("listitem").count(), left);
+    }
+    assert.deepEqual(await Promise.all([block("CHEM 101").count(), block("PHYS 101").count()]), [2, 2]);
+    assert.equal(new Set((await lastSavedWeek(app)).coreFixedEvents.map(({ id }) => id)).size, 4);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("the guide ends with its week", async () => {
   const app = await openApp({ now: NOW, start: "new" });
   try {

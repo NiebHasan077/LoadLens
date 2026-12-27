@@ -25,6 +25,10 @@ scheduling engine to database queries.
   changed meal moves to the same weekday under a new ID, and a changed commute
   only while the new week has that trip at the same local time. A task keeps
   its ID and the minutes that are left, and starts no earlier than the new week.
+- `cancelled` in a week holds the events that do not take place in it, as they
+  were: classes and work shifts, since only those have a week after. It is there
+  only when something is cancelled. A calendar still knows them, and their IDs
+  stay taken.
 - `nextWeek` in the weekly snapshot is a second week with the same fields,
   except for the drafts, which the two weeks share. It exists once the student
   has changed something in it. Its tasks are the ones that the current week has

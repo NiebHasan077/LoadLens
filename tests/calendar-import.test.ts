@@ -329,6 +329,29 @@ test("a time that changed in the calendar since the import is offered as a chang
   assert.deepEqual(ticked(offersOf(again, next).offers), ["Lab"]);
 });
 
+test("a cancelled class is known to its calendar, and takes place again once the calendar has moved it", () => {
+  const [chemistry] = importing([lesson("CHEM 101", WEDNESDAY, "09:00", "09:50")]).coreFixedEvents;
+  const current: WeekItems = { ...EMPTY, cancelled: [chemistry] };
+  assert.deepEqual(offersOf([lesson("CHEM 101", WEDNESDAY, "09:00", "09:50")], current), { known: 1, offers: [] });
+
+  const { offers } = offersOf([lesson("CHEM 101", WEDNESDAY, "13:00", "13:50"), lesson("Lab", THURSDAY, "09:00", "11:00")], current);
+  assert.deepEqual(offers.map(({ isTaken, kind }) => [kind, isTaken]), [["change", true], ["events", true]]);
+  const next = withOffers(current, offers, settings, NOW);
+  assert.deepEqual(next.cancelled, []);
+  assert.deepEqual(next.coreFixedEvents.map(({ startAt, title }) => [title, startAt]), [
+    ["CHEM 101", at(WEDNESDAY, "13:00")],
+    ["Lab", at(THURSDAY, "09:00")],
+  ]);
+  // It keeps its id, so nothing else of the same minute has that.
+  const [again, lab] = next.coreFixedEvents;
+  assert.equal(again.id, chemistry.id);
+  assert.notEqual(lab.id, chemistry.id);
+
+  const withoutTheMove = withOffers(current, offers.slice(1), settings, NOW);
+  assert.deepEqual(withoutTheMove.cancelled, [chemistry]);
+  assert.notEqual(withoutTheMove.coreFixedEvents[0].id, chemistry.id);
+});
+
 test("what the student left out or deleted is offered without a tick, until the calendar moves it", () => {
   const classes = [lesson("CHEM 101", WEDNESDAY, "09:00", "09:50"), lesson("CHEM 101", FRIDAY, "09:00", "09:50")];
   const items = [
@@ -555,6 +578,10 @@ test("the student is told when nothing is ticked, and when a week would hold too
   assert.equal(problem([moved, ...rest], full), null);
   assert.equal(problem([moved, ...rest, due("Survey", FRIDAY)], full), null);
   assert.match(problem([moved, ...rest, lesson("Choir", THURSDAY, "18:00", "19:00")], full)!, /102 events and tasks/);
+  // What is cancelled can be put back, so it takes up room.
+  const [lecture, ...others] = imported.coreFixedEvents;
+  const cancelled = { ...imported, cancelled: [lecture], coreFixedEvents: others };
+  assert.match(problem([lesson("Choir", THURSDAY, "18:00", "19:00")], cancelled)!, /101 events and tasks/);
 });
 
 test("the calendar is read from the week's Monday, and far enough ahead to find a deadline that moved", () => {

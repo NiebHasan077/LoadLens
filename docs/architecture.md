@@ -343,11 +343,16 @@ the other cannot be lost or doubled between two saves. `weekAhead` in
 that starts a new week after an old one, and `savedWithNext` what to save while
 it is on screen: the stored snapshot itself until something changes. The two
 weeks have their own tasks and plans, so a change in one replans the other only
-when it brings a class or work shift into the current week: `withNewRepeats` copies
-that into a next week that is planned already, unless it holds the same one (Q8). A
-task that goes on into next week has one ID in both, each with its part of the
-minutes, and so has a class. Drafts have no estimate and are in no plan, so both
-weeks show one list of them.
+when it brings a class or work shift into the current week or deletes one there. For
+a next week that is planned already `withSameRepeats` does the same: it adds the
+class, unless next week holds the same one (Q8), or takes it out (E3). A task that
+goes on into next week has one ID in both, each with its part of the minutes, and so
+has a class. Drafts have no estimate and are in no plan, so both weeks show one list
+of them.
+
+What does not take place in one week stands in its `cancelled` list beside the
+events (E3). The plan never sees it, the planner lists it, and the week after takes
+its classes and work shifts from both lists.
 
 When a week takes the place of one that is over, the snapshot also keeps the
 `handover`, the titles of what came along and what stayed behind, until the student

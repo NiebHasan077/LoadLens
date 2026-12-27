@@ -8,6 +8,10 @@ LoadLens models whether a student's academic and personal obligations can fit wi
 An obligation with a required start and end time, such as a class, work shift, exam, or appointment.
 _Avoid_: Task, block
 
+**Cancelled Class**:
+A class or work shift that does not take place in one week, while the week after has it again. The planner lists it until that week is over, and the student can put it back.
+_Avoid_: Deleted class, skipped event
+
 **Routine Template**:
 A repeated personal commitment rule, such as a weekday commute or meal, expanded into Fixed Events within the Planning Horizon.
 _Avoid_: Daily task, recurring task

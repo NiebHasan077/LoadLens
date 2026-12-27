@@ -7,8 +7,8 @@ import { openApp, type OpenApp } from "./helpers/browser-app.ts";
 import { at, DECEMBER_WEEK, event, THURSDAY, TUESDAY, task, week } from "./helpers/december-week.ts";
 import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
 
-// These tests add and delete fixed events in the Weekly Planner of the built
-// app in Chromium, so run `pnpm build` first. No AI is involved.
+// These tests add, cancel and delete fixed events in the Weekly Planner of the
+// built app in Chromium, so run `pnpm build` first. No AI is involved.
 
 // Monday, December 21, 2026, 7 AM in Chicago, before the week's plan begins.
 const MONDAY_MORNING = { now: "2026-12-21T13:00:00Z", timeZone: "America/Chicago" };
@@ -16,11 +16,25 @@ const MONDAY_MORNING = { now: "2026-12-21T13:00:00Z", timeZone: "America/Chicago
 function screen({ page }: OpenApp) {
   const planner = page.getByTestId("weekly-planner");
   const form = page.getByRole("dialog", { name: "Add events and replan" });
+  const editor = page.getByRole("dialog", { name: "Edit calendar event" });
+  const block = (title: string) => planner.locator(".calendar-block", { hasText: title });
+  const canceled = planner.getByRole("region", { name: /^Canceled / });
   return {
     planner,
     form,
-    editor: page.getByRole("dialog", { name: "Edit calendar event" }),
-    block: (title: string) => planner.locator(".calendar-block", { hasText: title }),
+    editor,
+    block,
+    /** The list of what does not take place in the week on screen, and its rows. */
+    canceled,
+    canceledRows: () => canceled.getByRole("listitem").locator("span").allTextContents(),
+    notice: planner.locator(".bottom-notice"),
+    /** Opens a class or shift and says that it does not take place this time. */
+    async cancel(title: string, explained: string) {
+      await block(title).click();
+      await editor.getByText(explained, { exact: true }).waitFor();
+      await editor.getByRole("button", { name: "Canceled this week" }).click();
+      await editor.waitFor({ state: "detached" });
+    },
     async openForm() {
       await planner.getByRole("button", { name: "+ Add event" }).click();
       await form.waitFor();
@@ -182,6 +196,77 @@ test("a student's own event can be deleted, and only that one goes", async () =>
   }
 });
 
+test("a class or shift that is canceled leaves the week until one press puts it back, and the week after has it", async () => {
+  const app = await openApp({ start: "new", ...MONDAY_MORNING });
+  try {
+    const { page } = app;
+    const view = screen(app);
+    const lab: FixedEvent = {
+      ...event("lab", at(TUESDAY, "10:00"), at(TUESDAY, "12:00")), title: "Biology lab", category: "class", location: "campus",
+    };
+    const shift: FixedEvent = { ...event("shift", at(THURSDAY, "09:00"), at(THURSDAY, "12:00")), title: "Library shift", category: "work" };
+    const dentist = { ...event("dentist", at(THURSDAY, "14:00"), at(THURSDAY, "15:00")), title: "Dentist" };
+    const before = weekWith([task("Essay", 120, { deadlineAt: at(TUESDAY, "18:00") })], [lab, shift, dentist]);
+    await openSavedWeek(app, before);
+
+    // What happens once has no week after it, so it can only be deleted.
+    await view.block("Dentist").click();
+    await view.editor.getByRole("button", { name: "Delete Dentist" }).waitFor();
+    assert.equal(await view.editor.getByRole("button", { name: /^Canceled/ }).count(), 0);
+    await view.editor.getByRole("button", { name: "Cancel" }).click();
+
+    await view.cancel("Biology lab", "LoadLens plans this class every week, until you delete it.");
+    await view.notice.getByText("Biology lab on Tuesday is canceled this week and comes back the week after.", { exact: true }).waitFor();
+    assert.equal(await view.block("Biology lab").count(), 0);
+    assert.equal(await view.block("Commute").count(), 0);
+    await view.notice.getByRole("button", { name: "Undo" }).click();
+    await view.canceled.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), before);
+
+    await view.cancel("Library shift", "LoadLens plans this shift every week, until you delete it.");
+    await view.cancel("Biology lab", "LoadLens plans this class every week, until you delete it.");
+    await app.idle();
+    await page.reload();
+    await view.canceled.waitFor();
+    assert.deepEqual(await view.canceledRows(), [
+      "Biology lab, Tuesday, 10:00 AM to 12:00 PM",
+      "Library shift, Thursday, 9:00 AM to 12:00 PM",
+    ]);
+
+    // They are back in the week after, where the student can cancel them again.
+    await view.planner.getByRole("button", { name: "Next week" }).click();
+    assert.equal(await view.canceled.count(), 0);
+    await view.block("Library shift").waitFor();
+    await view.block("Biology lab").click();
+    await view.editor.getByRole("button", { name: "Canceled next week" }).click();
+    await view.notice.getByText("Biology lab on Tuesday is canceled next week and comes back the week after.", { exact: true }).waitFor();
+    await view.planner.getByRole("region", { name: "Canceled next week" }).waitFor();
+    assert.deepEqual(await view.canceledRows(), ["Biology lab, Tuesday, 10:00 AM to 12:00 PM"]);
+    await view.planner.getByRole("button", { name: "This week" }).click();
+
+    // The keyboard focus stays with the list, and then with the calendar.
+    const focused = () => page.evaluate(() => {
+      const labelledBy = document.activeElement?.getAttribute("aria-labelledby");
+      return labelledBy && document.getElementById(labelledBy)?.textContent;
+    });
+    await view.canceled.getByRole("button", { name: "Put it back: Library shift, Thursday, 9:00 AM to 12:00 PM" }).press("Enter");
+    await view.block("Library shift").waitFor();
+    assert.equal(await focused(), "Canceled this week");
+    await view.canceled.getByRole("button", { name: /^Put it back: Biology lab/ }).press("Enter");
+    await view.canceled.waitFor({ state: "detached" });
+    assert.equal(await focused(), "Your capacity map");
+    assert.equal(await view.block("Biology lab").count(), 1);
+    assert.equal(await view.block("Commute").count(), 2);
+    const { cancelled, coreFixedEvents, nextWeek } = await lastSavedWeek(app);
+    assert.equal(cancelled, undefined);
+    assert.deepEqual(coreFixedEvents, [dentist, shift, lab]);
+    assert.deepEqual([nextWeek?.cancelled, nextWeek?.coreFixedEvents].map((events) => events?.map(({ id }) => id)), [["lab"], ["shift"]]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("events that overlap are named where the week needs attention, and each can be opened there", async () => {
   const app = await openApp({ start: "new", ...MONDAY_MORNING });
   try {
@@ -226,7 +311,7 @@ test("a sample event of the demo week can be changed but not deleted", async () 
     const imported = view.planner.locator(".calendar-block.fixed.class").first();
     await imported.click();
     await view.editor.getByRole("button", { name: "Save event and replan" }).waitFor();
-    assert.equal(await view.editor.getByRole("button", { name: /^Delete / }).count(), 0);
+    assert.equal(await view.editor.getByRole("button", { name: /^(Canceled|Delete) / }).count(), 0);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

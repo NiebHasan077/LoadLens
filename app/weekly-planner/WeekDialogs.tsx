@@ -1,3 +1,4 @@
+import { eventsWithCancelled } from "@/lib/loadlens/week-events";
 import { CalendarImportDialog } from "./CalendarImport";
 import { CalendarItemEditor, type CalendarEditTarget } from "./CalendarItemEditor";
 import { EventComposerDialog } from "./EventComposer";
@@ -52,7 +53,9 @@ export function WeekDialogs({
     case "edit":
       return (
         <CalendarItemEditor
+          isNextWeek={planner.isNextWeek}
           nextSlot={planner.nextSlot}
+          onCancelEvent={closingAfter(planner.cancelEvent)}
           onClose={onClose}
           onDelete={closingAfter((target: CalendarEditTarget) => {
             if (target.kind === "event") planner.deleteEvent(target.event.id);
@@ -73,7 +76,11 @@ export function WeekDialogs({
           onAdd={closingAfter(planner.addEvents)}
           onClose={onClose}
           // A class that goes into both weeks has the same id there.
-          takenEventIds={[...planner.fixedEvents, ...planner.otherWeek?.coreFixedEvents ?? []].map((event) => event.id)}
+          takenEventIds={[
+            ...planner.fixedEvents,
+            ...planner.cancelled,
+            ...planner.otherWeek ? eventsWithCancelled(planner.otherWeek) : [],
+          ].map((event) => event.id)}
           week={planner.week}
         />
       );

@@ -1279,36 +1279,43 @@
 }
 
 /* The button that closes the card comes after the questions in it. */
-.action-card:has(.done-work) > div:first-child {
+.action-card:has(.choice-rows) > div:first-child {
   flex: 1 0 100%;
 }
 
-.done-work {
+/* Rows that each end in what the student can do about them. */
+.choice-rows {
   background: #f6f8f3;
   border-radius: 14px;
   margin: 12px 0;
   padding: 12px 16px 14px;
 }
 
-.done-work > p {
+.choice-rows > p {
   margin-top: 0;
 }
 
-.done-work ul {
+.choice-rows h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.choice-rows ul {
   list-style: none;
   max-width: none;
   padding: 0;
 }
 
-.done-work li {
+.choice-rows li {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
+  font-size: 13px;
   gap: 6px 16px;
   padding: 6px 0;
 }
 
-.done-work li > span {
+.choice-rows li > span {
   color: var(--ink);
   flex: 1 1 220px;
 }

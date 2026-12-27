@@ -174,10 +174,12 @@ export function WeeklyPlanner({
           aiPlan={aiPlan}
           calendarView={calendarView}
           canCreateAt={(date, startMinute) => canCreateTaskAt(newTaskContext, date, startMinute)}
+          cancelled={planner.cancelled}
           coachButtonRef={coach.weeklyCoachButtonRef}
           events={fixedEvents}
           hasWorkLeft={planner.hasWorkLeft}
           isCanvasConnected={canvas.school !== null}
+          isNextWeek={planner.isNextWeek}
           onAddEvent={() => setDialog({ kind: "event" })}
           onAddTask={() => setDialog({ kind: "task" })}
           onAskCoach={coach.openCoach}
@@ -188,6 +190,7 @@ export function WeeklyPlanner({
           onEditTask={(task, startedBlock) => edit({ kind: "task", task, startedBlock })}
           onImport={openImport}
           onPlanWithAi={planWithAi}
+          onPutEventBack={planner.putEventBack}
           onReadSyllabus={hasAi ? () => setDialog({ kind: "syllabus" }) : null}
           onUseLocalPlan={showLocalPlan}
           onWorkRhythmChange={guide.chooseRhythm}

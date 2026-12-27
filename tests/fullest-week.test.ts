@@ -57,6 +57,8 @@ function fullestWeek(monday: string, name: string): Required<PlannedWeek> {
   return {
     ...planned,
     acceptedPlan: { ...plan, status: "accepted" },
+    // A week holds so many items in all, and a class takes less room than a task with its blocks.
+    cancelled: [],
     localPlan: planned.plan,
     plan,
     planSource: "claude",

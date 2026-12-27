@@ -55,6 +55,14 @@ const LAB: FixedEvent = {
   },
 };
 
+/** A class that does not take place this week. */
+const SEMINAR: FixedEvent = {
+  ...event("seminar", at(WEDNESDAY, "13:00"), at(WEDNESDAY, "14:15")),
+  title: "Law seminar",
+  category: "class",
+  location: "campus",
+};
+
 /** The wishes that the AI read out of the student's words, one of each kind. */
 function wishesFor(taskId: string): PlanWishes {
   return {
@@ -84,7 +92,7 @@ function fullWeek(): WeeklyPlannerSnapshot {
     source: { kind: "syllabus", label: "Syllabus" },
   });
   const week = startingWeek(
-    { coreFixedEvents, drafts, routineExceptions, settings, tasks: [...tasks, thesis, grant] },
+    { cancelled: [SEMINAR], coreFixedEvents, drafts, routineExceptions, settings, tasks: [...tasks, thesis, grant] },
     Date.parse(settings.horizonStartAt),
   );
   return {
@@ -231,6 +239,12 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["an event with a task's id", ({ coreFixedEvents, tasks }) => { coreFixedEvents[0].id = tasks[0].id; }],
     ["a draft with a task's id", ({ drafts, tasks }) => { drafts[0].id = tasks[0].id; }],
     ["an event with a meal's id", ({ coreFixedEvents }) => { coreFixedEvents[0].id = `routine-lunch-${MONDAY}`; }],
+    ["the title of a cancelled class alone", (week) => { week.cancelled = ["Law seminar" as never]; }],
+    ["a text as all that is cancelled", (week) => { week.cancelled = "Law seminar" as never; }],
+    ["a cancelled class that ends before it starts", ({ cancelled }) => { cancelled![0].endAt = cancelled![0].startAt; }],
+    ["a cancelled class that takes place as well", ({ cancelled }) => { cancelled!.push(LAB); }],
+    ["a cancelled class with a task's id", ({ cancelled, tasks }) => { cancelled![0].id = tasks[0].id; }],
+    ["a cancelled class with a meal's id", ({ cancelled }) => { cancelled![0].id = `routine-lunch-${MONDAY}`; }],
     ["a changed routine under another's id", ({ routineExceptions }) => {
       routineExceptions[`routine-lunch-${MONDAY}`] = { ...LAB, id: `routine-lunch-${TUESDAY}` };
     }],
@@ -277,6 +291,7 @@ test("a week that LoadLens could not show or plan is refused", () => {
     ["a title as all work that counts as done", (week) => { week.handover!.doneWork = "Reading" as never; }],
     ["20 minutes of work that count as done", (week) => { week.handover!.doneWork![0].estimatedMinutes = 20; }],
     ["work that counts as done under an event's id", (week) => { week.handover!.doneWork![0].id = LAB.id; }],
+    ["work that counts as done under a cancelled class's id", (week) => { week.handover!.doneWork![0].id = SEMINAR.id; }],
     ["work that counts as done under a draft's id", (week) => { week.handover!.doneWork![0].id = week.drafts[0].id; }],
     ["work that counts as done twice", (week) => { week.handover!.doneWork!.push(week.handover!.doneWork![0]); }],
     ["wishes that are no text", (week) => { week.wishes = ["x"] as never; }],
@@ -376,6 +391,7 @@ test("a file with any one value changed is refused, or its week still works", ()
   const { drafts, settings } = demoWeekMovedTo(DECEMBER_WEEK);
   const [lunch] = withRoutines([], {}, DECEMBER_WEEK);
   const small = startingWeek({
+    cancelled: [SEMINAR],
     coreFixedEvents: [LAB],
     drafts: drafts.slice(0, 1),
     routineExceptions: { [lunch.id]: { ...lunch, title: "Lunch with Sam" } },

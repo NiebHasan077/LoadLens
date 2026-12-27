@@ -245,6 +245,46 @@ test("a class added this week goes into the next one that is planned already, an
   }
 });
 
+test("a class deleted this week leaves the next one that is planned already, and one press brings it back there", async () => {
+  const app = await openApp({ now: NOW, start: "new" });
+  try {
+    const view = screen(app);
+    const editor = app.page.getByRole("dialog", { name: "Edit calendar event" });
+    const before = withNextWeek();
+    await openSavedWeek(app, before);
+
+    // One that is only canceled this week takes place next week as planned.
+    await view.planner.getByRole("button", { name: /^Statistics, / }).click();
+    await editor.getByRole("button", { name: "Canceled this week" }).click();
+    await view.notice.getByText("Statistics on Tuesday is canceled this week").waitFor();
+    assert.deepEqual((await lastSavedWeek(app)).nextWeek, before.nextWeek);
+    await view.undo.click();
+    await view.notice.waitFor({ state: "detached" });
+
+    await view.planner.getByRole("button", { name: /^Dentist, / }).click();
+    await editor.getByRole("button", { name: "Delete Dentist" }).click();
+    await editor.waitFor({ state: "detached" });
+    assert.equal(await view.notice.count(), 0, "an event that happens once has nothing to say");
+
+    await view.planner.getByRole("button", { name: /^Statistics, / }).click();
+    await editor.getByRole("button", { name: "Delete Statistics" }).click();
+    await view.notice.getByText(
+      "LoadLens took Statistics out of next week too and planned that week again, because classes and work shifts repeat.",
+      { exact: true },
+    ).waitFor();
+    const gone = await lastSavedWeek(app);
+    assert.deepEqual([gone.coreFixedEvents, gone.nextWeek?.coreFixedEvents], [[], []]);
+    assert.equal(gone.nextWeek?.planSource, "deterministic");
+
+    await view.undo.click();
+    await view.notice.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), { ...gone, nextWeek: before.nextWeek });
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("an import brings its classes into both weeks, and one press takes them out of both", async () => {
   const app = await openApp({ now: NOW, start: "new" });
   try {

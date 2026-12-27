@@ -14,6 +14,7 @@ import type {
   PlanningSettings,
   SourceReference,
 } from "./types.ts";
+import { eventsWithCancelled } from "./week-events.ts";
 import { addDays, localDate } from "./zoned-time.ts";
 
 // What a calendar offers for the week on screen, and what becomes of the
@@ -32,7 +33,12 @@ export const MOST_DECISIONS = 500;
 const WEEK_MS = 7 * 24 * 60 * 60_000;
 
 /** What a week holds that a calendar can add to or change. */
-export type WeekItems = Pick<WeeklyPlannerSnapshot, "coreFixedEvents" | "drafts" | "tasks">;
+export type WeekItems = Pick<WeeklyPlannerSnapshot, "cancelled" | "coreFixedEvents" | "drafts" | "tasks">;
+
+/** The ids that nothing new in this week can have. */
+export function idsIn(week: WeekItems) {
+  return [...eventsWithCancelled(week), ...week.drafts, ...week.tasks].map(({ id }) => id);
+}
 
 /** The week on screen, as an import needs to know it. */
 export type ImportTarget = {
@@ -116,8 +122,8 @@ export function decidedAfter(decided: readonly string[], offers: readonly Offer[
 }
 
 /** The item of the week that a calendar's item is: the one imported from it, or one that the student typed in. */
-function matchOf(item: ImportedItem, { coreFixedEvents, drafts, tasks }: WeekItems) {
-  const candidates: WeekItem[] = item.kind === "event" ? coreFixedEvents : [...drafts, ...tasks];
+function matchOf(item: ImportedItem, week: WeekItems) {
+  const candidates: WeekItem[] = item.kind === "event" ? eventsWithCancelled(week) : [...week.drafts, ...week.tasks];
   return candidates.find(({ source }) => source.externalId === item.id)
     ?? candidates.find((current) => current.title === item.title && isSameTime(timeOf(current), timeOf(item)));
 }
@@ -254,7 +260,8 @@ function sourceOf(item: ImportedItem): SourceReference {
 /**
  * The week's items with the offers that the student takes. Events enter it as
  * Fixed Events and deadlines as drafts, which wait for an estimate. A change
- * moves what is there and leaves the rest of it alone.
+ * moves what is there and leaves the rest of it alone. A class that was cancelled
+ * takes place once its calendar has moved it.
  */
 export function withOffers(
   current: WeekItems,
@@ -301,11 +308,13 @@ export function withOffers(
     confirmationState: "estimate-needed" as const,
     source: sourceOf(offer.item),
   }]);
-  const takenIds = [...current.coreFixedEvents, ...current.drafts, ...current.tasks].map(({ id }) => id);
-  const ids = newImportedIds(events.length + drafts.length, takenIds, now);
+  const { cancelled = [] } = current;
+  const ids = newImportedIds(events.length + drafts.length, idsIn(current), now);
   return {
+    cancelled: cancelled.filter(({ id }) => !changes.has(id)),
     coreFixedEvents: [
       ...current.coreFixedEvents.map(changedEvent),
+      ...cancelled.filter(({ id }) => changes.has(id)).map(changedEvent),
       ...events.map((event, index) => ({ id: ids[index], ...event })),
     ],
     drafts: [
@@ -346,7 +355,7 @@ export function changePlan(offers: readonly Offer[]) {
 
 /** Why the planner cannot hold what an import makes of it, or null when it can. What is there already is no reason. */
 export function tooMuchIn(next: WeekItems, current: WeekItems) {
-  const sizeOf = ({ coreFixedEvents, tasks }: WeekItems) => coreFixedEvents.length + tasks.length;
+  const sizeOf = (week: WeekItems) => eventsWithCancelled(week).length + week.tasks.length;
   if (sizeOf(next) > Math.max(MOST_WEEK_ITEMS, sizeOf(current))) {
     return `That makes ${sizeOf(next)} events and tasks, and a week holds at most ${MOST_WEEK_ITEMS}. Untick some.`;
   }

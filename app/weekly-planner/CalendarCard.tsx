@@ -8,6 +8,7 @@ import type {
   WorkRhythm,
 } from "@/lib/loadlens/types";
 import { AiPlanMarker } from "./AiPlanMarker";
+import { CancelledEvents } from "./CancelledEvents";
 import { engineLabel, moveLabel } from "./plan-text";
 import { ScheduleList } from "./ScheduleList";
 import type { WeeklyPlannerState } from "./useWeeklyPlanner";
@@ -27,10 +28,12 @@ export function CalendarCard({
   aiPlan: { changeWishes, comparison, isWaiting, notice, wishes },
   calendarView,
   canCreateAt,
+  cancelled,
   coachButtonRef,
   events,
   hasWorkLeft,
   isCanvasConnected,
+  isNextWeek,
   onAddEvent,
   onAddTask,
   onAskCoach,
@@ -40,6 +43,7 @@ export function CalendarCard({
   onEditTask,
   onImport,
   onPlanWithAi,
+  onPutEventBack,
   onReadSyllabus,
   onUseLocalPlan,
   onWorkRhythmChange,
@@ -53,10 +57,13 @@ export function CalendarCard({
   aiPlan: Pick<WeeklyPlannerState["aiPlan"], "changeWishes" | "comparison" | "isWaiting" | "notice" | "wishes">;
   calendarView: CalendarView;
   canCreateAt: (date: string, startMinute: number) => boolean;
+  /** The classes and work shifts that do not take place in this week. */
+  cancelled: FixedEvent[];
   coachButtonRef: RefObject<HTMLButtonElement | null>;
   events: FixedEvent[];
   hasWorkLeft: boolean;
   isCanvasConnected: boolean;
+  isNextWeek: boolean;
   onAddEvent: () => void;
   onAddTask: () => void;
   onAskCoach: (trigger: HTMLButtonElement) => void;
@@ -67,6 +74,7 @@ export function CalendarCard({
   onImport: () => void;
   /** Does nothing while an AI plan is on its way. */
   onPlanWithAi: () => void;
+  onPutEventBack: (id: string) => void;
   /** Null where no AI is set up, without which nothing reads a syllabus. */
   onReadSyllabus: (() => void) | null;
   onUseLocalPlan: () => void;
@@ -81,13 +89,13 @@ export function CalendarCard({
   const isAiPlan = comparison !== null;
   const moved = new Map((comparison?.moves ?? []).map((move) => [move.block.id, moveLabel(move, week.timeZone)]));
   return (
-    <section className="calendar-card">
+    <section aria-labelledby="calendar-title" className="calendar-card" tabIndex={-1}>
       <div className="section-heading">
         <div>
           <span className="section-kicker">
             {calendarView === "heatmap" ? "30-minute effort signal" : engineLabel(isAiPlan)}
           </span>
-          <h2>{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
+          <h2 id="calendar-title">{calendarView === "heatmap" ? "Weekly workload intensity" : "Your capacity map"}</h2>
           {calendarView === "heatmap" ? (
             <p className="section-description">
               Weekdays remain in columns and time runs vertically. Darker half-hour cells indicate greater workload intensity.
@@ -216,6 +224,12 @@ export function CalendarCard({
           week={week}
         />
       )}
+      <CancelledEvents
+        events={cancelled}
+        isNextWeek={isNextWeek}
+        onPutBack={onPutEventBack}
+        timeZone={week.timeZone}
+      />
       <ScheduleList
         events={events}
         moved={moved}

@@ -1,4 +1,4 @@
-import { amountOf, tooMuchIn, type ImportTarget, type WeekItems } from "./calendar-import.ts";
+import { amountOf, idsIn, tooMuchIn, type ImportTarget, type WeekItems } from "./calendar-import.ts";
 import { arrayOf, nullable, object, oneOf, string, type Infer } from "./contract.ts";
 import { namesOtherZone, settlesDate, yearsIn } from "./dates-in-text.ts";
 import { newImportedIds } from "./new-ids.ts";
@@ -195,13 +195,13 @@ export function syllabusOffers(
 
 /** The drafts with the offers that the student has ticked, which wait for an estimate. */
 export function withSyllabus(
-  { coreFixedEvents, drafts, tasks }: WeekItems,
+  week: WeekItems,
   offers: readonly SyllabusOffer[],
   now: number,
 ): ImportedTaskDraft[] {
   const taken = offers.filter(({ isTaken }) => isTaken);
-  const ids = newImportedIds(taken.length, [...coreFixedEvents, ...drafts, ...tasks].map(({ id }) => id), now);
-  return [...drafts, ...taken.map(({ deadlineAt, title }, index) => ({
+  const ids = newImportedIds(taken.length, idsIn(week), now);
+  return [...week.drafts, ...taken.map(({ deadlineAt, title }, index) => ({
     id: ids[index],
     title,
     deadlineAt,

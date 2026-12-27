@@ -23,6 +23,7 @@ import type {
   PlanningSettings,
   SourceReference,
 } from "./types.ts";
+import { eventsWithCancelled, type WeekEvents } from "./week-events.ts";
 import { addDays, daysBetween, localDate, toZonedIso, weekdayIndex, zonedIso } from "./zoned-time.ts";
 
 // The week that follows a saved one, or the one that a student plans before it
@@ -80,7 +81,7 @@ function changedRoutines(
   coreFixedEvents: FixedEvent[],
   week: PlannerWeek,
 ): RoutineExceptions {
-  const before = withRoutines(saved.coreFixedEvents, {}, weekOf(saved.settings));
+  const before = withRoutines(eventsWithCancelled(saved), {}, weekOf(saved.settings));
   const after = withRoutines(coreFixedEvents, {}, week).filter(isRoutineEvent);
   return Object.fromEntries(
     Object.entries(saved.routineExceptions).flatMap(([oldId, changed]) => {
@@ -189,25 +190,41 @@ function isSameEvent(one: FixedEvent, other: FixedEvent) {
       && Date.parse(one.endAt) === Date.parse(other.endAt));
 }
 
+/** The classes and work shifts that a change of the current week has brought into the next one or taken out of it, by title. */
+export type ChangedRepeats = { added: string[]; removed: string[] };
+
 /**
- * A next week that the student has planned already, with the classes and work
- * shifts that a change brings into the current one, and their titles. Null when
- * it lacks none of them. `before` and `after` are the current week's events. One
- * that only moves or goes there is as it was next week.
+ * A next week that the student has planned already, once a change has turned the
+ * current one from `before` into `after`. The classes and work shifts that come
+ * into the current week come into it too, and those that the student deletes leave
+ * both. Null when it stays as it is. One that only moves in the current week, or is
+ * cancelled there, is as it was next week.
  */
-export function withNewRepeats(
+export function withSameRepeats(
   nextWeek: PlannedWeek,
-  { after, before }: { after: FixedEvent[]; before: FixedEvent[] },
+  { after, before }: Record<"after" | "before", WeekEvents>,
   now: number,
-): { added: string[]; week: PlannedWeek } | null {
-  const repeatedBefore = new Set(before.filter(repeatsWeekly).map(({ id }) => id));
-  const added = after
-    .filter((event) => repeatsWeekly(event) && !repeatedBefore.has(event.id))
-    .map((event) => onSameWeekday(event, weekOf(nextWeek.settings)))
-    .filter((event) => !nextWeek.coreFixedEvents.some((known) => isSameEvent(event, known)));
-  if (added.length === 0) return null;
-  const coreFixedEvents = [...nextWeek.coreFixedEvents, ...added];
-  return { added: titles(added), week: plannedAgain(nextWeek, { coreFixedEvents }, now) };
+): ChangedRepeats & { week: PlannedWeek } | null {
+  const [eventsAfter, repeatedBefore] = [eventsWithCancelled(after), eventsWithCancelled(before).filter(repeatsWeekly)];
+  const isIn = (events: FixedEvent[], { id }: FixedEvent) => events.some((event) => event.id === id);
+  const nextWeekday = (event: FixedEvent) => onSameWeekday(event, weekOf(nextWeek.settings));
+  const known = eventsWithCancelled(nextWeek);
+  const added = eventsAfter
+    .filter((event) => repeatsWeekly(event) && !isIn(repeatedBefore, event))
+    .map(nextWeekday)
+    .filter((event) => !known.some((other) => isSameEvent(event, other)));
+  const deleted = repeatedBefore.filter((event) => !isIn(eventsAfter, event)).map(nextWeekday);
+  const removed = known.filter((event) => deleted.some((other) => isSameEvent(event, other)));
+  if (added.length + removed.length === 0) return null;
+  const stays = (event: FixedEvent) => !removed.includes(event);
+  return {
+    added: titles(added),
+    removed: titles(removed),
+    week: plannedAgain(nextWeek, {
+      cancelled: nextWeek.cancelled?.filter(stays),
+      coreFixedEvents: [...nextWeek.coreFixedEvents.filter(stays), ...added],
+    }, now),
+  };
 }
 
 /**
@@ -243,10 +260,12 @@ export function newWeekAfter(
     && (!isAhead(event) || localDate(event.startAt, settings.timezone) <= endedWeek.dates[6]);
   const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
   const { done, doneWork, drafts, tasks, tooLate } = workLeft(saved, settings, now);
+  // What was cancelled was so for that week alone.
+  const events = eventsWithCancelled(saved);
 
   function followingWeek() {
     const week = weekOf(settings);
-    const coreFixedEvents = saved.coreFixedEvents
+    const coreFixedEvents = events
       .filter((event) => !staysBehind(event))
       .map((event) => comesAlong(event) ? onSameWeekday(event, week) : event);
     const routineExceptions = changedRoutines(saved, coreFixedEvents, week);
@@ -259,12 +278,12 @@ export function newWeekAfter(
     handover: {
       endedWeek,
       isPlanned: nextWeek !== undefined,
-      repeated: nextWeek ? [] : titles(saved.coreFixedEvents.filter(comesAlong)),
+      repeated: nextWeek ? [] : titles(events.filter(comesAlong)),
       stillToDo: titles(tasks),
       done: titles(done.filter((task) => !goesOn(task))),
       doneWork,
       tooLate: titles(tooLate),
-      oneOff: titles(saved.coreFixedEvents.filter(staysBehind)),
+      oneOff: titles(events.filter(staysBehind)),
     },
   };
 }

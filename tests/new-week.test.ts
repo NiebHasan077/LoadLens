@@ -148,6 +148,26 @@ test("a changed commute comes along only with the trip it belongs to", () => {
   });
 });
 
+test("a class that was cancelled takes place again in the week after, with the commute that the student has changed", () => {
+  const lecture = { ...kind("class", event("Lecture", at(WEDNESDAY, "10:00"), at(WEDNESDAY, "11:15"))), location: "campus" as const };
+  const shift = kind("work", event("Shift", at(FRIDAY, "14:00"), at(FRIDAY, "18:00")));
+  const ride = (date: string) => ({
+    ...event("Commute by car", at(date, "09:45"), at(date, "10:00")),
+    id: `routine-commute-in-${date}-1`,
+  });
+  const { handover, week: next } = newWeekAfter(saved(week([], [shift]), {
+    cancelled: [lecture],
+    routineExceptions: { [`routine-commute-in-${WEDNESDAY}-1`]: ride(WEDNESDAY) },
+  }), NOW);
+  assert.deepEqual(next.coreFixedEvents, [
+    { ...shift, startAt: at("2027-01-01", "14:00"), endAt: at("2027-01-01", "18:00") },
+    { ...lecture, startAt: at("2026-12-30", "10:00"), endAt: at("2026-12-30", "11:15") },
+  ]);
+  assert.equal("cancelled" in next, false);
+  assert.deepEqual(next.routineExceptions, { "routine-commute-in-2026-12-30-1": ride("2026-12-30") });
+  assert.deepEqual([handover.repeated, handover.oneOff], [["Shift", "Lecture"], []]);
+});
+
 test("what is left of each task comes along while there is time before its deadline", () => {
   const later = { deadlineAt: at("2027-01-15", "17:00") };
   const before = saved(week([

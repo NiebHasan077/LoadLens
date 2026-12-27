@@ -90,6 +90,7 @@ export function saved(
 /** The parts of a saved week that belong to one week, as the planner has them on screen. */
 export function onScreen({
   acceptedPlan,
+  cancelled,
   coreFixedEvents,
   localPlan,
   plan,
@@ -102,6 +103,7 @@ export function onScreen({
   return {
     settings,
     coreFixedEvents,
+    cancelled,
     routineExceptions,
     tasks,
     plan,

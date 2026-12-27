@@ -67,6 +67,8 @@ export type SaveBasis = {
 export type PlannedWeek = {
   settings: PlanningSettings;
   coreFixedEvents: FixedEvent[];
+  /** The classes and work shifts that do not take place this week. The week after has them again. */
+  cancelled?: FixedEvent[];
   routineExceptions: RoutineExceptions;
   tasks: FlexibleTask[];
   plan: Plan;

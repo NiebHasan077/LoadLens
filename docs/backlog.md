@@ -3086,11 +3086,19 @@ tells the Coach how long something takes is sent to a form.
 
 ### E3. A class that is cancelled once comes back
 
-- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes what is saved.
 - **Done when:** a student can say of a class or a work shift that it does not take place this week. It
   leaves the week's plan, the planner lists it until the week is over, and one press puts it back. The
   week after has it at its usual time, whether that week is planned already or not. **Delete event** still
   takes a class out for good, now also out of a next week that is planned already.
+- **Result:** the editor of a class or shift says that LoadLens plans it every week until it is deleted,
+  and has the button **Canceled this week** ("next week" while that is on screen). A week keeps what is
+  cancelled in a list of its own, `cancelled`, beside its events, so nothing that plans or shows a week had
+  to learn of it. Whatever asks what the week holds beyond its plan reads both lists: the week after, an
+  import, new ids, the setup guide and a Planner Copy. A class that the student has cancelled, and that its
+  calendar then moves, takes place at the new time. `withNewRepeats` became `withSameRepeats`, which also
+  takes a deleted class out of a planned next week, and its Undo brings it back there. The student sees
+  "canceled", as American English has it, and the code and the documents keep the spelling that they had.
 
 ### E4. A calendar says what it no longer has
 
@@ -3177,18 +3185,9 @@ tells the Coach how long something takes is sent to a form.
   500 stay with the first provider, because the AI Notice says that data goes to the second one
   when the first "is too busy". Stepping in there too needs other words in the notice, which are
   the owner's to approve, and every student is then asked again. Found in Q10.
-- **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
-  cannot tell a corrected time from a class that moves once, so each week keeps its own, and
-  the student has to change both. A notice could offer the same change for next week. Found
-  in Q8.
-- **Work that was half done counts as all or nothing.** In the editor of a started block a
-  student can only say that they did none of it. Whoever did an hour of two has to lower the
-  estimate as well. `withBlockEnding` can end a block at any quarter hour, so only the choice
-  on the screen is missing. Found in Q3.
-- **The card of a new week lists what counts as done, and cannot be corrected.** A student who
-  comes back on Monday reads "Counted as done, since their planned time has passed", and can
-  only add a skipped task again by hand. A button beside each task could bring its work into
-  the new week. Found in Q3.
+- **A class that moves in this week stays as it was in a planned next week.** LoadLens cannot
+  tell a corrected time from a class that moves once, so each week keeps its own, and the student
+  has to change both. A notice could offer the same change for next week. Found in Q8.
 - **A class that the student renamed can be offered again after a week.** Some calendars
   give each date of a class an ID of its own. A new week copies the class with last week's
   ID, so the import knows the copy by its title and time only. Found in P14.
@@ -3226,6 +3225,10 @@ tells the Coach how long something takes is sent to a form.
   event cannot tell this from a shift that always ends at 3, so the fix is a
   repeating event that keeps its local times. Found by the second review of
   P1.
+- **A changed commute can end up with another trip of its day.** LoadLens numbers
+  the trips to campus of a day, and a change belongs to a number. Once the first
+  class of the day is deleted, cancelled or moved, what the student changed about
+  its commute shows for the second. Found in E3.
 - **A deleted meal or commute stays deleted.** The Coach can delete one, and
   once its Undo is gone, only Reset brings it back. Since P1c it stays away in
   every new week too. Found in P1c.

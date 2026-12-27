@@ -11,7 +11,7 @@ import { addDays, localDate, mondayOf, toZonedIso, weekDates } from "./zoned-tim
 // current week, which holds no work yet, and the demo week.
 
 /** What a student or the Coach can change in a week, and a plan is made from. */
-export type WeekContents = Pick<PlannedWeek, "coreFixedEvents" | "routineExceptions" | "settings" | "tasks">;
+export type WeekContents = Pick<PlannedWeek, "cancelled" | "coreFixedEvents" | "routineExceptions" | "settings" | "tasks">;
 
 /** A week as the scheduler takes it, with its meals, commutes and study hours. */
 export function schedulingInputOf(
@@ -31,11 +31,17 @@ export function schedulingInputOf(
  * on. What of the plan in `followed` has started by then stays.
  */
 export function planWeek(
-  { coreFixedEvents, routineExceptions, settings, tasks }: WeekContents,
+  { cancelled = [], coreFixedEvents, routineExceptions, settings, tasks }: WeekContents,
   now: number,
   followed: Plan | null = null,
 ): PlannedWeek {
-  const contents = { settings, coreFixedEvents, routineExceptions, tasks };
+  const contents = {
+    settings,
+    coreFixedEvents,
+    ...(cancelled.length > 0 && { cancelled }),
+    routineExceptions,
+    tasks,
+  };
   return {
     ...contents,
     plan: planAt(schedulingInputOf(contents), followed, now),
