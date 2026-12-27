@@ -3,13 +3,13 @@ import {
   AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT,
   AI_DAILY_REQUESTS_TOTAL_DEFAULT,
 } from "./ai-allowance.ts";
-import { isWholeNumberAboveZero } from "./ai-limits.ts";
+import { AI_LIMIT_SETTINGS, isWholeNumberAboveZero, isZero } from "./ai-limits.ts";
 import { aiProviderProblems, type SettingProblem } from "./ai-provider.ts";
 import { AI_REQUESTS_PER_MINUTE_DEFAULT } from "./ai-rate-limit.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-const LIMITS = {
+const LIMITS: Record<(typeof AI_LIMIT_SETTINGS)[number], number> = {
   AI_DAILY_REQUESTS_PER_OWNER: AI_DAILY_REQUESTS_DEFAULT,
   AI_DAILY_REQUESTS_PER_ADDRESS: AI_DAILY_REQUESTS_PER_ADDRESS_DEFAULT,
   AI_DAILY_REQUESTS_TOTAL: AI_DAILY_REQUESTS_TOTAL_DEFAULT,
@@ -20,7 +20,7 @@ const LIMITS = {
 export function aiSettingProblems(env: Environment): SettingProblem[] {
   const wrongLimits = Object.entries(LIMITS).filter(([setting]) => {
     const value = env[setting]?.trim();
-    return value && !isWholeNumberAboveZero(value);
+    return value && !isWholeNumberAboveZero(value) && !isZero(value);
   });
   return [
     ...aiProviderProblems(env),

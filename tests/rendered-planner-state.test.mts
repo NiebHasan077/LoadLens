@@ -474,6 +474,10 @@ const NOTHING_DELETED = {
   links: "Canvas cleanup deleted 0 Canvas links that nobody had used for a year.",
   accounts: "Account cleanup deleted 0 accounts that nobody had used for a year.",
   signIns: "Sign-in cleanup deleted 0 sign-ins that nobody had used for a year.",
+  browsers: "Allowance cleanup deleted 0 browser counts of earlier days.",
+  addresses: "Address cleanup deleted 0 address counts of earlier days.",
+  minutes: "Rate cleanup deleted 0 minute counts of earlier days.",
+  days: "Budget cleanup deleted 0 day counts of earlier days.",
 };
 
 const logOfRun = (deleted: Partial<typeof NOTHING_DELETED>) => Object.values({ ...NOTHING_DELETED, ...deleted });
@@ -632,6 +636,34 @@ test("cleanup: the daily job deletes the Canvas links, accounts and sign-ins tha
     links: "Canvas cleanup deleted 1 Canvas link that nobody had used for a year.",
     accounts: "Account cleanup deleted 1 account that nobody had used for a year.",
     signIns: "Sign-in cleanup deleted 1 sign-in that nobody had used for a year.",
+  }));
+});
+
+test("cleanup: the daily job deletes the counts of AI requests of earlier days, with their network addresses, and keeps today's", async () => {
+  const database = createFakeD1();
+  database.sqlite.exec(`
+    INSERT INTO ai_usage (owner_id, day, requests) VALUES ('a', '2027-05-30', 3), ('a', '2027-05-31', 30), ('a', '2027-06-01', 2), ('b', '2027-05-31', 1);
+    INSERT INTO ai_address_day (address, day, requests) VALUES ('192.0.2.1', '2027-05-31', 20), ('192.0.2.2', '2027-06-01', 5);
+    INSERT INTO ai_rate (address, window_start, requests) VALUES ('192.0.2.1', '2027-05-31T23:59', 10), ('calendar 192.0.2.1', '2026-12-31T08:00', 1), ('192.0.2.2', '2027-06-01T00:00', 1);
+    INSERT INTO ai_budget (day, requests) VALUES ('2027-05-31', 50), ('2027-06-01', 7);
+  `);
+
+  const logs = captureConsole("log");
+  try {
+    await runCleanup(database, Date.parse("2027-06-01T09:30:00Z"));
+  } finally {
+    logs.restore();
+  }
+  const rowsOf = (table: string) => database.sqlite.prepare(`SELECT * FROM ${table}`).all().map((row) => Object.values(row));
+  assert.deepEqual(rowsOf("ai_usage"), [["a", "2027-06-01", 2]]);
+  assert.deepEqual(rowsOf("ai_address_day"), [["192.0.2.2", "2027-06-01", 5]]);
+  assert.deepEqual(rowsOf("ai_rate"), [["192.0.2.2", "2027-06-01T00:00", 1]]);
+  assert.deepEqual(rowsOf("ai_budget"), [["2027-06-01", 7]]);
+  assert.deepEqual(logs.lines, logOfRun({
+    browsers: "Allowance cleanup deleted 3 browser counts of earlier days.",
+    addresses: "Address cleanup deleted 1 address count of earlier days.",
+    minutes: "Rate cleanup deleted 2 minute counts of earlier days.",
+    days: "Budget cleanup deleted 1 day count of earlier days.",
   }));
 });
 

@@ -137,7 +137,7 @@ export async function handleCoachRequest(
     if (errorName(error) === "ClaudeUnavailableError") {
       return errorResponse(
         "claude_unavailable",
-        "LoadLens Coach's AI provider is not configured. No calendar changes were made.",
+        "LoadLens Coach is turned off for everybody. No calendar changes were made.",
         503,
       );
     }

@@ -209,9 +209,8 @@ limit of its own in the same table, 30 a minute per address, in rows whose key
 begins with `calendar`.
 
 After the allowance comes a daily cap per client address, kept in D1
-(`ai_address_day`, one row per address reused each day, so it keeps only each
-address's latest day; 20 requests by default, set with
-`AI_DAILY_REQUESTS_PER_ADDRESS`). The address is the one the rate limit
+(`ai_address_day`, one row per address reused each day; 20 requests by default,
+set with `AI_DAILY_REQUESTS_PER_ADDRESS`). The address is the one the rate limit
 counts by. Past the cap the address gets status 429 until midnight UTC, so one
 place cannot use up the day's requests for everyone. With the defaults, a
 browser that stays on one network meets this cap before its own allowance;
@@ -228,6 +227,10 @@ the narrower limits let through, so those refusals cannot use it up. The
 consent and these four checks run through `admitAiRequest`
 (`lib/server/ai-admission.ts`). It asks and counts nothing when no AI provider is
 configured, and the four checks fail closed the same way.
+
+A limit of 0 turns the AI off, as if there were no key. The counts of earlier days are
+of no use, and most of them name a network address or a browser. So the daily job
+deletes them, as the owner chose (W7).
 
 ### Source adapters
 

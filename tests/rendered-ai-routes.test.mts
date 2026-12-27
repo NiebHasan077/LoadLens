@@ -467,7 +467,7 @@ test("syllabus: every failure says how to go on without the AI, and only the log
   const failures: Array<
     [status: number, code: string, message: string, reply: () => Response, environment?: Record<string, string>]
   > = [
-    [503, "claude_unavailable", "The AI provider is not configured.", () => claudeReply(validSyllabus), {}],
+    [503, "claude_unavailable", "The AI is turned off for everybody.", () => claudeReply(validSyllabus), {}],
     [503, "claude_unavailable", "The AI provider is temporarily unavailable.", () => claudeError(529, "overloaded_error", "provider detail")],
     [502, "claude_refused", "The AI provider declined this request.", refusalReply],
     [502, "claude_truncated", "The AI answer was cut off before it finished.", () => claudeReply("{", { stop_reason: "max_tokens" })],
@@ -1551,19 +1551,27 @@ test("AI routes: a database without the migrations refuses before any model call
   assert.equal(hints.length, aiRouteCalls().length);
 });
 
-test("daily allowance: with no provider key nothing is counted, and the route says AI is not configured", async () => {
-  const restoreEnvironment = withEnvironment({ AI_DAILY_REQUESTS_PER_OWNER: "1" });
-  const database = createFakeD1();
-  try {
-    for (let request = 1; request <= 2; request += 1) {
-      const result = await post("/api/claude/task-draft", taskDraftRequest, { cookie: OWNER_COOKIE, database });
-      assert.equal(result.status, 503);
-      assert.equal(result.body.code, "claude_unavailable");
+test("daily allowance: without a key, or with a daily limit of 0, each AI route says that it is off, and nothing is counted or sent", async () => {
+  for (const settings of [{ AI_DAILY_REQUESTS_PER_OWNER: "1" }, { ...claudeKey, AI_DAILY_REQUESTS_TOTAL: "0" }]) {
+    const restoreEnvironment = withEnvironment(settings);
+    const database = createFakeD1();
+    const fetchStub = stubFetch(() => claudeReply(validTaskDraft));
+    try {
+      for (const [path, body] of aiRouteCalls()) {
+        for (let request = 1; request <= 2; request += 1) {
+          const result = await post(path, body, { cookie: OWNER_COOKIE, database });
+          assert.equal(result.status, 503, path);
+          assert.equal(result.body.code, "claude_unavailable", path);
+          assert.match(String(result.body.message), / is turned off for everybody\. /, path);
+        }
+      }
+      assert.equal(fetchStub.calls.length, 0);
+      assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
+      assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0);
+    } finally {
+      fetchStub.restore();
+      restoreEnvironment();
     }
-    assert.equal(storedRequests(database, "owner-aaaaaaaaaaaaaaaa"), 0);
-    assert.equal(storedRateCount(database, DEFAULT_ADDRESS), 0);
-  } finally {
-    restoreEnvironment();
   }
 });
 

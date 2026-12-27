@@ -247,7 +247,9 @@ Once, in your own account:
 | `CANVAS_LINK_KEY` | Connecting a Canvas calendar. `openssl rand -base64 32` makes one |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Signing in. The client at Google needs the deployment's own address with `/api/account/callback` behind it as a redirect URI |
 
-The other settings in `.env.example` are no secrets. All of them have a default.
+The other settings in `.env.example` are no secrets. All of them have a default. In the
+dashboard they are of type **Text**, and a new version leaves them as they are. To turn
+the AI off for a while, set `AI_DAILY_REQUESTS_TOTAL` to 0.
 
 Every version after the first goes online with one command, which takes about three
 minutes:

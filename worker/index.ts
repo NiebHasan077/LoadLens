@@ -17,12 +17,16 @@ interface Env {
 /** Every file that answers a request of the page, by its path from here. */
 const ROUTES = import.meta.glob<Route>("../app/api/**/route.ts", { eager: true });
 
-/** What the daily job deletes once nobody has used it for a year, in the words of the log. */
+/** What the daily job deletes, in the words of the log. */
 const CLEANUPS = [
-  { name: "Planner cleanup", table: "planner_states", row: "saved plan", used: "opened" },
-  { name: "Canvas cleanup", table: "canvas_links", row: "Canvas link", used: "used" },
-  { name: "Account cleanup", table: "accounts", row: "account", used: "used" },
-  { name: "Sign-in cleanup", table: "sign_ins", row: "sign-in", used: "used" },
+  { name: "Planner cleanup", table: "planner_states", row: "saved plan", which: "that nobody had opened for a year" },
+  { name: "Canvas cleanup", table: "canvas_links", row: "Canvas link", which: "that nobody had used for a year" },
+  { name: "Account cleanup", table: "accounts", row: "account", which: "that nobody had used for a year" },
+  { name: "Sign-in cleanup", table: "sign_ins", row: "sign-in", which: "that nobody had used for a year" },
+  { name: "Allowance cleanup", table: "ai_usage", row: "browser count", which: "of earlier days" },
+  { name: "Address cleanup", table: "ai_address_day", row: "address count", which: "of earlier days" },
+  { name: "Rate cleanup", table: "ai_rate", row: "minute count", which: "of earlier days" },
+  { name: "Budget cleanup", table: "ai_budget", row: "day count", which: "of earlier days" },
 ] as const;
 
 const worker = {
@@ -34,20 +38,20 @@ const worker = {
 
   /**
    * The daily Cron Trigger in wrangler.jsonc: deletes the saved plans, Canvas
-   * links and accounts that nobody has used for a year (db/unused-rows.ts). The
-   * log gets the counts only. A failure is logged like a request's. It keeps the
-   * job from no other table, and fails the run, which Cloudflare then shows as
-   * failed.
+   * links and accounts that nobody has used for a year, and the counts of AI
+   * requests of earlier days (db/unused-rows.ts). The log learns how many. A
+   * failure is logged like a request's. It keeps the job from no other table, and
+   * fails the run, which Cloudflare then shows as failed.
    */
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     setLoadLensRuntimeEnv(env);
     const errors: unknown[] = [];
-    for (const { name, row, table, used } of CLEANUPS) {
+    for (const { name, row, table, which } of CLEANUPS) {
       try {
         const deleted = await deleteUnusedRows(table, controller.scheduledTime);
         const rows = deleted === 1 ? `1 ${row}` : `${deleted} ${row}s`;
         const more = deleted >= CLEANUP_BATCH_SIZE ? " More remain for the next run." : "";
-        console.log(`${name} deleted ${rows} that nobody had ${used} for a year.${more}`);
+        console.log(`${name} deleted ${rows} ${which}.${more}`);
       } catch (error) {
         const failure = storageFailure(`${name} failed`, error);
         console.warn(failure.message, failure.details);

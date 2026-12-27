@@ -2979,12 +2979,16 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W7. The limits forget, and can turn the AI off
 
-- **Status:** todo. The deletion waits for the owner's yes.
+- **Status:** done (2026-12-27). The owner chose to delete the counts every night.
 - **Why:** the tables that count AI requests keep every row, with the network address of everybody who
   has used the AI. Only the current day counts. And an owner who sets the daily limit to 0 to stop
   the AI gets the default of 50.
 - **Done when:** the daily job deletes the counts of earlier days, and a daily limit of 0 for the whole
   app turns the AI off, as the page then says.
+- **Result:** the daily job deletes the rows of earlier days from the four tables, at most 2,000 of
+  each a night. A limit of 0 turns the AI off, whichever of the four it is, since each of them alone
+  then allows nobody a request. Nothing is asked, counted or sent, a student who presses an AI
+  button reads that the AI is turned off for everybody, and the server's log names the setting.
 
 ### W8. The first answer of a fresh worker takes half the time
 
@@ -3028,9 +3032,6 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   500 stay with the first provider, because the AI Notice says that data goes to the second one
   when the first "is too busy". Stepping in there too needs other words in the notice, which are
   the owner's to approve, and every student is then asked again. Found in Q10.
-- **A daily limit of 0 is no way to turn the AI off.** `AI_DAILY_REQUESTS_TOTAL=0` keeps the
-  default of 50, and since Q10 the log says so. An owner who means "none" has to take the key
-  out. Found in Q10.
 - **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
   cannot tell a corrected time from a class that moves once, so each week keeps its own, and
   the student has to change both. A notice could offer the same change for next week. Found
@@ -3086,13 +3087,6 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 - **A saved week keeps its time zone.** A student who moves, or first opened
   LoadLens while travelling, stays in the old zone from week to week, and only
   Reset changes it. Found in P1c.
-- **The AI limit tables keep their rows forever.** `ai_usage` gains a row for
-  each browser on each day it uses AI, and `ai_rate` and `ai_address_day` a
-  row for each network address, and nothing deletes them, although only the
-  current UTC day and minute count. The daily job from T10 could also delete
-  counts from earlier days, with the same batch limit. A script that drops its
-  cookie adds a row to `ai_usage` with every admitted request, but the rows are
-  small. It deletes data, so it needs the owner's go-ahead. Found in H8 and T10.
 - **Much of the text is very small on a phone.** At 390 pixels, 581 pieces of
   text in the Weekly Planner are under 12 pixels: block details at 8, hour
   labels at 9, kickers and the save status at 11. WCAG sets no minimum, so
