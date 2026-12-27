@@ -114,14 +114,14 @@ const validTaskDraft = {
   draft: {
     title: "Study for the database exam",
     earliestStartAt: null,
-    deadlineAt: "2026-09-17T09:30:00-05:00",
+    deadline: { date: "2026-09-17", time: null, partOfDay: "morning", doneBy: "start" },
     estimatedMinutes: 180,
     priority: null,
     splittingAllowed: null,
     minimumBlockMinutes: null,
     preferredLocation: null,
   },
-  explicitFields: ["title", "deadlineAt", "estimatedMinutes"],
+  explicitFields: ["title", "deadline", "estimatedMinutes"],
 };
 
 function demoInput(): SchedulingInput {
@@ -161,31 +161,41 @@ test("task draft: rejects bad input before any model call", async () => {
   }
 });
 
-test("task draft: a deadline after the week, written without its offset, is one on the student's clock", async () => {
+test("task draft: the deadline is on the student's clock, also after the week and without an hour", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
-  const fetchStub = stubFetch(() => claudeReply({
-    draft: { ...validTaskDraft.draft, deadlineAt: "2026-09-22T23:59" },
-    explicitFields: ["title", "deadlineAt"],
-  }));
+  const replies = [
+    validTaskDraft,
+    { ...validTaskDraft, draft: { ...validTaskDraft.draft, deadline: { date: "2026-09-22", time: "17:00", partOfDay: null, doneBy: "end" } } },
+  ];
+  const fetchStub = stubFetch(() => claudeReply(replies.shift()));
   try {
-    const { status, body } = await post("/api/claude/task-draft", taskDraftRequest);
-    assert.equal(status, 200, JSON.stringify(body));
-    assert.equal((body.draft as { deadlineAt: string }).deadlineAt, "2026-09-22T23:59:00-05:00");
+    for (const [deadlineAt, chosenHour] of [
+      ["2026-09-17T08:00:00-05:00", "the start of that morning"],
+      ["2026-09-22T17:00:00-05:00", null],
+    ]) {
+      const { status, body } = await post("/api/claude/task-draft", taskDraftRequest);
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal((body.draft as { deadlineAt: string }).deadlineAt, deadlineAt);
+      assert.equal(body.chosenHour, chosenHour);
+      assert.deepEqual(body.missingFields, ["priority", "splittingAllowed"]);
+    }
   } finally {
     fetchStub.restore();
     restoreEnvironment();
   }
 });
 
-test("task draft: tells the model what time it is in the student's week, but not in the demo week", async () => {
+test("task draft: tells the model the date of each weekday, and what time it is outside the demo week", async () => {
   const restoreEnvironment = withEnvironment(claudeKey);
   const fetchStub = stubFetch(() => claudeReply({
-    draft: { ...validTaskDraft.draft, deadlineAt: null },
+    draft: { ...validTaskDraft.draft, deadline: null },
     explicitFields: ["title"],
   }));
   const sentContext = (call: number) => {
     const [message] = fetchStub.calls[call].body.messages as Array<{ content: string }>;
-    return (JSON.parse(message.content) as { planningContext: Record<string, string> }).planningContext;
+    return (JSON.parse(message.content) as {
+      planningContext: Record<string, string> & { days: Array<{ name: string; date: string }> };
+    }).planningContext;
   };
   try {
     // A week that begins in an hour, for a student in India.
@@ -196,13 +206,23 @@ test("task draft: tells the model what time it is in the student's week, but not
       horizonEndAt: new Date(now + 5 * 86_400_000).toISOString(),
     };
     assert.equal((await post("/api/claude/task-draft", { ...taskDraftRequest, context })).status, 200);
-    const { currentTime, ...rest } = sentContext(0);
+    const { currentTime, days, ...rest } = sentContext(0);
     assert.deepEqual(rest, context);
     assert.match(currentTime, /T\d\d:\d\d:00\+05:30$/);
     assert.ok(Math.abs(Date.parse(currentTime) - now) < 120_000, currentTime);
+    assert.equal(days[0].date, new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now + 3_600_000));
 
     assert.equal((await post("/api/claude/task-draft", taskDraftRequest)).status, 200);
-    assert.deepEqual(sentContext(1), taskDraftRequest.context);
+    const { days: demoDays, ...demoContext } = sentContext(1);
+    assert.deepEqual(demoContext, taskDraftRequest.context);
+    assert.deepEqual([demoDays[0], demoDays[6]], [{ name: "Monday", date: "2026-09-14" }, { name: "Sunday", date: "2026-09-20" }]);
+
+    // On a Wednesday, "Monday" is the one after the week.
+    const wednesday = { ...taskDraftRequest.context, horizonStartAt: "2026-09-16T10:15:00-05:00" };
+    assert.equal((await post("/api/claude/task-draft", { ...taskDraftRequest, context: wednesday })).status, 200);
+    assert.deepEqual(sentContext(2).days.map(({ date, name }) => `${name} ${date.slice(-2)}`), [
+      "Wednesday 16", "Thursday 17", "Friday 18", "Saturday 19", "Sunday 20", "Monday 21", "Tuesday 22",
+    ]);
   } finally {
     fetchStub.restore();
     restoreEnvironment();
@@ -1845,7 +1865,8 @@ const SENT_FIELDS = {
   },
   "Task in your own words": {
     "payload": "planningContext studentText",
-    "payload.planningContext": "currentTime horizonEndAt horizonStartAt timezone",
+    "payload.planningContext": "currentTime days horizonEndAt horizonStartAt timezone",
+    "payload.planningContext.days[]": "date name",
   },
   "Read a syllabus": {
     "payload": "syllabusText today",
@@ -1870,7 +1891,7 @@ test("AI notice: each feature sends a model only what the notice names", async (
   const answers: Record<string, () => Response> = {
     "/api/claude/coach": () => claudeReply(coachStub),
     "/api/claude/plan-proposal": () => claudeReply(validSchedule(input)),
-    "/api/claude/task-draft": () => claudeReply({ draft: { ...validTaskDraft.draft, deadlineAt: null }, explicitFields: ["title"] }),
+    "/api/claude/task-draft": () => claudeReply({ draft: { ...validTaskDraft.draft, deadline: null }, explicitFields: ["title"] }),
     "/api/claude/syllabus": () => claudeReply(validSyllabus),
   };
   const requests: Array<[feature: string, path: string, body: unknown]> = [

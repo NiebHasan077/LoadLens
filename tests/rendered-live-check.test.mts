@@ -24,6 +24,7 @@ type Report = {
   dryRun: boolean;
   spentUsd: number;
   checks: Record<string, unknown> & {
+    taskDrafts: { cases: number; sent: number; passed: number; results: { chosenHour: string | null }[] };
     schedule: PlanCheck;
     scheduleWithWishes: PlanCheck;
     coach: { summary: { cases: number }; skippedForBudget: number };
@@ -63,8 +64,13 @@ test("the live check sends each AI feature's requests and adds up what they cost
     assert.deepEqual(JSON.parse(run.stdout), report);
 
     assert.equal(report.dryRun, true);
+    // Each task in a student's words has the deadline that LoadLens should make of it.
+    const { cases, passed, results, sent: sentDrafts } = report.checks.taskDrafts;
+    assert.deepEqual([sentDrafts, passed], [cases, cases]);
+    assert.ok(results.some(({ chosenHour }) => chosenHour === "the end of the day before"));
+
     // Two of the Coach's cases never ask Claude.
-    const requests = { taskDraft: 1, syllabus: 1, schedule: 2, coach: coachEvaluationCases.length - 2 };
+    const requests = { taskDraft: cases, syllabus: 1, schedule: 2, coach: coachEvaluationCases.length - 2 };
     assert.deepEqual(
       Object.fromEntries(Object.entries(report.usage).map(([route, { providerRequests }]) => [route, providerRequests])),
       requests,
@@ -105,7 +111,7 @@ test("the live check starts no request that could take it past its budget", asyn
   assert.equal(usage.schedule.providerRequests, 0);
   // Three Coach cases run at once. One that does not fit beside the others waits
   // for them, so the cases stop only when the money that is left is too little.
-  assert.ok(usage.coach.providerRequests > 20, `sent ${usage.coach.providerRequests} Coach requests`);
+  assert.ok(usage.coach.providerRequests > 12, `sent ${usage.coach.providerRequests} Coach requests`);
   assert.ok(checks.coach.skippedForBudget > 0, "a small budget cannot pay for every Coach case");
   assert.ok(spentUsd > 0 && spentUsd <= 0.5, `spent ${spentUsd}`);
 });

@@ -114,9 +114,12 @@ The implemented gateway uses four POST-only server routes. Their legacy
 is provider-neutral and configured through the server environment:
 
 - `/api/claude/task-draft` receives student task text plus the current planning
-  horizon. The model also gets the current time in the student's time zone,
-  except for the demo week. Structured output is validated and unsupported
-  fields are nulled before the browser receives an editable draft.
+  horizon. The model also gets the dates of the next seven days, and the current time
+  in the student's time zone, except for the demo week. Structured output is validated
+  and unsupported fields are nulled before the browser receives an editable draft.
+  Of a deadline, the model reports the day, and an hour only when the student says one.
+  Otherwise `lib/loadlens/task-deadline.ts` chooses it from what they do say, such as
+  8 AM for "before Thursday morning", and the form says so.
 - `/api/claude/syllabus` receives the text of a syllabus and the student's time
   zone, and gives the model that text and today's date. The model quotes the
   words behind each deadline, and names the time zone where the syllabus does.

@@ -140,7 +140,9 @@ semester and **Course planner** for start-of-semester section selection.
   - Must/Should/Could
   - Splittable yes/no
   - Minimum block when splittable
-- An optional Claude input converts natural language into the same editable fields
+- An optional Claude input converts natural language into the same editable fields. When
+  the student names a day for the deadline and no hour, the form says which hour LoadLens
+  put in, and asks them to check it. A deadline that they do not name stays empty
 - Nothing enters scheduling until the student confirms
 
 ### 3. Weekly planning workspace

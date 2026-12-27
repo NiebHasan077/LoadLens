@@ -699,7 +699,7 @@
   text-decoration: underline;
 }
 
-.estimate-field-help {
+.field-help {
   color: var(--muted);
   font-size: 9px;
   font-weight: 500;
@@ -852,11 +852,16 @@
 }
 
 .task-fields {
-  align-items: end;
+  align-items: start;
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   padding: 22px;
+}
+
+.deadline-field {
+  display: grid;
+  gap: 5px;
 }
 
 /* An input is at least 20 characters wide by default, which a column may not be. */

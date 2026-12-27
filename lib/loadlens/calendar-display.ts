@@ -1,6 +1,7 @@
 import { groupBy } from "./group-by.ts";
 import type { PlannerWeek } from "./planner-week.ts";
 import {
+  addDays,
   localDate,
   localMinuteOfDay,
   weekdayIndex,
@@ -19,6 +20,11 @@ export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"
 /** The day of a local date, such as "Thursday". */
 export function dayName(date: string) {
   return DAY_NAMES[weekdayIndex(date)];
+}
+
+/** Days that follow one another, as a model is told them: each with its name and its date. */
+export function namedDays(first: string, count: number) {
+  return Array.from({ length: count }, (_, index) => addDays(first, index)).map((date) => ({ name: dayName(date), date }));
 }
 
 export function calendarHourMarks() {

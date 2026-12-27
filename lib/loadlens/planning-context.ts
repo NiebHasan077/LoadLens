@@ -1,4 +1,4 @@
-import { dayName } from "./calendar-display.ts";
+import { namedDays } from "./calendar-display.ts";
 import {
   calculateLoadBalance,
   reserveConsumedMinutes,
@@ -8,7 +8,7 @@ import {
 import { MAX_SPLIT_BLOCK_MINUTES, SLOT_MINUTES, SLOT_MS } from "./scheduling-helpers.ts";
 import type { Plan, PlanningSettings, ScheduledTaskBlock, SchedulingInput } from "./types.ts";
 import { BUSIER_DAY_MINUTES, LIGHT_DAY_MINUTES } from "./wishes.ts";
-import { addDays, localDate, toZonedIso } from "./zoned-time.ts";
+import { daysBetween, localDate, toZonedIso } from "./zoned-time.ts";
 
 // What a model reads to plan a week: the work, cut into blocks, with the starts
 // that each block may have, and the bounds that its plan is held to. What it
@@ -121,14 +121,10 @@ function wishesToRead(
 ): ClaudePlanningContext["wishes"] {
   const inWords = words.trim();
   if (!inWords) return null;
-  const days = [];
-  const last = localDate(horizonEndAt, timezone);
-  for (let date = localDate(horizonStartAt, timezone); date <= last; date = addDays(date, 1)) {
-    days.push({ name: dayName(date), date });
-  }
+  const today = localDate(horizonStartAt, timezone);
   return {
     inWords,
-    days,
+    days: namedDays(today, daysBetween(today, localDate(horizonEndAt, timezone)) + 1),
     lightDayMinutes: LIGHT_DAY_MINUTES,
     maximumPeakMinutes: localPeakMinutes + BUSIER_DAY_MINUTES,
   };

@@ -5,8 +5,8 @@
 //   node --env-file=.env.local --experimental-strip-types \
 //     scripts/live-check.ts --budget-usd=4 --out=live-check-report.json
 //
-// It sends one task draft, one syllabus, two AI plans, one of them with a wish,
-// and the Coach evaluation through the built worker, with the shipped defaults.
+// It sends some tasks in a student's words, one syllabus, two AI plans, one of them
+// with wishes, and the Coach evaluation through the built worker, with the shipped defaults.
 // It starts no request that could take the total past the budget, so with less
 // than about 3.5 dollars it leaves out the AI plans. Every week and syllabus that
 // it sends is made up, and no key goes into its report.
@@ -210,20 +210,81 @@ const input = {
   settings: scenario.settings,
 };
 
-async function checkTaskDraft() {
-  const result = await withinBudget("taskDraft", () =>
-    post("/api/claude/task-draft", {
-      text: "Study for the database exam for three hours before Thursday morning",
-      context: {
-        timezone,
-        horizonStartAt: scenario.settings.horizonStartAt,
-        horizonEndAt: scenario.settings.horizonEndAt,
-      },
-    })
-  );
-  if (result === "skipped") return result;
-  const { answer, ...outcome } = result;
-  return { ...outcome, draft: answer.draft ?? null, missingFields: answer.missingFields ?? null };
+/** A deadline as a model reports it, with null where the student says nothing. */
+function reported(date: string, said: { time?: string; partOfDay?: string; doneBy: "start" | "end" }) {
+  return { date, time: null, partOfDay: null, ...said };
+}
+
+/**
+ * Usual ways to name a deadline in the demo week: what the student writes, the deadline on
+ * their clock that LoadLens should make of it, and how a dry run reads it.
+ */
+const TASKS_IN_WORDS: Array<[words: string, deadline: string | null, read: object | null]> = [
+  [
+    "Study for the database exam for three hours before Thursday morning",
+    "2026-09-17T08:00",
+    reported("2026-09-17", { partOfDay: "morning", doneBy: "start" }),
+  ],
+  [
+    "Study for Thursday's exam for 3 hours. This is a must-do task and I can split it into 60-minute blocks.",
+    "2026-09-16T23:59",
+    reported("2026-09-17", { doneBy: "start" }),
+  ],
+  ["Read chapter 4 for an hour, due Wednesday", "2026-09-16T23:59", reported("2026-09-16", { doneBy: "end" })],
+  [
+    "Two hours on the lab report, it has to be done by Friday at noon",
+    "2026-09-18T12:00",
+    reported("2026-09-18", { time: "12:00", doneBy: "end" }),
+  ],
+  [
+    "The history essay is due September 22 at 5 PM and takes five hours",
+    "2026-09-22T17:00",
+    reported("2026-09-22", { time: "17:00", doneBy: "end" }),
+  ],
+  [
+    "An hour of laundry on Saturday afternoon",
+    "2026-09-19T17:00",
+    reported("2026-09-19", { partOfDay: "afternoon", doneBy: "end" }),
+  ],
+  ["Tidy my desk for half an hour", null, null],
+];
+
+async function checkTaskDrafts() {
+  const { horizonEndAt, horizonStartAt } = scenario.settings;
+  const results = [];
+  for (const [text, expected, deadline] of TASKS_IN_WORDS) {
+    if (refusedByTheApi("taskDraft")) break;
+    if (dryRun) {
+      dryRunAnswer = {
+        draft: {
+          title: text.slice(0, 40),
+          earliestStartAt: null,
+          deadline,
+          estimatedMinutes: null,
+          priority: null,
+          splittingAllowed: null,
+          minimumBlockMinutes: null,
+          preferredLocation: null,
+        },
+        explicitFields: deadline ? ["title", "deadline"] : ["title"],
+      };
+    }
+    const result = await withinBudget("taskDraft", () =>
+      post("/api/claude/task-draft", { text, context: { timezone, horizonStartAt, horizonEndAt } })
+    );
+    if (result === "skipped") break;
+    const { answer, ...outcome } = result;
+    const draft = (answer.draft ?? null) as { deadlineAt: string | null } | null;
+    const passed = draft !== null && (draft.deadlineAt?.slice(0, 16) ?? null) === expected;
+    results.push({ ...outcome, passed, text, expected, draft, chosenHour: answer.chosenHour ?? null });
+  }
+  dryRunAnswer = NO_REAL_ANSWER;
+  return {
+    cases: TASKS_IN_WORDS.length,
+    sent: results.length,
+    passed: results.filter(({ passed }) => passed).length,
+    results,
+  };
 }
 
 /** Six deadlines, one of them in two places, and three days that are none. */
@@ -352,7 +413,7 @@ const friday = addDays(localDate(scenario.settings.horizonStartAt, timezone), 4)
 const startedAt = new Date();
 const checks: Json = {};
 for (const [name, route, check] of [
-  ["taskDraft", "taskDraft", checkTaskDraft],
+  ["taskDrafts", "taskDraft", checkTaskDrafts],
   ["syllabus", "syllabus", checkSyllabus],
   ["schedule", "schedule", () => checkSchedule("")],
   ["scheduleWithWishes", "schedule", () => checkSchedule("Keep Friday free, and no work after 8 PM.", [

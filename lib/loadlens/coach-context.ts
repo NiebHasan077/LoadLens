@@ -19,6 +19,7 @@ import {
   formatDayAndTime,
   formatDuration,
   formatTime,
+  namedDays,
 } from "./calendar-display.ts";
 import type { CoachItemKind, CoachPlanner } from "./coach-contracts.ts";
 import { groupBy } from "./group-by.ts";
@@ -379,7 +380,7 @@ export function buildWeeklyCoachContext(state: WeeklyCoachState, now: number): W
     ...currentTimeField(state.settings, now),
     horizonStartAt: toZonedIso(state.settings.horizonStartAt, timezone),
     horizonEndAt: toZonedIso(state.settings.horizonEndAt, timezone),
-    days: weekOf(state.settings).dates.map((date, day) => ({ name: DAY_NAMES[day], date })),
+    days: namedDays(weekOf(state.settings).dates[0], 7),
     items: itemsOnStudentClock(state),
     facts,
   };

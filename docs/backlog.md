@@ -2744,7 +2744,7 @@ things in it, so it ends with a paid test of at most 2 dollars.
 
 ### A2. A deadline in the student's own words reaches the form
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Why:** "Study for the exam for three hours before Thursday morning" gives a draft without a
   deadline, because a morning is no time. The form then asks for the day too, which the student has
   said. Found in G10 and again on the live site.
@@ -2752,6 +2752,16 @@ things in it, so it ends with a paid test of at most 2 dollars.
   the day only when they say one. LoadLens makes the deadline of it. When the student gave no hour,
   the form says which one LoadLens has put there, and why. A deadline that the words do not name
   stays empty. The live check has cases for the usual ways to say it.
+- **Result:** the model reports a deadline as a day, a clock time or a part of the day where the
+  student says one, and whether the work has to be done before that begins or may go on in it.
+  `lib/loadlens/task-deadline.ts` makes the deadline of it: "before Thursday morning" is Thursday at
+  8 AM, "by Thursday" is 11:59 PM, and "for Thursday's exam" is Wednesday at 11:59 PM, as the reader
+  of a syllabus takes it too. The form then says "You gave no hour, so LoadLens put in the start of
+  that morning. Check it." until the student changes the deadline. An hour that is over, or that
+  leaves no time after the earliest start, stays empty, so the form asks for it. The model gets the
+  dates of the next seven days, in which each weekday is the one that the student means. That is
+  within what the AI Notice says. The live check has seven ways to name a deadline, or none, with
+  the deadline that LoadLens should make of each. The real model reads them in A5.
 
 ### A3. The Coach knows every deadline
 

@@ -89,7 +89,7 @@ export function EstimateCard({
             type="number"
             value={durationHours}
           />
-          <small className="estimate-field-help" id={`${draft.id}-duration-help`}>
+          <small className="field-help" id={`${draft.id}-duration-help`}>
             15-minute increments, such as 2.5
           </small>
         </label>
