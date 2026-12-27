@@ -228,7 +228,15 @@ Once, in your own account:
    in the dashboard you can change it, best before the first deployment.
 2. Create the database with `pnpm exec wrangler d1 create loadlens`, and put the
    `database_id` that it prints into `wrangler.jsonc`.
-3. Deploy the first version as below.
+3. Deploy the first version:
+
+   ```bash
+   pnpm build
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+   The last command prints the address of the site.
 4. Store the secrets that the features need, each with
    `pnpm exec wrangler secret put <name>`, or in the Cloudflare dashboard under the
    Worker's **Settings**, as type **Secret**:
@@ -241,16 +249,18 @@ Once, in your own account:
 
 The other settings in `.env.example` are no secrets. All of them have a default.
 
-For the first version and every one after it:
+Every version after the first goes online with one command, which takes about three
+minutes:
 
 ```bash
-pnpm build
-pnpm exec wrangler d1 migrations apply DB --remote
-pnpm exec wrangler deploy
+SITE_URL=https://loadlens.<public name>.workers.dev pnpm release
 ```
 
-The migrations come before the new version, which expects their tables. Set `SITE_URL`
-to the address of the site for the build, and a link to it shows LoadLens's picture elsewhere.
+It applies the migrations, puts the new files online before the page that asks for them,
+and looks whether the site answers as it should. If not, it brings the version from
+before back and fails. [docs/architecture.md](docs/architecture.md#how-a-version-gets-online)
+says why it goes in this order. `SITE_URL` is the address of the site. It also gets into
+the page, so that a link to LoadLens shows its picture elsewhere.
 
 Do not place a key in GitHub repository files. If a deployment service builds
 from GitHub, configure the key in that service's secret manager. GitHub Pages is

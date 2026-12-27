@@ -25,8 +25,9 @@ Use pnpm at the version pinned in `package.json`. Run `corepack enable` once.
 | `pnpm test:rendered` | Tests against the built site, some in Chromium, so build first and run `pnpm exec playwright install chromium` once |
 | `pnpm eval:coach` | Coach evaluation in fixture mode, which is free |
 | `pnpm dev` | Local development server |
+| `pnpm release` | Puts a version online on the owner's Cloudflare account, so rule 4 applies |
 
-Run every check in this table except `pnpm dev` before each commit. CI runs
+Run every check in this table except the last two before each commit. CI runs
 the same checks from `.github/workflows/ci.yml`, and scans every commit for
 keys with gitleaks (rules in `.gitleaks.toml`).
 
@@ -151,6 +152,13 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   run `pnpm db:generate` again so drizzle/meta records the new schema.
   `tests/migrations.test.ts` checks the built tables against that record, and
   a test with rows in the old shape checks the data (as for 0005).
+- While a version goes online (`scripts/put-online.ts`), the page of the version before
+  works with the new worker, and the worker of the version before with the migrated
+  database. So an address or a field of the API that a page still uses stays, and a
+  migration takes a table or a column away only one release after the code that used it.
+- Wrangler writes the owner's mail address and the account into its output when a token
+  has too few rights. Everybody can read GitHub's logs, so show there only what
+  `reasonIn` in `scripts/release.ts` leaves of it.
 - Every answer carries the security headers of `lib/server/security-headers.ts`. The
   build writes them into `_headers` as well (`build/headers.ts`), for the files that
   Cloudflare serves without the worker. Their Content-Security-Policy lets the page load

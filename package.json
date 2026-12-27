@@ -12,6 +12,7 @@
     "test": "node --experimental-strip-types --import ./tests/helpers/network-guard.ts --test tests/*.test.ts",
     "test:rendered": "node --experimental-strip-types --import ./tests/helpers/network-guard.ts --test tests/rendered-*.test.m?s",
     "eval:coach": "node --experimental-strip-types scripts/evaluate-loadlens-coach.ts",
+    "release": "pnpm build && node --experimental-strip-types --no-warnings scripts/release.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",

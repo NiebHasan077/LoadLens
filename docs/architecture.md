@@ -436,6 +436,34 @@ their content, so the browser keeps them for a year. Each has a rule of its own:
 for their folder would also be for a file that is not there, and a browser that asked
 for a new version's file too early would keep that answer for a year.
 
+### How a version gets online
+
+`pnpm release` builds LoadLens and puts it online (`scripts/release.ts`). Cloudflare
+takes up to a minute until each of its places gives out a new version, and a browser may
+get the page from one place and ask another for its files. So `scripts/put-online.ts`
+goes in this order:
+
+1. The migrations of the database.
+2. The new worker and the new files, beside the page that is online.
+3. The new page, once the files have come from everywhere for a minute.
+
+After each deployment it asks the site for the page, for the files of the page, and for
+two answers for which the worker reads its settings and the database. When something
+stays wrong, the version from before comes back, and the command fails.
+
+A page that somebody has open asks for more of its files later, as for the one that reads
+a PDF. So the site keeps the files of older versions for a month. It names all of its
+files in `files.json`, from where the next release takes them over. A site without that
+list, such as one that was deployed by hand, gets the new version in one step.
+
+Every change has to respect that two versions meet:
+
+- A page of the version before works with the new worker. It is online beside it for a
+  minute, and stays open in some browsers for longer.
+- The worker of the version before works with the migrated database, until the new one is
+  there and again when that is taken back. So a table or a column goes one release later
+  than the code that used it.
+
 ### What the page asks when it opens
 
 While the planner on screen loads, the page asks

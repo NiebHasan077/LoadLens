@@ -2948,13 +2948,21 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W5. A new version never leaves a page without its files
 
-- **Status:** todo
+- **Status:** done (2026-12-27)
 - **Why:** 50 seconds after the third deployment the page came without its styles, because it was
   new and its files were not everywhere yet. And a page that has been open since before a deployment
   no longer finds the file that reads a PDF.
 - **Done when:** one command puts a version online: first the new files beside the old ones, then the
   page. Files that a page may still ask for stay for a month. When the new version does not answer
   as it should, the one before comes back by itself, and the command fails.
+- **Result:** `pnpm release` does it (`scripts/put-online.ts`), and takes about three minutes, because it
+  waits after each step until every answer has been right for a minute. The test looks at a
+  stand-in for Cloudflare with three places, one of which gets a version 45 seconds late, and asks
+  at every moment each place for the files of every other place's page. Three rehearsals ran with the
+  real Wrangler against a local stand-in for Cloudflare's API: from a site without a list, with a new
+  page, and with a worker that fails. When a token has too few rights, Wrangler writes the
+  owner's mail address and the name of the account, so the command passes on the reason alone. The
+  next version still goes online in one step, because the site has no list of its files yet.
 
 ### W6. A merge goes online by itself
 
