@@ -114,7 +114,8 @@ semester and **Course planner** for start-of-semester section selection.
   a reload, until the student closes it. It names each task that is still due and
   has planned time that counts as done, with how long that was, and takes the same
   two answers as a started block: **I did not do it** and **I did only** a part of
-  it. What was not done is planned in the new week, with **Undo**
+  it. What was not done is planned in the new week, with **Undo**. When the card is
+  still open as another week begins, the next card asks for that work too
 - **This week** and **Next week** above the dates switch between the current week
   and the one after it, which has everything that the planner does for a week. It
   begins with the classes, the work shifts and the work that the current week has
@@ -128,9 +129,10 @@ semester and **Course planner** for start-of-semester section selection.
   at its usual time
 - A class or work shift that comes into this week once next week is planned goes
   into next week too, whether the student adds it, imports it or has the Coach add
-  it. One that they delete leaves both weeks. A notice says so. Its **Undo** changes
-  next week back, and after an import both. An event that the student only changes
-  stays as it is in the other week
+  it. One that they delete leaves both weeks. It stays in next week when this week
+  still has the same one, as after typing it in twice, and when it is an exam there by
+  now. A notice says so. Its **Undo** changes next week back, and after an import both.
+  An event that the student only changes stays as it is in the other week
 - A student who left from the Course planner comes back to it, and the week that
   is over waits in the Weekly planner until they choose **Start the new week**
 - No week shows until the saved one has loaded, turned out not to exist, or

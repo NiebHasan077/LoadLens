@@ -17,7 +17,18 @@ import {
   TUESDAY_MORNING,
   UNDATED,
 } from "./helpers/calendar-import.ts";
-import { at, DECEMBER_WEEK, FRIDAY, saved as savedAs, task, THURSDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
+import {
+  at,
+  DECEMBER_WEEK,
+  FRIDAY,
+  MONDAY,
+  saved as savedAs,
+  task,
+  THURSDAY,
+  TUESDAY,
+  WEDNESDAY,
+  week,
+} from "./helpers/december-week.ts";
 import { lastSavedWeek, openSavedWeek, savedWeek } from "./helpers/saved-week.ts";
 
 // These tests bring a calendar file into the Weekly Planner of the built app
@@ -272,6 +283,32 @@ test("what the calendar has no longer leaves the week as the student ticks it, a
     await view.undo.click();
     await view.undo.waitFor({ state: "detached" });
     assert.deepEqual((await lastSavedWeek(app)).drafts, before.drafts);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the work that was done of a deadline is done again once its removal is taken back", async () => {
+  const app = await openApp(TUESDAY_MORNING);
+  try {
+    const view = importScreen(app);
+    await view.bringIn(problemSet("20261224"), SURVEY);
+    const first = await lastSavedWeek(app);
+    const [{ deadlineAt, id, source, title }, survey] = first.drafts;
+    // Since Monday it has an estimate, and its first two hours are over by now.
+    const { plan, tasks } = savedAs(week([task(id, 240, { deadlineAt, source, title })]));
+    assert.deepEqual(plan.blocks.map(({ startAt }) => startAt.slice(0, 10)), [MONDAY, TUESDAY]);
+    await openSavedWeek(app, { ...first, drafts: [survey], plan, tasks });
+    const before = await lastSavedWeek(app);
+
+    await view.bringIn(ORIENTATION, SURVEY);
+    await view.told("LoadLens removed 1 deadline.").waitFor();
+    const without = await lastSavedWeek(app);
+    assert.deepEqual([without.tasks, without.plan.blocks], [[], []]);
+    await view.undo.click();
+    await view.undo.waitFor({ state: "detached" });
+    assert.deepEqual(await lastSavedWeek(app), before);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

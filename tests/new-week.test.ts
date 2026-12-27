@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDemoScenario } from "../lib/loadlens/fixtures.ts";
-import { newWeekAfter, weekIsOver, withWorkBack } from "../lib/loadlens/new-week.ts";
-import { isWeeklyPlannerSnapshot, type WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
+import { newWeekAfter, weekAhead, weekIsOver, withWorkBack } from "../lib/loadlens/new-week.ts";
+import { isWeeklyPlannerSnapshot, type Handover, type WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { studyHours, weekOf } from "../lib/loadlens/planner-week.ts";
 import { planAt, withBlockEnding } from "../lib/loadlens/replan.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
 import { minutesOf, roundUpToSlot } from "../lib/loadlens/scheduling-helpers.ts";
-import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
+import { planWeek, schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, FlexibleTask } from "../lib/loadlens/types.ts";
 import {
   at,
@@ -230,6 +230,57 @@ test("no more work comes back than the student still expects the task to take", 
   const before = saved(input);
   const { handover } = newWeekAfter({ ...before, tasks: [{ ...before.tasks[0], estimatedMinutes: 90 }] }, NOW);
   assert.deepEqual(handover.doneWork?.map(({ estimatedMinutes }) => estimatedMinutes), [90]);
+});
+
+test("the question about work that counts as done comes along until the student closes it", () => {
+  const due = (date: string) => ({ deadlineAt: at(date, "17:00") });
+  const first = saved(week([
+    task("essay", 300, due("2027-01-22")),
+    task("reading", 60, due("2027-01-29")),
+    task("quiz", 60, due("2026-12-31")),
+  ]));
+  const [second, third, fourth] = ["2026-12-28", "2027-01-04", "2027-01-11"].map((monday) => Date.parse(at(monday, "10:07")));
+  const rows = ({ doneWork = [] }: Handover) => doneWork.map(({ estimatedMinutes, id }) => [id, estimatedMinutes]);
+  const { handover, week: next } = newWeekAfter(first, second);
+  assert.deepEqual(rows(handover), [["essay", 300], ["reading", 60], ["quiz", 60]]);
+
+  // They have looked at the new week and left its card open, which asks no less than after two weeks away.
+  const looked = { ...next, handover };
+  const later = newWeekAfter(looked, third).handover;
+  assert.deepEqual(rows(later), [["essay", 300], ["reading", 60]]);
+  assert.deepEqual(later.doneWork, newWeekAfter(first, third).handover.doneWork);
+  // The same when they had planned the week after by then, and when they were away for that one too.
+  const { drafts, ...nextWeek } = weekAhead(looked).next;
+  assert.deepEqual(drafts, []);
+  assert.deepEqual(rows(newWeekAfter({ ...looked, nextWeek }, third).handover), rows(later));
+  assert.deepEqual(rows(newWeekAfter({ ...looked, nextWeek }, fourth).handover), rows(later));
+
+  // They did two hours of the essay. The rest was planned in the second week, and counts as done now too.
+  const [essay] = handover.doneWork ?? [];
+  const back = withWorkBack({ handover, tasks: next.tasks }, essay, 120);
+  const corrected = { ...next, ...back, plan: planAt(schedulingInputOf({ ...next, tasks: back.tasks }), next.plan, second) };
+  assert.deepEqual(rows(corrected.handover), [["essay", 120], ["reading", 60], ["quiz", 60]]);
+  assert.deepEqual(rows(newWeekAfter(corrected, third).handover), [["essay", 300], ["reading", 60]]);
+  // The deadline that they have given it since is the one that counts.
+  const extended = newWeekAfter({
+    ...corrected,
+    handover: { ...corrected.handover, doneWork: [{ ...essay, estimatedMinutes: 120, ...due("2026-12-31") }] },
+    tasks: corrected.tasks.map((left) => ({ ...left, ...due("2027-02-05") })),
+  }, third).handover;
+  assert.deepEqual([rows(extended), extended.doneWork?.[0].deadlineAt], [[["essay", 300]], at("2027-02-05", "17:00")]);
+  // With the card closed, only the work of the second week is asked for.
+  assert.deepEqual(rows(newWeekAfter({ ...corrected, handover: undefined }, third).handover), [["essay", 180]]);
+
+  // A saved week has room for only so much of it, so the oldest goes.
+  const full = { ...handover, doneWork: Array.from({ length: 100 }, (_, index) => task(`old ${index}`, 60, due("2027-01-29"))) };
+  const lab = task("lab", 60, { earliestStartAt: at("2027-01-04", "08:00"), ...due("2027-01-29") });
+  for (const [asked, latest] of [
+    [newWeekAfter({ ...first, handover: full }, second), ["essay", "reading", "quiz"]],
+    [newWeekAfter({ ...looked, handover: full, nextWeek: planWeek({ ...nextWeek, tasks: [lab] }, third) }, fourth), ["lab"]],
+  ] as const) {
+    const left = full.doneWork.slice(0, 100 - latest.length);
+    assert.deepEqual(asked.handover.doneWork?.map(({ id }) => id), [...latest, ...left.map(({ id }) => id)]);
+  }
 });
 
 test("work that was not done comes along, although its time had passed", () => {

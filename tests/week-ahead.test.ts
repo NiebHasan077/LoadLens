@@ -261,6 +261,58 @@ test("a class that the student deletes leaves a next week that is planned alread
   assert.deepEqual(given?.removed, ["Statistics"]);
 });
 
+test("a class leaves a planned next week only when nothing of this week stands for it any more", () => {
+  const now = Date.parse(at(WEDNESDAY, "10:07"));
+  const seminar = (id: string, changes: Partial<FixedEvent> = {}): FixedEvent =>
+    ({ ...event(id, at(THURSDAY, "09:00"), at(THURSDAY, "10:00")), title: "Seminar", category: "class", ...changes });
+  const imported = seminar("imported-1", {
+    source: { kind: "calendar", label: "Calendar", externalId: "seminar@school", externalTime: `${at(THURSDAY, "09:00")}/${at(THURSDAY, "10:00")}` },
+  });
+  /** The classes of a planned next week after each step, in which the current week gets these events. */
+  const follow = (nextWeek: PlannedWeek, ...steps: FixedEvent[][]) => {
+    let planned = nextWeek;
+    return steps.slice(1).map((coreFixedEvents, step) => {
+      const found = withSameRepeats(planned, { after: { coreFixedEvents }, before: { coreFixedEvents: steps[step] } }, now);
+      planned = found?.week ?? planned;
+      return planned.coreFixedEvents.map(({ id }) => id);
+    });
+  };
+  const planning = (...events: FixedEvent[]) =>
+    planningAhead(saved(week([], events)), (next) => withTask(next, task("club budget", 120, LATER))).nextWeek;
+
+  // Typed in twice by mistake, before next week was planned and after.
+  const [one, two] = [seminar("event-1"), seminar("event-2")];
+  assert.deepEqual(follow(planning(one, two), [one, two], [two], []), [["event-2"], []]);
+  assert.deepEqual(follow(planning(one), [one], [one, two], [two], []), [["event-1"], ["event-1"], []]);
+  assert.deepEqual(follow(planning(one), [one, two], [one], []), [["event-1"], []]);
+  // From the calendar and typed in, where next week has it from the calendar.
+  assert.deepEqual(follow(planning(imported), [imported, two], [two], []), [["imported-1"], []]);
+  assert.deepEqual(follow(planning(imported), [imported, two], [imported], []), [["imported-1"], []]);
+  // Next week can have it twice too, and then neither is left alone.
+  const typedInThere = { ...planning(one), coreFixedEvents: planning(one, two).coreFixedEvents.map((copy, index) => ({ ...copy, id: `there-${index}` })) };
+  assert.deepEqual(follow(typedInThere, [one, two], [two], []), [["there-0", "there-1"], []]);
+
+  // One that begins later or takes longer is another.
+  for (const changes of [{ startAt: at(THURSDAY, "09:30") }, { endAt: at(THURSDAY, "11:00") }]) {
+    assert.deepEqual(follow(planning(one), [one], [one, seminar("event-2", changes)]), [["event-1", "event-2"]]);
+  }
+
+  // What has the same title and times by chance, but is no class, does not hold it.
+  const reminder = seminar("event-3", { category: "personal" });
+  assert.deepEqual(follow(planning(one), [one, reminder], [reminder]), [[]]);
+  // Nor does a date that the calendar has moved to a later week, and next week keeps its class when that is deleted.
+  const inJanuary = seminar("imported-2", { startAt: at("2027-01-07", "09:00"), endAt: at("2027-01-07", "10:00") });
+  assert.deepEqual(follow(planning(one), [one, inJanuary], [inJanuary]), [[]]);
+  assert.deepEqual(follow(planning(one), [one, inJanuary], [one]), [["event-1"]]);
+
+  // One that the student only changes stays as it is in next week.
+  assert.deepEqual(follow(planning(one), [one], [seminar("event-1", { category: "personal" })]), [["event-1"]]);
+  // The class of next week that they have made an exam is theirs.
+  const planned = planning(one);
+  const exam = { ...planned, coreFixedEvents: planned.coreFixedEvents.map((copy) => ({ ...copy, title: "Midterm", category: "exam" as const })) };
+  assert.deepEqual(follow(exam, [one], []), [["event-1"]]);
+});
+
 test("what next week holds already, or what does not repeat, leaves a planned next week as it is", () => {
   const calendar = { kind: "calendar", label: "Calendar" } as const;
   const lab: FixedEvent = {

@@ -348,7 +348,8 @@ it is on screen: the stored snapshot itself until something changes. The two
 weeks have their own tasks and plans, so a change in one replans the other only
 when it brings a class or work shift into the current week or deletes one there. For
 a next week that is planned already `withSameRepeats` does the same: it adds the
-class, unless next week holds the same one (Q8), or takes it out (E3). A task that
+class, unless next week holds the same one (Q8), or takes it out (E3) once nothing of
+the current week stands for it any more (E11). A task that
 goes on into next week has one ID in both, each with its part of the minutes, and so
 has a class. Drafts have no estimate and are in no plan, so both weeks show one list
 of them.
@@ -362,7 +363,8 @@ When a week takes the place of one that is over, the snapshot also keeps the
 closes the card that shows them (Q8). The ended week is gone by then, so they could
 not be found again. For the same reason `doneWork` in it holds the tasks whose planned
 time counts as done, each with those minutes: they are all that is left of work that
-the student did not do, and `withWorkBack` brings it into the new week (E2).
+the student did not do, and `withWorkBack` brings it into the new week (E2). While the
+card is open, each further change of weeks takes them along (E11).
 
 A student can keep a Planner Copy (P7): both planners put what they save in a
 file and load it again, in the same browser or another one. The browser writes

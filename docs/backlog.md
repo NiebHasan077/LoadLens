@@ -3206,11 +3206,18 @@ tells the Coach how long something takes is sent to a form.
 
 ### E11. A new week and Undo lose no work
 
-- **Status:** todo. **Second reviewer:** it changes what is saved.
+- **Status:** done (2026-12-27). **Second reviewer:** it changes what is saved.
 - **Why:** three spots of E1, E2 and E3.
 - **Done when:** the Undo of an import still knows what was done of a task, the question of E2 about work
   that was done is there after one more week, and to delete one of two equal classes leaves the planned
   next week as it is.
+- **Result:** when an import takes out a task that has begun, its Undo puts the work back that was done of
+  it, so nothing is planned twice. A card of E2 that the student has not closed passes its work on to the
+  next week's card, where it joins what counts as done of the same task since. It asks for at most 100 tasks,
+  so that a saved week has room for them. A class leaves a planned next week only when no class of this week
+  stands for it any more, and one that is an exam there by now stays. The reviewer's random weeks found no
+  lost work and no other difference in 11,146 checks. A release that is taken back is a limit: the version
+  before this phase knows nothing of canceled classes, so those are missing until the student adds them.
 
 ### E12. The Coach takes only what the student said
 

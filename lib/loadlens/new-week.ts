@@ -32,6 +32,9 @@ import { addDays, daysBetween, localDate, toZonedIso, weekdayIndex, zonedIso } f
 // starts. Nothing says yet which events repeat, so classes and work shifts are
 // taken to repeat every week, and all other events to happen once.
 
+/** The most tasks whose work counts as done that a new week asks about, the latest first, so that a saved week has room for them. */
+const MOST_DONE_WORK = 100;
+
 function titles(items: Array<{ title: string }>) {
   return [...new Set(items.map((item) => item.title))];
 }
@@ -107,7 +110,11 @@ function changedRoutines(
   );
 }
 
-/** What is left to do of a saved week, for the week with these settings that a student opens at `now`. */
+/**
+ * What is left to do of a saved week, for the week with these settings that a student
+ * opens at `now`. While they have not closed the card that asks for the work of the
+ * weeks before that counts as done, the new week asks for it too.
+ */
 function workLeft(saved: WeeklyPlannerSnapshot, settings: PlanningSettings, now: number) {
   const firstStart = Math.max(roundUpToSlot(now), Date.parse(settings.horizonStartAt));
   const hasTime = (
@@ -126,13 +133,17 @@ function workLeft(saved: WeeklyPlannerSnapshot, settings: PlanningSettings, now:
   // The student may expect a task to take less by now than what was planned of it.
   const doneMinutes = ({ estimatedMinutes, id }: FlexibleTask) =>
     Math.min(estimatedMinutes, minutesOf(started.filter(({ taskId }) => taskId === id)));
+  const doneWork = saved.tasks
+    .filter((task) => doneMinutes(task) > 0)
+    .map((task) => withEstimate(task, doneMinutes(task)));
   return {
     tasks: left.filter(hasTime).map(fromNewWeek),
     drafts: saved.drafts.filter(hasTime),
     done: saved.tasks.filter((task) => isDone(task) && hasTime(task)),
-    doneWork: saved.tasks
-      .filter((task) => doneMinutes(task) > 0 && hasTime(task))
-      .map((task) => fromNewWeek(withEstimate(task, doneMinutes(task)))),
+    doneWork: withMoreWork(doneWork, saved.handover?.doneWork ?? [])
+      .filter(hasTime)
+      .map(fromNewWeek)
+      .slice(0, MOST_DONE_WORK),
     tooLate: [...left, ...saved.drafts].filter((item) => !hasTime(item)),
   };
 }
@@ -191,13 +202,20 @@ function plannedWeek(
   return { ...week, drafts };
 }
 
-/** Whether two events are the same one: a copy, what a calendar holds under one id, or one typed in twice. */
-function isSameEvent(one: FixedEvent, other: FixedEvent) {
-  return one.id === other.id
-    || (one.source.externalId !== undefined && one.source.externalId === other.source.externalId)
-    || (one.title === other.title
-      && Date.parse(one.startAt) === Date.parse(other.startAt)
-      && Date.parse(one.endAt) === Date.parse(other.endAt));
+/**
+ * Those of `events` that are this one: its copy, or else what a calendar holds under
+ * the same id, or else what has its title and times, as when it was typed in twice.
+ */
+function sameEvents(event: FixedEvent, events: FixedEvent[]) {
+  const { externalId } = event.source;
+  const ways: Array<(other: FixedEvent) => boolean> = [
+    ({ id }) => id === event.id,
+    ({ source }) => externalId !== undefined && source.externalId === externalId,
+    ({ endAt, startAt, title }) => title === event.title
+      && Date.parse(startAt) === Date.parse(event.startAt)
+      && Date.parse(endAt) === Date.parse(event.endAt),
+  ];
+  return ways.map((isSame) => events.filter(isSame)).find((found) => found.length > 0) ?? [];
 }
 
 /** The classes and work shifts that a change of the current week has brought into the next one or taken out of it, by title. */
@@ -207,27 +225,32 @@ export type ChangedRepeats = { added: string[]; removed: string[] };
  * A next week that the student has planned already, once a change has turned the
  * current one from `before` into `after`. The classes and work shifts that come
  * into the current week come into it too, and those that the student deletes leave
- * both. Null when it stays as it is. One that only moves, or is cancelled in the
- * current week, is as it was next week.
+ * both, unless another of the current week stands for them, or they are no class or
+ * shift any more. Null when it stays as it is. One that only moves, or is cancelled
+ * in the current week, is as it was next week.
  */
 export function withSameRepeats(
   nextWeek: PlannedWeek,
   { after, before }: Record<"after" | "before", WeekEvents>,
   now: number,
 ): ChangedRepeats & { week: PlannedWeek } | null {
-  const [eventsAfter, repeatedBefore] = [eventsWithCancelled(after), eventsWithCancelled(before).filter(repeatsWeekly)];
-  const isIn = (events: FixedEvent[], { id }: FixedEvent) => events.some((event) => event.id === id);
   const week = weekOf(nextWeek.settings);
   const nextWeekday = (event: FixedEvent) => onSameWeekday(event, week);
   // A date that a calendar has moved out of the current week is one alone.
-  const isInCurrent = (event: FixedEvent) => localDate(event.startAt, week.timeZone) < week.dates[0];
+  const repeatedIn = (events: WeekEvents) => eventsWithCancelled(events)
+    .filter((event) => repeatsWeekly(event) && localDate(event.startAt, week.timeZone) < week.dates[0]);
+  const isIn = (events: FixedEvent[], { id }: FixedEvent) => events.some((event) => event.id === id);
+  const [repeatedAfter, repeatedBefore] = [after, before].map(repeatedIn);
   const known = eventsWithCancelled(nextWeek);
-  const added = eventsAfter
-    .filter((event) => repeatsWeekly(event) && isInCurrent(event) && !isIn(repeatedBefore, event))
-    .map(nextWeekday)
-    .filter((event) => !known.some((other) => isSameEvent(event, other)));
-  const deleted = repeatedBefore.filter((event) => !isIn(eventsAfter, event)).map(nextWeekday);
-  const removed = known.filter((event) => deleted.some((other) => isSameEvent(event, other)));
+  const knownAs = (event: FixedEvent) => sameEvents(nextWeekday(event), known);
+  const added = repeatedAfter
+    .filter((event) => !isIn(repeatedBefore, event) && knownAs(event).length === 0)
+    .map(nextWeekday);
+  const deleted = new Set(
+    repeatedBefore.filter((event) => !isIn(eventsWithCancelled(after), event)).flatMap(knownAs),
+  );
+  const stillStoodFor = new Set(repeatedAfter.flatMap(knownAs));
+  const removed = known.filter((event) => repeatsWeekly(event) && deleted.has(event) && !stillStoodFor.has(event));
   if (added.length + removed.length === 0) return null;
   const stays = (event: FixedEvent) => !removed.includes(event);
   return {
@@ -277,7 +300,10 @@ export function newWeekAfter(
       now,
     );
     const { doneWork } = workLeft(saved, found.settings, now);
-    return { handover: { ...handover, doneWork: withMoreWork(doneWork, handover.doneWork ?? []) }, week: found };
+    return {
+      handover: { ...handover, doneWork: withMoreWork(handover.doneWork ?? [], doneWork).slice(0, MOST_DONE_WORK) },
+      week: found,
+    };
   }
   const staysBehind = (event: FixedEvent) => !repeatsWeekly(event) && !isAhead(event);
   const { done, doneWork, drafts, tasks, tooLate } = workLeft(saved, settings, now);

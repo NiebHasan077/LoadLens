@@ -447,16 +447,20 @@ export function useWeeklyPlanner({ isShown, onReplan }: { isShown: boolean; onRe
    * has decided about its items is kept.
    */
   function addFromCalendar(offers: Offer[], isCanvas: boolean) {
-    const { drafts: nextDrafts, ...planned } = withOffers(importTarget.current, offers, settings, Date.now());
+    const now = Date.now();
+    const { drafts: nextDrafts, ...planned } = withOffers(importTarget.current, offers, settings, now);
+    // A task that leaves takes the work along that was done of it.
+    const takenOut = restOfWeek(input, plan, now).started
+      .filter(({ taskId }) => !planned.tasks.some(({ id }) => id === taskId));
     const changesPlan = changePlan(offers);
     const repeated = nextWeekWith(planned);
     if (changesPlan) replan(planned);
     if (repeated) setNextWeek(repeated.week);
     setDrafts(nextDrafts);
-    if (isCanvas) setCalendarDecisions(decidedAfter(calendarDecisions ?? [], offers, Date.now()));
+    if (isCanvas) setCalendarDecisions(decidedAfter(calendarDecisions ?? [], offers, now));
     if (offers.some(({ isTaken }) => isTaken)) {
       const message = [importMessage(offers), repeated && importedNextWeekMessage(repeated)].filter(Boolean).join(" ");
-      offerUndo(message, changesPlan ? shown : null);
+      offerUndo(message, changesPlan ? shown : null, takenOut);
     } else {
       setUndo(null);
     }
