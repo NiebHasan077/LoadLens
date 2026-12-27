@@ -406,8 +406,8 @@ reads the two together, one row more than for a browser without a Sign-in, and
 sets `used_at` in both, at most once a day. The daily job deletes rows that nobody
 has used for a year.
 
-A sign-in leads to the page with `?signed-in`, and the server moves what the browser
-had saved when it draws that page. The request for it carries the new cookie, so the
+A sign-in leads to `/api/account/arrived`, where the server moves what the browser
+had saved, and from there to the page. That request carries the new cookie, so the
 sign-in has reached the browser. Moved any earlier, the plans of a browser that never
 got the answer would be gone from it (P27). Each plan moves unless the Account has
 one of its own. Whatever stays, also because moving it failed, waits in the browser,
@@ -416,10 +416,22 @@ but the browser's is deleted when the Account has one, because no page would sho
 second. Signing out changes nothing in the Account, and the browser is as if it were
 new, with a plan that it kept if there is one.
 
-The server draws the page with the account's address and what the browser has kept
-(`accountState`), so the page is drawn anew after every form, and no answer to a
-script holds the address. A tab that finds that the browser's account has changed
-loads itself again.
+The page loads anew after every form, and learns when it opens which account is open.
+A tab that finds that the browser's account has changed loads itself again.
+
+### What the page asks when it opens
+
+The page is the same for everybody. While the planner on screen loads, the page asks
+`GET /api/opening` (`app/Opening.tsx`) for what only the server knows: whether a
+student can sign in, the address of the account that is open, the plans that the
+browser has kept beside it (`accountState`), and which AI providers there are. The
+planner opens once both answers are there, so that nothing about the account or the AI
+changes under the student's hands. Only the planner's load makes a new browser an
+owner. Two answers that set its cookie would make it two.
+
+A planner opens without that answer too, after ten seconds at the latest. It then says
+nothing of accounts, and shows no AI Notice. An AI request goes out all the same, and
+the server refuses it unless the student has agreed to the notice before.
 
 ## Security boundaries
 

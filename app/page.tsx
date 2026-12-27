@@ -1,16 +1,17 @@
-import { accountState } from "@/lib/server/account";
-import { aiReceivers } from "@/lib/server/ai-provider";
-import { incomingRequest } from "@/lib/server/request-signal";
 import { AccountProvider } from "./Account";
 import { AiConsentProvider } from "./AiConsent";
 import { LoadLensApp } from "./LoadLensApp";
+import { OpeningProvider } from "./Opening";
 
-export default async function Home() {
+/** The same page for everybody. What is a student's own comes with the answers to its requests. */
+export default function Home() {
   return (
-    <AccountProvider account={await accountState(incomingRequest())}>
-      <AiConsentProvider receivers={aiReceivers(process.env)}>
-        <LoadLensApp />
-      </AiConsentProvider>
-    </AccountProvider>
+    <OpeningProvider>
+      <AccountProvider>
+        <AiConsentProvider>
+          <LoadLensApp />
+        </AiConsentProvider>
+      </AccountProvider>
+    </OpeningProvider>
   );
 }

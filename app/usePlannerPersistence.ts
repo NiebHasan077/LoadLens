@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import type { PersistenceStatus, PlannerStateScope } from "@/lib/loadlens/persistence";
 import { plannerStore } from "@/lib/loadlens/planner-store";
+import { useOpening } from "./Opening";
 
 /**
  * Loads a planner's saved state once, hands it to `restore`, and from then on
@@ -19,7 +20,9 @@ import { plannerStore } from "@/lib/loadlens/planner-store";
  * because the planner waits on it for the load to finish, not to succeed.
  *
  * Until `ready`, show nothing that the student could change. The saved state
- * takes the place of whatever the planner holds then.
+ * takes the place of whatever the planner holds then. `ready` also waits for the
+ * page to learn whose account is open and whether there is an AI, since every
+ * planner shows both.
  *
  * When the status is "outdated", another page has saved since. The student
  * learns it when they come back to this one, or at their next change. Offer a
@@ -36,8 +39,10 @@ export function usePlannerPersistence<T>({
   scope: PlannerStateScope;
   snapshot: T;
 }) {
-  const [ready, setReady] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
   const [status, setStatus] = useState<PersistenceStatus>("loading");
+  const isAnswered = useOpening() !== undefined;
+  const ready = isLoaded && isAnswered;
   const [store] = useState(() => plannerStore({ initial: snapshot, onStatus: setStatus, scope }));
   const restoreSaved = useEffectEvent((saved: unknown) => {
     if (saved === null) return;
@@ -51,7 +56,7 @@ export function usePlannerPersistence<T>({
       await store.load((saved) => {
         if (!cancelled) restoreSaved(saved);
       });
-      if (!cancelled) setReady(true);
+      if (!cancelled) setIsLoaded(true);
     }
 
     const comeBack = () => void store.comeBack();
@@ -74,13 +79,13 @@ export function usePlannerPersistence<T>({
   }, [store]);
 
   useEffect(() => {
-    if (ready) store.save(snapshot);
-  }, [ready, snapshot, store]);
+    if (isLoaded) store.save(snapshot);
+  }, [isLoaded, snapshot, store]);
 
   /** Deletes the saved state and reloads the page, which then starts afresh. */
   async function reset() {
     if (await store.reset()) window.location.reload();
   }
 
-  return { ready, reset, status };
+  return { ready, reset, status: ready ? status : "loading" as const };
 }

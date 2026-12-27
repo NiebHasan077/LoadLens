@@ -29,6 +29,4 @@ export type AccountState = {
    * one of its own, and when each last changed (UTC, as SQLite writes it).
    */
   browserPlans: Partial<Record<PlannerStateScope, string>>;
-  /** What the student has just asked for and LoadLens could not do. */
-  failed: AccountAction | null;
 };

@@ -2874,6 +2874,84 @@ things in it, so it ends with a paid test of at most 2 dollars.
   The Coach evaluation has a new case, 57 in all. 11 deliberate breaks each fail a test. The real
   model has not seen this yet: both approved rounds were over, and the next live check has the case.
 
+## Phase 10. A sturdier live site
+
+Branch `loop/phase-10-sturdier-site`. The owner chose this phase on December 27: "First visits need
+far less computing time, only LoadLens's own scripts may run, and a merge can go online without a
+sign-in code." It sends nothing to a paid model.
+
+**What the phase starts from.** The page is one screen, and nothing of it depends on who asks for it
+but the account and the AI providers. For that the worker carries React's server parts and vinext,
+draws the page anew for each visit, and takes 50 ms of computing time for the first one. A free
+worker has 10. vinext writes the page's data into inline scripts, so no rule can say which scripts
+may run. And most of what `pnpm audit` finds is in the packages of Next.js and vinext.
+
+### W1. The page asks for what only the server knows
+
+- **Status:** done (2026-12-27)
+- **Done when:** the page is the same for everybody. It asks `GET /api/opening` who is signed in and
+  which AI providers there are, at the same time as it asks for the saved week, and shows the week
+  when both are there. A sign-in brings along what the browser had saved before the page opens, on
+  the server's own way back from Google. When the answer does not come, the week still opens, and
+  no AI gets anything that the student has not agreed to.
+- **Result:** `GET /api/opening` answers with the account and the AI providers, and sets no cookie, so
+  a new browser stays one owner. Google sends a student back to `/api/account/arrived`, which brings
+  their plans along and leads to the page. What an action could not do stays in the address, where
+  the page reads it. Both planners wait for the answer, ten seconds at most. Without it they say
+  nothing of accounts, and the server refuses an AI request of a student who has not agreed. 12
+  deliberate breaks each fail a test.
+
+### W2. The first page is a file
+
+- **Status:** todo
+- **Done when:** the build writes the page with its opening screen into a file, and Cloudflare serves
+  it without the worker. The worker answers `/api/` and nothing else, and holds no part of React,
+  Next.js or vinext. An address that is not there gets a small page that says so. Cloudflare's own
+  router shows both in a test. The screens look as before. The computing time of a first visit is
+  measured before and after.
+
+### W3. Only LoadLens's own scripts may run
+
+- **Status:** todo
+- **Done when:** the Content-Security-Policy names what the page may load, run and talk to, which is
+  LoadLens itself, and Google for the sign-in form. A script that gets into the page does not run,
+  and neither does one from another site. Every browser test runs under the rule and fails when
+  the page breaks it.
+
+### W4. No known hole in what LoadLens is made of
+
+- **Status:** todo
+- **Done when:** `pnpm audit` names no serious or critical hole, or the backlog says why one cannot
+  reach anybody. GitHub looks once a week whether what is online has a new one, and tells the
+  owner. The tools are as new as they can be without a new way of working.
+
+### W5. A new version never leaves a page without its files
+
+- **Status:** todo
+- **Why:** 50 seconds after the third deployment the page came without its styles, because it was
+  new and its files were not everywhere yet. And a page that has been open since before a deployment
+  no longer finds the file that reads a PDF.
+- **Done when:** one command puts a version online: first the new files beside the old ones, then the
+  page. Files that a page may still ask for stay for a month. When the new version does not answer
+  as it should, the one before comes back by itself, and the command fails.
+
+### W6. A merge goes online by itself
+
+- **Status:** todo. Needs a token that the owner makes and stores at GitHub.
+- **Done when:** GitHub puts each new version of `main` online with the command of W5, once all of its
+  checks have passed, and applies the migrations before. Only `main` can use the token, and no log
+  shows the address of the site. Without the token, as in somebody's copy of the repository, the
+  step says so and passes. What the owner sets in Cloudflare's dashboard stays.
+
+### W7. The limits forget, and can turn the AI off
+
+- **Status:** todo. The deletion waits for the owner's yes.
+- **Why:** the tables that count AI requests keep every row, with the network address of everybody who
+  has used the AI. Only the current day counts. And an owner who sets the daily limit to 0 to stop
+  the AI gets the default of 50.
+- **Done when:** the daily job deletes the counts of earlier days, and a daily limit of 0 for the whole
+  app turns the AI off, as the page then says.
+
 ## Findings not yet scheduled
 
 - **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks

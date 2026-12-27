@@ -39,7 +39,7 @@ export function PlannerCopy<S extends PlannerStateScope>({
   state: PlannerStates[S];
   status: PersistenceStatus;
 }) {
-  const isSignedIn = useAccount().email !== null;
+  const { account } = useAccount();
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -110,9 +110,9 @@ export function PlannerCopy<S extends PlannerStateScope>({
       <p>
         {!savesChanges(status)
           ? `${NOT_SAVING} A copy in a file keeps what you see.`
-          : isSignedIn
-            ? `LoadLens saves your ${contents} in your account. With a copy in a file you can come back to it later.`
-            : `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`}
+          : account?.email === null
+            ? `LoadLens saves your ${contents} for this browser only. With a copy in a file you can go on in another browser, or come back to it later.`
+            : `LoadLens saves your ${contents}${account ? " in your account" : ""}. With a copy in a file you can come back to it later.`}
       </p>
       <p role="status">{notice}</p>
       {problem && <p className="form-error" role="alert">{problem}</p>}

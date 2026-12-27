@@ -70,6 +70,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `app.setTime`, which give the page and the server the same time. A test that
   reads the real date passes only on some days. `Date` then stands still, so
   wait with `eventually`, never with a deadline from `Date.now()`.
+- The page is the same for everybody. What only the server knows, such as the
+  account that is open, it asks for with `useOpening` (`app/Opening.tsx`).
 - Server-only code lives in `lib/server/` and `app/api/`. Client components
   must not import it. A large library that only the browser uses is imported
   where it is needed, after a check of `import.meta.env.SSR`, so that the Worker
