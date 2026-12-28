@@ -13,6 +13,7 @@ import {
   ORIENTATION,
   problemSet,
   SEMINAR,
+  SPRING,
   SURVEY,
   TUESDAY_MORNING,
   UNDATED,
@@ -218,12 +219,12 @@ test("what the calendar has no longer leaves the week as the student ticks it, a
     // There is no class on Wednesday, the lab is over, and the teacher has taken the problem set back.
     await view.open();
     const wednesdayOff = [...chemistry("09"), "EXDATE;TZID=America/Chicago:20261223T090000"];
-    await view.file.setInputFiles(icsFile(ORIENTATION, wednesdayOff, SURVEY));
+    await view.file.setInputFiles(icsFile(ORIENTATION, wednesdayOff, SURVEY, SPRING));
     await view.summary.getByText(
       "Tick what should change in your week of December 21–27. 3 entries of it are in your planner already.",
     ).waitFor();
     assert.deepEqual(await view.offers("No longer in your calendar"), [
-      [true, "CHEM 101 | Wed 9:00 AM–9:50 AM | Your calendar has it again later, so it comes back the week after"],
+      [true, "CHEM 101 | Wed 9:00 AM–9:50 AM | It leaves this week only, and the week after has it again"],
       [true, "Organic Lab | Thu 1:00 PM–3:50 PM"],
       [true, "Problem set 9 [CHEM 101] | Due Fri, Dec 25, 11:59 PM"],
     ]);
@@ -261,7 +262,7 @@ test("what the calendar has no longer leaves the week as the student ticks it, a
     await view.file.setInputFiles(icsFile(chemistry("09"), wednesdayLater, LAB, problemSetAgain, SURVEY));
     assert.deepEqual(await view.offers("Moved in your calendar"), [[true,
       "CHEM 101 | Now Thu, Jan 7, 2027, 2:00 PM–2:50 PM, before Wed, Dec 23, 9:00 AM–9:50 AM | "
-        + "Only this date moves, as your calendar has it at its usual time again later",
+        + "Only this date moves. The week after has it at its usual time again",
     ]]);
     assert.deepEqual(await view.offers("No longer in your calendar"), [
       [false, "Problem set 9 [CHEM 101] | Due Fri, Dec 25, 11:59 PM | A new deadline in your calendar may be the same work"],
@@ -289,20 +290,41 @@ test("what the calendar has no longer leaves the week as the student ticks it, a
   }
 });
 
+test("what may be of another calendar, and a class that is over, start without a tick and say why", async () => {
+  const app = await openApp(TUESDAY_MORNING);
+  try {
+    const view = importScreen(app);
+    await view.bringIn(problemSet("20261225"), SURVEY);
+    await view.open();
+    const mondays = ["UID:monday@school", "DTSTART:20261221T150000Z", "DURATION:PT50M", "SUMMARY:HIST 20 lecture"];
+    await view.file.setInputFiles(icsFile(mondays, SURVEY, SPRING));
+    assert.deepEqual(await view.offers("No longer in your calendar"), [
+      [false, "Problem set 9 [CHEM 101] | Due Fri, Dec 25, 11:59 PM | This may be another calendar with the same name"],
+    ]);
+    assert.deepEqual(await view.offers("Events"), [
+      [false, "HIST 20 lecture | Mon 9:00 AM–9:50 AM | This is over, and your calendar has no other date for it"],
+    ]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test("the work that was done of a deadline is done again once its removal is taken back", async () => {
   const app = await openApp(TUESDAY_MORNING);
   try {
     const view = importScreen(app);
-    await view.bringIn(problemSet("20261224"), SURVEY);
+    const readingLog = ["UID:event-assignment-13", "DTSTART:20261227T180000Z", "SUMMARY:Reading log"];
+    await view.bringIn(problemSet("20261224"), SURVEY, readingLog);
     const first = await lastSavedWeek(app);
-    const [{ deadlineAt, id, source, title }, survey] = first.drafts;
+    const [{ deadlineAt, id, source, title }, ...others] = first.drafts;
     // Since Monday it has an estimate, and its first two hours are over by now.
     const { plan, tasks } = savedAs(week([task(id, 240, { deadlineAt, source, title })]));
     assert.deepEqual(plan.blocks.map(({ startAt }) => startAt.slice(0, 10)), [MONDAY, TUESDAY]);
-    await openSavedWeek(app, { ...first, drafts: [survey], plan, tasks });
+    await openSavedWeek(app, { ...first, drafts: others, plan, tasks });
     const before = await lastSavedWeek(app);
 
-    await view.bringIn(ORIENTATION, SURVEY);
+    await view.bringIn(ORIENTATION, SURVEY, readingLog);
     await view.told("LoadLens removed 1 deadline.").waitFor();
     const without = await lastSavedWeek(app);
     assert.deepEqual([without.tasks, without.plan.blocks], [[], []]);

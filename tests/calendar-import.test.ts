@@ -53,7 +53,10 @@ function due(title: string, date: string, time = "23:59", kind: "deadline" | "al
 
 /** A calendar with these items that says nothing of what it does not hold. */
 function calendarOf(...items: ImportedItem[]): Calendar {
-  return { items, unreadable: 0, entries: new Map(), id: undefined, isWhole: true, span: { startMs: Infinity, endMs: -Infinity } };
+  return {
+    items, unreadable: 0, entries: new Map(), formerIds: new Map(), id: undefined, hasOwnId: false, isWhole: true,
+    span: { startMs: Infinity, endMs: -Infinity },
+  };
 }
 
 function offersOf(items: ImportedItem[], current: WeekItems = EMPTY, now = NOW) {
@@ -87,10 +90,10 @@ test("the events of one title in the week are one offer, with its times, a kind 
   assert.equal(known, 0);
   assert.deepEqual(offers, [
     {
-      kind: "events", id: chemistry[0].id, title: "CHEM 101", events: chemistry, category: "class", location: null, isFree: false, overlaps: [], isDecided: false, isSuggested: true, isTaken: true,
+      kind: "events", id: chemistry[0].id, title: "CHEM 101", events: chemistry, category: "class", location: null, isFree: false, isOver: false, overlaps: [], isDecided: false, isSuggested: true, isTaken: true,
     },
     {
-      kind: "events", id: `Choir@school/${SUNDAY}`, title: "Choir", events: [lesson("Choir", SUNDAY, "18:00", "19:00")], category: "personal", location: null, isFree: false, overlaps: [], isDecided: false, isSuggested: true, isTaken: true,
+      kind: "events", id: `Choir@school/${SUNDAY}`, title: "Choir", events: [lesson("Choir", SUNDAY, "18:00", "19:00")], category: "personal", location: null, isFree: false, isOver: false, overlaps: [], isDecided: false, isSuggested: true, isTaken: true,
     },
   ]);
   assert.equal(timesLabel(chemistry, settings.timezone), "Mon, Wed 9:00 AM–9:50 AM; Fri 1:00 PM–2:50 PM");

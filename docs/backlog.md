@@ -3242,15 +3242,49 @@ tells the Coach how long something takes is sent to a form.
   taken back, and until the student reloads. A week with 100 tasks and 100 deadlines, all with Chinese names
   of 120 characters, is too long for the Coach.
 
+### E13. A calendar that is read again, and one that only looks alike
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes what is saved.
+- **Why:** a second look at E10 and E11 found seven more spots, six of which those corrections brought.
+- **Done when:**
+  - of two deadlines with one name, each follows its own entry when the teacher moves both;
+  - after the release, a deadline for a section that came in before it is known by what the student decided;
+  - a class that is put off by a week is there once in every week after;
+  - a file of one week cancels a class for that week alone, and takes no class out for good;
+  - of two calendars with one name, the second has no tick on what is not in it when it shares one entry of two;
+  - a class that was dropped does not come back when the student takes the same file again;
+  - a class that moves to a later week and back takes place at its usual time.
+- **Result:** a deadline with an entry of its own stands for no other of its name. What LoadLens kept under a
+  section's own UID is found by the assignment that the entry is for, and so is what the student decided
+  about it. A class that is put off onto a time at which it takes place anyway is only cancelled this week,
+  and so is one whose calendar does not tell of the week after. When a file and the week share one entry of
+  two, nothing has a tick and the row says why. A file from Outlook has an id of its own, which settles it.
+  The last dates of a class, all of them over, start without a tick. `isCalledOff` marks a class that its
+  calendar has called off, so that it is news once the calendar has it again, and it comes back with the
+  student's own name, kind and place. In 2,100 made-up weeks with six deadlines, no change by the teacher
+  left a wrong date or lost an estimate. In 360 made-up terms no class was missing, double or there by
+  mistake. Before this, that went wrong in 24 of them.
+- **Limits:** when a teacher deletes one of two deadlines with the same name and makes it anew, LoadLens cannot
+  tell which one it was. The old one stays without a tick, beside the new one. A class that the student has
+  renamed leaves for good when its calendar has no entry of it at all, as no name leads to the later dates.
+
+### E14. The Coach understands an ordinary answer
+
+- **Status:** todo. **Second reviewer:** it changes the gateway.
+- **Why:** the second look at E12 found six more spots, five of which it brought.
+- **Done when:** "3, in one piece" and "3, thanks" answer the question how long, a name is never found inside
+  another word, "an hour more" is never the whole length, a day's deadline that the student names again
+  counts as its estimate whatever time they say, and a class that is cancelled this time can be given up.
+
 ## Findings not yet scheduled
 
 - **Nobody compares the length of a new task with what the student wrote.** The Coach may take a wrong number
   for work that is not in the planner yet. The student sees it on the card before they confirm it. The check
   of E12 could read it there too, but the form for a new task asks for several numbers at once. Found in
   E12.
-- **A class that its calendar takes back and then has again stays cancelled.** When it is there again at
-  the same time, an import counts it as known and says nothing. The student can put it back by hand.
-  Found in E4.
+- **A calendar that has a class twice at one time brings it into the week twice.** Canvas has one entry for
+  each section, and a student can be in two of them. LoadLens could take two entries with one title and one
+  time for one event, as it does when the student has typed the class in. Found in E13.
 - **A Canvas class that a student has renamed can leave for good.** Canvas gives each date of a class an id
   of its own, so LoadLens finds the later ones by the title that the calendar has for the other dates of this
   week. A class with one date a week has no other. When that is cancelled, the week after lacks the class,

@@ -1,7 +1,6 @@
-import type { ImportedItem } from "./calendar-file.ts";
+import type { Calendar, ImportedItem } from "./calendar-file.ts";
 import type { WeekItem, WeekItems } from "./calendar-import.ts";
 import { groupBy } from "./group-by.ts";
-import { eventsWithCancelled } from "./week-events.ts";
 
 // Which items of the week a calendar's items are.
 
@@ -16,7 +15,7 @@ export function momentsOf(time: string) {
 }
 
 /** The times of an item of the week: its own, and the one that its calendar had when it was imported. */
-function timesOf(current: WeekItem) {
+export function timesOf(current: WeekItem) {
   return [timeOf(current), current.source.externalTime ?? ""].map(momentsOf);
 }
 
@@ -25,28 +24,57 @@ export function isAtItsTime(current: WeekItem, item: ImportedItem) {
   return timesOf(current).includes(momentsOf(timeOf(item)));
 }
 
+/** What an item of the week is known by in this calendar, if it came from one. */
+export function idIn({ formerIds }: Pick<Calendar, "formerIds">, { source: { externalId } }: WeekItem) {
+  return externalId && (formerIds.get(externalId) ?? externalId);
+}
+
+/** The class or shift that was cancelled, if this item of its calendar is that one again. */
+export function calledOffAs(item: ImportedItem, { cancelled = [] }: Pick<WeekItems, "cancelled">) {
+  return cancelled.find((event) => isAtItsTime(event, item)
+    && (event.source.externalId === item.id || event.title === item.title));
+}
+
 /**
- * The item of the week that each one of a calendar is, by its id: one with that id or
- * with its title that is at its time, as when the student has typed it in, or else the
- * one that was imported from it, which has moved. The time comes first, since the class
- * that LoadLens copies into a new week keeps the id that another date has in some calendars.
+ * The item of the week that each one of `items` is, by its id in the calendar: one with
+ * that id or with its title that is at its time, as when the student has typed it in, or
+ * else the one that was imported from it, which has moved.
+ *
+ * For an event the time comes first, since the class that LoadLens copies into a new week
+ * keeps the id that another date has in some calendars. Two deadlines with one title are
+ * different work, so each of them stands for its own entry alone. What the calendar has
+ * called off stands for none, so that it is new once it is there again.
  */
-export function matchesIn(items: readonly ImportedItem[], week: WeekItems): ReadonlyMap<string, WeekItem> {
-  const candidates: WeekItem[] = [...eventsWithCancelled(week), ...week.drafts, ...week.tasks];
+export function matchesIn(
+  calendar: Calendar,
+  items: readonly ImportedItem[],
+  { cancelled = [], coreFixedEvents, drafts, tasks }: WeekItems,
+): ReadonlyMap<string, WeekItem> {
+  const candidates: WeekItem[] = [
+    ...coreFixedEvents, ...cancelled.filter(({ source }) => !source.isCalledOff), ...drafts, ...tasks,
+  ];
+  const idOf = (current: WeekItem) => idIn(calendar, current);
   const atTimes = groupBy(
     candidates.flatMap((current) => timesOf(current).map((time) => ({ current, time }))),
     ({ time }) => time,
   );
+  const byId = groupBy(candidates, idOf);
+  const importedFrom = ({ id, kind }: ImportedItem) =>
+    byId.get(id)?.filter((current) => "startAt" in current === (kind === "event")) ?? [];
+  const ids = new Set<string | undefined>(calendar.items.map(({ id }) => id));
+
   const matches = new Map<string, WeekItem>();
   for (const item of items) {
     const there = (atTimes.get(momentsOf(timeOf(item))) ?? []).map(({ current }) => current);
-    const match = there.find(({ source }) => source.externalId === item.id) ?? there.find(({ title }) => title === item.title);
+    const namesakes = there.filter(({ title }) => title === item.title);
+    const isElsewhere = item.kind !== "event" && importedFrom(item).some(({ title }) => title === item.title);
+    const match = there.find((current) => idOf(current) === item.id)
+      ?? (isElsewhere ? undefined : namesakes.find((current) => item.kind === "event" || !ids.has(idOf(current))));
     if (match) matches.set(item.id, match);
   }
   const held = new Set(matches.values());
-  const others = groupBy(candidates.filter((current) => !held.has(current)), ({ source }) => source.externalId);
   for (const item of items) {
-    const moved = others.get(item.id)?.find((current) => "startAt" in current === (item.kind === "event"));
+    const moved = importedFrom(item).find((current) => !held.has(current));
     if (moved && !matches.has(item.id)) matches.set(item.id, moved);
   }
   return matches;

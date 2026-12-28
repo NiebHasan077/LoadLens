@@ -172,9 +172,11 @@ semester and **Course planner** for start-of-semester section selection.
   for the week: events by title with their kind and place, deadlines, all-day
   entries, and what has moved since the last import. It also lists what the week
   has from this calendar and the calendar has no longer. Only what the student ticks
-  changes the week. A class that the calendar has again later is only canceled this
-  week, and when one date of it moves to another week, the others stay. The row says so.
-  A deadline that the calendar may have under another name starts without a tick. The
+  changes the week. A class that the calendar has again later, or of which it tells only
+  this week, is only canceled this week, and when one date of it moves to another week,
+  the others stay. The row says so. A canceled class that the calendar has again comes back
+  under the student's own name for it. A deadline that the calendar may have under another
+  name starts without a tick, and so does a class that is over and has no other date. The
   dialog says why something is not ticked at first, such as
   an overlap, and in the demo week or a week that is over it says what to do first.
   Once the student has decided, a notice at the bottom of the window says how much

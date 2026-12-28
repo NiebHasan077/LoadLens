@@ -65,8 +65,12 @@ export type Calendar = {
   unreadable: number;
   /** All its entries by UID, also those that are cancelled, done or on other days. */
   entries: ReadonlyMap<string, EntryKind>;
+  /** What some entries are known by now, for each UID of their own, which LoadLens has kept of them in the past. */
+  formerIds: ReadonlyMap<string, string>;
   /** Stands for the name that the calendar has given itself, if any. Two calendars can have the same. */
   id: string | undefined;
+  /** Whether the calendar has an id of its own beside its name, as Outlook gives it, so that no other can be taken for it. */
+  hasOwnId: boolean;
   /** False when the text breaks off, so that entries can be missing. */
   isWhole: boolean;
   /** The time in which nothing is missing, if this is a file, which can hold only some days of a calendar. */
@@ -359,7 +363,9 @@ export function readCalendar(text: string, days: DaysToRead): Calendar | null {
     items: items.sort((left, right) => Date.parse(momentOf(left)) - Date.parse(momentOf(right))),
     unreadable: read.filter(({ found }) => found === null).length,
     entries,
+    formerIds: new Map([...uids].map(([entry, uid]) => [uidOf(entry), uid] as const).filter(([own, uid]) => own !== uid)),
     id: name ? stableHash(name) : undefined,
+    hasOwnId: calendars.some((calendar) => Boolean(valueOf(calendar, "X-WR-RELCALID"))),
     isWhole: calendars.every(({ isComplete }) => isComplete),
     span: spanOf(calendars, read.filter(({ uid }) => entries.get(uid) === "single").map(({ entry }) => entry), reader),
   };

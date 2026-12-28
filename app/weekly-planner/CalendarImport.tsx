@@ -83,11 +83,13 @@ function noteOn(offer: Offer) {
   if (offer.isDecided) return offer.kind === "gone" ? "You kept this before" : "You left this out or deleted it before";
   switch (offer.kind) {
     case "change":
-      return offer.comesAgain ? "Only this date moves, as your calendar has it at its usual time again later" : null;
+      return offer.comesAgain ? "Only this date moves. The week after has it at its usual time again" : null;
     case "gone":
-      if (offer.isUnsure) return "A new deadline in your calendar may be the same work";
-      return offer.comesAgain ? "Your calendar has it again later, so it comes back the week after" : null;
+      if (offer.doubt === "new-deadline") return "A new deadline in your calendar may be the same work";
+      if (offer.doubt === "other-calendar") return "This may be another calendar with the same name";
+      return offer.comesAgain ? "It leaves this week only, and the week after has it again" : null;
     case "events":
+      if (offer.isOver) return "This is over, and your calendar has no other date for it";
       return offer.isFree ? "Your calendar shows this time as free" : null;
     case "deadline":
     case "all-day":

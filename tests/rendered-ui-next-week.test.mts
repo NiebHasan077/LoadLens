@@ -6,7 +6,7 @@ import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, ImportedTaskDraft } from "../lib/loadlens/types.ts";
 import { type OpenApp, openApp, speedUpIntervals, waitUntilLoaded } from "./helpers/browser-app.ts";
-import { chemistry, icsFile, importScreen, LAB, ORIENTATION, problemSet } from "./helpers/calendar-import.ts";
+import { chemistry, icsFile, importScreen, LAB, ORIENTATION, problemSet, SPRING } from "./helpers/calendar-import.ts";
 import { at, event, MONDAY, SUNDAY, task, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
 import { claudeReply, stubFetch, withEnvironment } from "./helpers/provider-harness.ts";
 import { lastSavedWeek, openSavedWeek } from "./helpers/saved-week.ts";
@@ -292,13 +292,17 @@ test("an import brings its classes into both weeks, and one press takes them out
     const view = screen(app);
     const before = withNextWeek();
     await openSavedWeek(app, before);
-    const recital = ["UID:recital@home", "DTSTART:20261227T000000Z", "DTEND:20261227T010000Z", "SUMMARY:Recital"];
-    await calendar.bringIn(LAB, recital);
+    // Two events that stay show that it is the same calendar later, when the lab has gone.
+    const evenings = [
+      ["UID:recital@home", "DTSTART:20261227T000000Z", "DTEND:20261227T010000Z", "SUMMARY:Recital"],
+      ["UID:concert@home", "DTSTART:20261226T000000Z", "DTEND:20261226T010000Z", "SUMMARY:Concert"],
+    ];
+    await calendar.bringIn(LAB, ...evenings);
     await calendar.told(
-      "LoadLens added 2 events. It added the classes and work shifts to next week too and planned that week again.",
+      "LoadLens added 3 events. It added the classes and work shifts to next week too and planned that week again.",
     ).waitFor();
     const both = await lastSavedWeek(app);
-    assert.deepEqual(both.coreFixedEvents.slice(-2).map(({ title }) => title), ["Organic Lab", "Recital"]);
+    assert.deepEqual(both.coreFixedEvents.slice(-3).map(({ title }) => title).sort(), ["Concert", "Organic Lab", "Recital"]);
     assert.deepEqual(both.nextWeek?.coreFixedEvents.map(({ title }) => title), ["Statistics", "Organic Lab"]);
 
     await calendar.undo.click();
@@ -306,15 +310,15 @@ test("an import brings its classes into both weeks, and one press takes them out
     assert.deepEqual(await lastSavedWeek(app), before);
 
     // Once the calendar has lectures in the place of the lab, both weeks have them there.
-    await calendar.bringIn(LAB, recital);
+    await calendar.bringIn(LAB, ...evenings);
     const withLab = await lastSavedWeek(app);
-    await calendar.bringIn(ORIENTATION, chemistry("09"), recital);
+    await calendar.bringIn(ORIENTATION, chemistry("09"), ...evenings, SPRING);
     await calendar.told(
       "LoadLens added 3 events, and removed 1 event. It changed the classes and work shifts of next week too and planned that week again.",
     ).waitFor();
     const changed = await lastSavedWeek(app);
     const lectures = Array(3).fill("CHEM 101");
-    assert.deepEqual(changed.coreFixedEvents.slice(-4).map(({ title }) => title), ["Recital", ...lectures]);
+    assert.deepEqual(changed.coreFixedEvents.slice(-5).map(({ title }) => title).sort(), [...lectures, "Concert", "Recital"]);
     assert.deepEqual(changed.nextWeek?.coreFixedEvents.map(({ title }) => title), ["Statistics", ...lectures]);
     await calendar.undo.click();
     await view.notice.waitFor({ state: "detached" });

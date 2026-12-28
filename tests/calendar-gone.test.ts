@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { timesLabel } from "../lib/loadlens/calendar-display.ts";
 import { decidedAfter, decisionToKeep, MOST_DECISIONS } from "../lib/loadlens/calendar-decisions.ts";
 import {
   changePlan,
   importMessage,
-  offersIn,
   problemWith,
   withOffers,
   type Offer,
@@ -14,54 +12,34 @@ import {
 import { newWeekAfter, weekAhead } from "../lib/loadlens/new-week.ts";
 import type { WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { startingWeek } from "../lib/loadlens/starting-week.ts";
-import type { FixedEvent, PlanningSettings } from "../lib/loadlens/types.ts";
+import type { FixedEvent } from "../lib/loadlens/types.ts";
 import { chemistry, icsText, LAB, ORIENTATION, problemSet, SPRING, SURVEY } from "./helpers/calendar-import.ts";
-import { at, task, THURSDAY, TUESDAY, WEDNESDAY, week } from "./helpers/december-week.ts";
+import {
+  canvasLab,
+  EMPTY,
+  goneIn,
+  kinds,
+  NOW,
+  read,
+  school,
+  settings,
+  startsIn,
+  taking,
+  titlesOf,
+} from "./helpers/calendar-offers.ts";
+import { at, task, THURSDAY, WEDNESDAY } from "./helpers/december-week.ts";
 
 // What an import says of the things that a calendar once held and holds no longer.
 
-const { settings } = week([]);
-const NOW = Date.parse(at(TUESDAY, "10:07"));
 /** The week of January 4. */
 const JANUARY = { ...settings, horizonStartAt: at("2027-01-04", "08:00"), horizonEndAt: at("2027-01-10", "21:00") };
-const EMPTY: WeekItems = { coreFixedEvents: [], drafts: [], tasks: [] };
-
-/** A file of the whole calendar with these events, which goes on for months. */
-const school = (...events: string[][]) => icsText(ORIENTATION, ...events, SPRING);
 
 const TALK = ["UID:talk@school", "DTSTART:20261223T200000Z", "DTEND:20261223T210000Z", "SUMMARY:Guest talk"];
 const SHIFT = ["UID:shift@work", "DTSTART:20261225T000000Z", "DTEND:20261225T030000Z", "SUMMARY:Closing shift"];
 const SUNDAY_SHIFT = ["UID:sunday@work", "DTSTART:20261227T180000Z", "DTEND:20261227T210000Z", "SUMMARY:Sunday shift"];
-
-type Situation = { decisions?: string[]; isCanvas?: boolean; now?: number; settings?: PlanningSettings };
-
-/** What this calendar offers a student with this week. */
-function read(text: string, current: WeekItems, situation: Situation = {}) {
-  const { decisions = [], isCanvas = false, now = NOW } = situation;
-  const found = offersIn(text, isCanvas, { current, decisions, settings: situation.settings ?? settings }, now);
-  assert.ok(found, "the text is not read as a calendar");
-  return found.offers;
-}
-
-/** The week once the student has taken what this calendar offers, with the ticks as they are at first. */
-function taking(text: string, current: WeekItems = EMPTY) {
-  return withOffers(current, read(text, current), settings, NOW);
-}
-
-/** The offers of what is gone: each title with its times, whether it comes again and whether it has a tick. */
-function goneIn(offers: Offer[]) {
-  return offers.flatMap((offer) => {
-    if (offer.kind !== "gone") return [];
-    const events = offer.items.filter((item): item is FixedEvent => "startAt" in item);
-    const when = timesLabel(events, settings.timezone) || offer.items.map((item) => "deadlineAt" in item && item.deadlineAt).join();
-    return [[offer.title, when, offer.comesAgain, offer.isTaken]];
-  });
-}
-
-const titlesOf = (items: Array<{ title: string }>) => items.map(({ title }) => title);
-/** The offers in short: what each one is, its title and whether it has a tick. */
-const kinds = (offers: Offer[]) => offers.map(({ isTaken, kind, title }) => [kind, title, isTaken]);
 const without = (dates: string) => [...chemistry("09"), `EXDATE;TZID=America/Chicago:${dates}`];
+/** A class as it stands among the cancelled ones once its calendar has called it off. */
+const calledOff = (event: FixedEvent) => ({ ...event, source: { ...event.source, isCalledOff: true } });
 
 test("what a calendar has no longer is offered to leave the week too, and a class that it has again later comes back", () => {
   const current = taking(school(chemistry("09"), LAB, problemSet("20261225"), SURVEY));
@@ -80,7 +58,7 @@ test("what a calendar has no longer is offered to leave the week too, and a clas
 
   const next = withOffers(current, offers, settings, NOW);
   assert.deepEqual(next.coreFixedEvents, current.coreFixedEvents.slice(0, 1));
-  assert.deepEqual(next.cancelled, current.coreFixedEvents.slice(1, 3));
+  assert.deepEqual(next.cancelled, current.coreFixedEvents.slice(1, 3).map(calledOff));
   assert.deepEqual(titlesOf(next.drafts), ["Course survey"]);
   // Then there is nothing left to say.
   assert.deepEqual(read(later, next), []);
@@ -90,11 +68,11 @@ test("what a calendar has no longer is offered to leave the week too, and a clas
 });
 
 test("a deadline that is gone takes its task along, and only then changes the plan", () => {
-  const current = taking(school(problemSet("20261225"), SURVEY));
+  const current = taking(school(problemSet("20261225"), SURVEY, LAB));
   const [draft, survey] = current.drafts;
   const { deadlineAt, id, source, title } = draft;
   const estimated = { ...current, drafts: [survey], tasks: [task(id, 120, { deadlineAt, source, title })] };
-  const text = school(SURVEY, TALK);
+  const text = school(SURVEY, LAB, TALK);
   for (const [week, isPlanned] of [[current, false], [estimated, true]] as const) {
     const gone = read(text, week).filter(({ kind }) => kind === "gone");
     assert.deepEqual(goneIn(gone), [[title, deadlineAt, false, true]]);
@@ -108,10 +86,10 @@ test("a deadline that is gone takes its task along, and only then changes the pl
 
 test("an event is gone although something else takes place at its time, or its entry has no time any more", () => {
   const hours = ["UID:hours@school", TALK[1], TALK[2], "SUMMARY:Office hours"];
-  const all = read(school(TALK, hours), EMPTY).map((offer) => ({ ...offer, isTaken: true }));
+  const all = read(school(TALK, hours, SURVEY), EMPTY).map((offer) => ({ ...offer, isTaken: true }));
   const both = withOffers(EMPTY, all, settings, NOW);
   assert.deepEqual(titlesOf(both.coreFixedEvents), ["Guest talk", "Office hours"]);
-  assert.deepEqual(kinds(read(school(hours), both)), [["gone", "Guest talk", true]]);
+  assert.deepEqual(kinds(read(school(hours, SURVEY), both)), [["gone", "Guest talk", true]]);
 
   const [uid, , , title] = TALK;
   const wholeDay = read(school([uid, "DTSTART;VALUE=DATE:20261223", title]), taking(school(TALK)));
@@ -159,13 +137,13 @@ test("a calendar with the same name and one of the same entries is not taken for
     assert.deepEqual(read(school(LAB, TALK, SURVEY, shared), both), []);
   }
 
-  // Where each calendar has an id beside its name, it speaks for itself.
+  // Where each calendar has an id beside its name, it speaks for itself, however little of it is known.
   const outlook = (id: string, ...events: string[][]) =>
     school(...events).replace("X-WR-CALNAME:School", `X-WR-CALNAME:School\r\nX-WR-RELCALID:${id}`);
   const two = taking(outlook("2", party, SUNDAY_SHIFT), taking(outlook("1", LAB, party)));
   assert.deepEqual(kinds(read(outlook("1", party), two)), [["gone", "Organic Lab", true]]);
-  assert.deepEqual(kinds(read(outlook("2", party), two)), []);
-  assert.deepEqual(kinds(read(outlook("2", TALK), taking(outlook("2", TALK, SUNDAY_SHIFT), two))), [["gone", "Sunday shift", true]]);
+  assert.deepEqual(kinds(read(outlook("2", party), two)), [["gone", "Sunday shift", true]]);
+  assert.deepEqual(kinds(read(outlook("3", party), two)), []);
 });
 
 test("a file says nothing of the days that it does not cover, and Canvas covers them all", () => {
@@ -238,7 +216,7 @@ test("a class comes again when its calendar has it later on that weekday at that
   // The night before the week is read too, but it says nothing of the weeks after.
   const night = (id: number, date: string) =>
     [`UID:night-${id}@work`, `DTSTART;TZID=America/Chicago:${date}T230000`, "DURATION:PT8H", "SUMMARY:Night shift"];
-  assert.deepEqual(goneIn(read(school(night(1, "20261220"), LAB), taking(school(night(1, "20261220"), night(2, "20261227"), LAB)))), [
+  assert.deepEqual(goneIn(read(school(night(1, "20261220"), LAB, SURVEY), taking(school(night(1, "20261220"), night(2, "20261227"), LAB, SURVEY)))), [
     ["Night shift", "Sun 11:00 PM–7:00 AM", false, true],
   ]);
 
@@ -295,10 +273,6 @@ test("only what is still ahead in the week on screen counts, at the time that th
   const later = { ...lab, startAt: at("2026-12-31", "13:00"), endAt: at("2026-12-31", "14:00") };
   assert.deepEqual(goneIn(read(text, { ...EMPTY, coreFixedEvents: [friday, later] })).map(([title]) => title), ["CHEM 101"]);
 });
-
-/** As Canvas writes the lab of one date: each with an id of its own. */
-const canvasLab = (id: number, date: string, hour = "19") =>
-  [`UID:event-calendar-event-${id}`, `DTSTART:${date}T${hour}0000Z`, "DURATION:PT1H50M", "SUMMARY:Organic Lab"];
 
 test("a class that LoadLens has copied into a new week is missed there too, though each date has its own id", () => {
   const labs = [canvasLab(55, "20261224"), canvasLab(56, "20261231"), canvasLab(57, "20270107")];
@@ -472,15 +446,14 @@ test("a deadline that Canvas moves for one section keeps its task, whatever the 
 
 test("a deadline that is in its calendar as a new entry with another date has moved, if its name is the only one", () => {
   const due = (uid: string, date: string, title = "Essay") => [`UID:${uid}@school`, `DTSTART:${date}T230000Z`, `SUMMARY:${title}`];
-  const [draft] = taking(school(due("a", "20261224"), TALK)).drafts;
+  const { coreFixedEvents, drafts: [draft, survey] } = taking(school(due("a", "20261224"), TALK, SURVEY));
   const { deadlineAt, id, source, title } = draft;
   const essay = task(id, 240, { deadlineAt, source, title });
-  const [talk] = taking(school(TALK)).coreFixedEvents;
-  const current = { ...EMPTY, coreFixedEvents: [talk], tasks: [essay] };
-  const offersWith = (...events: string[][]) => read(school(TALK, ...events), current);
+  const current = { ...EMPTY, coreFixedEvents, drafts: [survey], tasks: [essay] };
+  const offersWith = (...events: string[][]) => read(school(TALK, SURVEY, ...events), current);
 
   for (const date of ["2026-12-27", "2027-01-20"]) {
-    const text = school(TALK, due("b", date.replaceAll("-", "")));
+    const text = school(TALK, SURVEY, due("b", date.replaceAll("-", "")));
     const offers = read(text, current);
     assert.deepEqual(kinds(offers), [["change", "Essay", true]]);
     const next = withOffers(current, offers, settings, NOW);
@@ -490,7 +463,7 @@ test("a deadline that is in its calendar as a new entry with another date has mo
   }
 
   // Any of these can be the one that has moved, or none.
-  const sureness = (offers: Offer[]) => offers.flatMap((offer) => offer.kind === "gone" ? [[offer.isTaken, offer.isUnsure]] : []);
+  const sureness = (offers: Offer[]) => offers.flatMap((offer) => offer.kind === "gone" ? [[offer.isTaken, offer.doubt === "new-deadline"]] : []);
   const [saturday, january] = [due("b", "20261226"), due("c", "20270108")];
   assert.deepEqual(kinds(offersWith(saturday, january)), [["gone", "Essay", false], ["deadline", "Essay", true]]);
   assert.deepEqual(sureness(offersWith(saturday, january)), [[false, true]]);
@@ -502,7 +475,7 @@ test("a deadline that is in its calendar as a new entry with another date has mo
     ["Essay [HIST 7]", "Essay (Section 2) [ENG 3]", false],
     ["Essay [HIST 7]", "Essay (Section 2)", false],
   ] as const) {
-    const offers = read(school(TALK, due("b", "20261226", after)), { ...current, tasks: [{ ...essay, title: before }] });
+    const offers = read(school(TALK, SURVEY, due("b", "20261226", after)), { ...current, tasks: [{ ...essay, title: before }] });
     assert.deepEqual(sureness(offers), [[!isUnsure, isUnsure]], `${before}, ${after}`);
   }
   // It has a new name at the same moment.
@@ -510,13 +483,13 @@ test("a deadline that is in its calendar as a new entry with another date has mo
   assert.deepEqual(sureness(offersWith(due("b", "20261225", "First version of the text"))), [[true, false]]);
   // What the week has already, what is over and what only begins alike are other deadlines.
   const known = withOffers(EMPTY, read(school(january), EMPTY, { now: Date.parse(at("2027-01-05", "09:00")), settings: JANUARY }), JANUARY, NOW + 1);
-  const both = { ...current, drafts: known.drafts };
+  const both = { ...current, drafts: [survey, ...known.drafts] };
   assert.equal(known.drafts.length, 1);
-  assert.deepEqual(sureness(read(school(TALK, january), both)), [[true, false]]);
+  assert.deepEqual(sureness(read(school(TALK, SURVEY, january), both)), [[true, false]]);
   assert.deepEqual(sureness(offersWith(due("b", "20261221"), due("c", "20261226", "Essay 2"))), [[true, false]]);
   // Two are missing and one is new.
-  const two = { ...current, drafts: [{ ...draft, id: "second", source: { ...source, externalId: "a2@school" } }] };
-  assert.deepEqual(kinds(read(school(TALK, saturday, SURVEY), { ...two, drafts: [...two.drafts, ...taking(school(SURVEY)).drafts] })), [
+  const two = { ...current, drafts: [survey, { ...draft, id: "second", source: { ...source, externalId: "a2@school" } }] };
+  assert.deepEqual(kinds(read(school(TALK, saturday, SURVEY), two)), [
     ["gone", "Essay", false],
     ["gone", "Essay", false],
     ["deadline", "Essay", true],
@@ -529,7 +502,6 @@ test("a class that leaves this week once is at its time in the weeks between", (
   const weekly = ["UID:lab@school", "DTSTART;TZID=America/Chicago:20260827T130000", "DURATION:PT2H", "RRULE:FREQ=WEEKLY", "SUMMARY:CHEM 101 lab"];
   const onFriday = ["UID:lab@school", "RECURRENCE-ID;TZID=America/Chicago:20261224T130000", "DTSTART;TZID=America/Chicago:20270108T100000", "DURATION:PT2H", "SUMMARY:CHEM 101 lab"];
   const byId = [canvasLab(56, "20261231"), canvasLab(57, "20270107"), canvasLab(58, "20270114")];
-  const times = ({ coreFixedEvents }: WeekItems) => coreFixedEvents.map(({ startAt }) => startAt.slice(0, 16)).sort();
   for (const [isCanvas, before, after] of [
     [false, icsText(weekly), icsText(weekly, onFriday)],
     // Each date with an id of its own, which the copies in the weeks after do not have.
@@ -540,13 +512,13 @@ test("a class that leaves this week once is at its time in the weeks between", (
     const offers = read(after, first, { isCanvas });
     assert.deepEqual(kinds(offers), [["change", lab.title, true]]);
     const next = withOffers(first, offers, settings, NOW);
-    assert.deepEqual(next.cancelled, [lab]);
-    assert.deepEqual(times(next), ["2027-01-08T10:00"]);
+    assert.deepEqual(next.cancelled, [calledOff(lab)]);
+    assert.deepEqual(startsIn(next), ["2027-01-08T10:00"]);
     assert.notEqual(next.coreFixedEvents[0].id, lab.id);
     assert.deepEqual(read(after, next, { isCanvas }), []);
     // The same when the student had called it off themselves.
-    const calledOff = { ...first, cancelled: [lab], coreFixedEvents: [] };
-    assert.deepEqual(withOffers(calledOff, read(after, calledOff, { isCanvas }), settings, NOW), next);
+    const byStudent = { ...first, cancelled: [lab], coreFixedEvents: [] };
+    assert.deepEqual(withOffers(byStudent, read(after, byStudent, { isCanvas }), settings, NOW), next);
 
     let saved = startingWeek({ ...next, routineExceptions: {}, settings }, NOW);
     for (const [monday, expected] of [
@@ -555,7 +527,7 @@ test("a class that leaves this week once is at its time in the weeks between", (
     ] as const) {
       const now = Date.parse(at(monday, "07:00"));
       saved = newWeekAfter(saved, now).week;
-      assert.deepEqual(times(saved), expected);
+      assert.deepEqual(startsIn(saved), expected);
       assert.deepEqual(read(after, saved, { isCanvas, now, settings: saved.settings }), []);
     }
   }
@@ -567,7 +539,7 @@ test("a class that leaves this week once is at its time in the weeks between", (
   const again = read(icsText(...lab55("20270109")), away, { isCanvas: true });
   assert.deepEqual(kinds(again), [["change", "Organic Lab", true]]);
   const further = withOffers(away, again, settings, NOW);
-  assert.deepEqual([further.cancelled, times(further)], [start.coreFixedEvents, ["2027-01-09T10:00"]]);
+  assert.deepEqual([further.cancelled, startsIn(further)], [start.coreFixedEvents.map(calledOff), ["2027-01-09T10:00"]]);
   assert.equal(further.coreFixedEvents[0].id, away.coreFixedEvents[0].id);
 
   // Nothing comes back of a class that has no other date, nor of an appointment.
@@ -577,7 +549,7 @@ test("a class that leaves this week once is at its time in the weeks between", (
   // One that stays in the week has only moved.
   const inWeek = taking(icsText(canvasLab(55, "20261224"), ...byId));
   const friday = withOffers(inWeek, read(icsText(canvasLab(55, "20261225"), ...byId), inWeek, { isCanvas: true }), settings, NOW);
-  assert.deepEqual([friday.cancelled, times(friday)], [[], ["2026-12-25T13:00"]]);
+  assert.deepEqual([friday.cancelled, startsIn(friday)], [[], ["2026-12-25T13:00"]]);
 });
 
 test("a class that is over for good leaves with its dates that are behind the student, so that no week has it again", () => {

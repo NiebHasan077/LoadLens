@@ -1,5 +1,6 @@
 import { weekOf } from "./planner-week.ts";
 import { changeRoutine, isRoutineEvent } from "./routines.ts";
+import { takingPlace } from "./source.ts";
 import type { WeekContents } from "./starting-week.ts";
 import type { FixedEvent } from "./types.ts";
 
@@ -46,9 +47,10 @@ export function withCancelled({ cancelled = [], coreFixedEvents }: WeekEvents, i
 
 /** The week with a cancelled class or work shift that takes place after all. */
 export function withPutBack({ cancelled = [], coreFixedEvents }: WeekEvents, id: string): WeekEvents {
+  const back = cancelled.filter((event) => event.id === id);
   return {
     cancelled: cancelled.filter((event) => event.id !== id),
-    coreFixedEvents: [...coreFixedEvents, ...cancelled.filter((event) => event.id === id)],
+    coreFixedEvents: [...coreFixedEvents, ...back.map((event) => ({ ...event, source: takingPlace(event.source) }))],
   };
 }
 

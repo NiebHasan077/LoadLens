@@ -8,7 +8,7 @@ import { restOfWeek, withEstimate, withoutMinutes } from "./replan.ts";
 import { isCommute, isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { measurePlan } from "./scheduler.ts";
 import { minutesOf, roundUpToSlot } from "./scheduling-helpers.ts";
-import { isSample } from "./source.ts";
+import { isSample, takingPlace } from "./source.ts";
 import {
   currentHorizon,
   hasEnded,
@@ -48,7 +48,7 @@ export function weekIsOver(settings: PlanningSettings, now: number) {
 function sourceLater(source: SourceReference, days: number, move: (instant: string) => string): SourceReference {
   if (!source.externalId || !source.externalTime) return source;
   return {
-    ...source,
+    ...takingPlace(source),
     externalId: idLater(source.externalId, days),
     externalTime: source.externalTime.split("/").map(move).join("/"),
   };

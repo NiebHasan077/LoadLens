@@ -91,6 +91,7 @@ test("an assignment whose date differs for a section is known as that assignment
     ["event-sub-assignment-4", "event-sub-assignment-4"],
   ]);
   assert.equal(entryOf("event-assignment-101", canvas), "single");
+  assert.deepEqual([...canvas.formerIds], [["event-assignment-override-7", "event-assignment-101"]]);
 
   // A teacher's calendar has an assignment once for each section, so there its name is not enough.
   const sections = ["event-assignment-override-7", "event-assignment-override-8"];
@@ -423,7 +424,8 @@ test("a file that is not a calendar is refused", () => {
     assert.equal(readCalendar(text, TWO_WEEKS), null, text);
   }
   assert.deepEqual(read(calendar()), {
-    entries: new Map(), id: undefined, isWhole: true, items: [], span: { startMs: Infinity, endMs: -Infinity }, unreadable: 0,
+    entries: new Map(), formerIds: new Map(), hasOwnId: false, id: undefined, isWhole: true, items: [],
+    span: { startMs: Infinity, endMs: -Infinity }, unreadable: 0,
   });
 });
 

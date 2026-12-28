@@ -56,12 +56,19 @@ const LAB: FixedEvent = {
   },
 };
 
-/** A class that does not take place this week. */
+/** A class that its calendar has called off for this week. */
 const SEMINAR: FixedEvent = {
   ...event("seminar", at(WEDNESDAY, "13:00"), at(WEDNESDAY, "14:15")),
   title: "Law seminar",
   category: "class",
   location: "campus",
+  source: {
+    kind: "calendar",
+    label: "Calendar",
+    externalId: `seminar@school/${WEDNESDAY}`,
+    externalTime: `${at(WEDNESDAY, "13:00")}/${at(WEDNESDAY, "14:15")}`,
+    isCalledOff: true,
+  },
 };
 
 /** The wishes that the AI read out of the student's words, one of each kind. */

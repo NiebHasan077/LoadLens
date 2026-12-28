@@ -1,10 +1,11 @@
 import { decisionOn, decisionToKeep } from "./calendar-decisions.ts";
 import { readCalendar, type Calendar, type DaysToRead, type ImportedItem } from "./calendar-file.ts";
-import { calendarIdFor, laterDatesIn, missingFrom } from "./calendar-gone.ts";
-import { isAtItsTime, matchesIn, timeOf } from "./calendar-match.ts";
+import { calendarIdFor, comesAgainIn, lastDatesIn, missingFrom, type Gone } from "./calendar-gone.ts";
+import { calledOffAs, isAtItsTime, matchesIn, timeOf } from "./calendar-match.ts";
 import { placeOf } from "./event-form.ts";
 import { groupBy } from "./group-by.ts";
 import { newImportedIds } from "./new-ids.ts";
+import { repeatsWeekly } from "./new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "./persistence.ts";
 import { weekOf } from "./planner-week.ts";
 import { doubleFinder } from "./same-work.ts";
@@ -68,17 +69,17 @@ export type Offer = {
     kind: "change";
     current: WeekItem;
     item: ImportedItem;
-    /** Whether a class or shift leaves this week and the calendar has it again later at its time, so that this one is only cancelled. */
+    /** Whether a class or shift leaves this week and the one after has it again at its time, so that this one is only cancelled. */
     comesAgain: boolean;
   }
   /** What the week has and its calendar has no longer: events of one title, or one deadline. */
   | {
     kind: "gone";
     items: WeekItem[];
-    /** Whether the calendar has these classes or shifts again later, so that they are only cancelled this week. */
+    /** Whether the week after has these classes or shifts again, so that they are only cancelled this week. */
     comesAgain: boolean;
-    /** Whether a new deadline of the calendar can be the same work. */
-    isUnsure: boolean;
+    /** Why they may not be gone after all, if there is a reason. */
+    doubt: Gone["doubt"];
     /** What the calendar still has of them: dates that are over, of a class that has no more. */
     entries: ImportedItem[];
   }
@@ -90,6 +91,8 @@ export type Offer = {
     location: LocationKind | null;
     /** Whether the calendar shows their time as free. */
     isFree: boolean;
+    /** Whether these are the last dates of a class or shift, all of them over. LoadLens would have it again each week. */
+    isOver: boolean;
     /** The titles of what takes place at the same time. */
     overlaps: string[];
   }
@@ -160,8 +163,9 @@ export function offersFrom(
     const isSuggested = isWanted && !isDecided;
     return { isDecided, isSuggested, isTaken: isSuggested };
   };
-  const matches = matchesIn(calendar.items, current);
+  const matches = matchesIn(calendar, calendar.items, current);
   const inOtherWeek = matchesIn(
+    calendar,
     calendar.items.filter((item) => otherWeek && item.kind !== "event"
       && Date.parse(item.deadlineAt) > Date.parse(otherWeek.settings.horizonStartAt)),
     { coreFixedEvents: [], drafts: [], tasks: otherWeek?.tasks ?? [] },
@@ -172,10 +176,10 @@ export function offersFrom(
     return match && !isAtItsTime(match, item) ? [{ current: match, item }] : [];
   });
 
-  const comparison = { calendar, current, isCanvas, matches, newItems: unmatched };
-  const hasLaterDate = laterDatesIn(comparison, timeZone);
-  const { gone, moved } = missingFrom(comparison, { hasLaterDate, hasTime, now, week });
-  const changes = [...changed, ...moved]
+  const comparison = { calendar, current, isCanvas, matches, newItems: unmatched, week };
+  const comesAgain = comesAgainIn(comparison);
+  const { changes, gone } = missingFrom(comparison, { changed, comesAgain, hasTime, now });
+  const changeOffers = changes
     .filter(({ item }) => item.kind === "event" || hasTime(item.deadlineAt))
     .map(({ current: before, item }): Offer => ({
       kind: "change",
@@ -183,32 +187,33 @@ export function offersFrom(
       title: before.title,
       current: before,
       item,
-      comesAgain: item.kind === "event" && !isInWeek(item)
-        && "startAt" in before && isInWeek(before) && hasLaterDate(before, item),
+      comesAgain: item.kind === "event" && !isInWeek(item) && comesAgain(before, item),
       ...startingTick(decisionOn(item), true),
     }));
-  const goneGroups = groupBy(gone, (one) =>
-    "startAt" in one.item ? `${decided.has(decisionToKeep(one.because))} ${one.comesAgain} ${one.item.title}` : one.item.id);
+  const goneGroups = groupBy(gone, (one) => "startAt" in one.item
+    ? `${decided.has(decisionToKeep(one.because))} ${one.comesAgain} ${one.doubt} ${one.item.title}`
+    : one.item.id);
   const goneOffers = [...goneGroups.values()].map((group): Offer => {
-    const [{ because, comesAgain, isUnsure, item }] = group;
+    const [{ because, comesAgain: isOnlyCancelled, doubt, item }] = group;
     return {
       kind: "gone",
       id: item.id,
       title: item.title,
       items: group.map((one) => one.item).sort((left, right) => startMs(left) - startMs(right)),
-      comesAgain,
-      isUnsure,
+      comesAgain: isOnlyCancelled,
+      doubt,
       entries: group.flatMap(({ entry }) => entry ?? []),
-      ...startingTick(decisionToKeep(because), !isUnsure),
+      ...startingTick(decisionToKeep(because), doubt === null),
     };
   });
 
-  const newItems = unmatched.filter((item) => !moved.some((change) => change.item === item));
+  const newItems = unmatched.filter((item) => !changes.some((change) => change.item === item));
   const calendarId = calendarIdFor(comparison);
   const added = newItems.map((item) => ({ ...item, ...(calendarId && { calendarId }) }));
   const events = added.filter((item) => item.kind === "event").filter(isInWeek);
   const busy: Array<Pick<FixedEvent, "endAt" | "startAt" | "title">> =
-    [...withOffers(current, [...changes, ...goneOffers], settings, now).coreFixedEvents];
+    [...withOffers(current, [...changeOffers, ...goneOffers], settings, now).coreFixedEvents];
+  const isLast = lastDatesIn(comparison, now);
   // The dates of one title are one offer, but for those that the student has decided about.
   const groups = groupBy(events, (event) => `${decided.has(decisionOn(event))} ${event.title}`);
   const eventOffers = [...groups.values()].map((group): Offer => {
@@ -216,17 +221,21 @@ export function offersFrom(
       Date.parse(event.startAt), Date.parse(event.endAt), Date.parse(other.startAt), Date.parse(other.endAt),
     )));
     const [{ id, title }] = group;
+    const before = group.map((event) => calledOffAs(event, current)).find((event) => event !== undefined);
+    const category = before?.category ?? categoryOf(title);
     const isFree = group.every((event) => event.isFree);
-    const tick = startingTick(decisionOn(group[0]), !isFree && overlapping.length === 0);
+    const isOver = repeatsWeekly({ category }) && group.every(isLast);
+    const tick = startingTick(decisionOn(group[0]), !isFree && !isOver && overlapping.length === 0);
     if (tick.isTaken) busy.push(...group);
     return {
       kind: "events",
       id,
       title,
       events: group,
-      category: categoryOf(title),
-      location: null,
+      category,
+      location: before?.location ?? null,
       isFree,
+      isOver,
       overlaps: [...new Set(overlapping.map((other) => other.title))],
       ...tick,
     };
@@ -248,7 +257,7 @@ export function offersFrom(
       ...startingTick(decisionOn(item), item.kind === "deadline" && localDate(item.deadlineAt, timeZone) <= sunday),
     }));
   return {
-    offers: [...changes, ...goneOffers, ...eventOffers, ...deadlineOffers],
+    offers: [...changeOffers, ...goneOffers, ...eventOffers, ...deadlineOffers],
     known: calendar.items.length - unmatched.length - changed.length,
   };
 }
@@ -269,7 +278,9 @@ export function offersIn(
 ): Found | null {
   const calendar = readCalendar(text, daysToRead(settings));
   if (!calendar) return null;
-  const decided = new Set(isCanvas ? decisions : []);
+  // A decision ends in the id of its item, which can have another one by now.
+  const asNow = (decision: string) => decision.replace(/\S+$/, (id) => calendar.formerIds.get(id) ?? id);
+  const decided = new Set(isCanvas ? decisions.map(asNow) : []);
   const { known, offers } = offersFrom(calendar, current, settings, now, { decided, isCanvas, otherWeek });
   return { isCanvas, known, offers, unreadable: calendar.unreadable };
 }
@@ -283,10 +294,11 @@ function sourceOf(item: ImportedItem): SourceReference {
  * The week's items with the offers that the student takes. Events enter it as
  * Fixed Events and deadlines as drafts, which wait for an estimate. A change
  * moves what is there and leaves the rest of it alone. A class that was cancelled
- * takes place once its calendar has moved it. What the calendar has no longer
- * leaves the week, a class for this once if the calendar has it again later. The
- * same goes for one that moves to another week, and then its new date is an event
- * of its own, so that the class is at its usual time in the weeks between.
+ * takes place once its calendar has moved it, or has it again after calling it off.
+ * What the calendar has no longer leaves the week, a class for this once if the week
+ * after has it again. The same goes for one that moves to another week, and then its
+ * new date is an event of its own, so that the class is at its usual time in the weeks
+ * between.
  */
 export function withOffers(
   current: WeekItems,
@@ -324,8 +336,21 @@ export function withOffers(
     return { ...task, deadlineAt, earliestStartAt, source: changedSource(task, change) };
   };
 
+  // Each class that its calendar had called off comes back once, also when there are two entries for it now.
+  let { cancelled = [] } = current;
+  const onAgain = new Map<ImportedItem, FixedEvent>();
+  const entries = taken.flatMap((offer) =>
+    offer.kind === "events" ? offer.events : offer.kind === "change" ? [offer.item] : []);
+  for (const entry of entries) {
+    const before = calledOffAs(entry, { cancelled });
+    if (!before) continue;
+    onAgain.set(entry, before);
+    cancelled = cancelled.filter((event) => event !== before);
+  }
+
   const events = taken.flatMap((offer) => offer.kind !== "events" ? [] : offer.events.map((event) => ({
-    title: event.title,
+    id: onAgain.get(event)?.id,
+    title: onAgain.get(event)?.title ?? event.title,
     startAt: event.startAt,
     endAt: event.endAt,
     category: offer.category,
@@ -338,19 +363,19 @@ export function withOffers(
     confirmationState: "estimate-needed" as const,
     source: sourceOf(offer.item),
   }]);
-  const { cancelled = [] } = current;
   const away = eventsWithCancelled(current).filter(isAway);
+  const isCalledOff = (event: FixedEvent) => isAway(event) || comesBack.get(event.id);
   const ids = newImportedIds(events.length + drafts.length + away.length, idsIn(current), now);
   return {
     cancelled: [
       ...cancelled.filter((event) => stays(event) && (isAway(event) || !changes.has(event.id))),
-      ...current.coreFixedEvents.filter((event) => isAway(event) || comesBack.get(event.id)),
-    ],
+      ...current.coreFixedEvents.filter(isCalledOff),
+    ].map((event) => isCalledOff(event) ? { ...event, source: { ...event.source, isCalledOff: true } } : event),
     coreFixedEvents: [
       ...current.coreFixedEvents.filter((event) => stays(event) && !isAway(event)).map(changedEvent),
       ...cancelled.filter((event) => changes.has(event.id) && !isAway(event)).map(changedEvent),
       ...away.map((event, index) => ({ ...changedEvent(event), id: ids[events.length + drafts.length + index] })),
-      ...events.map((event, index) => ({ id: ids[index], ...event })),
+      ...events.map((event, index) => ({ ...event, id: event.id ?? ids[index] })),
     ],
     drafts: [
       ...current.drafts.filter(stays).map(changedDraft),

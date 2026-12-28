@@ -136,6 +136,7 @@ export function parseSource(value: unknown): SourceReference {
   if (externalTime) source.externalTime = externalTime;
   if (calendarId) source.calendarId = calendarId;
   if (importedAt) source.importedAt = importedAt;
+  if (value.isCalledOff === true) source.isCalledOff = true;
   return source;
 }
 
