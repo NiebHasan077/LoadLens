@@ -117,8 +117,13 @@ test("the Coach's example about the busiest day does not take it for the day wit
   assert.doesNotMatch(COACH_SYSTEM_PROMPT, /workload\."/);
 });
 
+test("no example of an answer says by a meal when something is, since no row below it has one", () => {
+  assert.match(COACH_SYSTEM_PROMPT, /"message":"Thursday has your exam in the morning/);
+  assert.doesNotMatch(COACH_SYSTEM_PROMPT, /"message":"[^"]*\b(?:lunch|dinner)\b/i);
+});
+
 test("Course Coach prompt explicitly refuses one-occurrence exceptions", () => {
-  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v19");
+  assert.equal(COACH_PROMPT_VERSION, "loadlens-coach-v20");
   assert.match(COACH_SYSTEM_PROMPT, /changes to an empty list/i);
   assert.doesNotMatch(COACH_SYSTEM_PROMPT, /"changes":\{/);
   assert.match(COACH_SYSTEM_PROMPT, /only one occurrence/i);

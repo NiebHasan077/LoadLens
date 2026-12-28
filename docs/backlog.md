@@ -3289,6 +3289,25 @@ tells the Coach how long something takes is sent to a form.
   that the student shortens, such as "lab report 3" for "Lab report 3: Enzymes". When it takes less than two
   hours to do work that the student wants in one piece, they have to say so again with a longer estimate.
 
+### E15. The Coach says only what stands below it
+
+- **Status:** done (2026-12-27)
+- **Why:** in the first round of E8 every case passed, and every number, day and change was right. But two of
+  the 36 sentences above an answer were wrong. "Your TA office hours are canceled, so that afternoon is open":
+  LoadLens had planned work into a part of it. "Two sessions on your portfolio around dinner": they were at
+  9 AM and at 7 PM. And a student who had dropped a class of their calendar was sent to that calendar, although
+  the planner can delete it.
+- **Done when:**
+  - a sentence calls a time free only above what that day holds, whatever the model writes;
+  - the Coach names each part of the day that has some of the work, and says where a student deletes what
+    their calendar brought;
+  - the evaluation has a case for each of these, and they pass with the real model.
+- **Result:** `coach-answer.ts` gives way to a plain sentence when a time is called free above rows that do not
+  tell of it, as it does for a number or a day. The instructions are v20. A case of the evaluation can name
+  words that have to be in a message or would be wrong there. It has 3 more cases, 85 in all.
+- **Limits:** no code knows whether a sentence is true in every other way, such as the part of the day that it
+  names. The rows below it are right.
+
 ## Findings not yet scheduled
 
 - **Nobody compares the length of a new task with what the student wrote.** The Coach may take a wrong number

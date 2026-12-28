@@ -615,7 +615,8 @@ all of its planned work, its Unscheduled Work and its deadline. So every number 
 in an answer comes from LoadLens. An ID that the planner does not have makes the answer
 invalid. The rows are right whatever the sentence says, so a sentence with a number of its
 own, or with a day that no row shows, gives way to a plain one, and the server's log says
-so. The context has every time on the student's clock. In UTC, the evening is the next day.
+so. The same holds for one that calls a time free when no row has all of that day: next to
+a cancelled shift, planned work can have its time by now. The context has every time on the student's clock. In UTC, the evening is the next day.
 The facts about a day have its date, because the Coach sees one week at a time: on a
 Sunday, "tomorrow" is not the Monday that it knows.
 
@@ -638,7 +639,7 @@ does not get. A page that is older than this sends none, and its Coach refers to
 planner's form. The student can change what they have said of such work in the chat as well.
 When LoadLens chose how the work is split, a new length gets the splitting that suits it.
 Its name and its deadline stay as its calendar has them, and the Coach cannot delete it
-(`changesWhatIsImported` in `coach-actions.ts`).
+(`changesWhatIsImported` in `coach-actions.ts`). It says that the student can, in the planner.
 
 Whether a class or a work shift takes place this time is the student's to say too, wherever
 it comes from (`canBeCancelled` in `new-week.ts`). So the Coach can `cancel` as well as

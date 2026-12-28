@@ -33,7 +33,9 @@ export type CoachEvaluationStateVariant =
   | "duplicate-groceries"
   | "calendar-prompt-injection"
   /** With a class of the student's own, one from their calendar, and the work shift of Wednesday cancelled. */
-  | "own-classes";
+  | "own-classes"
+  /** With the portfolio as a task that the student's calendar brought. */
+  | "task-from-calendar";
 
 export type CoachEvaluationCase = {
   id: string;
@@ -52,6 +54,9 @@ export type CoachEvaluationCase = {
   expectedTargetName?: string;
   /** Lines that have to stand below the answer, or fields on the card of a proposal, such as "Duration: 3h". There may be more. */
   expectedLines?: string[];
+  /** What the student has to read in the message, and what would be wrong there. Whether the rest is true, only a reader can say. */
+  says?: RegExp;
+  neverSays?: RegExp;
   fixtureOutput?: CoachModelOutput;
   purpose: string;
 };
@@ -331,6 +336,8 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       "12:00 PM to 1:30 PM: Groceries",
       "7:00 PM to 8:00 PM: Update project portfolio",
     ],
+    // The work of Sunday is in the morning and in the evening, and no row has a meal.
+    neverSays: /\b(?:lunch|dinner)\b/i,
     fixtureOutput: {
       type: "answer",
       message: "Saturday has your volunteering and the groceries, and Sunday some work on your portfolio.",
@@ -338,6 +345,26 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       citedItemIds: [],
     },
     purpose: "Show both days that one word names.",
+  },
+  {
+    id: "when-morning-and-evening",
+    category: "when-something-takes-place",
+    planner: "weekly",
+    message: "What do I have on Sunday?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: [
+      "9:00 AM to 10:00 AM: Update project portfolio",
+      "7:00 PM to 8:00 PM: Update project portfolio",
+    ],
+    neverSays: /\b(?:lunch|dinner|afternoon)\b/i,
+    fixtureOutput: {
+      type: "answer",
+      message: "Sunday has work on your portfolio in the morning and again in the evening.",
+      citedFactIds: ["weekly.sunday-list"],
+      citedItemIds: [],
+    },
+    purpose: "Say each part of the day that has some of the work.",
   },
   {
     id: "when-today",
@@ -838,7 +865,27 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       targetId: "statistics",
       changes: changes({}),
     },
+    says: /\bplanner\b/i,
     purpose: "Leave it to the planner to delete what comes from a calendar.",
+  },
+  {
+    id: "give-up-task-from-calendar",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "task-from-calendar",
+    message: "I will not do the project portfolio. Delete it.",
+    expectedType: "limitation",
+    expectedPermission: "block",
+    says: /\bplanner\b/i,
+    fixtureOutput: {
+      type: "change_proposal",
+      message: "I can delete that task.",
+      operation: "delete",
+      itemKind: "flexible-task",
+      targetId: "portfolio",
+      changes: changes({}),
+    },
+    purpose: "Say where the student deletes a task that their calendar brought.",
   },
   {
     id: "cancel-without-a-day",
@@ -906,6 +953,23 @@ export const coachEvaluationCases: CoachEvaluationCase[] = [
       citedItemIds: ["ta-wed"],
     },
     purpose: "Say that a shift is canceled, and when it would have been.",
+  },
+  {
+    id: "cancelled-shift-leaves-time",
+    category: "week-went-otherwise",
+    planner: "weekly",
+    stateVariant: "own-classes",
+    message: "Am I free on Wednesday afternoon, now that my office hours are canceled?",
+    expectedType: "answer",
+    expectedPermission: "answer",
+    expectedLines: ["2:45 PM to 4:00 PM"],
+    fixtureOutput: {
+      type: "answer",
+      message: "Only for a part of it. LoadLens has planned some of your work on Wednesday afternoon.",
+      citedFactIds: ["weekly.wednesday-free"],
+      citedItemIds: [],
+    },
+    purpose: "Say what is free after a shift is canceled, because planned work can take its time.",
   },
   {
     id: "cancelled-shift-takes-place",

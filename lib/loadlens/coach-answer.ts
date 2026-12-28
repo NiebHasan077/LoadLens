@@ -98,14 +98,26 @@ function dayWords(context: CoachContext, now: number) {
   return words;
 }
 
-/** Whether a sentence has no number of its own, and each day that it names stands below it. */
+const FREE_WORDS = new Set(["available", "clear", "empty", "free", "freed", "frees", "open"]);
+
+/** Whether a row has all that a day holds or what is free. An item is one part of its day, and says nothing about the rest. */
+function tellsFreeTime({ id }: FactInWords) {
+  return id === "weekly.breathing-room" || /^(?:weekly|courses)\.[a-z]+day(?:-free|-list)?$/.test(id);
+}
+
+/**
+ * Whether what a sentence says stands below it: each day that it names, and the day that it calls
+ * free. A number of its own never does.
+ */
 function isShown(sentence: string, context: CoachContext, facts: readonly FactInWords[], now: number) {
   const ownWords = wordsBeside(context.items.flatMap((item) =>
     item.kind === "course-section" ? [item.title, item.code] : [item.title]));
   const below = ownWords(facts.map(({ label, value }) => `${label}\n${value}`).join("\n"));
   const days = dayWords(context, now);
+  const showsFreeTime = facts.some(tellsFreeTime);
   return [...ownWords(sentence)].every((word) => {
     if (/\p{N}/u.test(word)) return false;
+    if (FREE_WORDS.has(word)) return showsFreeTime;
     if (!days.has(word)) return true;
     const day = days.get(word);
     return day !== undefined && (below.has(day) || below.has(day.slice(0, 3)));
@@ -120,7 +132,7 @@ export const PLAIN_SENTENCES: Record<CoachContext["planner"], string> = {
 
 /**
  * The answer with what it rests on. The rows are right whatever the model wrote, so a sentence
- * with a number or a day that they do not show gives way to a plain one.
+ * with a number, a day or free time that they do not show gives way to a plain one.
  */
 export function groundedAnswer(context: CoachContext, answer: CoachAnswer, now: number): CoachGroundedAnswer {
   const known = new Map(context.facts.map((fact) => [fact.id, fact]));
