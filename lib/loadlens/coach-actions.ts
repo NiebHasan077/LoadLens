@@ -1,6 +1,7 @@
 import type { CourseCoachState, WeeklyCoachState } from "./coach-context.ts";
 import type {
   CoachChanges,
+  CoachOperation,
   CoachProposalIntent,
 } from "./coach-contracts.ts";
 import type {
@@ -14,34 +15,46 @@ import {
   LATEST_EDITABLE_MINUTE,
   weekDatesLabel,
 } from "./calendar-display.ts";
+import { splittingOf, taskWithEstimate } from "./estimate.ts";
+import type { ImportedDeadline, WaitingDeadline } from "./later-work.ts";
+import { canBeCancelled } from "./new-week.ts";
 import { weekOf } from "./planner-week.ts";
+import { withEstimate } from "./replan.ts";
 import { problemWithTask } from "./task-form.ts";
+import { asCancelled } from "./week-events.ts";
 import { localDate } from "./zoned-time.ts";
+
+/** What an action does to its item. An event that is cancelled leaves the week, as one that is deleted does. */
+type ActionOperation = Exclude<CoachOperation, "cancel">;
 
 type WeeklyFixedEventAction = {
   planner: "weekly";
   itemKind: "fixed-event";
-  operation: CoachProposalIntent["operation"];
+  operation: ActionOperation;
   targetId: string;
   originalIndex: number | null;
   before: FixedEvent | null;
   after: FixedEvent | null;
+  /** The event only does not take place this time, or takes place after all. The week after has it. */
+  isCancellation?: true;
 };
 
 type WeeklyFlexibleTaskAction = {
   planner: "weekly";
   itemKind: "flexible-task";
-  operation: CoachProposalIntent["operation"];
+  operation: ActionOperation;
   targetId: string;
   originalIndex: number | null;
   before: FlexibleTask | null;
   after: FlexibleTask | null;
+  /** What the task was before it had an estimate. It waits again once the task is taken back. */
+  waiting?: ImportedDeadline;
 };
 
 type CourseCommitmentAction = {
   planner: "courses";
   itemKind: "weekly-commitment";
-  operation: CoachProposalIntent["operation"];
+  operation: ActionOperation;
   targetId: string;
   originalIndex: number | null;
   before: WeeklyCommitment | null;
@@ -51,6 +64,29 @@ type CourseCommitmentAction = {
 export type WeeklyCoachAction = WeeklyFixedEventAction | WeeklyFlexibleTaskAction;
 export type CourseCoachAction = CourseCommitmentAction;
 export type ValidatedCoachAction = WeeklyCoachAction | CourseCoachAction;
+
+/**
+ * Whether a change is about what a calendar or a syllabus says of some work: its name, its deadline,
+ * or that there is such work. That stays as it is there. A model may repeat the name and the deadline.
+ */
+export function changesWhatIsImported(
+  { deadlineAt, title }: Pick<FlexibleTask, "deadlineAt" | "title">,
+  { changes, operation }: CoachProposalIntent,
+) {
+  const isRenamed = changes.title !== null && changes.title.trim().toLowerCase() !== title.toLowerCase();
+  const isMoved = changes.deadlineAt !== null && Date.parse(changes.deadlineAt) !== Date.parse(deadlineAt);
+  return operation === "delete" || isRenamed || isMoved;
+}
+
+/** Whether a change is about one week alone: a class or work shift that is cancelled, or takes place after all. */
+export function isCancellation(action: ValidatedCoachAction) {
+  return action.itemKind === "fixed-event" && action.isCancellation === true;
+}
+
+/** The deadline that a change plans, or lets wait for an estimate again, if it does either. */
+export function deadlineOf(action: ValidatedCoachAction) {
+  return action.itemKind === "flexible-task" ? action.waiting : undefined;
+}
 
 const FIXED_EVENT_FIELDS = new Set<keyof CoachChanges>([
   "title",
@@ -106,9 +142,14 @@ function assertIntentShape(intent: CoachProposalIntent) {
   if (intent.operation !== "create" && (typeof intent.targetId !== "string" || !intent.targetId)) {
     throw new Error("An update or delete request must target exactly one item");
   }
-  if (intent.operation === "delete" && changedKeys(intent.changes).length > 0) {
-    throw new Error("A delete request cannot also contain field changes");
+  if ((intent.operation === "delete" || intent.operation === "cancel") && changedKeys(intent.changes).length > 0) {
+    throw new Error(`A ${intent.operation} request cannot also contain field changes`);
   }
+}
+
+function actionOperation({ operation }: CoachProposalIntent): ActionOperation {
+  if (operation === "cancel") throw new Error("Only a class or a work shift can be cancelled");
+  return operation;
 }
 
 function assertUpdateHasChanges(intent: CoachProposalIntent) {
@@ -196,16 +237,33 @@ function buildFixedEvent(
   return next;
 }
 
+/**
+ * How a task with another length is split. Where LoadLens has chosen that for a deadline from elsewhere,
+ * it chooses again, and what the student has chosen stays as far as it goes with the new length.
+ */
+function splittingAtLength(task: FlexibleTask, estimatedMinutes: number) {
+  const { source, splitting } = task;
+  const chosen = splittingOf(task.estimatedMinutes);
+  const isAsChosen = splitting.allowed
+    ? chosen.allowed && chosen.minimumBlockMinutes === splitting.minimumBlockMinutes
+    : !chosen.allowed;
+  return source.kind !== "manual" && isAsChosen
+    ? splittingOf(estimatedMinutes)
+    : withEstimate(task, estimatedMinutes).splitting;
+}
+
 function nextSplitting(changes: CoachChanges, previous: FlexibleTask | null): FlexibleTask["splitting"] {
-  const allowed = changes.splittingAllowed ?? previous?.splitting.allowed;
+  const before = previous && changes.estimatedMinutes !== null
+    ? splittingAtLength(previous, changes.estimatedMinutes)
+    : previous?.splitting;
+  // Blocks of at least some length are blocks, so the work may be split.
+  const allowed = changes.splittingAllowed ?? (changes.minimumBlockMinutes !== null || before?.allowed);
   if (allowed === undefined) throw new Error("Splitting preference is required");
   if (!allowed) return { allowed: false };
-  const previousMinimum = previous?.splitting.allowed
-    ? previous.splitting.minimumBlockMinutes
-    : null;
+  const previousMinimum = before?.allowed ? before.minimumBlockMinutes : null;
   const minimumBlockMinutes = changes.minimumBlockMinutes ?? previousMinimum;
   if (minimumBlockMinutes === null) {
-    throw new Error("Minimum block minutes are required when splitting is allowed");
+    throw new CoachChangeProblem("How long should each block of this work be at least?");
   }
   return { allowed: true, minimumBlockMinutes };
 }
@@ -268,12 +326,48 @@ function buildCommitment(
   };
 }
 
+/**
+ * A deadline that waits for an estimate becomes a task, as the planner makes one of it, with what
+ * else the student has said of the work. Its name and its deadline stay those of its calendar.
+ */
+function planWaitingDeadline(
+  state: WeeklyCoachState,
+  { source, ...deadline }: WaitingDeadline,
+  { changes, operation }: CoachProposalIntent,
+): WeeklyFlexibleTaskAction {
+  if (operation !== "update" || !source) throw new Error("The requested item is read-only");
+  assertAllowedChanges(changes, FLEXIBLE_TASK_FIELDS);
+  const { settings } = state;
+  if (Date.parse(deadline.deadlineAt) <= Date.parse(settings.horizonStartAt)) {
+    throw new CoachChangeProblem(
+      `${deadline.title} is due before the first study hour of ${weekOnScreen(settings)}, so there is no time for its work.`,
+    );
+  }
+  const waiting: ImportedDeadline = { ...deadline, source };
+  const planned = taskWithEstimate(waiting, {
+    estimatedMinutes: requireNumber(changes.estimatedMinutes, "Estimated minutes"),
+    priority: "must",
+  }, settings);
+  return {
+    planner: "weekly",
+    itemKind: "flexible-task",
+    operation: "create",
+    targetId: waiting.id,
+    originalIndex: null,
+    before: null,
+    after: buildFlexibleTask(waiting.id, { ...changes, title: null, deadlineAt: null }, planned, state),
+    waiting: clone(waiting),
+  };
+}
+
 export function validateWeeklyCoachIntent(
   state: WeeklyCoachState,
   intent: CoachProposalIntent,
   options: { newItemId?: string } = {},
 ): WeeklyCoachAction {
   assertIntentShape(intent);
+  const waiting = state.waitingDeadlines?.find(({ id }) => id === intent.targetId);
+  if (waiting) return planWaitingDeadline(state, waiting, intent);
   if (intent.itemKind !== "fixed-event" && intent.itemKind !== "flexible-task") {
     throw new Error("That item kind is not editable in the Weekly planner");
   }
@@ -288,19 +382,23 @@ export function validateWeeklyCoachIntent(
       ? null
       : state.fixedEvents.find((event) => event.id === targetId) ?? null;
     if (intent.operation !== "create" && !before) throw new Error("The requested item was not found");
-    if (before && before.source.kind !== "manual") throw new Error("The requested item is read-only");
+    const cancels = intent.operation === "cancel";
+    if (before && !(cancels ? canBeCancelled(before) : before.source.kind === "manual")) {
+      throw new Error("The requested item is read-only");
+    }
     assertUpdateHasChanges(intent);
-    const after = intent.operation === "delete"
+    const after = cancels || intent.operation === "delete"
       ? null
       : buildFixedEvent(targetId, intent.changes, before, state);
     return {
       planner: "weekly",
       itemKind: "fixed-event",
-      operation: intent.operation,
+      operation: cancels ? "delete" : actionOperation(intent),
       targetId,
       originalIndex: before ? state.fixedEvents.findIndex((event) => event.id === targetId) : null,
       before: clone(before),
       after: clone(after),
+      ...(cancels && { isCancellation: true }),
     };
   }
 
@@ -309,15 +407,17 @@ export function validateWeeklyCoachIntent(
     ? null
     : state.tasks.find((task) => task.id === targetId) ?? null;
   if (intent.operation !== "create" && !before) throw new Error("The requested item was not found");
-  if (before && before.source.kind !== "manual") throw new Error("The requested item is read-only");
+  const isImported = before !== null && before.source.kind !== "manual";
+  if (isImported && changesWhatIsImported(before, intent)) throw new Error("That part of the requested item is read-only");
   assertUpdateHasChanges(intent);
+  const changes = isImported ? { ...intent.changes, title: null, deadlineAt: null } : intent.changes;
   const after = intent.operation === "delete"
     ? null
-    : buildFlexibleTask(targetId, intent.changes, before, state);
+    : buildFlexibleTask(targetId, changes, before, state);
   return {
     planner: "weekly",
     itemKind: "flexible-task",
-    operation: intent.operation,
+    operation: actionOperation(intent),
     targetId,
     originalIndex: before ? state.tasks.findIndex((task) => task.id === targetId) : null,
     before: clone(before),
@@ -353,7 +453,7 @@ export function validateCourseCoachIntent(
   return {
     planner: "courses",
     itemKind: "weekly-commitment",
-    operation: intent.operation,
+    operation: actionOperation(intent),
     targetId,
     originalIndex: before ? state.commitments.findIndex((commitment) => commitment.id === targetId) : null,
     before: clone(before),
@@ -395,7 +495,9 @@ export function applyWeeklyCoachAction(
       action.after,
       action.originalIndex,
     );
-    return { ...state, fixedEvents };
+    if (!isCancellation(action)) return { ...state, fixedEvents };
+    const others = (state.cancelled ?? []).filter(({ id }) => id !== action.targetId);
+    return { ...state, fixedEvents, cancelled: action.before ? [...others, asCancelled(action.before)] : others };
   }
   const tasks = replaceOrInsert(
     state.tasks,
@@ -403,7 +505,10 @@ export function applyWeeklyCoachAction(
     action.after,
     action.originalIndex,
   );
-  return { ...state, tasks };
+  const { after, waiting } = action;
+  if (!waiting) return { ...state, tasks };
+  const others = (state.waitingDeadlines ?? []).filter(({ id }) => id !== waiting.id);
+  return { ...state, tasks, waitingDeadlines: after ? others : [...others, clone(waiting)] };
 }
 
 export function applyCourseCoachAction(

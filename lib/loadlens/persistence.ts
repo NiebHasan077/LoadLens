@@ -67,6 +67,8 @@ export type SaveBasis = {
 export type PlannedWeek = {
   settings: PlanningSettings;
   coreFixedEvents: FixedEvent[];
+  /** The classes and work shifts that do not take place this week. The week after has them again. */
+  cancelled?: FixedEvent[];
   routineExceptions: RoutineExceptions;
   tasks: FlexibleTask[];
   plan: Plan;
@@ -90,6 +92,12 @@ export type Handover = {
   stillToDo: string[];
   /** Tasks that are still due, but whose planned time has all gone by. */
   done: string[];
+  /**
+   * The planned work of every task that is still due, whose time has gone by. It
+   * counts as done until the student says that it was not. A hand-over that an
+   * earlier version of LoadLens saved has none.
+   */
+  doneWork?: FlexibleTask[];
   /** Tasks and drafts with work left and no time before their deadline. */
   tooLate: string[];
   /** Events that happened once. */
@@ -105,7 +113,7 @@ export type WeeklyPlannerSnapshot = PlannedWeek & {
   nextWeek?: PlannedWeek;
   /** How the current week took the place of the one before it, until the student has read that. */
   handover?: Handover;
-  /** What the student has decided about items of their Canvas calendar, from `decidedAfter` in calendar-import.ts. */
+  /** What the student has decided about items of their Canvas calendar, from calendar-decisions.ts. */
   calendarDecisions?: string[];
 };
 

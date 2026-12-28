@@ -478,6 +478,7 @@ async function checkCoach() {
       actualType: result.actualType,
       linesShown: result.linesShown,
       sentenceKept: result.sentenceKept,
+      wordsRight: result.wordsRight,
       status: result.status,
       latencyMs: result.latencyMs,
       note: result.passed ? "" : result.note.slice(0, 300),

@@ -21,12 +21,15 @@ export const problemSet = (date: string) =>
 export const SURVEY = ["UID:event-assignment-10", "DTSTART:20261226T180000Z", "SUMMARY:Course survey"];
 export const LAB_REPORT = ["UID:event-assignment-11", "DTSTART;VALUE=DATE:20261230", "SUMMARY:Lab report"];
 export const HOLIDAY = ["UID:holiday@home", "DTSTART;VALUE=DATE:20261225", "SUMMARY:Christmas Day"];
+/** An entry from long before the week and one from long after it, as a file of a whole calendar has them. */
+export const ORIENTATION = ["UID:orientation@school", "DTSTART:20260824T150000Z", "DTEND:20260824T160000Z", "SUMMARY:Orientation"];
+export const SPRING = ["UID:spring@school", "DTSTART:20270111T150000Z", "DTEND:20270111T160000Z", "SUMMARY:Spring orientation"];
 export const UNDATED = ["UID:undated@home", "SUMMARY:No date"];
 
-/** The text of a calendar that holds these events. */
+/** The text of a calendar called "School" that holds these events. */
 export function icsText(...events: string[][]) {
   const lines = events.flatMap((event) => ["BEGIN:VEVENT", ...event, "END:VEVENT"]);
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", ...lines, "END:VCALENDAR", ""].join("\r\n");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:School", ...lines, "END:VCALENDAR", ""].join("\r\n");
 }
 
 /** The same as a file that the student chooses. */
@@ -49,7 +52,8 @@ export function importScreen({ page }: OpenApp) {
     file: dialog.getByLabel("Calendar file (.ics)"),
     summary: dialog.getByRole("status"),
     problem: dialog.getByRole("alert"),
-    add: dialog.getByRole("button", { name: "Add to my week" }),
+    /** The button that takes what has a tick. Its name says whether the calendar also changes what is there. */
+    add: dialog.getByRole("button", { name: /^(Add to|Update) my week$/ }),
     row: (title: string) => dialog.getByRole("checkbox", { name: title }),
     fields: (title: string) => dialog.getByRole("group", { name: `Kind and place of ${title}` }),
     block: (title: string) => planner.locator(".calendar-block", { hasText: title }),
@@ -57,12 +61,15 @@ export function importScreen({ page }: OpenApp) {
     /** What the planner says of the last change, and the button that takes it back. */
     told: (message: string) => planner.getByRole("status").getByText(message, { exact: true }),
     undo: planner.getByRole("button", { name: "Undo", exact: true }),
-    /** The rows of a section, each with its tick. */
-    offers: async (section: string) => Promise.all((await rows(section).all()).map(async (row) => [
-      await row.getByRole("checkbox").isChecked(),
-      // The title, the times and a note, without the names of the fields beside them.
-      (await row.locator(".import-choice > span > *").allInnerTexts()).join(" | "),
-    ])),
+    /** The rows of a section, each with its tick, once the calendar has been read. */
+    async offers(section: string) {
+      await rows(section).first().waitFor();
+      return Promise.all((await rows(section).all()).map(async (row) => [
+        await row.getByRole("checkbox").isChecked(),
+        // The title, the times and a note, without the names of the fields beside them.
+        (await row.locator(".import-choice > span > *").allInnerTexts()).join(" | "),
+      ]));
+    },
     async open() {
       await start.click();
       await dialog.waitFor();

@@ -135,7 +135,7 @@ test("the deadlines in a PDF wait for an estimate once the student has ticked th
     const exam = view.waiting.locator(".estimate-card", { hasText: "Study for Final exam" });
     assert.equal(await exam.isVisible(), false);
     await later.click();
-    await exam.getByText("Your syllabus supplied the deadline.").waitFor();
+    await exam.getByText("The deadline comes from your syllabus.").waitFor();
 
     // Read again, the syllabus offers only what the student left out.
     await view.open();

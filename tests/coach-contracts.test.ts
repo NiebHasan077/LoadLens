@@ -205,10 +205,16 @@ test("a change list becomes the same proposal, and each field keeps its checks",
   for (const [changes, message] of rejected) {
     assert.throws(() => parseEnvelope(proposalEnvelope(changes)), message, JSON.stringify(changes));
   }
-  assert.throws(
-    () => parseEnvelope(proposalEnvelope([{ field: "title", value: "Gone" }], "delete")),
-    /cannot contain changes/,
-  );
+  for (const operation of ["delete", "cancel"]) {
+    assert.throws(
+      () => parseEnvelope(proposalEnvelope([{ field: "title", value: "Gone" }], operation)),
+      new RegExp(`${operation} intent cannot contain changes`),
+    );
+    assert.throws(
+      () => parseEnvelope({ ...proposalEnvelope([], operation), targetId: "none" }),
+      new RegExp(`${operation} intent needs one target`),
+    );
+  }
 });
 
 test("a time that the model writes without an offset is one on the student's own clock", () => {
@@ -317,10 +323,10 @@ test("the Coach output format comes from its one definition, unchanged for the m
       message: { type: "string" },
       citedFactIds: { type: "array", items: { type: "string" } },
       citedItemIds: { type: "array", items: { type: "string" } },
-      operation: { type: "string", enum: ["none", "create", "update", "delete"] },
+      operation: { type: "string", enum: ["none", "create", "update", "delete", "cancel"] },
       itemKind: {
         type: "string",
-        enum: ["none", "fixed-event", "flexible-task", "weekly-commitment"],
+        enum: ["none", "fixed-event", "flexible-task", "waiting-deadline", "weekly-commitment"],
       },
       targetId: { type: "string" },
       changes: {
@@ -368,7 +374,6 @@ test("the Coach check accepts only the envelope and names each wrong shape", () 
     [proposalEnvelope([{ field: "days", value: [0, 7] }]), /Coach weekdays are invalid$/],
     [proposalEnvelope([{ field: "days", value: [] }]), /Coach weekdays are invalid$/],
     [proposalEnvelope([{ field: "title", value: "x".repeat(121) }]), /Coach title is invalid$/],
-    [proposalEnvelope([{ field: "estimatedMinutes", value: 10 }]), /Coach task duration is invalid$/],
     [proposalEnvelope([{ field: "effort", value: "extreme" }]), /Coach effort is invalid$/],
   ];
   for (const [value, message] of cases) {

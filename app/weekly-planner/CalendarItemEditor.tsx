@@ -2,8 +2,11 @@ import { useState } from "react";
 import { dayAndTimes } from "@/lib/loadlens/calendar-display";
 import { fromLocalInput, toLocalInput } from "@/lib/loadlens/date-inputs";
 import { LOCATION_LABELS, PRIORITY_LABELS } from "@/lib/loadlens/labels";
+import { canBeCancelled } from "@/lib/loadlens/new-week";
 import { LONGEST_TITLE } from "@/lib/loadlens/planner-items";
 import { isRoutineEvent } from "@/lib/loadlens/routines";
+import { minutesOf } from "@/lib/loadlens/scheduling-helpers";
+import { isSample } from "@/lib/loadlens/source";
 import { problemWithTask } from "@/lib/loadlens/task-form";
 import type {
   FixedEvent,
@@ -13,7 +16,7 @@ import type {
 } from "@/lib/loadlens/types";
 import { Dialog } from "../Dialog";
 import { Options } from "../Options";
-import { isSample } from "./calendar";
+import { DoneChoice } from "./DoneChoice";
 import { EventTypeAndPlace } from "./EventTypeAndPlace";
 
 export type CalendarEditTarget =
@@ -22,20 +25,29 @@ export type CalendarEditTarget =
   | { kind: "task"; task: FlexibleTask; startedBlock?: ScheduledTaskBlock };
 
 export function CalendarItemEditor({
+  isNextWeek,
+  nextSlot,
   target,
+  onCancelEvent,
   onClose,
   onDelete,
   onDiscuss,
-  onNotDone,
+  onEndBlock,
   onSaveEvent,
   onSaveTask,
   timeZone,
 }: {
+  isNextWeek: boolean;
+  /** The next quarter hour: no work after it can be done yet. */
+  nextSlot: number;
   target: CalendarEditTarget;
+  /** A class or work shift does not take place this time. */
+  onCancelEvent: (event: FixedEvent) => void;
   onClose: () => void;
   onDelete: (target: CalendarEditTarget) => void;
   onDiscuss: (target: CalendarEditTarget) => void;
-  onNotDone: (startedBlock: ScheduledTaskBlock) => void;
+  /** The student did the work of a started block only until `endAt`, which is its start when they did none. */
+  onEndBlock: (startedBlock: ScheduledTaskBlock, endAt: string) => void;
   onSaveEvent: (event: FixedEvent) => void;
   onSaveTask: (task: FlexibleTask) => void;
   timeZone: string;
@@ -116,6 +128,7 @@ export function CalendarItemEditor({
   const routine = target.kind === "event" && isRoutineEvent(target.event);
   const canDelete = !isSample(item.source) && !routine;
   const startedBlock = target.kind === "task" ? target.startedBlock : undefined;
+  const weekly = target.kind === "event" && canBeCancelled(target.event) ? target.event : undefined;
   return (
     <Dialog
       closeLabel="Close editor"
@@ -133,12 +146,23 @@ export function CalendarItemEditor({
       title={target.kind === "event" ? "Edit calendar event" : "Edit task and replan"}
     >
       {startedBlock && (
-        <div className="started-block">
+        <div className="editor-choice">
           <p>
             {dayAndTimes(startedBlock, timeZone)}: LoadLens counts this block as done, because its time has started.
           </p>
-          <button className="ghost-button" onClick={() => onNotDone(startedBlock)} type="button">
-            I did not do it
+          <DoneChoice
+            minutes={minutesOf([startedBlock])}
+            onChoose={(done) =>
+              onEndBlock(startedBlock, new Date(Date.parse(startedBlock.startAt) + done * 60_000).toISOString())}
+            possible={(nextSlot - Date.parse(startedBlock.startAt)) / 60_000}
+          />
+        </div>
+      )}
+      {weekly && (
+        <div className="editor-choice">
+          <p>LoadLens plans this {weekly.category === "work" ? "shift" : "class"} every week, until you delete it.</p>
+          <button className="ghost-button" onClick={() => onCancelEvent(weekly)} type="button">
+            Canceled {isNextWeek ? "next" : "this"} week
           </button>
         </div>
       )}

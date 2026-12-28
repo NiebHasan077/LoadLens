@@ -1,4 +1,4 @@
-import { MOST_DECISIONS } from "./calendar-import.ts";
+import { MOST_DECISIONS } from "./calendar-decisions.ts";
 import {
   PLANNER_STATE_SCHEMA_VERSION,
   type CoursePlannerSnapshot,
@@ -25,7 +25,8 @@ import {
 import { weekOf } from "./planner-week.ts";
 import { isRoutineEvent, withRoutines, type RoutineExceptions } from "./routines.ts";
 import { assertPlannable } from "./scheduler.ts";
-import type { FlexibleTask, ImportedTaskDraft, Plan, PlanningSettings } from "./types.ts";
+import type { FixedEvent, FlexibleTask, ImportedTaskDraft, Plan, PlanningSettings } from "./types.ts";
+import { eventsWithCancelled } from "./week-events.ts";
 import { LONGEST_WISHES } from "./wishes.ts";
 import { addDays, browserTimeZone, isDate, isTimeZone, localDate, weekDates } from "./zoned-time.ts";
 
@@ -99,17 +100,22 @@ function orNull<T>(value: unknown, parse: (value: unknown) => T) {
   return value === null ? null : parse(value);
 }
 
+function parseEvents(value: unknown): FixedEvent[] {
+  if (!Array.isArray(value)) throw new Error("Week is invalid");
+  return value.map(parseFixedEvent);
+}
+
 /** One week. The drafts beside it become its tasks under the ids that they have. */
 function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
-  if (!isRecord(value) || !Array.isArray(value.coreFixedEvents) || !Array.isArray(value.tasks)) {
-    throw new Error("Week is invalid");
-  }
+  if (!isRecord(value) || !Array.isArray(value.tasks)) throw new Error("Week is invalid");
   const settings = parseWholeWeek(value.settings);
-  const coreFixedEvents = value.coreFixedEvents.map(parseFixedEvent);
+  const coreFixedEvents = parseEvents(value.coreFixedEvents);
+  const cancelled = value.cancelled === undefined ? undefined : parseEvents(value.cancelled);
+  const events = eventsWithCancelled({ cancelled, coreFixedEvents });
   const routineExceptions = parseRoutineExceptions(value.routineExceptions);
   const tasks = value.tasks.map(parseFlexibleTask);
-  assertUniqueIds([...coreFixedEvents, ...tasks, ...drafts], "Week");
-  if (coreFixedEvents.some(isRoutineEvent)) throw new Error("Fixed event has a routine's id");
+  assertUniqueIds([...events, ...tasks, ...drafts], "Week");
+  if (events.some(isRoutineEvent)) throw new Error("Fixed event has a routine's id");
 
   const fixedEvents = withRoutines(coreFixedEvents, routineExceptions, weekOf(settings));
   assertPlannable({ fixedEvents, tasks, availability: [], settings });
@@ -117,6 +123,7 @@ function parseWeek(value: unknown, drafts: ImportedTaskDraft[]): PlannedWeek {
   return {
     settings,
     coreFixedEvents,
+    ...(cancelled && { cancelled }),
     routineExceptions,
     tasks,
     plan: parsePlanOf(value.plan, tasks, settings),
@@ -141,9 +148,18 @@ function parseShared(value: Record<string, unknown>): Pick<WeeklyPlannerSnapshot
   };
 }
 
-/** How the current week took the place of the one before it. */
-function parseHandover(value: unknown): Handover {
-  const { done, endedWeek, isPlanned, oneOff, repeated, stillToDo, tooLate } = isRecord(value) ? value : {};
+/** The planned work of the week before `week` that can come back into it, where it becomes a task under its id. */
+function parseDoneWork(value: unknown, week: PlannedWeek, drafts: ImportedTaskDraft[]) {
+  if (!Array.isArray(value)) throw new Error("Hand-over is invalid");
+  const work = value.map(parseFlexibleTask);
+  assertUniqueIds([...eventsWithCancelled(week), ...work, ...drafts], "Hand-over");
+  assertPlannable({ fixedEvents: [], tasks: work, availability: [], settings: week.settings });
+  return work;
+}
+
+/** How this week took the place of the one before it. */
+function parseHandover(value: unknown, week: PlannedWeek, drafts: ImportedTaskDraft[]): Handover {
+  const { done, doneWork, endedWeek, isPlanned, oneOff, repeated, stillToDo, tooLate } = isRecord(value) ? value : {};
   if (!isRecord(endedWeek) || !Array.isArray(endedWeek.dates) || typeof isPlanned !== "boolean") {
     throw new Error("Hand-over is invalid");
   }
@@ -160,6 +176,7 @@ function parseHandover(value: unknown): Handover {
     repeated: titlesOf(repeated),
     stillToDo: titlesOf(stillToDo),
     done: titlesOf(done),
+    ...(doneWork !== undefined && { doneWork: parseDoneWork(doneWork, week, drafts) }),
     tooLate: titlesOf(tooLate),
     oneOff: titlesOf(oneOff),
   };
@@ -169,9 +186,10 @@ function parseHandover(value: unknown): Handover {
 function parseWeeks(value: unknown): WeeklyPlannerSnapshot {
   if (!isRecord(value)) throw new Error("Planner is invalid");
   const shared = parseShared(value);
+  const current = parseWeek(value, shared.drafts);
   const week = {
-    ...parseWeek(value, shared.drafts),
-    ...(value.handover !== undefined && { handover: parseHandover(value.handover) }),
+    ...current,
+    ...(value.handover !== undefined && { handover: parseHandover(value.handover, current, shared.drafts) }),
   };
   if (value.nextWeek === undefined) return { ...week, ...shared };
   const nextWeek = parseWeek(value.nextWeek, shared.drafts);

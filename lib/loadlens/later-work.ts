@@ -1,7 +1,14 @@
 import { formatDuration } from "./calendar-display.ts";
 import { studyHours, weekOf } from "./planner-week.ts";
 import { PRIORITY_RANK } from "./scheduling-helpers.ts";
-import type { ImportedTaskDraft, Plan, PlanningSettings, SchedulingInput, UnscheduledWork } from "./types.ts";
+import type {
+  ImportedTaskDraft,
+  Plan,
+  PlanningSettings,
+  SchedulingInput,
+  SourceReference,
+  UnscheduledWork,
+} from "./types.ts";
 import { addDays, localDate, weekDates } from "./zoned-time.ts";
 
 // Work that finds no time in a week is missing when it is due in that week, or
@@ -91,12 +98,18 @@ export function draftsByDeadline(drafts: readonly ImportedTaskDraft[], settings:
   return { lastDay, later: inOrder.filter((draft) => !isSoon(draft)), soon: inOrder.filter(isSoon) };
 }
 
-/** A deadline without an estimate, as the Coach gets it. */
-export type WaitingDeadline = Pick<ImportedTaskDraft, "id" | "title"> & { deadlineAt: string };
+/** A deadline that becomes a task once the student has said how long its work takes. */
+export type ImportedDeadline = Pick<ImportedTaskDraft, "id" | "title" | "source"> & { deadlineAt: string };
+
+/**
+ * A deadline without an estimate, as the Coach gets it. A page that is older than
+ * its source sends none, and could not take the task that the Coach makes of it.
+ */
+export type WaitingDeadline = Omit<ImportedDeadline, "source"> & { source?: SourceReference };
 
 /** What the Coach needs of the deadlines without an estimate. */
-export function waitingDeadlines(drafts: readonly ImportedTaskDraft[]): WaitingDeadline[] {
-  return drafts.flatMap(({ deadlineAt, id, title }) => deadlineAt ? [{ id, title, deadlineAt }] : []);
+export function waitingDeadlines(drafts: readonly ImportedTaskDraft[]): ImportedDeadline[] {
+  return drafts.flatMap(({ deadlineAt, id, source, title }) => deadlineAt ? [{ id, title, deadlineAt, source }] : []);
 }
 
 /**

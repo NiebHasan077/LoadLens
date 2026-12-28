@@ -25,6 +25,11 @@ scheduling engine to database queries.
   changed meal moves to the same weekday under a new ID, and a changed commute
   only while the new week has that trip at the same local time. A task keeps
   its ID and the minutes that are left, and starts no earlier than the new week.
+- `cancelled` in a week holds the events that do not take place in it, as they
+  were: classes and work shifts, since only those have a week after. It is there
+  only when something is cancelled. A calendar still knows them, and their IDs
+  stay taken. Those that their calendar has called off have `isCalledOff` in their
+  source, and the calendar does not know them: once it has one again, that is news.
 - `nextWeek` in the weekly snapshot is a second week with the same fields,
   except for the drafts, which the two weeks share. It exists once the student
   has changed something in it. Its tasks are the ones that the current week has
@@ -50,6 +55,8 @@ type SourceReference = {
   kind: "mock-university" | "mock-canvas" | "calendar" | "syllabus" | "manual";
   externalId?: string;
   externalTime?: string;
+  calendarId?: string;
+  isCalledOff?: true;
   label: string;
   importedAt?: string;
 };
@@ -59,6 +66,11 @@ type SourceReference = {
 calendar at the import: an ISO 8601 interval for an event, or the deadline. A
 later import tells by them what the calendar has changed from what the student
 has. A class that is copied into a new week takes both along to its new date.
+`calendarId` is a hash of the calendar's own name, by which an import knows its own
+items again. It is missing when the calendar has no name, or when the week already
+has items of another calendar with this name. `isCalledOff` is there only on a
+cancelled event that its calendar has called off, so the copy in a new week does not
+have it, nor an event that the student puts back.
 
 Future adapter kinds can be added without changing schedule-item semantics.
 
@@ -117,7 +129,7 @@ The engine rejects tasks whose estimate has not been confirmed.
 ## Imported item
 
 ```ts
-type ImportedItem = { id: string; title: string } & (
+type ImportedItem = { id: string; title: string; calendarId?: string } & (
   | { kind: "event"; seriesId: string; startAt: string; endAt: string; isFree: boolean }
   | { kind: "deadline" | "all-day"; deadlineAt: string }
 );
@@ -136,11 +148,17 @@ file or feed, for a stretch of days in the student's time zone:
   deadline, at the end of its last day.
 - The `id` stays the same each time the calendar is read: the entry's UID, with
   the date for one of a series. A UID of more than 100 characters is cut and
-  ends in a hash of the whole.
+  ends in a hash of the whole. Once a section or a student has a date of their own,
+  Canvas writes the assignment under another UID. Its `id` stays the assignment's,
+  which the entry's link names, unless the calendar has that assignment twice. What
+  LoadLens has kept under such a UID in the past is found by `formerIds`.
 - A time is read in the zone the file names, by the browser's rules for that zone
   or by the file's own, and otherwise on the student's clock.
 - Entries that make no sense are counted and passed over. Descriptions,
   locations and participants are not read.
+- The days to read are the week and the year after it, where a moved entry may
+  be. A series is read for five weeks after the week, since one without an end
+  has a date in every week.
 
 `lib/loadlens/calendar-import.ts` turns them into Offers for the week on screen,
 and the Offers that the student takes into Fixed Events and drafts:
@@ -150,14 +168,55 @@ and the Offers that the student takes into Fixed Events and drafts:
   else takes place then.
 - Deadlines are offered from now to the end of next week, and this week's are
   ticked. An all-day entry never is.
-- An item is known when its `id`, or its title and time, are in the planner. If
-  the calendar has moved it since the import, the new time is an Offer.
+- An item is known when its `id` or its title is in the planner at the time that the
+  calendar has for it (`calendar-match.ts`). What only the student has moved is known by
+  its `externalTime`. If the calendar has moved it since the import, the new time is an
+  Offer. A deadline with an entry of its own stands for no other of its title, so two
+  that move at once each follow their own.
+- What the week has from the calendar and the calendar has no longer is an Offer to
+  let it leave the week (`calendar-gone.ts`): events that are still ahead, and
+  deadlines with time left. An entry can also be missing because this is another
+  calendar, or because the calendar covers other days. So an item counts as gone only
+  in these cases:
+  - The calendar has the item's series, but not on this date.
+  - The calendar has an entry with the item's UID, such as a cancelled one, and covers
+    the time of the item.
+  - The calendar is the one that the item came from (`calendarId`), and covers its time.
+    Two files can have one name, so a file must still hold half of what the week has
+    from it, where a series counts once. One of two can be an invitation that both have,
+    so the Offer then starts without a tick and says so. A file from Outlook has an id of
+    its own (`X-WR-RELCALID`), which settles it.
+
+  A calendar file covers the days that it says it was saved for (`X-CLIPSTART` and
+  `X-CLIPEND`, from Outlook), or else the time from its first entry to its last, without
+  the series. A Canvas calendar covers all that is ahead, unless it has the 1,000 entries
+  that Canvas sends at most. One whose text breaks off can be trusted only about its
+  series.
+- What is there as a new entry is not gone: an event at the same time, or the only
+  deadline of that title, which has moved. A deadline is offered without a tick when a
+  new one may be the same work, because it is due at the same moment or has the name of
+  a section in its title.
+- A class or shift that the calendar has again in a later week, on the same weekday
+  at the same time, moves to the week's `cancelled`. So does one whose calendar does not
+  tell of the week after, as a file of this week alone, and one that moves to another
+  week. Its new date enters the week as an event of its own, which the weeks between leave
+  alone, unless the class takes place there at that time anyway. Everything else that is
+  gone leaves the week for good. A class that has no date ahead takes those of this week
+  that are over along, since a new week would copy them.
+- When the calendar has a called-off class again, by its `id` or its title at that time, it
+  is an Offer like any new event, and takes place as the student had it. One that the
+  student has cancelled themselves is no news.
+- The last dates of a class or shift, all of them over, start without a tick, because each
+  new week would have the class again.
 - For a connected Canvas calendar the weekly snapshot holds what the student has
-  decided (`calendarDecisions`): which items they added, and which ones they left
-  out although those were ticked. The next update offers such an item without a
-  tick, also when it was added and then deleted, until the calendar moves it. A
-  decision is kept until a week after the time of its item, at most 500 of them,
-  and a reset of the week ends it.
+  decided (`calendarDecisions`): which items they added, which ones they left
+  out although those were ticked, and which ones they kept although the calendar has
+  them no longer (`<time> kept <id>`). The next update offers such an item without a
+  tick, also when it was added and then deleted, until the calendar moves it. An item
+  that has left the week with its calendar is new once the calendar has it again, and one
+  that has moved with it can move back. What the student keeps of a class stays kept for
+  the copy in a new week. A decision is kept until a week after the time of its item, at
+  most 500 of them, and a reset of the week ends it.
 - An import brings a week to at most 100 events and tasks, and the planner to at
   most 100 drafts, which stays under the limits of the Coach, the AI plan and the
   saved week.
@@ -450,8 +509,15 @@ facts, fields and metrics of a response are in the words that the student reads
 (`lib/loadlens/coach-words.ts`), and the `action` beside them holds the item as it is
 stored. The model gets the facts of the context as data, with lengths in minutes.
 
-The deadlines without an estimate are items too, of the kind `waiting-deadline`. No
-proposal can change them, so they are no part of the fingerprint.
+The deadlines without an estimate are items too, of the kind `waiting-deadline`. A proposal
+can plan one of them. Its action creates the task and keeps the deadline in `waiting`, so
+that Undo lets it wait again. They are no part of the fingerprint: Apply checks instead
+that this one still waits, with the same name and for the same time.
+
+What is cancelled in the week is an item of the kind `cancelled-event`, which an answer can
+cite and no proposal can change. The action that cancels an event is a deletion with the mark
+`isCancellation`, since the event leaves the plan either way. The mark moves it to the week's
+`cancelled`, and its Undo brings it back from there.
 
 The following state is intentionally memory-only and disappears on refresh:
 
@@ -463,5 +529,8 @@ The following state is intentionally memory-only and disappears on refresh:
 
 Applied personal-calendar changes enter the existing Weekly or Course snapshot.
 The transcript, pending preview, selected target, and Undo Opportunity never do.
-Official Course Sections, university Fixed Events, imported Canvas items, and
-generated Scheduled Task Blocks remain non-editable through the Coach.
+The Coach changes no official Course Section, no Fixed Event from outside the planner and
+no generated Scheduled Task Block. An imported class or work shift it can cancel for one
+week. Of an imported Flexible Task it can change the Task Estimate, the Priority, the
+preferred location and the earliest start, but not the name or the deadline, and it cannot
+delete one.

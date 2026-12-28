@@ -14,7 +14,8 @@ import type { WeeklyPlannerState } from "./useWeeklyPlanner";
 
 /** What a look at the calendar has found, or that its link leads to no calendar any more. */
 export type CanvasNews =
-  | { kind: "entries"; text: string; titles: string[] }
+  /** The titles of what is new or has moved in it, and of what the week has and the calendar has no longer. */
+  | { kind: "entries"; gone: string[]; text: string; titles: string[] }
   | { kind: "refused" };
 
 /** The day and the week of the last look whose result the student knows. */
@@ -57,9 +58,13 @@ export function useCanvasCalendar({ isShown, planner }: { isShown: boolean; plan
     // The student may have read the calendar themselves in the meantime.
     if (!isLookDue()) return;
     if ("text" in answer) {
-      const offers = offersIn(answer.text, true, importTarget, Date.now())?.offers ?? [];
-      const titles = offers.filter(({ isSuggested }) => isSuggested).map(({ title }) => title);
-      if (titles.length > 0) setFound({ look, news: { kind: "entries", text: answer.text, titles } });
+      const offers = (offersIn(answer.text, true, importTarget, Date.now())?.offers ?? [])
+        .filter(({ isSuggested }) => isSuggested);
+      const titlesOf = (isGone: boolean) => [...new Set(offers
+        .filter(({ kind }) => (kind === "gone") === isGone)
+        .map(({ title }) => title))];
+      const news = { kind: "entries", gone: titlesOf(true), text: answer.text, titles: titlesOf(false) } as const;
+      if (offers.length > 0) setFound({ look, news });
       else lastLook.keep(look);
     } else if (answer.code === "kept_link_refused") {
       setFound({ look, news: { kind: "refused" } });

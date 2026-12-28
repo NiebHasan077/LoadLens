@@ -10,6 +10,7 @@ import {
   reduceCoachSession,
 } from "../lib/loadlens/coach-session.ts";
 import type { CoachRequest, CoachSessionMessage } from "../lib/loadlens/coach-session.ts";
+import { CHAT_SENTENCES } from "../lib/loadlens/coach-words.ts";
 import type { ValidatedCoachAction } from "../lib/loadlens/coach-actions.ts";
 import type { CoachChangeProposal } from "../lib/loadlens/coach-response.ts";
 
@@ -112,6 +113,63 @@ test("resolves one safe conversational pronoun target from recent messages", () 
     twoItemsNamed,
     items,
   ), null);
+});
+
+test("the student leaves out the course that Canvas puts behind a name", () => {
+  const homework = (id: string, course: string) =>
+    ({ id, kind: "waiting-deadline" as const, title: `Homework 3 [${course}]`, editable: true });
+  const said = "Homework 3 takes me two hours.";
+  assert.deepEqual(resolveCoachConversationTarget(null, said, [], [homework("math", "MATH 51")]), {
+    id: "math", kind: "waiting-deadline", name: "Homework 3 [MATH 51]",
+  });
+  // Then two of them have one name, until one is called by its whole title.
+  const both = [homework("math", "MATH 51"), homework("physics", "PHYS 41")];
+  assert.equal(resolveCoachConversationTarget(null, said, [], both), null);
+  const asked = [{ text: "How many hours do you expect to need for Homework 3 [PHYS 41]?" }];
+  assert.equal(resolveCoachConversationTarget(null, "2", asked, both)?.id, "physics");
+});
+
+test("a name that holds another one means only itself", () => {
+  const items = ["Essay", "Essay outline"].map((title) => ({ id: title, kind: "flexible-task" as const, title, editable: true }));
+  const named = (message: string) => resolveCoachConversationTarget(null, message, [], items)?.id;
+  assert.equal(named("Move the essay outline."), "Essay outline");
+  assert.equal(named("Move the essay."), "Essay");
+  assert.equal(named("Move the essay behind the essay outline."), undefined);
+});
+
+test("a name is one only as words of their own", () => {
+  const named = (message: string, title: string, recent: string[] = []) => resolveCoachConversationTarget(
+    null, message, recent.map((text) => ({ text })), [{ id: title, kind: "waiting-deadline" as const, title, editable: true }],
+  )?.name;
+  for (const [message, title] of [
+    ["When am I available on Friday?", "Lab [CHEM 31]"],
+    ["Finally, what is on Friday?", "Final [MATH 51]"],
+    ["Can I start earlier on Tuesday?", "Art [HIST 10]"],
+    ["Quiz 12 takes me an hour.", "Quiz 1 [BIO 201]"],
+    ["Is there a прелаб?", "Лаб"],
+  ] as const) assert.equal(named(message, title), undefined, message);
+  for (const [message, title] of [
+    ["Lab: an hour", "Lab [CHEM 31]"],
+    ["Is the LAB's report due?", "Lab [CHEM 31]"],
+    ["(Quiz 1) takes me an hour.", "Quiz 1 [BIO 201]"],
+    ["How long is C++ (part 2)?", "C++ (part 2)"],
+    ["When am I available for the lab?", "Lab [CHEM 31]"],
+    // These scripts put no spaces between their words, or add to them.
+    ["取消物理实验课", "物理实验"],
+    ["물리실험을 옮겨 줘", "물리실험"],
+  ] as const) assert.equal(named(message, title), title, message);
+
+  // What LoadLens says after each change means none of the student's work.
+  for (const [title, ...sentences] of [
+    ["Proposal", `Dentist was deleted. ${CHAT_SENTENCES.applied.weekly}`, CHAT_SENTENCES.notApplied],
+    ["Review [MATH 51]", CHAT_SENTENCES.applied.weekly],
+    ["Week", CHAT_SENTENCES.undone.weekly],
+  ] as const) {
+    for (const sentence of sentences) {
+      assert.equal(named("It takes me three hours.", title, [sentence]), undefined, `${title}: ${sentence}`);
+      assert.equal(named("It takes me three hours.", title, [`What about the ${title}?`, sentence]), title);
+    }
+  }
 });
 
 test("keeps only the newest twenty total session messages", () => {

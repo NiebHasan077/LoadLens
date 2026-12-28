@@ -1278,6 +1278,48 @@
   margin-top: auto;
 }
 
+/* The button that closes the card comes after the questions in it. */
+.action-card:has(.choice-rows) > div:first-child {
+  flex: 1 0 100%;
+}
+
+/* Rows that each end in what the student can do about them. */
+.choice-rows {
+  background: #f6f8f3;
+  border-radius: 14px;
+  margin: 12px 0;
+  padding: 12px 16px 14px;
+}
+
+.choice-rows > p {
+  margin-top: 0;
+}
+
+.choice-rows h3 {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.choice-rows ul {
+  list-style: none;
+  max-width: none;
+  padding: 0;
+}
+
+.choice-rows li {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 6px 16px;
+  padding: 6px 0;
+}
+
+.choice-rows li > span {
+  color: var(--ink);
+  flex: 1 1 220px;
+}
+
 .rhythm-picker {
   border: 0;
   grid-template-columns: repeat(3, minmax(0, 1fr));

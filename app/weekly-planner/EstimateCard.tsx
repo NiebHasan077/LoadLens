@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { formatDay, formatTime } from "@/lib/loadlens/calendar-display";
+import { taskWithEstimate } from "@/lib/loadlens/estimate";
 import { PRIORITY_LABELS } from "@/lib/loadlens/labels";
+import { isSample, supplierOf } from "@/lib/loadlens/source";
 import type {
   FlexibleTask,
   ImportedTaskDraft,
@@ -8,7 +10,7 @@ import type {
   Priority,
 } from "@/lib/loadlens/types";
 import { Options } from "../Options";
-import { isSample, sourceLabels } from "./calendar";
+import { sourceLabels } from "./calendar";
 
 export function EstimateCard({
   draft,
@@ -22,7 +24,6 @@ export function EstimateCard({
   settings: PlanningSettings;
 }) {
   const { deadlineAt, source } = draft;
-  const supplier = isSample(source) ? "Canvas" : source.kind === "syllabus" ? "Your syllabus" : "Your calendar";
   // Only the student knows how long their own work takes.
   const [durationHours, setDurationHours] = useState(isSample(source) ? "5" : "");
   const [priority, setPriority] = useState<Priority>("must");
@@ -41,21 +42,11 @@ export function EstimateCard({
       setDurationError("Enter 0.25 to 24 hours in 15-minute increments.");
       return;
     }
-    onConfirm({
-      id: draft.id,
-      title: draft.title,
-      earliestStartAt: settings.horizonStartAt,
-      deadlineAt: draft.deadlineAt!,
-      estimatedMinutes: duration,
-      priority,
-      splitting:
-        duration >= 120
-          ? { allowed: true, minimumBlockMinutes: 60 }
-          : { allowed: false },
-      preferredLocation: "home",
-      source: draft.source,
-      estimateConfirmed: true,
-    });
+    onConfirm(taskWithEstimate(
+      { id: draft.id, title: draft.title, deadlineAt: draft.deadlineAt!, source },
+      { estimatedMinutes: duration, priority },
+      settings,
+    ));
   }
 
   return (
@@ -69,7 +60,7 @@ export function EstimateCard({
         )}
       </div>
       <h3 id={titleId}>{draft.title}</h3>
-      <p>{supplier} supplied the deadline. Confirm how much time you expect to need.</p>
+      <p>The deadline comes from {supplierOf(source)}. Confirm how much time you expect to need.</p>
       <div className="compact-fields">
         <label>
           Estimated hours

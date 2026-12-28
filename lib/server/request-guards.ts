@@ -8,9 +8,9 @@ import { jsonResponse } from "./json-response.ts";
  * times over, which is far busier than a student's real week:
  *
  * - Coach: 16 KB for the demo week, 38 KB with the longest chat the Coach
- *   accepts (20 messages of 1,000 characters), 79 KB for the triple week with
- *   that chat, and 93 KB when a hundred deadlines wait for an estimate too. A body
- *   this size is already about 25,000 input tokens.
+ *   accepts (20 messages of 1,000 characters), 76 KB for the triple week with
+ *   that chat, 103 KB when a hundred deadlines of a calendar wait for an estimate
+ *   too, and 139 KB when that week holds the 100 tasks that it can hold.
  * - Schedule: 17 KB for the demo week, 58 KB for the quadruple week, and 115 KB
  *   when all is full: 100 tasks and the longest wishes and titles in Chinese
  *   (92 KB in English), with the plan on screen and the one to differ from.
@@ -19,18 +19,18 @@ import { jsonResponse } from "./json-response.ts";
  * - Syllabus: at most 50,000 characters of text (150 KB in Chinese or Hindi,
  *   whose characters take three bytes, and more for each line break).
  * - Planner state: 8 KB for the demo week, 12 KB with next week planned, and
- *   502 KB when all is full: two weeks of 100 tasks with an AI plan and the
- *   local plan it took the place of, the titles of what came along from the week
- *   before, 100 deadlines without an estimate and 500 decisions about a Canvas
- *   calendar, with the longest titles and wishes, in Chinese (398 KB in
- *   English). tests/fullest-week.test.ts builds it. Saving gets the most room,
- *   because a refused save loses the student's work.
+ *   588 KB when all is full: two weeks of 100 tasks with an AI plan and the
+ *   local plan it took the place of, what came along from the week before and
+ *   the work that counts as done in it, 100 deadlines without an estimate and
+ *   500 decisions about a Canvas calendar, with the longest titles and wishes, in
+ *   Chinese (464 KB in English). tests/fullest-week.test.ts builds it. Saving
+ *   gets the most room, because a refused save loses the student's work.
  * - Planner reset: under 300 bytes, which only name the plan it deletes.
  * - Canvas feed: a link of about 100 characters.
  * - Account: a form with the names of an action and a planner.
  */
 export const REQUEST_BODY_LIMITS = {
-  coach: 120_000,
+  coach: 160_000,
   schedule: 120_000,
   taskDraft: 8_000,
   syllabus: 200_000,

@@ -1,5 +1,10 @@
 import { formatDayAndTime, formatDuration, meetingTimes } from "./calendar-display.ts";
-import type { CourseCoachAction, WeeklyCoachAction } from "./coach-actions.ts";
+import {
+  isCancellation,
+  type CourseCoachAction,
+  type ValidatedCoachAction,
+  type WeeklyCoachAction,
+} from "./coach-actions.ts";
 import type { CoachFact } from "./coach-context.ts";
 import type { CoachImpactMetric } from "./coach-contracts.ts";
 import {
@@ -9,6 +14,8 @@ import {
   PRIORITY_LABELS,
   VERDICT_LABELS,
 } from "./labels.ts";
+import { repeatsWeekly } from "./new-week.ts";
+import { isRoutineEvent } from "./routines.ts";
 import type { PlanIssueCode } from "./types.ts";
 import type { Verdict } from "./verdict.ts";
 
@@ -114,11 +121,12 @@ function sides<Item>(
   before: Item | null,
   after: Item | null,
   fieldsOf: (item: Item) => Field[],
+  { whenNew = "Not on the calendar", whenGone = "Deleted" } = {},
 ): ChangeInWords | null {
   if (!before || !after) {
     return {
-      before: before ? fieldsOf(before) : [{ label: "Status", value: "Not on the calendar" }],
-      after: after ? fieldsOf(after) : [{ label: "Status", value: "Deleted" }],
+      before: before ? fieldsOf(before) : [{ label: "Status", value: whenNew }],
+      after: after ? fieldsOf(after) : [{ label: "Status", value: whenGone }],
     };
   }
   const [old, changed] = [fieldsOf(before), fieldsOf(after)];
@@ -128,6 +136,13 @@ function sides<Item>(
     before: old.filter(differs),
     after: [...changed.filter(differs), { label: "Everything else", value: "Stays as it is" }],
   };
+}
+
+/** What becomes of an event that leaves the week. One of every week, such as a class or a meal, can do so for good. */
+function goneInWords(action: Extract<WeeklyCoachAction, { itemKind: "fixed-event" }>) {
+  if (isCancellation(action)) return "Canceled this time, back the week after";
+  const { before } = action;
+  return before && (repeatsWeekly(before) || isRoutineEvent(before)) ? "Deleted for good" : "Deleted";
 }
 
 /** What a change does to an event or a task, or null when it does nothing. Times are in the week's zone. */
@@ -140,7 +155,7 @@ export function weeklyChangeInWords(action: WeeklyCoachAction, timeZone: string,
       { label: "Ends", value: when(endAt) },
       { label: "Event type", value: EVENT_TYPE_LABELS[category] },
       { label: "Location", value: location ? LOCATION_LABELS[location] : "Not set" },
-    ]);
+    ], { whenGone: goneInWords(action) });
   }
   return sides(action.before, action.after, (task) => [
     { label: "Name", value: task.title },
@@ -158,7 +173,40 @@ export function weeklyChangeInWords(action: WeeklyCoachAction, timeZone: string,
       label: "Preferred location",
       value: task.preferredLocation ? LOCATION_LABELS[task.preferredLocation] : "No preference",
     },
-  ]);
+  ], action.waiting && { whenNew: "Waits for your estimate" });
+}
+
+/** What has become of an item once the student has applied its change, after its name. */
+export function doneInWords(action: ValidatedCoachAction) {
+  if (isCancellation(action)) return "is canceled this time and comes back the week after";
+  if (!action.after) return "was deleted";
+  return action.before ? "was updated" : "was added";
+}
+
+/** What LoadLens itself says in the chat once the student has decided on a change. */
+export const CHAT_SENTENCES = {
+  /** After "Lab report was updated." */
+  applied: {
+    weekly: "LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.",
+    courses: "LoadLens recalculated the course draft.",
+  },
+  undone: {
+    weekly: "The last Coach change was undone and the week was recalculated.",
+    courses: "The last Coach change was undone and the course draft was recalculated.",
+  },
+  notApplied: "Proposal canceled. No calendar change was made.",
+} as const;
+
+/** A message of the chat without these sentences, whose words name nothing in the planner. */
+export function withoutChatSentences(text: string) {
+  const { applied, notApplied, undone } = CHAT_SENTENCES;
+  return [...Object.values(applied), ...Object.values(undone), notApplied]
+    .reduce((rest, sentence) => rest.replaceAll(sentence, " "), text);
+}
+
+/** Whether a message of the chat says that the week has changed. What was asked for until then is in it by now. */
+export function saysWeekChanged(text: string) {
+  return [CHAT_SENTENCES.applied.weekly, CHAT_SENTENCES.undone.weekly].some((sentence) => text.includes(sentence));
 }
 
 /** What a change does to a weekly commitment, or null when it does nothing. */

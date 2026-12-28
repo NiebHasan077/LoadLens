@@ -4,10 +4,11 @@
 import { dayName, formatDuration, formatTime, formatWeekday } from "@/lib/loadlens/calendar-display";
 import { VERDICT_LABELS } from "@/lib/loadlens/labels";
 import { waitingMinutes } from "@/lib/loadlens/later-work";
+import type { ChangedRepeats } from "@/lib/loadlens/new-week";
 import type { BlockMove, MoveEffect, PlanComparison } from "@/lib/loadlens/plan-comparison";
 import { PREFERRED_HOURS } from "@/lib/loadlens/planner-week";
 import { reserveConsumedMinutes } from "@/lib/loadlens/scheduler";
-import type { Plan, PlanningSettings, WorkRhythm } from "@/lib/loadlens/types";
+import type { FixedEvent, Plan, PlanningSettings, WorkRhythm } from "@/lib/loadlens/types";
 import type { Verdict } from "@/lib/loadlens/verdict";
 import { BUSIER_DAY_MINUTES } from "@/lib/loadlens/wishes";
 import { localDate } from "@/lib/loadlens/zoned-time";
@@ -15,7 +16,7 @@ import { localDate } from "@/lib/loadlens/zoned-time";
 export const LOCAL_PLAN_MESSAGE =
   "The local scheduler built this plan. It works without AI and validates every placement. Choose Plan with AI for an AI-generated schedule.";
 export const REST_PLAN_MESSAGE =
-  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it is and counts as done, so only the rest is planned again. If you did not do it, open it in the calendar and say so.`;
+  `${LOCAL_PLAN_MESSAGE} Work that has started stays where it is and counts as done, so only the rest is planned again. If you did not do all of it, open it in the calendar and say so.`;
 const TOO_MUCH_WORK_MESSAGE =
   "Required work does not fully fit within the current deadlines and availability. Adjust a duration, deadline, or fixed commitment, then replan.";
 const CLASH_MESSAGE =
@@ -42,14 +43,32 @@ export function notDoneMessage(title: string, minutes: number) {
   return `LoadLens no longer counts ${formatDuration(minutes)} of ${title} as done.`;
 }
 
-/** Says that what came into the current week is in a next week too that was planned already. */
-export function addedNextWeekMessage(titles: string[]) {
-  return `LoadLens added ${new Intl.ListFormat("en-US").format(titles)} to next week too and planned that week again, because classes and work shifts repeat.`;
+/** Says that a class or work shift does not take place in the week on screen. */
+export function cancelledMessage({ startAt, title }: FixedEvent, timeZone: string, isNextWeek: boolean) {
+  const day = dayName(localDate(startAt, timeZone));
+  return `${title} on ${day} is canceled ${isNextWeek ? "next" : "this"} week and comes back the week after.`;
 }
 
-/** The same for an import, after what it has added to the current week. */
-export const IMPORTED_NEXT_WEEK_MESSAGE =
-  "It added the classes and work shifts to next week too and planned that week again.";
+/**
+ * Says that a next week which was planned already has changed with the current one.
+ * What the student does to one event brings something in or takes something out,
+ * and never both.
+ */
+export function nextWeekMessage({ added, removed }: ChangedRepeats) {
+  const titles = new Intl.ListFormat("en-US").format(added.length > 0 ? added : removed);
+  const change = added.length > 0 ? `added ${titles} to` : `took ${titles} out of`;
+  return `LoadLens ${change} next week too and planned that week again, because classes and work shifts repeat.`;
+}
+
+/** The same for an import, which can do both, after what it has done to the current week. */
+export function importedNextWeekMessage({ added, removed }: ChangedRepeats) {
+  const change = removed.length === 0
+    ? "added the classes and work shifts to next week too"
+    : added.length === 0
+      ? `took ${new Intl.ListFormat("en-US").format(removed)} out of next week too`
+      : "changed the classes and work shifts of next week too";
+  return `It ${change} and planned that week again.`;
+}
 
 export function engineLabel(isAiPlan: boolean) {
   return `${isAiPlan ? "AI-generated" : "Local scheduler"} · constraints validated`;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PlannerWeek } from "../lib/loadlens/planner-week.ts";
+import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import type { FixedEvent, FlexibleTask, Plan } from "../lib/loadlens/types.ts";
 import { weekDates } from "../lib/loadlens/zoned-time.ts";
 import { type OpenApp, openApp, speedUpIntervals } from "./helpers/browser-app.ts";
@@ -122,6 +123,64 @@ test("work that was not done is planned again, until the student takes that back
       (await names()).filter((name) => name?.includes("counts as done")),
       ["Essay, Tuesday, 2:45 PM to 4:30 PM, counts as done, must task"],
     );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a student can say how much of a block they did, and the rest is planned again", async () => {
+  const app = await openApp({ now: BEFORE });
+  try {
+    const { page } = app;
+    const planner = page.getByTestId("weekly-planner");
+    const dialog = page.getByRole("dialog");
+    const [first] = savedWeek(WEEK).tasks;
+    const task = (id: string, title: string, estimatedMinutes: number): FlexibleTask => ({
+      ...first, id, title, estimatedMinutes, deadlineAt: "2027-01-15T17:00:00-06:00", splitting: { allowed: false },
+    });
+    // The essay is planned for Monday, 4:30 PM to 6:30 PM, and the quiz for Tuesday.
+    const before = savedWeek(WEEK, { tasks: [task("essay", "Essay", 120), task("quiz", "Quiz", 15)] });
+    const [essay, quiz] = blocks(before.plan, null, null);
+    assert.equal(essay, "essay 2026-12-21T22:30:00.000Z to 2026-12-22T00:30:00.000Z");
+    const block = (title: string) => planner.getByRole("button", { name: new RegExp(`^${title}, .*, counts as done, `) });
+    const part = dialog.getByLabel("I did only");
+    const parts = () => part.locator("option").allInnerTexts();
+    const rest = dialog.getByRole("button", { name: /^Plan the other / });
+
+    // While the essay is running, no more of it can be done than the time that has passed.
+    await openSavedWeek(app, before, "2026-12-21T17:05:00-06:00");
+    await block("Essay").click();
+    assert.deepEqual(await parts(), ["a part of it", "15m of it", "30m of it", "45m of it"]);
+    await page.keyboard.press("Escape");
+
+    await openSavedWeek(app, before, WEDNESDAY);
+    // A quarter hour has no part to choose.
+    await block("Quiz").click();
+    await dialog.getByRole("button", { name: "I did not do it" }).waitFor();
+    assert.equal(await part.count(), 0);
+    await page.keyboard.press("Escape");
+
+    await block("Essay").click();
+    assert.deepEqual((await parts()).slice(-2), ["1h 30m of it", "1h 45m of it"]);
+    assert.equal(await rest.count(), 0);
+    await part.selectOption("30m of it");
+    await dialog.getByRole("button", { name: "Plan the other 1h 30m again" }).click();
+    await dialog.waitFor({ state: "detached" });
+    const notice = planner.getByRole("status").getByText("LoadLens no longer counts 1h 30m of Essay as done.");
+    await notice.waitFor();
+    const { plan } = await lastSavedWeek(app);
+    assert.deepEqual(blocks(plan, null, WEDNESDAY), [
+      "essay 2026-12-21T22:30:00.000Z to 2026-12-21T23:00:00.000Z",
+      quiz,
+    ]);
+    const again = plan.blocks.filter((planned) => planned.taskId === "essay" && Date.parse(planned.startAt) > Date.parse(WEDNESDAY));
+    assert.deepEqual([minutesOf(again), plan.unscheduled], [90, []]);
+
+    await planner.getByRole("button", { name: "Undo", exact: true }).click();
+    await notice.waitFor({ state: "detached" });
+    assert.deepEqual((await lastSavedWeek(app)).plan, before.plan);
+    await planner.getByRole("button", { name: "Essay, Monday, 4:30 PM to 6:30 PM, counts as done, must task" }).waitFor();
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

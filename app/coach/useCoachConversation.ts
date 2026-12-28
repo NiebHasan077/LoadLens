@@ -13,6 +13,7 @@ import {
   type CoachSessionMessage,
   type CoachUndoOpportunity,
 } from "@/lib/loadlens/coach-session";
+import { CHAT_SENTENCES, doneInWords } from "@/lib/loadlens/coach-words";
 
 /** The session of a planner's Coach, and what the planner does for it. */
 export type CoachConversation = {
@@ -140,18 +141,13 @@ export function useCoachConversation({
 
   function applyProposal(proposal: CoachChangeProposal) {
     goOnFromTheMessages();
-    const { displayName } = proposal.target;
+    const done = `${proposal.target.displayName} ${doneInWords(proposal.action)}`;
     try {
       const undo = onApplyProposal(proposal);
       onDispatch({ type: "set-proposal", proposal: null });
       onDispatch({ type: "set-undo", undo });
       onDispatch({ type: "select-target", target: coachTargetAfterAction(proposal.action) });
-      coachSays(
-        "answer",
-        planner === "weekly"
-          ? `${displayName} was updated. LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.`
-          : `${displayName} was updated. LoadLens recalculated the course draft.`,
-      );
+      coachSays("answer", `${done}. ${CHAT_SENTENCES.applied[planner]}`);
     } catch (error) {
       onDispatch({ type: "set-proposal", proposal: null });
       coachSays(
@@ -173,7 +169,7 @@ export function useCoachConversation({
   function cancelProposal() {
     goOnFromTheMessages();
     onDispatch({ type: "set-proposal", proposal: null });
-    coachSays("answer", "Proposal canceled. No calendar change was made.");
+    coachSays("answer", CHAT_SENTENCES.notApplied);
   }
 
   function undoLastChange(undo: CoachUndoOpportunity) {
@@ -182,12 +178,7 @@ export function useCoachConversation({
       onUndo(undo);
       onDispatch({ type: "set-undo", undo: null });
       if (undo.action) onDispatch({ type: "select-target", target: coachTargetAfterAction(undo.action) });
-      coachSays(
-        "answer",
-        planner === "weekly"
-          ? "The last Coach change was undone and the week was recalculated."
-          : "The last Coach change was undone and the course draft was recalculated.",
-      );
+      coachSays("answer", CHAT_SENTENCES.undone[planner]);
     } catch {
       onDispatch({ type: "set-undo", undo: null });
       coachSays("error", "The last change could not be undone safely.");

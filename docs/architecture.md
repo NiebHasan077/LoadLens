@@ -237,8 +237,11 @@ deletes them, as the owner chose (W7).
 Each source returns normalized imported items and source metadata:
 
 - A calendar file, which the browser reads by itself: `calendar-file.ts` finds
-  the items and `calendar-import.ts` offers them to the student, both in
-  `lib/loadlens`. The server sees only what the student has added to the week.
+  the items, `calendar-match.ts` which of them the week has, `calendar-gone.ts` what
+  the week has and the calendar no longer, and `calendar-import.ts` offers to the
+  student what is new, has moved or is gone. `calendar-decisions.ts` remembers what they
+  decided. All are in `lib/loadlens`. The server sees only what the student has added to
+  the week.
 - The student's Canvas calendar, behind the private link that Canvas shows under
   Calendar Feed. Canvas lets no page of another site read it, so
   `/api/canvas-feed` (`lib/server/canvas-feed.ts`) fetches it and passes it on,
@@ -343,16 +346,25 @@ the other cannot be lost or doubled between two saves. `weekAhead` in
 that starts a new week after an old one, and `savedWithNext` what to save while
 it is on screen: the stored snapshot itself until something changes. The two
 weeks have their own tasks and plans, so a change in one replans the other only
-when it brings a class or work shift into the current week: `withNewRepeats` copies
-that into a next week that is planned already, unless it holds the same one (Q8). A
-task that goes on into next week has one ID in both, each with its part of the
-minutes, and so has a class. Drafts have no estimate and are in no plan, so both
-weeks show one list of them.
+when it brings a class or work shift into the current week or deletes one there. For
+a next week that is planned already `withSameRepeats` does the same: it adds the
+class, unless next week holds the same one (Q8), or takes it out (E3) once nothing of
+the current week stands for it any more (E11). A task that
+goes on into next week has one ID in both, each with its part of the minutes, and so
+has a class. Drafts have no estimate and are in no plan, so both weeks show one list
+of them.
+
+What does not take place in one week stands in its `cancelled` list beside the
+events (E3). The plan never sees it, the planner lists it, and the week after takes
+its classes and work shifts from both lists.
 
 When a week takes the place of one that is over, the snapshot also keeps the
 `handover`, the titles of what came along and what stayed behind, until the student
 closes the card that shows them (Q8). The ended week is gone by then, so they could
-not be found again.
+not be found again. For the same reason `doneWork` in it holds the tasks whose planned
+time counts as done, each with those minutes: they are all that is left of work that
+the student did not do, and `withWorkBack` brings it into the new week (E2). While the
+card is open, each further change of weeks takes them along (E11).
 
 A student can keep a Planner Copy (P7): both planners put what they save in a
 file and load it again, in the same browser or another one. The browser writes
@@ -603,14 +615,44 @@ all of its planned work, its Unscheduled Work and its deadline. So every number 
 in an answer comes from LoadLens. An ID that the planner does not have makes the answer
 invalid. The rows are right whatever the sentence says, so a sentence with a number of its
 own, or with a day that no row shows, gives way to a plain one, and the server's log says
-so. The context has every time on the student's clock. In UTC, the evening is the next day.
-The facts about a day have its date, because the Coach sees one week at a time: on a
-Sunday, "tomorrow" is not the Monday that it knows.
+so. The same holds for one that calls a time free when no row has all of that day: next to
+a cancelled shift, planned work can have its time by now. The context has every time on
+the student's clock. In UTC, the evening is the next day. The facts about a day have its
+date, because the Coach sees one week at a time: on a Sunday, "tomorrow" is not the Monday
+that it knows.
 
 The planner and the Coach read one Verdict on a week, that of `lib/loadlens/verdict.ts`. A
-request brings the deadlines without a Task Estimate along, because they are in no plan. The
-context has them as items that no change can target, since only the student gives an
-estimate. Three facts list what is due: next, until the end of the week, and after it.
+request brings the deadlines without a Task Estimate along, because they are in no plan.
+Three facts list what is due: next, until the end of the week, and after it.
+
+A Task Estimate that the student gives in the chat makes a task of such a deadline, the
+same as the planner's own form makes (`lib/loadlens/estimate.ts`). The number has to be the
+student's. `lib/loadlens/said-length.ts` reads the lengths in what they wrote, in English,
+and `lib/loadlens/coach-estimate.ts` compares the model's number with them. The model
+understands the words around a number better, so that file leaves out only what is clearly
+something else, such as a time of day or work that is done. It adds up the lengths of parts,
+and it counts "an hour more" from the length so far, until the week has the change. When the
+model's number is none of them, up to a quarter hour, the Coach asks for the hours, whatever
+the model proposes. A new length for a task that is there passes the same check. A new task
+with the name and the day of a deadline that waits is taken for its estimate, so that the
+deadline does not wait on beside it, and keeps the deadline of its calendar. The request has the source of a deadline, which the task keeps and the model
+does not get. A page that is older than this sends none, and its Coach refers to the
+planner's form. The student can change what they have said of such work in the chat as well.
+When LoadLens chose how the work is split, a new length gets the splitting that suits it.
+Its name and its deadline stay as its calendar has them, and the Coach cannot delete it
+(`changesWhatIsImported` in `coach-actions.ts`). It says that the student can, in the planner.
+
+Whether a class or a work shift takes place this time is the student's to say too, wherever
+it comes from (`canBeCancelled` in `new-week.ts`). So the Coach can `cancel` as well as
+`delete`. The model chooses between the two by what the student wrote, and the card says what
+comes of it. Only a class or a shift has a week after it to come back in, so a model that
+cancels anything else deletes it, with the checks of a deletion and with a sentence of
+LoadLens's own. A new event at the time of a cancelled one with its name is refused, since
+the week after would have both. Whatever else the student wants of a cancelled one, the Coach
+says that they put it back in the planner first. The context says which events can be cancelled (`canCancel`)
+and has the cancelled ones as items of their own. A page that is older than this sends no
+list of them, so its student is asked to reload it. The Course Planner has one week for the
+whole semester, so nothing in it can be cancelled for one week.
 
 Selected-item context is advisory rather than authoritative. At drawer open and
 again immediately before a request, the planner reconciles the remembered item

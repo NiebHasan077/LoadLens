@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Locator, Page } from "playwright";
+import type { ImportedTaskDraft } from "../lib/loadlens/types.ts";
 import { addDays } from "../lib/loadlens/zoned-time.ts";
 import { eventually, focusedName, openApp } from "./helpers/browser-app.ts";
 import { at, DECEMBER_WEEK, event, MONDAY, SUNDAY, WEDNESDAY } from "./helpers/december-week.ts";
@@ -407,6 +408,89 @@ test("the Coach gives each week the planner's verdict, and knows the deadlines t
       ["Weekly feasibility", "Not known yet"],
       ["Survey", "Waits for your estimate", "Due Mon, Dec 28, 12:00 PM"],
     ]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+    fetchStub.restore();
+    restoreEnvironment();
+  }
+});
+
+test("an estimate that the student gives in the chat plans a deadline, Undo lets it wait again, and another one replaces it", async () => {
+  const restoreEnvironment = withEnvironment({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const sent: string[] = [];
+  const estimate = { itemKind: "waiting-deadline", minutes: 180 };
+  const fetchStub = stubFetch((call) => {
+    sent.push(JSON.stringify(call.body));
+    return claudeReply({
+      ...CLARIFYING,
+      type: "change_proposal",
+      message: "I can plan it with that estimate.",
+      operation: "update",
+      itemKind: estimate.itemKind,
+      targetId: "report",
+      changes: [{ field: "estimatedMinutes", value: estimate.minutes }],
+    });
+  });
+  const app = await openApp({ now: at(WEDNESDAY, "12:00") });
+  try {
+    const { page } = app;
+    const panel = coach(page);
+    const report: ImportedTaskDraft = {
+      id: "report",
+      title: "Lab report",
+      deadlineAt: at(SUNDAY, "17:00"),
+      source: { kind: "calendar", label: "Calendar", externalId: "event-assignment-9", externalTime: at(SUNDAY, "17:00") },
+      confirmationState: "estimate-needed",
+    };
+    await openSavedWeek(app, { ...savedWeek(DECEMBER_WEEK), drafts: [report] });
+    const verdict = page.locator(".status-panel strong").first();
+    const waitingCard = page.getByRole("article", { name: "Lab report", exact: true });
+    const blocks = blocksOf(page, "Lab report");
+    assert.deepEqual([await verdict.innerText(), await waitingCard.count(), await blocks.count()], ["Feasible so far", 1, 0]);
+
+    await panel.open();
+    await panel.send("The lab report takes me three hours.");
+    await panel.actions.waitFor();
+    const sides = panel.log.getByRole("article", { name: "Proposed change for Lab report" }).locator(".coach-field-list");
+    const shown = async (side: Locator) => (await side.locator("> span").allTextContents()).join(", ");
+    assert.equal(await shown(sides.first()), "StatusWaits for your estimate");
+    assert.match(await shown(sides.last()), /^NameLab report, .*Duration3h, PriorityMust do, /u);
+    // The name stands for the deadline, so the student can go on with "it".
+    const discussed = JSON.stringify({ kind: "waiting-deadline", id: "report" });
+    assert.ok(sent[0].includes(JSON.stringify(discussed).slice(1, -1)));
+
+    await panel.actions.getByRole("button", { name: "Apply", exact: true }).click();
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await blocks.first().waitFor();
+    assert.deepEqual([await verdict.innerText(), await waitingCard.count()], ["Feasible", 0]);
+    const planned = await lastSavedWeek(app);
+    const task = planned.tasks.find(({ id }) => id === "report");
+    assert.deepEqual([task?.estimatedMinutes, task?.source, planned.drafts], [180, report.source, []]);
+
+    await panel.open();
+    await panel.drawer.getByRole("button", { name: "↶ Undo last change" }).click();
+    await panel.log.getByText("The last Coach change was undone").waitFor();
+    // The Coach still speaks of the deadline when it opens again.
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    await panel.open();
+    await panel.drawer.getByText("Discussing: Lab report").waitFor();
+    await panel.send("It takes me 3 hours after all.");
+    await panel.actions.waitFor();
+    assert.ok(sent[1].includes(JSON.stringify(discussed).slice(1, -1)));
+    await panel.drawer.getByRole("button", { name: "Close LoadLens Coach" }).click();
+    assert.deepEqual([await verdict.innerText(), await waitingCard.count(), await blocks.count()], ["Feasible so far", 1, 0]);
+    assert.deepEqual((await lastSavedWeek(app)).drafts, [report]);
+
+    await panel.open();
+    await panel.actions.getByRole("button", { name: "Apply", exact: true }).click();
+    Object.assign(estimate, { itemKind: "flexible-task", minutes: 120 });
+    await panel.send("Make it two hours.");
+    await panel.actions.waitFor();
+    await panel.actions.getByRole("button", { name: "Apply", exact: true }).click();
+    await panel.actions.waitFor({ state: "detached" });
+    const corrected = await lastSavedWeek(app);
+    assert.deepEqual(corrected.tasks.filter(({ id }) => id === "report"), [{ ...task, estimatedMinutes: 120 }]);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

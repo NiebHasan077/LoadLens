@@ -668,7 +668,7 @@ textarea {
   max-width: 600px;
 }
 
-.started-block {
+.editor-choice {
   align-items: center;
   background: #f6f8f3;
   border-radius: 14px;
@@ -679,10 +679,24 @@ textarea {
   padding: 12px 14px;
 }
 
-.started-block p {
+.editor-choice p {
   flex: 1 1 260px;
   font-size: 13px;
   line-height: 1.5;
+}
+
+.done-choice {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.done-choice label {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
 }
 
 .ai-notice .editor-description,

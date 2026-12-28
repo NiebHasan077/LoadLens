@@ -111,7 +111,11 @@ semester and **Course planner** for start-of-semester section selection.
 - When the saved week is over, the planner opens on the current week instead,
   with the classes, the work shifts and what is left of each task that is still
   due; a card names what came along and what stayed behind, and stays, also after
-  a reload, until the student closes it
+  a reload, until the student closes it. It names each task that is still due and
+  has planned time that counts as done, with how long that was, and takes the same
+  two answers as a started block: **I did not do it** and **I did only** a part of
+  it. What was not done is planned in the new week, with **Undo**. When the card is
+  still open as another week begins, the next card asks for that work too
 - **This week** and **Next week** above the dates switch between the current week
   and the one after it, which has everything that the planner does for a week. It
   begins with the classes, the work shifts and the work that the current week has
@@ -119,11 +123,16 @@ semester and **Course planner** for start-of-semester section selection.
   task. Looking at it saves nothing; the first change does, and the
   current week keeps its plan. Once that week is over, the planned one opens as
   the student left it. The demo week and a week that is over have no switch
+- A class or work shift stands in every week until the student deletes it. **Canceled
+  this week** in its editor takes it out of one week only. A list below the calendar
+  names it until that week is over, with **Put it back**, and the week after has it
+  at its usual time
 - A class or work shift that comes into this week once next week is planned goes
   into next week too, whether the student adds it, imports it or has the Coach add
-  it. A notice says so. Its **Undo** takes it out of next week again, and after an
-  import out of both. An event that the student only changes or deletes stays as it
-  is in the other week
+  it. One that they delete leaves both weeks. It stays in next week when this week
+  still has the same one, as after typing it in twice, and when it is an exam there by
+  now. A notice says so. Its **Undo** changes next week back, and after an import both.
+  An event that the student only changes stays as it is in the other week
 - A student who left from the Course planner comes back to it, and the week that
   is over waits in the Weekly planner until they choose **Start the new week**
 - No week shows until the saved one has loaded, turned out not to exist, or
@@ -161,11 +170,17 @@ semester and **Course planner** for start-of-semester section selection.
 - **Import calendar** takes the link to the student's Canvas calendar, or an
   `.ics` file that the browser reads by itself, and lists what the calendar holds
   for the week: events by title with their kind and place, deadlines, all-day
-  entries, and what has moved since the last import. Only what the student ticks
-  enters the week. The dialog says why something is not ticked at first, such as
+  entries, and what has moved since the last import. It also lists what the week
+  has from this calendar and the calendar has no longer. Only what the student ticks
+  changes the week. A class that the calendar has again later, or of which it tells only
+  this week, is only canceled this week, and when one date of it moves to another week,
+  the others stay. The row says so. A canceled class that the calendar has again comes back
+  under the student's own name for it. A deadline that the calendar may have under another
+  name starts without a tick, and so does a class that is over and has no other date. The
+  dialog says why something is not ticked at first, such as
   an overlap, and in the demo week or a week that is over it says what to do first.
-  Once the student has added something, a notice at the bottom of the window says how
-  much came in and what moved. Its **Undo** takes all of that back until the next change
+  Once the student has decided, a notice at the bottom of the window says how much
+  came in, moved or left. Its **Undo** takes all of that back until the next change
 - **Read a syllabus** shows only where an AI model is set up. The student chooses
   a PDF or text file, or pastes the text. A file fills the same field, so the
   student sees what the AI will get and can take parts out of it. The AI then
@@ -180,12 +195,14 @@ semester and **Course planner** for start-of-semester section selection.
 - Once Canvas is connected, the button reads **Update from Canvas**, and the
   dialog reads the calendar as it opens. The field names only the school, because
   the rest of the link is private. **Disconnect** deletes it. What the student left
-  out or deleted comes back without a tick, and when nothing is ticked, **Leave
-  these out** says so for the next time too
+  out, deleted or kept comes back without a tick. When nothing is ticked, **Leave
+  these out** says so for the next time too, or **Leave my week as it is** where
+  something has moved or is gone
 - Once a day, while the student's own current week is on screen, the planner looks
   into the connected calendar by itself. A card above the week names up to three
-  things that are new or have moved. **See what is new** opens the dialog with
-  them, and **Not now** ends the card until the next day. The card also says when
+  things that are new or have moved, and up to three that are gone. **See what is
+  new**, or **See what is gone**, opens the dialog with them, and **Not now** ends
+  the card until the next day. The card also says when
   the link no longer leads to a calendar. A look that finds nothing, or fails,
   shows nothing
 - Replan button after input changes
@@ -296,7 +313,26 @@ confirmed item.
   on a line of its own. For a task these are its planned work, what has no time yet, and
   its deadline
 - Give the planner's own verdict on the week, and name what is due but waits for an
-  estimate. The student gives that estimate in the planner, not in the chat
+  estimate
+- Take that estimate in the chat too, with what else the student says of the work, and
+  propose the task that the planner's own form would make of it. When the student has
+  named no length, ask for it, and never suggest one. A task gets a new length only the
+  same way, so to "I need more time" the Coach asks how many hours it needs in all
+- Change what the student has decided about work from a calendar or a syllabus: how long
+  it takes, how important it is, how it may be split, where and from when on. Its name and
+  its deadline stay as the calendar has them, and the Coach does not remove it. Say so,
+  and that the planner can do it
+- When the student says that a class or a work shift does not take place this time, propose
+  to cancel it for the week on screen, also when it comes from a calendar. When they have
+  given it up, propose to delete it. The card says which of the two it is: **Canceled this
+  time, back the week after** or **Deleted for good**. What does not come back by itself,
+  such as a meeting, cannot be canceled for one week, so say that it is deleted
+- When a canceled class takes place after all, say that the student puts it back in the
+  planner, and add no second one
+- In the Course Planner, say that nothing can be canceled for one week, since its week
+  stands for the whole semester
+- When they did not do planned work, or only a part of it, say where in the planner they
+  enter that
 - Keep the numbers and times in those rows. The sentence above them has none of its own
 - Show `Discussing: <item>` when a selected calendar block supplies context
 - Refresh that label after a rename and clear it when the current calendar no
@@ -413,8 +449,10 @@ stickers, and notebook lines are CSS-only; secondary marks disappear below
   card beside the title and the Coach describe the rest of the week and follow
   the clock while the page stays open, without saving anything.
 - **Work that was not done:** A started block opens the task's editor with a line that
-  LoadLens counts it as done, and **I did not do it** puts its minutes back into the
-  week. A notice at the bottom of the window says so and offers **Undo** until the next
+  LoadLens counts it as done. **I did not do it** puts its minutes back into the week,
+  and **I did only** a part of it puts the others back, by the quarter hour. While the
+  work goes on, the parts end with the time that has passed. A notice at the bottom of
+  the window says what no longer counts as done and offers **Undo** until the next
   change. An event on top of a block in progress is named under "What needs attention",
   where one press ends the work in time for it.
 - **Week over:** A week that ends while the page is open stays on screen, and

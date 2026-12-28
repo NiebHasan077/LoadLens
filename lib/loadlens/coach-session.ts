@@ -3,10 +3,11 @@ import {
   type CoachItemKind,
   type CoachPlanner,
 } from "./coach-contracts.ts";
-import type { ValidatedCoachAction } from "./coach-actions.ts";
+import { deadlineOf, isCancellation, type ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
-import type { FactInWords } from "./coach-words.ts";
+import { withoutChatSentences, type FactInWords } from "./coach-words.ts";
 import type { PlannedWeek } from "./persistence.ts";
+import { replaceName, withoutCourse } from "./same-work.ts";
 import type { ScheduledTaskBlock } from "./types.ts";
 
 export type CoachSessionResponseType =
@@ -123,6 +124,24 @@ function normalizedMention(value: string) {
   return value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
 }
 
+/** What a message can call an item: its whole title, or that without the course which Canvas puts behind it. */
+function namesOf({ title }: CurrentCoachItem) {
+  return [title, withoutCourse(title)].map(normalizedMention).filter((name) => name.length >= 3);
+}
+
+/** The items that a message names. Longer names are read first, so "Essay outline" does not name "Essay" as well. */
+function itemsNamedIn(message: string, items: readonly CurrentCoachItem[]) {
+  let rest = normalizedMention(message);
+  const names = [...new Set(items.flatMap(namesOf))].sort((left, right) => right.length - left.length);
+  const named = new Set(names.filter((name) => {
+    const without = replaceName(rest, name, " ");
+    const isNamed = without !== rest;
+    rest = without;
+    return isNamed;
+  }));
+  return items.filter((item) => namesOf(item).some((name) => named.has(name)));
+}
+
 export function resolveCoachConversationTarget(
   selectedTarget: CoachSessionTarget | null,
   currentMessage: string,
@@ -134,18 +153,18 @@ export function resolveCoachConversationTarget(
 
   const searchableMessages = [
     currentMessage,
-    ...[...recentMessages].reverse().map((message) => message.text),
+    // LoadLens speaks of a "proposal for you to review" itself, which means no "Proposal" and no "Review".
+    ...[...recentMessages].reverse().map((message) => withoutChatSentences(message.text)),
   ];
 
   for (const message of searchableMessages) {
-    const normalizedMessage = normalizedMention(message);
-    const matches = currentItems.filter((item) => {
-      const title = normalizedMention(item.title);
-      return title.length >= 3 && normalizedMessage.includes(title);
-    });
+    const matches = itemsNamedIn(message, currentItems);
     const distinctTitles = new Set(matches.map((item) => normalizedMention(item.title)));
     if (distinctTitles.size > 1) return null;
-    const editableMatches = matches.filter((item) => item.editable === true);
+    // Of two classes with one name, the one that is cancelled can be meant as well.
+    const editableMatches = matches.some(({ kind }) => kind === "cancelled-event")
+      ? []
+      : matches.filter((item) => item.editable === true);
     const candidates = editableMatches.length === 1
       ? editableMatches
       : matches.length === 1
@@ -166,12 +185,12 @@ export function resolveCoachConversationTarget(
 export function coachTargetAfterAction(
   action: ValidatedCoachAction,
 ): CoachSessionTarget | null {
-  if (!action.after) return null;
-  return {
-    id: action.targetId,
-    kind: action.itemKind,
-    name: action.after.title,
-  };
+  const { after, before, itemKind, targetId } = action;
+  if (after) return { id: targetId, kind: itemKind, name: after.title };
+  if (before && isCancellation(action)) return { id: targetId, kind: "cancelled-event", name: before.title };
+  // Without its estimate a deadline waits again, so the student can go on about it.
+  const waiting = deadlineOf(action);
+  return waiting ? { id: waiting.id, kind: "waiting-deadline", name: waiting.title } : null;
 }
 
 export function appendCoachSessionMessages(

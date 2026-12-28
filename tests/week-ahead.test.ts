@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { waitingMinutes } from "../lib/loadlens/later-work.ts";
-import { newWeekAfter, savedWithNext, weekAhead, withNewRepeats } from "../lib/loadlens/new-week.ts";
+import { newWeekAfter, savedWithNext, weekAhead, withSameRepeats } from "../lib/loadlens/new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { comparePlans } from "../lib/loadlens/plan-comparison.ts";
 import { planAsOf, planAt, restOfWeek } from "../lib/loadlens/replan.ts";
 import { minutesOf } from "../lib/loadlens/scheduling-helpers.ts";
 import { schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { FixedEvent, FlexibleTask, Plan } from "../lib/loadlens/types.ts";
+import { withCancelled, withoutEvent, withPutBack, type WeekEvents } from "../lib/loadlens/week-events.ts";
 import {
   at,
   DECEMBER_WEEK,
@@ -207,8 +208,9 @@ test("a class or shift that comes into the current week also goes into a next we
   const after = [...before, chemistry, birthday, shift];
 
   const now = Date.parse(at(WEDNESDAY, "10:07"));
-  const found = withNewRepeats(nextWeek, { after, before }, now);
-  assert.deepEqual(found?.added, ["Chemistry", "Night shift"]);
+  const found = withSameRepeats(nextWeek, { after: { coreFixedEvents: after }, before: { coreFixedEvents: before } }, now);
+  assert.ok(found);
+  assert.deepEqual([found.added, found.removed], [["Chemistry", "Night shift"], []]);
   // They are there as if the student had planned next week after they came.
   const { coreFixedEvents } = weekAhead({ ...busy, coreFixedEvents: after }).next;
   assert.deepEqual(coreFixedEvents.map(({ startAt, title }) => [title, startAt]), [
@@ -216,14 +218,99 @@ test("a class or shift that comes into the current week also goes into a next we
     ["Chemistry", at("2026-12-31", "09:00")],
     ["Night shift", at("2027-01-02", "22:00")],
   ]);
-  const { localPlan, ...rest } = nextWeek;
-  assert.ok(localPlan);
+  const { cancelled, localPlan, ...rest } = nextWeek;
+  assert.ok(localPlan && !cancelled);
   assert.deepEqual(found.week, {
     ...rest,
     coreFixedEvents,
     plan: planAt(schedulingInputOf({ ...nextWeek, coreFixedEvents }), null, now),
     planSource: "deterministic",
   });
+});
+
+test("a class that the student deletes leaves a next week that is planned already too", () => {
+  const ahead = planningAhead(busy, (next) =>
+    ({ ...withTask(next, task("club budget", 120, LATER)), planSource: "claude", localPlan: next.plan }));
+  const [inNextWeek] = ahead.nextWeek.coreFixedEvents;
+  const trip = event("Train", at("2026-12-31", "16:00"), at("2026-12-31", "18:00"));
+  const now = Date.parse(at(WEDNESDAY, "10:07"));
+  const after = { ...busy, ...withoutEvent(busy, statistics.id) };
+  const others = { ...inNextWeek, id: "lecture", title: "Lecture" };
+
+  // The student has moved it there, or it is cancelled there. It leaves all the same.
+  const moved = { ...inNextWeek, startAt: at("2026-12-30", "16:00"), endAt: at("2026-12-30", "17:15") };
+  const nextWeeks: WeekEvents[] = [
+    { coreFixedEvents: [moved, trip], cancelled: [others] },
+    { coreFixedEvents: [trip], cancelled: [inNextWeek, others] },
+  ];
+  for (const events of nextWeeks) {
+    const nextWeek = { ...ahead.nextWeek, ...events };
+    const found = withSameRepeats(nextWeek, { after, before: busy }, now);
+    assert.ok(found);
+    assert.deepEqual([found.added, found.removed], [[], ["Statistics"]]);
+    const { acceptedPlan, cancelled, coreFixedEvents, localPlan, plan, planSource, tasks } = found.week;
+    assert.deepEqual([cancelled, coreFixedEvents], [[others], [trip]]);
+    assert.deepEqual([tasks, acceptedPlan], [nextWeek.tasks, nextWeek.acceptedPlan]);
+    assert.deepEqual(plan, planAt(schedulingInputOf({ ...nextWeek, coreFixedEvents }), null, now));
+    assert.deepEqual([planSource, localPlan], ["deterministic", undefined]);
+  }
+
+  // So does one that is cancelled this week, when a calendar has it no longer.
+  const cancelled = withCancelled(busy, statistics.id);
+  const given = withSameRepeats(ahead.nextWeek, { after: { ...cancelled, cancelled: [] }, before: cancelled }, now);
+  assert.deepEqual(given?.removed, ["Statistics"]);
+});
+
+test("a class leaves a planned next week only when nothing of this week stands for it any more", () => {
+  const now = Date.parse(at(WEDNESDAY, "10:07"));
+  const seminar = (id: string, changes: Partial<FixedEvent> = {}): FixedEvent =>
+    ({ ...event(id, at(THURSDAY, "09:00"), at(THURSDAY, "10:00")), title: "Seminar", category: "class", ...changes });
+  const imported = seminar("imported-1", {
+    source: { kind: "calendar", label: "Calendar", externalId: "seminar@school", externalTime: `${at(THURSDAY, "09:00")}/${at(THURSDAY, "10:00")}` },
+  });
+  /** The classes of a planned next week after each step, in which the current week gets these events. */
+  const follow = (nextWeek: PlannedWeek, ...steps: FixedEvent[][]) => {
+    let planned = nextWeek;
+    return steps.slice(1).map((coreFixedEvents, step) => {
+      const found = withSameRepeats(planned, { after: { coreFixedEvents }, before: { coreFixedEvents: steps[step] } }, now);
+      planned = found?.week ?? planned;
+      return planned.coreFixedEvents.map(({ id }) => id);
+    });
+  };
+  const planning = (...events: FixedEvent[]) =>
+    planningAhead(saved(week([], events)), (next) => withTask(next, task("club budget", 120, LATER))).nextWeek;
+
+  // Typed in twice by mistake, before next week was planned and after.
+  const [one, two] = [seminar("event-1"), seminar("event-2")];
+  assert.deepEqual(follow(planning(one, two), [one, two], [two], []), [["event-2"], []]);
+  assert.deepEqual(follow(planning(one), [one], [one, two], [two], []), [["event-1"], ["event-1"], []]);
+  assert.deepEqual(follow(planning(one), [one, two], [one], []), [["event-1"], []]);
+  // From the calendar and typed in, where next week has it from the calendar.
+  assert.deepEqual(follow(planning(imported), [imported, two], [two], []), [["imported-1"], []]);
+  assert.deepEqual(follow(planning(imported), [imported, two], [imported], []), [["imported-1"], []]);
+  // Next week can have it twice too, and then neither is left alone.
+  const typedInThere = { ...planning(one), coreFixedEvents: planning(one, two).coreFixedEvents.map((copy, index) => ({ ...copy, id: `there-${index}` })) };
+  assert.deepEqual(follow(typedInThere, [one, two], [two], []), [["there-0", "there-1"], []]);
+
+  // One that begins later or takes longer is another.
+  for (const changes of [{ startAt: at(THURSDAY, "09:30") }, { endAt: at(THURSDAY, "11:00") }]) {
+    assert.deepEqual(follow(planning(one), [one], [one, seminar("event-2", changes)]), [["event-1", "event-2"]]);
+  }
+
+  // What has the same title and times by chance, but is no class, does not hold it.
+  const reminder = seminar("event-3", { category: "personal" });
+  assert.deepEqual(follow(planning(one), [one, reminder], [reminder]), [[]]);
+  // Nor does a date that the calendar has moved to a later week, and next week keeps its class when that is deleted.
+  const inJanuary = seminar("imported-2", { startAt: at("2027-01-07", "09:00"), endAt: at("2027-01-07", "10:00") });
+  assert.deepEqual(follow(planning(one), [one, inJanuary], [inJanuary]), [[]]);
+  assert.deepEqual(follow(planning(one), [one, inJanuary], [one]), [["event-1"]]);
+
+  // One that the student only changes stays as it is in next week.
+  assert.deepEqual(follow(planning(one), [one], [seminar("event-1", { category: "personal" })]), [["event-1"]]);
+  // The class of next week that they have made an exam is theirs.
+  const planned = planning(one);
+  const exam = { ...planned, coreFixedEvents: planned.coreFixedEvents.map((copy) => ({ ...copy, title: "Midterm", category: "exam" as const })) };
+  assert.deepEqual(follow(exam, [one], []), [["event-1"]]);
 });
 
 test("what next week holds already, or what does not repeat, leaves a planned next week as it is", () => {
@@ -235,6 +322,7 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
   };
   const [labNextWeek] = weekAhead({ ...busy, coreFixedEvents: [lab] }).next.coreFixedEvents;
   const typedIn: FixedEvent = { ...event("Seminar", at("2027-01-01", "09:00"), at("2027-01-01", "10:00")), category: "class" };
+  const onceInJanuary = { id: "imported-2", startAt: at("2027-01-08", "13:00"), endAt: at("2027-01-08", "15:00") };
   const { nextWeek } = planningAhead(busy, (next) => ({
     ...next,
     coreFixedEvents: [
@@ -251,26 +339,44 @@ test("what next week holds already, or what does not repeat, leaves a planned ne
   const changes: Array<[string, FixedEvent[], FixedEvent[]]> = [
     ["nothing", before, before],
     ["an event that happens once", before, [...before, event("Birthday", at(SATURDAY, "12:00"), at(SATURDAY, "15:00"))]],
+    ["an event that happens once and is deleted", before, before.filter(({ id }) => id !== dentist.id)],
     ["a class at another time", before, moved],
-    ["a class that is gone", before, others],
     ["a class that comes back", others, before],
     ["a class that is one again", [...others, { ...statistics, category: "personal" }], before],
     ["the calendar's class of this week", before, [...before, lab]],
+    ["a date of a class that its calendar has moved to a later week", before, [
+      ...before,
+      { ...lab, ...onceInJanuary, title: "Recitation", source: { ...lab.source, externalId: "recitation@school" } },
+    ]],
     ["the same class typed in", before, [...before, { ...typedIn, id: "event-2", startAt: at("2026-12-25", "09:00"), endAt: at("2026-12-25", "10:00") }]],
   ];
   for (const [name, earlier, later] of changes) {
-    assert.equal(withNewRepeats(nextWeek, { after: later, before: earlier }, now), null, name);
+    assert.equal(
+      withSameRepeats(nextWeek, { after: { coreFixedEvents: later }, before: { coreFixedEvents: earlier } }, now),
+      null,
+      name,
+    );
   }
   const withoutClasses = { ...nextWeek, coreFixedEvents: [] };
   assert.equal(
-    withNewRepeats(withoutClasses, { after: moved, before }, now),
+    withSameRepeats(withoutClasses, { after: { coreFixedEvents: moved }, before: busy }, now),
     null,
     "a class that the student has taken out of next week comes back when it moves",
   );
+  // A class that is cancelled this week takes place next week as before, and the other way round.
+  const cancelled = withCancelled(busy, statistics.id);
+  for (const planned of [nextWeek, withoutClasses, { ...nextWeek, ...withCancelled(nextWeek, statistics.id) }]) {
+    assert.equal(withSameRepeats(planned, { after: cancelled, before: busy }, now), null);
+    assert.equal(withSameRepeats(planned, { after: withPutBack(cancelled, statistics.id), before: cancelled }, now), null);
+  }
 
   const seminar = { ...typedIn, id: "event-2", startAt: at("2026-12-25", "13:00"), endAt: at("2026-12-25", "14:00") };
   const asPersonal = [...before, { ...seminar, category: "personal" as const }];
-  const found = withNewRepeats(nextWeek, { after: [...before, seminar], before: asPersonal }, now);
+  const found = withSameRepeats(
+    nextWeek,
+    { after: { coreFixedEvents: [...before, seminar] }, before: { coreFixedEvents: asPersonal } },
+    now,
+  );
   assert.deepEqual(found?.week.coreFixedEvents.at(-1), { ...seminar, startAt: at("2027-01-01", "13:00"), endAt: at("2027-01-01", "14:00") });
 });
 
@@ -289,7 +395,8 @@ test("what came along from the week before belongs to the current week alone", (
 });
 
 test("once the current week is over, the week that the student planned takes its place", () => {
-  const nextWeek = { ...onScreen(weekAhead(busy).next), planSource: "claude" as const };
+  const seminar: FixedEvent = { ...event("Seminar", at("2026-12-31", "13:00"), at("2026-12-31", "14:00")), category: "class" };
+  const nextWeek = { ...onScreen(weekAhead(busy).next), cancelled: [seminar], planSource: "claude" as const };
   const ahead = planningAhead(busy, () => ({ ...nextWeek, acceptedPlan: nextWeek.plan }));
   const { handover, week: opened } = newWeekAfter(ahead, NEXT_WEDNESDAY);
   assert.deepEqual(opened, { ...ahead.nextWeek, drafts: opened.drafts, calendarDecisions: DECISIONS });
@@ -374,6 +481,8 @@ test("a student who was away for the planned week too goes on from it", () => {
   // The thesis was planned to its end in the week that is over now, and the grant never got any time.
   assert.deepEqual(minutesById(opened.tasks), { grant: 1_440, "club budget": 120 });
   assert.deepEqual([handover.done, handover.tooLate], [["thesis"], ["poster", "fees", "quiz"]]);
+  // Work that counts as done in either week can come back, and the thesis was planned in both.
+  assert.deepEqual(minutesById(handover.doneWork ?? []), { essay: 300, thesis: 1_440 });
 });
 
 test("work that joins a task in the planned week gets blocks that its new length can be divided into", () => {

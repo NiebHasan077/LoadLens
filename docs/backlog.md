@@ -2966,7 +2966,7 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 
 ### W6. A merge goes online by itself
 
-- **Status:** done (2026-12-27). The first real run comes with the merge of this phase.
+- **Status:** done (2026-12-27). The first real run failed (W10), and the second put this phase online.
 - **Done when:** GitHub puts each new version of `main` online with the command of W5, once all of its
   checks have passed, and applies the migrations before. Only `main` can use the token, and no log
   shows the address of the site. Without the token, as in somebody's copy of the repository, the
@@ -3045,8 +3045,296 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   them lists the accounts. When Cloudflare does not take the order to bring a version back, the
   script looks which one is online before it asks again. Three tests failed before the correction.
 
+## Phase 11. Closer to a student's real week
+
+Branch `loop/phase-11-real-week`. The owner chose this phase on December 27: "You can count work that
+was half done, LoadLens notices a cancelled class, and the Coach takes your estimate for a deadline. I
+ask you before any paid AI test."
+
+**What the phase starts from.** A real week goes otherwise than planned, and LoadLens can hear only part
+of that. Started work counts as done, and a student can say of a block only that they did none of it. A
+new week counts what the old one had planned as done, and takes no correction. A class that is cancelled
+once can only be deleted, and then every week after it lacks the class too, because each week copies its
+classes from the one before. An import says nothing of what a calendar no longer has. And a student who
+tells the Coach how long something takes is sent to a form.
+
+### E1. Say how much of a block was done
+
+- **Status:** done (2026-12-27)
+- **Done when:** in the editor of a started block a student can choose by the quarter hour how much of it
+  they did. The rest goes back into the plan from now on, and Undo brings the plan from before back.
+  To say that they did none of it stays one press.
+- **Result:** `app/weekly-planner/DoneChoice.tsx` holds both answers: the button **I did not do it**, and
+  "I did only … of it" with the quarter hours of the block, which shows the button that plans the others
+  again. While the work goes on, the choice ends with the quarter hour that is running. A block of 15
+  minutes has only the first button. The rest is `endBlockAt`, which already ended the work in time for
+  an event (Q3).
+
+### E2. Bring back what a new week counts as done
+
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes what is saved.
+- **Done when:** the card of a new week names each task that is still due and has planned time that
+  counts as done, with how long that was. A student can say that they did none of it, or how much, and
+  the rest comes into the new week, until they take that back. It is so after a reload and in a Planner
+  Copy as well. A week from before this opens as it did.
+- **Result:** the hand-over holds that work itself (`doneWork`), as tasks with the minutes that count as
+  done. The ended week is gone once the new one is saved, so nothing else could bring it back. The titles
+  in `done` stay, because the page of the version before reads them. Also a task that goes on is named
+  now, since a part of it counts as done, and a student who was away for two weeks finds the work of
+  both. A row goes once its task is due. When the student expects a task to take less by now than was
+  planned of it, no more than that comes back.
+
+### E3. A class that is cancelled once comes back
+
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes what is saved.
+- **Done when:** a student can say of a class or a work shift that it does not take place this week. It
+  leaves the week's plan, the planner lists it until the week is over, and one press puts it back. The
+  week after has it at its usual time, whether that week is planned already or not. **Delete event** still
+  takes a class out for good, now also out of a next week that is planned already.
+- **Result:** the editor of a class or shift says that LoadLens plans it every week until it is deleted,
+  and has the button **Canceled this week** ("next week" while that is on screen). A week keeps what is
+  cancelled in a list of its own, `cancelled`, beside its events, so nothing that plans or shows a week had
+  to learn of it. Whatever asks what the week holds beyond its plan reads both lists: the week after, an
+  import, new ids, the setup guide and a Planner Copy. A class that the student has cancelled, and that its
+  calendar then moves, takes place at the new time. `withNewRepeats` became `withSameRepeats`, which also
+  takes a deleted class out of a planned next week, and its Undo brings it back there. The student sees
+  "canceled", as American English has it, and the code and the documents keep the spelling that they had.
+
+### E4. A calendar says what it no longer has
+
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes what is saved.
+- **Done when:** an import names what the week has from this calendar and the calendar has no longer:
+  classes and other events that are still ahead, and deadlines. What the student ticks leaves the week.
+  A class that the calendar has again in a later week comes back next week, as in E3. Nothing is named
+  that came from another calendar, or that the calendar may only not reach. The daily look at Canvas
+  tells of it too, until the student has decided. Undo brings everything back.
+- **Result:** the import has a section "No longer in your calendar", whose rows start with a tick, and the
+  card of the daily look says "No longer there: …". `lib/loadlens/calendar-gone.ts` compares the week with
+  the calendar. An entry can be missing for other reasons, so it says nothing where it cannot be sure. A
+  series tells by its rule what it has. For everything else an item now remembers the calendar it came from,
+  by a hash of that calendar's name, and the calendar must reach past it. What a student imported before
+  this has no such mark, so of that only a series tells. What they keep although it is gone comes without a
+  tick the next time. A calendar is now read for a year ahead, so that an exam that moves into the next
+  month counts as moved, and a series for five weeks, as before: 340 series without an end took 1.3 s for
+  a year. The fullest week that can be saved has grown from 502 to 588 KB, with the work of E2 as well.
+
+### E5. The Coach takes an estimate for a deadline
+
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes the gateway and what is saved.
+- **Done when:** to "The lab report takes me three hours" the Coach proposes the task that the waiting
+  deadline becomes, with the week's numbers before and after. When the student confirms it, the deadline
+  waits no longer, and Undo lets it wait again. A number comes only from the student: the Coach asks how
+  long something takes and never says so itself. The page of the version before works as it did.
+- **Result:** the Coach proposes the task that the planner's own form would make (`estimate.ts`), with what
+  else the student said of the work, such as one piece on campus. Apply takes the deadline off the list,
+  Undo puts it back, and "it" means it all the while. The number has to be the student's:
+  `coach-estimate.ts` looks for a length in their words and asks for one when there is none, even when the
+  model proposes a number. Another name or deadline stays with the calendar, and the Coach says so. A
+  length that no task can have, such as 40 hours, was an error for every task. It now gets the words of the
+  task form. The request brings the sources of the deadlines along, of which the model gets nothing, so the
+  fullest one has 139 KB and may have 160 instead of 120. The instructions are v15, and the evaluation has
+  5 more cases, 62 in all.
+
+### E6. The Coach changes an estimate that the student has given
+
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes the gateway.
+- **Why:** a task whose deadline comes from a calendar or a syllabus is read-only for the Coach, all of it.
+  After E5 a student could give an estimate in the chat and not correct it there.
+- **Done when:** the Coach can change what the student has decided about such a task: how long it takes, how
+  important it is, how it may be split, where and from when on. Its name and its deadline stay as the
+  calendar has them, and the Coach says so. Nor can the Coach delete it.
+- **Result:** every task can be changed in the chat now, also those of the demo's Canvas. When a change is
+  about the name, the deadline or a deletion of one from outside, the answer says where it comes from and
+  that the planner can do it (`changesWhatIsImported`). For a new day the Coach asks such a task only from
+  when on, no longer for a deadline that it could not take. The name of such a task now means the task and
+  not one of its blocks. The model reads another `editable` than before, but the fingerprint keeps the old
+  one, or an open page of the version before would refuse every change. A test holds that fingerprint
+  against the one that is online today. The instructions are v16, and the evaluation has 4 more cases, 66
+  in all.
+
+### E7. The Coach understands that a week went otherwise
+
+- **Status:** done (2026-12-27). **Second reviewer:** E9, it changes the gateway and what is saved.
+- **Done when:** to "My lab on Thursday is cancelled" the Coach proposes what E3 does, and to "I dropped the
+  lab" to delete it for good. To "I only did half of the essay yesterday" it says where a student enters
+  that.
+- **Result:** the model has a fourth operation, `cancel`, and the card says what comes of it: "Canceled this
+  time, back the week after", or "Deleted for good". A class from a calendar can be cancelled in the chat as
+  well, since that is the student's to say, but not changed or deleted there. What happens only once has no
+  week after to come back in, so cancelling it deletes it. The Coach knows what is cancelled already, says
+  so when asked, and sends the student to the planner's list to put it back. After **Apply** the chat says
+  what was done, where it said "was updated" of everything. The page now sends the names and times of what
+  is cancelled, which the notice's words cover. An older page sends none and works as before. The
+  instructions are v17, and the evaluation has 10 more cases, 76 in all.
+
+### E8. The new instructions pass with the real model
+
+- **Status:** done (2026-12-27). The owner had approved up to 2 dollars.
+- **Done when:** the Coach's questions of G10 and A5 and the new ones of E5 to E7 pass with the real model,
+  among them the one that A8 corrected, and somebody has read every sentence against the week.
+- **Result:** two rounds took 1.47 dollars ([results](evals/live-check-2026-12-28.md)). In the first all 82
+  cases passed. Two of its 29 answers said something wrong all the same, and one refusal sent the student to
+  the wrong place, which E15 corrects. In the second all 54 cases passed, and every reply is right. The
+  question that A8 corrected got the right day in both.
+- **Limits:** Claude words each answer anew, so a round that passes does not rule out a wrong sentence later.
+
+### E9. What the second review found
+
+- **Status:** done (2026-12-27)
+- **Done when:** a second reviewer has read E2 to E7, and each weak spot has a test that fails without its
+  correction, or is named as a limit.
+- **Result:** 18 weak spots, 10 in what is saved and 8 in the Coach. 17 of them are corrected in E10, E11
+  and E12, each with a test. The last one is a limit, which E12 names.
+
+### E10. A calendar takes nothing away that it still has
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes what is saved.
+- **Why:** seven spots of E4. A calendar that says "No longer there" with a tick takes a task with its
+  estimate along at one press, so it has to be sure.
+- **Done when:**
+  - a deadline that Canvas moves for one section, which gives it another UID, has moved and is not gone;
+  - a second calendar with the same name that shares one invitation says nothing of the first;
+  - a file that covers only some days says nothing of the others;
+  - a class whose one date moves to a later week takes place in the weeks between;
+  - a class that is dropped after its Monday does not come back each Monday;
+  - a class that the student has moved is known to its calendar in the next week too;
+  - what the student keeps although it is gone stays kept in the weeks after.
+- **Result:** the import asks first what is still there, and only then what is gone. An assignment is known
+  by the number in Canvas's link, whatever UID its entry has. A file must still hold half of what the week
+  has from it, and speaks only of the days that it covers. A deadline that a new entry may stand for comes
+  without a tick, with a note. When one date of a class moves to another week, the week after has the class
+  at its usual time. A class without a date ahead leaves with its dates of this week that are over. 9,600
+  readings of unchanged calendars, over six weeks each and with random changes by the student, called
+  nothing gone that the calendar still had, except for one of the two when the week had a class twice. The
+  largest calendar file takes 1.3 s instead of about 1, and one whose entries all have the title of a class
+  2.5 s instead of about 20. A deadline that came in under a section's own UID before this is offered as new
+  when it moves.
+
+### E11. A new week and Undo lose no work
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes what is saved.
+- **Why:** three spots of E1, E2 and E3.
+- **Done when:** the Undo of an import still knows what was done of a task, the question of E2 about work
+  that was done is there after one more week, and to delete one of two equal classes leaves the planned
+  next week as it is.
+- **Result:** when an import takes out a task that has begun, its Undo puts the work back that was done of
+  it, so nothing is planned twice. A card of E2 that the student has not closed passes its work on to the
+  next week's card, where it joins what counts as done of the same task since. It asks for at most 100 tasks,
+  so that a saved week has room for them. A class leaves a planned next week only when no class of this week
+  stands for it any more, and one that is an exam there by now stays. The reviewer's random weeks found no
+  lost work and no other difference in 11,146 checks. A release that is taken back is a limit: the version
+  before this phase knows nothing of canceled classes, so those are missing until the student adds them.
+
+### E12. The Coach takes only what the student said
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes the gateway.
+- **Why:** eight spots of E5, E6 and E7.
+- **Done when:** a corrected estimate gets the splitting that suits it, the number in a proposal is one that
+  the student named as a length, a new task or class cannot stand in for the deadline that waits or the
+  class that is cancelled, and what the Coach says of a cancelled class is what the change does.
+- **Result:** `said-length.ts` reads the lengths in a message, such as "an hour and a half", "2-3h" or "an
+  hour longer", and the number of the model has to be one of them, up to a quarter hour. Otherwise the Coach
+  asks for the hours, now also when it changes a task that is there. A clock time, a count or the number in
+  a name is no length. A new task with the name and the day of a deadline that waits counts as its estimate.
+  A new event in place of a cancelled class is refused, with the way to put the class back. What cannot be
+  cancelled for one week is deleted, and LoadLens says so in a sentence of its own. In the Course Planner
+  nothing can be cancelled for one week. "It" goes on meaning the class that was cancelled, also when
+  another one has its name. The instructions are v18, and the evaluation has 2 more cases, 78 in all.
+- **Limits:** lengths are read in English only. To "3 horas" the Coach asks once more, and "3" is enough. It
+  also asks again after "a few hours", and after "Lab report 2 hours" for a task named "Lab report 2". A
+  length that the student said of other work counts when the model gives the same number. A page of this
+  phase gets no answer of the Coach from a worker of the phase before, which happens only when a release is
+  taken back, and until the student reloads. A week with 100 tasks and 100 deadlines, all with Chinese names
+  of 120 characters, is too long for the Coach.
+
+### E13. A calendar that is read again, and one that only looks alike
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes what is saved.
+- **Why:** a second look at E10 and E11 found seven more spots, six of which those corrections brought.
+- **Done when:**
+  - of two deadlines with one name, each follows its own entry when the teacher moves both;
+  - after the release, a deadline for a section that came in before it is known by what the student decided;
+  - a class that is put off by a week is there once in every week after;
+  - a file of one week cancels a class for that week alone, and takes no class out for good;
+  - of two calendars with one name, the second has no tick on what is not in it when it shares one entry of two;
+  - a class that was dropped does not come back when the student takes the same file again;
+  - a class that moves to a later week and back takes place at its usual time.
+- **Result:** a deadline with an entry of its own stands for no other of its name. What LoadLens kept under a
+  section's own UID is found by the assignment that the entry is for, and so is what the student decided
+  about it. A class that is put off onto a time at which it takes place anyway is only cancelled this week,
+  and so is one whose calendar does not tell of the week after. When a file and the week share one entry of
+  two, nothing has a tick and the row says why. A file from Outlook has an id of its own, which settles it.
+  The last dates of a class, all of them over, start without a tick. `isCalledOff` marks a class that its
+  calendar has called off, so that it is news once the calendar has it again, and it comes back with the
+  student's own name, kind and place. In 2,100 made-up weeks with six deadlines, no change by the teacher
+  left a wrong date or lost an estimate. In 360 made-up terms no class was missing, double or there by
+  mistake. Before this, that went wrong in 24 of them.
+- **Limits:** when a teacher deletes one of two deadlines with the same name and makes it anew, LoadLens cannot
+  tell which one it was. The old one stays without a tick, beside the new one. A class that the student has
+  renamed leaves for good when its calendar has no entry of it at all, as no name leads to the later dates.
+
+### E14. The Coach understands an ordinary answer
+
+- **Status:** done (2026-12-27). **Second reviewer:** it changes the gateway.
+- **Why:** the second look at E12 found six more spots, five of which it brought.
+- **Done when:** "3, in one piece" and "3, thanks" answer the question how long, a name is never found inside
+  another word, "an hour more" is never the whole length, a day's deadline that the student names again
+  counts as its estimate whatever time they say, and a class that is cancelled this time can be given up.
+- **Result:** in the answer to the question how long, a number counts whatever the student says after it, as
+  long as it is not what the number counts, such as "3 exams". Lengths of parts are added up, also in "3
+  chapters, 2 hours each". "An hour more" counts from the length so far, once, and never as the whole length.
+  After an answer without a length the Coach asks again and says what one looks like. A name is found only as
+  words of its own, and what LoadLens itself says in the chat (`CHAT_SENTENCES`) names nothing. A new task for
+  a waiting deadline keeps the calendar's deadline, whatever hour the student named. For a class that is
+  cancelled this time, the Coach says how to give it up: put it back, then delete it. The instructions are v19,
+  and the evaluation has 4 more cases, 82 in all. Of 104,000 made-up answers none was asked again. The longest
+  message is read in less than a millisecond.
+- **Limits:** "half" and "an hour a day until Friday" are asked again. A name that is an ordinary word, such as
+  "Reading", can still be taken for the work when the student means the word. The Coach does not know a name
+  that the student shortens, such as "lab report 3" for "Lab report 3: Enzymes". When it takes less than two
+  hours to do work that the student wants in one piece, they have to say so again with a longer estimate.
+
+### E15. The Coach says only what stands below it
+
+- **Status:** done (2026-12-27)
+- **Why:** in the first round of E8 every case passed, and every number, day and change was right. But two of
+  the 29 answers said something wrong. "Your TA office hours are canceled, so that afternoon is open": LoadLens
+  had planned work into a part of it. "Two sessions on your portfolio around dinner": they were at 9 AM and at
+  7 PM. And a student who had dropped a class of their calendar was sent to that calendar, although the planner
+  can delete it.
+- **Done when:**
+  - a sentence calls a time free only above what that day holds, whatever the model writes;
+  - the Coach names each part of the day that has some of the work, and says where a student deletes what
+    their calendar brought;
+  - the evaluation has a case for each of these, and they pass with the real model.
+- **Result:** `coach-answer.ts` gives way to a plain sentence when a time is called free above rows that do not
+  tell of it, as it does for a number or a day. The instructions are v20. A case of the evaluation can name
+  words that have to be in a message or would be wrong there. It has 3 more cases, 85 in all.
+- **Limits:** no code knows whether a sentence is true in every other way, such as the part of the day that it
+  names. The rows below it are right.
+
 ## Findings not yet scheduled
 
+- **Nobody compares the length of a new task with what the student wrote.** The Coach may take a wrong number
+  for work that is not in the planner yet. The student sees it on the card before they confirm it. The check
+  of E12 could read it there too, but the form for a new task asks for several numbers at once. Found in
+  E12.
+- **A calendar that has a class twice at one time brings it into the week twice.** Canvas has one entry for
+  each section, and a student can be in two of them. LoadLens could take two entries with one title and one
+  time for one event, as it does when the student has typed the class in. Found in E13.
+- **A Canvas class that a student has renamed can leave for good.** Canvas gives each date of a class an id
+  of its own, so LoadLens finds the later ones by the title that the calendar has for the other dates of this
+  week. A class with one date a week has no other. When that is cancelled, the week after lacks the class,
+  and the next import offers it as something new. Found in E4.
+- **A file of Google Calendar could tell of more.** It holds the whole calendar, but LoadLens takes each file
+  to cover only the time from its first entry to its last. So it says nothing when what is gone was the last
+  one. The `PRODID` line and the calendar's name tell such a file from an invitation. Found in E10.
+- **A date that moves into a planned next week does not get there.** The current week keeps it, and the next one
+  opens as the student planned it. They find it when they read their calendar with that week on screen. Found
+  in E10.
+- **A class date that has moved once is copied into the weeks after it.** It is a class, so LoadLens repeats
+  it. An import of the calendar then offers to take the copies out. A student who imports no more deletes one
+  of them. Found in E10.
 - **A page whose opening failed does not ask again.** Until the student reloads it, it says nothing of
   accounts and gets no answer of an AI. When that happens right after a sign-out, the other tabs go
   on showing the week of the student who has left. Found in W9.
@@ -3062,9 +3350,6 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
 - **On a Sunday the Coach cannot say what tomorrow holds.** It reads the week on screen, and asks
   the student to switch to the next one. The page could send the next week's Monday along, or
   switch by itself. Found in A7.
-- **The Coach cannot take an estimate.** To "The interface analysis takes three hours" it says where
-  the student enters that. Taking it needs a new kind of change, which makes a task with the
-  student's estimate out of a deadline that waits for one. Found in A3.
 - **LoadLens can know a better start and not use it.** When one block of an AI plan has a free start
   that is nearer to the wishes, LoadLens could move it, or tell the student. It now only leaves out
   that it finds no nearer plan. Found in R3.
@@ -3085,18 +3370,9 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   500 stay with the first provider, because the AI Notice says that data goes to the second one
   when the first "is too busy". Stepping in there too needs other words in the notice, which are
   the owner's to approve, and every student is then asked again. Found in Q10.
-- **A class that moves or goes in this week stays as it was in a planned next week.** LoadLens
-  cannot tell a corrected time from a class that moves once, so each week keeps its own, and
-  the student has to change both. A notice could offer the same change for next week. Found
-  in Q8.
-- **Work that was half done counts as all or nothing.** In the editor of a started block a
-  student can only say that they did none of it. Whoever did an hour of two has to lower the
-  estimate as well. `withBlockEnding` can end a block at any quarter hour, so only the choice
-  on the screen is missing. Found in Q3.
-- **The card of a new week lists what counts as done, and cannot be corrected.** A student who
-  comes back on Monday reads "Counted as done, since their planned time has passed", and can
-  only add a skipped task again by hand. A button beside each task could bring its work into
-  the new week. Found in Q3.
+- **A class that moves in this week stays as it was in a planned next week.** LoadLens cannot
+  tell a corrected time from a class that moves once, so each week keeps its own, and the student
+  has to change both. A notice could offer the same change for next week. Found in Q8.
 - **A class that the student renamed can be offered again after a week.** Some calendars
   give each date of a class an ID of its own. A new week copies the class with last week's
   ID, so the import knows the copy by its title and time only. Found in P14.
@@ -3125,15 +3401,16 @@ may run. And 48 of the 106 known holes that `pnpm audit` finds came with Next.js
   same task and length repeat of each other. Naming only the starts that do *not*
   fit, and one list for equal blocks, would make a plan cheaper and faster. The
   prompt changes with it, so it belongs into the live run (S9). Found in P9.
-- **What disappears from a calendar stays in the planner.** An import offers
-  what is new or has moved, and says nothing about a class that was cancelled or
-  a deadline that the teacher removed. Found in P3.
 - **A shift that ends between 2 and 3 AM on a Sunday grows by an hour each
   spring.** In the night when clocks spring forward, a 2 AM end becomes 3 AM,
   as that hour does not exist, and the weeks after copy the 3 AM. The saved
   event cannot tell this from a shift that always ends at 3, so the fix is a
   repeating event that keeps its local times. Found by the second review of
   P1.
+- **A changed commute can end up with another trip of its day.** LoadLens numbers
+  the trips to campus of a day, and a change belongs to a number. Once the first
+  class of the day is deleted, cancelled or moved, what the student changed about
+  its commute shows for the second. Found in E3.
 - **A deleted meal or commute stays deleted.** The Coach can delete one, and
   once its Undo is gone, only Reset brings it back. Since P1c it stays away in
   every new week too. Found in P1c.

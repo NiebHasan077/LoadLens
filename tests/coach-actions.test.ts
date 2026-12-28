@@ -65,16 +65,33 @@ test("applies one Weekly task update immutably and its inverse restores state", 
 
 test("rejects protected Weekly items and fields outside the item allowlist", () => {
   const state = weeklyState();
-  assert.throws(() => validateWeeklyCoachIntent(
-    state,
-    proposal({ targetId: "algo-problem-set" }),
-  ), /read-only/i);
+  const renamed = { ...emptyCoachChanges(), title: "Easy homework" };
+  for (const change of [
+    { targetId: "algo-problem-set", changes: renamed },
+    { targetId: "algo-problem-set", operation: "delete" as const },
+    { targetId: "ds-mon", itemKind: "fixed-event" as const, changes: renamed },
+  ]) {
+    assert.throws(() => validateWeeklyCoachIntent(state, proposal(change)), /read-only/i);
+  }
   assert.throws(() => validateWeeklyCoachIntent(
     state,
     proposal({
       changes: { ...emptyCoachChanges(), startAt: "2026-09-18T10:00:00-05:00" },
     }),
   ), /not allowed/i);
+});
+
+test("only a class or a work shift that is not a sample can be cancelled, with no other change", () => {
+  const state = weeklyState();
+  const cancel = (targetId: string, change: Partial<CoachProposalIntent> = {}) =>
+    validateWeeklyCoachIntent(state, proposal({ operation: "cancel", itemKind: "fixed-event", targetId, ...change }));
+  assert.equal(cancel("ta-mon").after, null);
+  for (const targetId of ["ds-mon", "study-group"]) assert.throws(() => cancel(targetId), /read-only/);
+  assert.throws(() => cancel("groceries", { itemKind: "flexible-task" }), /Only a class or a work shift can be cancelled/);
+  assert.throws(
+    () => cancel("ta-mon", { changes: { ...emptyCoachChanges(), title: "Office hours" } }),
+    /cannot also contain field changes/,
+  );
 });
 
 test("creates one fixed event and deletes one Course commitment with undo", () => {

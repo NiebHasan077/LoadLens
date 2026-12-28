@@ -83,7 +83,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `app/weekly-planner/syllabus-file.ts`).
 - What a student reads for a stored value, such as a priority, is in
   `lib/loadlens/labels.ts`, and `app/Options.tsx` offers it in a form. A new fact or
-  effect of the Coach gets its name and its unit in `lib/loadlens/coach-words.ts`.
+  effect of the Coach gets its name and its unit in `lib/loadlens/coach-words.ts`. What
+  LoadLens itself says in the chat after a change is in `CHAT_SENTENCES` there, because the
+  words of these sentences must not name an item of the planner.
 - Styles that more than one feature uses live in `app/globals.css`, and a
   feature's own styles in its stylesheet: `app/app-header.css`,
   `app/weekly-planner/weekly-planner.css`,
@@ -161,6 +163,8 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   works with the new worker, and the worker of the version before with the migrated
   database. So an address or a field of the API that a page still uses stays, and a
   migration takes a table or a column away only one release after the code that used it.
+  Page and worker both make the fingerprint of a week (`weeklyStateFingerprint`), so that
+  stays the same too, or the older page refuses every change of the Coach.
 - Wrangler writes the owner's mail address and the account into its output when a token
   has too few rights. Everybody can read GitHub's logs, so show there only what
   `reasonIn` in `scripts/release.ts` leaves of it.

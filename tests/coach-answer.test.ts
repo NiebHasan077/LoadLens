@@ -207,6 +207,36 @@ test("a sentence of the model stays when all that it says about days and numbers
   }
 });
 
+test("a sentence calls a time free only above what that day holds", () => {
+  const context = weekWith(week([], [
+    event("Choir", at(FRIDAY, "18:00"), at(FRIDAY, "20:00")),
+    event("Open house", at(FRIDAY, "14:00"), at(FRIDAY, "15:00")),
+  ]));
+  const said = (message: string, cited: Parameters<typeof answer>[2]) => answer(context, message, cited).message;
+  for (const fact of ["weekly.friday", "weekly.friday-list", "weekly.friday-free"]) {
+    assert.equal(said("Friday is free in the morning.", { facts: [fact] }), "Friday is free in the morning.", fact);
+  }
+  assert.equal(said("Most evenings are still open.", { facts: ["weekly.breathing-room"] }), "Most evenings are still open.");
+  // The name of an event says nothing about the time.
+  assert.equal(said("The open house is in the afternoon.", { items: ["Open house"] }), "The open house is in the afternoon.");
+
+  // An event shows when it takes place, and not what else the day holds.
+  for (const message of [
+    "Choir is canceled, so that evening is open.",
+    "You are free after it.",
+    "That frees your evening.",
+    "Your evening is freed.",
+    "The rest of the day is clear.",
+    "That clears your evening.",
+    "Your evening opens up.",
+    "The afternoon before it is empty.",
+    "You are available until then.",
+  ]) assert.equal(said(message, { items: ["Choir"] }), "Here is what your week shows.", message);
+  for (const fact of ["weekly.busiest-day", "weekly.deadlines"]) {
+    assert.equal(said("The evenings are free.", { facts: [fact] }), "Here is what your week shows.", fact);
+  }
+});
+
 test("today, tonight and tomorrow are the days on the student's clock", () => {
   const context = weekWith(week([], [
     event("Choir", at(MONDAY, "21:00"), at(MONDAY, "22:00")),
@@ -232,6 +262,9 @@ test("in a course draft too, a sentence says no day that does not stand below it
   }
   assert.equal(said("It meets on Friday."), "Here is what your course draft shows.");
   assert.equal(said("It meets 2 times."), "Here is what your course draft shows.");
+  assert.equal(said("The mornings are free."), "Here is what your course draft shows.");
+  const friday = answer(context, "Fridays are free.", { facts: ["courses.friday-list"] });
+  assert.equal(friday.message, "Fridays are free.");
   // A course draft has weekdays and no dates.
   assert.equal(said("It meets today."), "Here is what your course draft shows.");
 });

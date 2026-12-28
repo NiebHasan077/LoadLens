@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MOST_DECISIONS, MOST_DRAFTS, MOST_WEEK_ITEMS } from "../lib/loadlens/calendar-import.ts";
+import { MOST_DECISIONS } from "../lib/loadlens/calendar-decisions.ts";
+import { MOST_DRAFTS, MOST_WEEK_ITEMS } from "../lib/loadlens/calendar-import.ts";
 import { newWeekAfter } from "../lib/loadlens/new-week.ts";
 import type { PlannedWeek, WeeklyPlannerSnapshot } from "../lib/loadlens/persistence.ts";
 import { LARGEST_PLANNER_FILE, plannerFile, readPlannerFile } from "../lib/loadlens/planner-file.ts";
 import { LONGEST_TITLE } from "../lib/loadlens/planner-items.ts";
 import { weekOf } from "../lib/loadlens/planner-week.ts";
 import { withRoutines } from "../lib/loadlens/routines.ts";
+import { stableHash } from "../lib/loadlens/scheduling-helpers.ts";
 import { currentHorizon, planWeek, schedulingInputOf } from "../lib/loadlens/starting-week.ts";
 import type { Plan, PlanningSettings, SourceReference } from "../lib/loadlens/types.ts";
 import { LONGEST_WISHES } from "../lib/loadlens/wishes.ts";
@@ -21,7 +23,8 @@ import { at, DECEMBER_WEEK, FRIDAY, MONDAY, task, week, withLastBlockLater } fro
 const longest = (start: string, length = LONGEST_TITLE) => start.padEnd(length, "学");
 
 function fromCalendar(id: string, externalTime: string): SourceReference {
-  return { kind: "calendar", label: "Calendar", externalId: id.padEnd(100, "u"), externalTime };
+  const calendarId = stableHash("School");
+  return { kind: "calendar", label: "Calendar", externalId: id.padEnd(100, "u"), externalTime, calendarId };
 }
 
 /**
@@ -57,6 +60,8 @@ function fullestWeek(monday: string, name: string): Required<PlannedWeek> {
   return {
     ...planned,
     acceptedPlan: { ...plan, status: "accepted" },
+    // A week holds so many items in all, and a class takes less room than a task with its blocks.
+    cancelled: [],
     localPlan: planned.plan,
     plan,
     planSource: "claude",
@@ -79,7 +84,7 @@ test("the most that a student can plan fits into a save, and into a file that lo
   const state: Required<WeeklyPlannerSnapshot> = {
     ...fullestWeek(MONDAY, "this"),
     calendarDecisions: Array.from({ length: MOST_DECISIONS }, (_, index) =>
-      `${at(MONDAY, "10:00")}/${at(MONDAY, "11:00")} ${`lesson-${index}-`.padEnd(100, "u")}`),
+      `${at(MONDAY, "10:00")}/${at(MONDAY, "11:00")} kept ${`lesson-${index}-`.padEnd(100, "u")}`),
     drafts,
     // The week before was as full, and the card that says what came along is still open.
     handover: newWeekAfter(before, Date.parse(at(MONDAY, "07:30"))).handover,

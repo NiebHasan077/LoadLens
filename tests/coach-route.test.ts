@@ -231,7 +231,7 @@ test("the Coach counts what puts a week at risk as an issue, and work at less li
   const state = { ...input, plan: buildPlan(input) };
   const now = Date.parse(at(MONDAY, "07:00"));
   const preview = async (start: string, estimatedMinutes: number) => {
-    const { result } = await run(body({ message: "Change the lab.", state }), {
+    const { result } = await run(body({ message: "Give the lab two hours.", state }), {
       type: "change_proposal",
       message: "Change the lab.",
       operation: "update",
@@ -442,7 +442,10 @@ test("the Coach takes an event at any hour of the week, and a task that is due a
 
 test("a change that LoadLens cannot make comes back as a sentence that says why", async () => {
   const input = week(
-    [task("essay", 120, { splitting: { allowed: true, minimumBlockMinutes: 60 } })],
+    [
+      task("essay", 120, { splitting: { allowed: true, minimumBlockMinutes: 60 } }),
+      task("call", 60, { splitting: { allowed: false } }),
+    ],
     [event("dentist", at(TUESDAY, "09:00"), at(TUESDAY, "10:00"))],
   );
   const state = { ...input, plan: buildPlan(input) };
@@ -451,6 +454,9 @@ test("a change that LoadLens cannot make comes back as a sentence that says why"
     ["flexible-task", "essay", { estimatedMinutes: 150, minimumBlockMinutes: 90 },
       /^LoadLens splits a task into blocks of at most 120 minutes\. This one needs a minimum block of 75 minutes or less/],
     ["flexible-task", "essay", { estimatedMinutes: 100 }, /^Duration must be a positive multiple of 15 minutes\.$/],
+    ["flexible-task", "essay", { estimatedMinutes: 2_400 }, /^A task can take at most 1,440 minutes, which is 24 hours\./],
+    ["flexible-task", "essay", { minimumBlockMinutes: 5 }, /^Minimum block must be a 15-minute multiple no longer than the task\.$/],
+    ["flexible-task", "call", { splittingAllowed: true }, /^How long should each block of this work be at least\?$/],
     ["flexible-task", "essay", { earliestStartAt: at(nextTuesday, "09:00"), deadlineAt: at(nextTuesday, "17:00") },
       /^This task could only start after December 21–27, the week on screen\./],
     ["flexible-task", "essay", { earliestStartAt: at(MONDAY, "05:00"), deadlineAt: at(MONDAY, "07:00") },
@@ -461,7 +467,8 @@ test("a change that LoadLens cannot make comes back as a sentence that says why"
       /^The event must end after it starts\.$/],
   ];
   for (const [itemKind, targetId, changes, sentence] of cases) {
-    const { response, result } = await run(body({ state, message: "Change it, from 9 AM to 10 AM." }), {
+    const message = `Change it, from 9 AM to 10 AM, for ${changes.estimatedMinutes ?? 60} minutes.`;
+    const { response, result } = await run(body({ state, message }), {
       type: "change_proposal",
       message: "I can propose that.",
       operation: "update",
@@ -749,7 +756,7 @@ test("the Coach reads what came from a calendar, and changes none of it", async 
   assert.ok(!payload.includes(externalId));
 });
 
-test("the Coach knows the deadlines that wait for an estimate, and leaves the estimate to the student", async () => {
+test("the Coach knows the deadlines that wait for an estimate", async () => {
   const input = week([task("essay", 60)]);
   const state = { ...input, plan: buildPlan(input) };
   const quiz = { id: "canvas-1", title: "Quiz", deadlineAt: at(SUNDAY, "17:00") };
@@ -771,7 +778,7 @@ test("the Coach knows the deadlines that wait for an estimate, and leaves the es
   ]);
   assert.ok(known.payload.includes("Quiz"));
 
-  // The model may take one for a task, but there is nothing of it to change yet.
+  // A page from before the Coach took an estimate sends no source. It could not take the task.
   for (const operation of ["update", "delete"]) {
     const changes = { ...emptyCoachChanges(), ...(operation === "update" && { estimatedMinutes: 120 }) };
     const { result } = await ask([quiz], {
@@ -801,6 +808,35 @@ test("the Coach knows the deadlines that wait for an estimate, and leaves the es
   ]) {
     const { calls, result, status } = await ask(wrong);
     assert.deepEqual([status, result.code, calls], [400, "invalid_input", 0], JSON.stringify(wrong).slice(0, 100));
+  }
+});
+
+test("the Coach reads what is cancelled only when a page sends it as it should", async () => {
+  const input = week([task("essay", 60)]);
+  const state = { ...input, plan: buildPlan(input) };
+  const lab = { id: "lab", title: "Lab", startAt: at(MONDAY, "10:00"), endAt: at(MONDAY, "12:00") };
+  const ask = async (cancelled: unknown, selectedTarget: unknown = null) => {
+    const { calls, response, result } = await run(body({ selectedTarget, state: { ...state, cancelled } }), { type: "answer", message: "Your lab is canceled.", citedFactIds: [], citedItemIds: ["lab"] });
+    return { calls, result, status: response.status };
+  };
+  const { result, status } = await ask([lab], { id: "lab", kind: "cancelled-event" });
+  assert.equal(status, 200);
+  assert.match(result.facts[0].value, /^Canceled: Mon, Dec 21/);
+
+  for (const wrong of [
+    "Lab",
+    ["Lab"],
+    [{ ...lab, startAt: "Monday" }],
+    [{ ...lab, endAt: undefined }],
+    [{ ...lab, title: "" }],
+    [{ ...lab, title: "L".repeat(121) }],
+    [{ ...lab, category: "class" }],
+    [{ ...lab, id: "essay" }],
+    [lab, lab],
+    Array.from({ length: 251 }, (_, index) => ({ ...lab, id: `lab-${index}` })),
+  ]) {
+    const refused = await ask(wrong);
+    assert.deepEqual([refused.status, refused.result.code, refused.calls], [400, "invalid_input", 0], JSON.stringify(wrong).slice(0, 100));
   }
 });
 
@@ -880,6 +916,22 @@ test("validates Course commitment changes but keeps official sections and one-of
     assert.equal(oneOccurrence.result.type, "limitation", message);
     assert.equal("action" in oneOccurrence.result, false);
   }
+});
+
+test("a course draft is for the whole semester, so nothing in it can be cancelled for one week", async () => {
+  const change = async (operation: string, message: string) => (await run(courseBody({ message }), {
+    type: "change_proposal", message: "I can take it out. The week after has it again.", operation, itemKind: "weekly-commitment", targetId: "ta-hours",
+  })).result;
+  for (const message of ["There are no TA office hours this week.", "My TA office hours on Monday are canceled."]) {
+    assert.deepEqual(await change("cancel", message), {
+      type: "limitation",
+      message: "The Course Planner holds one week for the whole semester, so TA office hours cannot be canceled for one week alone. "
+        + "To take it out for good, ask me to delete it.",
+    });
+  }
+  const { after, operation } = await change("delete", "I gave up my TA office hours.");
+  assert.deepEqual([operation, after], ["delete", [{ label: "Status", value: "Deleted" }]]);
+  assert.match((await change("delete", "Cancel my TA office hours on Monday.")).message, /cannot safely change only one occurrence/);
 });
 
 test("rejects batch, disallowed-field, unknown-citation, and model-authored impact output", async () => {

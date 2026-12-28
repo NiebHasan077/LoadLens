@@ -1,14 +1,17 @@
 import {
+  deadlineOf,
   invertCoachAction,
   type WeeklyCoachAction,
 } from "./coach-actions.ts";
 import {
   assertCoachStateFingerprint,
+  coachStateFingerprint,
   weeklyStateFingerprint,
   type WeeklyCoachState,
 } from "./coach-context.ts";
 import { compareWeeklyCoachImpact } from "./coach-impact.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
+import type { WaitingDeadline } from "./later-work.ts";
 import { restOfWeek, withBlocksBack } from "./replan.ts";
 import type { ScheduledTaskBlock } from "./types.ts";
 
@@ -18,6 +21,11 @@ export type AppliedWeeklyCoachProposal = {
   /** The started blocks that a deleted task took with it, which Undo puts back. */
   removedBlocks: ScheduledTaskBlock[];
 };
+
+/** What a proposal for a deadline rests on. The fingerprint of the week leaves out what waits. */
+function waitingFingerprint({ deadlineAt, title }: Partial<WaitingDeadline> = {}) {
+  return coachStateFingerprint({ deadlineAt, title });
+}
 
 export function applyWeeklyCoachProposal(
   state: WeeklyCoachState,
@@ -31,10 +39,18 @@ export function applyWeeklyCoachProposal(
     proposal.baseStateFingerprint,
     weeklyStateFingerprint(state),
   );
-  const { nextState } = compareWeeklyCoachImpact(state, proposal.action, now);
+  const { action } = proposal;
+  const waiting = deadlineOf(action);
+  if (waiting) {
+    assertCoachStateFingerprint(
+      waitingFingerprint(waiting),
+      waitingFingerprint(state.waitingDeadlines?.find(({ id }) => id === waiting.id)),
+    );
+  }
+  const { nextState } = compareWeeklyCoachImpact(state, action, now);
   return {
     nextState,
-    undoAction: invertCoachAction(proposal.action),
+    undoAction: invertCoachAction(action),
     removedBlocks: restOfWeek(state, state.plan, now).started.filter(
       (block) => !nextState.tasks.some((task) => task.id === block.taskId),
     ),
