@@ -3169,9 +3169,14 @@ tells the Coach how long something takes is sent to a form.
 
 ### E8. The new instructions pass with the real model
 
-- **Status:** gate: it costs money. The owner gets a card with the price limit.
+- **Status:** done (2026-12-27). The owner had approved up to 2 dollars.
 - **Done when:** the Coach's questions of G10 and A5 and the new ones of E5 to E7 pass with the real model,
   among them the one that A8 corrected, and somebody has read every sentence against the week.
+- **Result:** two rounds took 1.47 dollars ([results](evals/live-check-2026-12-28.md)). In the first all 82
+  cases passed. Two of its 29 answers said something wrong all the same, and one refusal sent the student to
+  the wrong place, which E15 corrects. In the second all 54 cases passed, and every reply is right. The
+  question that A8 corrected got the right day in both.
+- **Limits:** Claude words each answer anew, so a round that passes does not rule out a wrong sentence later.
 
 ### E9. What the second review found
 
@@ -3293,10 +3298,10 @@ tells the Coach how long something takes is sent to a form.
 
 - **Status:** done (2026-12-27)
 - **Why:** in the first round of E8 every case passed, and every number, day and change was right. But two of
-  the 36 sentences above an answer were wrong. "Your TA office hours are canceled, so that afternoon is open":
-  LoadLens had planned work into a part of it. "Two sessions on your portfolio around dinner": they were at
-  9 AM and at 7 PM. And a student who had dropped a class of their calendar was sent to that calendar, although
-  the planner can delete it.
+  the 29 answers said something wrong. "Your TA office hours are canceled, so that afternoon is open": LoadLens
+  had planned work into a part of it. "Two sessions on your portfolio around dinner": they were at 9 AM and at
+  7 PM. And a student who had dropped a class of their calendar was sent to that calendar, although the planner
+  can delete it.
 - **Done when:**
   - a sentence calls a time free only above what that day holds, whatever the model writes;
   - the Coach names each part of the day that has some of the work, and says where a student deletes what

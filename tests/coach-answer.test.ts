@@ -227,6 +227,8 @@ test("a sentence calls a time free only above what that day holds", () => {
     "That frees your evening.",
     "Your evening is freed.",
     "The rest of the day is clear.",
+    "That clears your evening.",
+    "Your evening opens up.",
     "The afternoon before it is empty.",
     "You are available until then.",
   ]) assert.equal(said(message, { items: ["Choir"] }), "Here is what your week shows.", message);

@@ -616,9 +616,10 @@ in an answer comes from LoadLens. An ID that the planner does not have makes the
 invalid. The rows are right whatever the sentence says, so a sentence with a number of its
 own, or with a day that no row shows, gives way to a plain one, and the server's log says
 so. The same holds for one that calls a time free when no row has all of that day: next to
-a cancelled shift, planned work can have its time by now. The context has every time on the student's clock. In UTC, the evening is the next day.
-The facts about a day have its date, because the Coach sees one week at a time: on a
-Sunday, "tomorrow" is not the Monday that it knows.
+a cancelled shift, planned work can have its time by now. The context has every time on
+the student's clock. In UTC, the evening is the next day. The facts about a day have its
+date, because the Coach sees one week at a time: on a Sunday, "tomorrow" is not the Monday
+that it knows.
 
 The planner and the Coach read one Verdict on a week, that of `lib/loadlens/verdict.ts`. A
 request brings the deadlines without a Task Estimate along, because they are in no plan.

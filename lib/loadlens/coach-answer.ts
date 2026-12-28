@@ -98,7 +98,9 @@ function dayWords(context: CoachContext, now: number) {
   return words;
 }
 
-const FREE_WORDS = new Set(["available", "clear", "empty", "free", "freed", "frees", "open"]);
+const FREE_WORDS = new Set([
+  "available", "clear", "cleared", "clears", "empty", "free", "freed", "frees", "open", "opened", "opens",
+]);
 
 /** Whether a row has all that a day holds or what is free. An item is one part of its day, and says nothing about the rest. */
 function tellsFreeTime({ id }: FactInWords) {
