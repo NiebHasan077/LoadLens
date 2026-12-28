@@ -183,6 +183,32 @@ export function doneInWords(action: ValidatedCoachAction) {
   return action.before ? "was updated" : "was added";
 }
 
+/** What LoadLens itself says in the chat once the student has decided on a change. */
+export const CHAT_SENTENCES = {
+  /** After "Lab report was updated." */
+  applied: {
+    weekly: "LoadLens recalculated the week and left the resulting schedule as a proposal for you to review.",
+    courses: "LoadLens recalculated the course draft.",
+  },
+  undone: {
+    weekly: "The last Coach change was undone and the week was recalculated.",
+    courses: "The last Coach change was undone and the course draft was recalculated.",
+  },
+  notApplied: "Proposal canceled. No calendar change was made.",
+} as const;
+
+/** A message of the chat without these sentences, whose words name nothing in the planner. */
+export function withoutChatSentences(text: string) {
+  const { applied, notApplied, undone } = CHAT_SENTENCES;
+  return [...Object.values(applied), ...Object.values(undone), notApplied]
+    .reduce((rest, sentence) => rest.replaceAll(sentence, " "), text);
+}
+
+/** Whether a message of the chat says that the week has changed. What was asked for until then is in it by now. */
+export function saysWeekChanged(text: string) {
+  return [CHAT_SENTENCES.applied.weekly, CHAT_SENTENCES.undone.weekly].some((sentence) => text.includes(sentence));
+}
+
 /** What a change does to a weekly commitment, or null when it does nothing. */
 export function courseChangeInWords({ after, before }: CourseCoachAction) {
   return sides(before, after, ({ effort, meetings, title }) => [

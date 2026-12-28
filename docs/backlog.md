@@ -3270,11 +3270,24 @@ tells the Coach how long something takes is sent to a form.
 
 ### E14. The Coach understands an ordinary answer
 
-- **Status:** todo. **Second reviewer:** it changes the gateway.
+- **Status:** done (2026-12-27). **Second reviewer:** it changes the gateway.
 - **Why:** the second look at E12 found six more spots, five of which it brought.
 - **Done when:** "3, in one piece" and "3, thanks" answer the question how long, a name is never found inside
   another word, "an hour more" is never the whole length, a day's deadline that the student names again
   counts as its estimate whatever time they say, and a class that is cancelled this time can be given up.
+- **Result:** in the answer to the question how long, a number counts whatever the student says after it, as
+  long as it is not what the number counts, such as "3 exams". Lengths of parts are added up, also in "3
+  chapters, 2 hours each". "An hour more" counts from the length so far, once, and never as the whole length.
+  After an answer without a length the Coach asks again and says what one looks like. A name is found only as
+  words of its own, and what LoadLens itself says in the chat (`CHAT_SENTENCES`) names nothing. A new task for
+  a waiting deadline keeps the calendar's deadline, whatever hour the student named. For a class that is
+  cancelled this time, the Coach says how to give it up: put it back, then delete it. The instructions are v19,
+  and the evaluation has 4 more cases, 82 in all. Of 104,000 made-up answers none was asked again. The longest
+  message is read in less than a millisecond.
+- **Limits:** "half" and "an hour a day until Friday" are asked again. A name that is an ordinary word, such as
+  "Reading", can still be taken for the work when the student means the word. The Coach does not know a name
+  that the student shortens, such as "lab report 3" for "Lab report 3: Enzymes". When it takes less than two
+  hours to do work that the student wants in one piece, they have to say so again with a longer estimate.
 
 ## Findings not yet scheduled
 

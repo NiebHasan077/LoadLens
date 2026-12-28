@@ -5,6 +5,7 @@ import type { WeeklyCoachState } from "../lib/loadlens/coach-context.ts";
 import type { CoachMessage } from "../lib/loadlens/coach-contracts.ts";
 import { resolveCoachConversationTarget } from "../lib/loadlens/coach-session.ts";
 import { applyWeeklyCoachProposal, undoWeeklyCoachProposal } from "../lib/loadlens/coach-weekly.ts";
+import { CHAT_SENTENCES } from "../lib/loadlens/coach-words.ts";
 import { taskWithEstimate } from "../lib/loadlens/estimate.ts";
 import { buildPlan } from "../lib/loadlens/scheduler.ts";
 import type { FlexibleTask, Plan, PlanMetrics, SourceReference } from "../lib/loadlens/types.ts";
@@ -111,6 +112,15 @@ test("a task gets another length only when the student has named it", async () =
     ["I need an hour more for it.", 180, true],
     ["An hour less is enough.", 60, true],
     ["An hour less is enough.", 90, false],
+    // The hour is neither the whole length nor one that has been done.
+    ["I need an hour more for it.", 60, false],
+    ["Give it an extra half hour.", 30, false],
+    ["An hour less is enough.", 180, false],
+    ["I did only an hour of it yesterday.", 60, false],
+    ["I only did half of it.", 60, false],
+    ["Set it to 3.", 180, true],
+    ["Shorten the lab report to 45.", 45, true],
+    ["The lab report needs 50% more time.", 180, true],
     ["Make it twice as long.", 240, true],
     ["Cut it in half.", 60, true],
     ["It takes three times as long.", 360, true],
@@ -124,19 +134,31 @@ test("a task gets another length only when the student has named it", async () =
       if (!isSaid) assert.equal(result.message, asked);
     }
   }
-  // The hour more that is settled is in the length by now.
-  const { result } = await coachReply(...change({ estimatedMinutes: 240, priority: "should" }, {
-    message: "It is only a should.",
-    recentMessages: [
-      { role: "student", text: "I need an hour more for the lab report." },
-      { role: "coach", text: "Lab report was updated." },
-    ],
-    state: stateWith({ ...REPORT, estimatedMinutes: 180 }),
-  }));
-  assert.deepEqual(result, { type: "clarification", message: asked });
   // A model that repeats the length changes nothing of it.
   const proposal = await coachProposal(...change({ estimatedMinutes: 120, priority: "should" }, { message: "It is only a should." }));
   assert.deepEqual(proposal.action.after, { ...REPORT, priority: "should" });
+});
+
+test("an hour more counts until the week has it, and not a second time", async () => {
+  const asked = "How many hours do you expect to need for Lab report in all?";
+  const says = async (estimatedMinutes: number, soFar: number, ...coach: string[]) => (await coachReply(...change({ estimatedMinutes, priority: "should" }, {
+    message: "It is only a should.",
+    recentMessages: [
+      { role: "student", text: "I need an hour more for the lab report." },
+      ...coach.map((text) => ({ role: "coach" as const, text })),
+    ],
+    state: stateWith({ ...REPORT, estimatedMinutes: soFar }),
+  }))).result;
+  // The card is still open, or the student has put it away.
+  for (const coach of [["I can give it more time."], ["I can give it more time.", CHAT_SENTENCES.notApplied]]) {
+    assert.equal((await says(180, 120, ...coach)).type, "change_proposal", coach.join(" "));
+    assert.deepEqual(await says(60, 120, ...coach), { type: "clarification", message: asked });
+  }
+  for (const sentence of [`Lab report was updated. ${CHAT_SENTENCES.applied.weekly}`, CHAT_SENTENCES.undone.weekly]) {
+    for (const wrong of [240, 60]) {
+      assert.deepEqual(await says(wrong, 180, "I can give it more time.", sentence), { type: "clarification", message: asked }, sentence);
+    }
+  }
 });
 
 test("a corrected length is split as LoadLens would split it, unless the student has said how", async () => {

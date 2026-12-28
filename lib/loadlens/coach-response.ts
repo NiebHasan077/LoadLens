@@ -118,7 +118,8 @@ function deleteInstead(request: CoachRequest, context: CoachContext, output: Coa
 
 /**
  * The change as LoadLens takes it. A new task with the name and the day of a deadline that waits for an
- * estimate is no other work, so it is the estimate. Beside the task the deadline would go on waiting.
+ * estimate is no other work, so it is the estimate, whatever hour of that day it is due. Beside the task
+ * the deadline would go on waiting.
  */
 function estimateInstead(request: CoachRequest, context: CoachContext, output: CoachProposalIntent): CoachProposalIntent {
   const { changes: { deadlineAt, title }, itemKind, operation } = output;
@@ -131,12 +132,38 @@ function estimateInstead(request: CoachRequest, context: CoachContext, output: C
     && haveOneName(waiting.title, title) && localDate(waiting.deadlineAt, settings.timezone) === day);
   return same.length === 0 ? output : {
     ...output,
+    message: `${same[0].title} waits for your estimate already. This plans it, and its deadline stays as it is.`,
     operation: "update",
     itemKind: "waiting-deadline",
     // Two courses can both have a "Homework 3" for one day.
     targetId: same.length === 1 ? same[0].id : null,
-    changes: { ...output.changes, title: null },
+    changes: { ...output.changes, deadlineAt: null, title: null },
   };
+}
+
+/** For an event that is canceled this time and takes place after all. */
+function whenItTakesPlace(title: string): CoachLimitation {
+  return {
+    type: "limitation",
+    message: `${title} is canceled this time. When it takes place after all, put it back in the planner, in the list of what is canceled.`,
+  };
+}
+
+/** What the student hears when they want something else of an event that is canceled this time, or null. */
+function aboutCancelled(request: CoachRequest, { operation, targetId }: CoachProposalIntent): CoachLimitation | null {
+  const cancelled = request.planner === "weekly" && operation !== "create"
+    ? request.state.cancelled?.find(({ id }) => id === targetId)
+    : undefined;
+  if (!cancelled) return null;
+  const { title } = cancelled;
+  switch (operation) {
+    case "cancel": return { type: "limitation", message: `${title} is canceled this time already.` };
+    case "delete": return {
+      type: "limitation",
+      message: `${title} is canceled this time. To give it up for good, first put it back in the planner, in the list of what is canceled, and then delete it.`,
+    };
+    default: return whenItTakesPlace(title);
+  }
 }
 
 function targetResponse(context: CoachContext, output: CoachProposalIntent): CoachClarification | null {
@@ -174,10 +201,7 @@ function putBackInstead(request: CoachRequest, { changes, itemKind, operation }:
   const [start, end] = [startAt, endAt].map((time) => Date.parse(time));
   const cancelled = request.state.cancelled?.find((event) => haveOneName(event.title, title)
     && Date.parse(event.startAt) < end && start < Date.parse(event.endAt));
-  return cancelled ? {
-    type: "limitation",
-    message: `${cancelled.title} is canceled this time. When it takes place after all, put it back in the planner, in the list of what is canceled.`,
-  } : null;
+  return cancelled ? whenItTakesPlace(cancelled.title) : null;
 }
 
 /**
@@ -328,6 +352,8 @@ export function buildCoachResponse(
   if (modelOutput.type === "answer") return groundedAnswer(context, modelOutput, options.now);
   if (modelOutput.type === "clarification" || modelOutput.type === "limitation") return modelOutput;
 
+  const cancelled = aboutCancelled(request, modelOutput);
+  if (cancelled) return cancelled;
   const output = estimateInstead(request, context, deleteInstead(request, context, modelOutput));
   const [task, waiting] = [targetTask(request, output), waitingTarget(request, context, output)];
   const answerInstead = waiting

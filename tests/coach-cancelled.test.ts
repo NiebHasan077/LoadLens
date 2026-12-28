@@ -207,6 +207,29 @@ test("a cancelled class that takes place after all is put back, not added a seco
   }
 });
 
+test("what the student wants of a class that is cancelled this time begins with putting it back", async () => {
+  const { endAt, id, startAt, title } = LAB;
+  const state = stateWith([SHIFT], [{ id, title, startAt, endAt }]);
+  const says = async (operation: string, changes = {}, itemKind = "fixed-event") => {
+    const { result } = await coachReply(...propose(operation, id, { changes, itemKind, state }));
+    assert.equal(result.type, "limitation");
+    return result.message;
+  };
+  assert.equal(
+    await says("delete"),
+    "Biology lab is canceled this time. To give it up for good, first put it back in the planner, in the list of what is canceled, and then delete it.",
+  );
+  assert.equal(await says("cancel"), "Biology lab is canceled this time already.");
+  assert.equal(
+    await says("update", { location: "online" }),
+    "Biology lab is canceled this time. When it takes place after all, put it back in the planner, in the list of what is canceled.",
+  );
+  // Another class of the same name is still in the week.
+  const thursday = { ...LAB, id: "lab-friday", startAt: at(FRIDAY, "14:00"), endAt: at(FRIDAY, "16:00") };
+  const both = stateWith([thursday], [{ id, title, startAt, endAt }]);
+  assert.equal((await coachReply(...propose("delete", thursday.id, { state: both }))).result.type, "change_proposal");
+});
+
 test("an answer says of a cancelled class that it is, and when it would have been", () => {
   const gone = { id: "gone", title: "Chemistry 101", startAt: at(THURSDAY, "14:00"), endAt: at(THURSDAY, "15:00") };
   const context = buildWeeklyCoachContext(stateWith([LAB], [gone]), NOW);

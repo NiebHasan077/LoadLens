@@ -5,9 +5,9 @@ import {
 } from "./coach-contracts.ts";
 import { deadlineOf, isCancellation, type ValidatedCoachAction } from "./coach-actions.ts";
 import type { CoachChangeProposal } from "./coach-response.ts";
-import type { FactInWords } from "./coach-words.ts";
+import { withoutChatSentences, type FactInWords } from "./coach-words.ts";
 import type { PlannedWeek } from "./persistence.ts";
-import { withoutCourse } from "./same-work.ts";
+import { replaceName, withoutCourse } from "./same-work.ts";
 import type { ScheduledTaskBlock } from "./types.ts";
 
 export type CoachSessionResponseType =
@@ -134,8 +134,9 @@ function itemsNamedIn(message: string, items: readonly CurrentCoachItem[]) {
   let rest = normalizedMention(message);
   const names = [...new Set(items.flatMap(namesOf))].sort((left, right) => right.length - left.length);
   const named = new Set(names.filter((name) => {
-    const isNamed = rest.includes(name);
-    rest = rest.replaceAll(name, " ");
+    const without = replaceName(rest, name, " ");
+    const isNamed = without !== rest;
+    rest = without;
     return isNamed;
   }));
   return items.filter((item) => namesOf(item).some((name) => named.has(name)));
@@ -152,7 +153,8 @@ export function resolveCoachConversationTarget(
 
   const searchableMessages = [
     currentMessage,
-    ...[...recentMessages].reverse().map((message) => message.text),
+    // LoadLens speaks of a "proposal for you to review" itself, which means no "Proposal" and no "Review".
+    ...[...recentMessages].reverse().map((message) => withoutChatSentences(message.text)),
   ];
 
   for (const message of searchableMessages) {

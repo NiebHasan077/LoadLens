@@ -83,7 +83,9 @@ keys with gitleaks (rules in `.gitleaks.toml`).
   `app/weekly-planner/syllabus-file.ts`).
 - What a student reads for a stored value, such as a priority, is in
   `lib/loadlens/labels.ts`, and `app/Options.tsx` offers it in a form. A new fact or
-  effect of the Coach gets its name and its unit in `lib/loadlens/coach-words.ts`.
+  effect of the Coach gets its name and its unit in `lib/loadlens/coach-words.ts`. What
+  LoadLens itself says in the chat after a change is in `CHAT_SENTENCES` there, because the
+  words of these sentences must not name an item of the planner.
 - Styles that more than one feature uses live in `app/globals.css`, and a
   feature's own styles in its stylesheet: `app/app-header.css`,
   `app/weekly-planner/weekly-planner.css`,

@@ -1,9 +1,10 @@
 import { changesWhatIsImported } from "./coach-actions.ts";
 import type { CoachClarification, CoachLimitation, CoachMessage, CoachProposalIntent } from "./coach-contracts.ts";
 import type { CoachRequest } from "./coach-request.ts";
+import { saysWeekChanged, withoutChatSentences } from "./coach-words.ts";
 import type { WaitingDeadline } from "./later-work.ts";
-import { isSaid, lengthsFrom, lengthsIn, numberAlone } from "./said-length.ts";
-import { withoutCourse } from "./same-work.ts";
+import { isSaid, lengthsIn } from "./said-length.ts";
+import { replaceName, withoutCourse } from "./same-work.ts";
 import { isSample, supplierOf } from "./source.ts";
 import type { FlexibleTask } from "./types.ts";
 
@@ -33,21 +34,27 @@ function hasNamed(
   { estimatedMinutes, title }: { estimatedMinutes?: number; title: string },
   { message, recentMessages }: CoachRequest,
 ) {
-  const name = withoutCourse(title).toLowerCase();
+  const name = withoutCourse(title);
   const turns = turnsOf([...recentMessages, { role: "student", text: message }]);
   const lastSettled = turns.findLastIndex(({ coach }) => coach !== "" && !coach.includes("?"));
+  const lastChange = turns.findLastIndex(({ coach }) => saysWeekChanged(coach));
   return turns.some(({ coach, student }, index) => {
     const question = turns[index - 1]?.coach ?? "";
+    const talk = withoutChatSentences(`${question}\n${student}\n${coach}`);
+    if (index <= lastSettled && replaceName(talk, name, "") === talk) return false;
     // The number in a name such as "3-minute thesis" says nothing of its work.
-    const said = student.toLowerCase().replaceAll(name, "");
-    const isOpen = index > lastSettled;
-    return (isOpen || `${question}\n${student}\n${coach}`.toLowerCase().includes(name)) && isSaid(minutes, [
-      ...lengthsIn(said),
-      ...(ASKS_HOW_LONG_PATTERN.test(question) ? numberAlone(said) : []),
-      // What is settled is in the length so far.
-      ...(isOpen && estimatedMinutes ? lengthsFrom(estimatedMinutes, said) : []),
-    ]);
+    return isSaid(minutes, lengthsIn(replaceName(student, name, "it"), {
+      isAnswer: ASKS_HOW_LONG_PATTERN.test(question),
+      soFar: estimatedMinutes && index <= lastChange ? "unknown" : estimatedMinutes,
+    }));
   });
+}
+
+/** The question how long. When the student has answered it and LoadLens has read no length, it says what one looks like. */
+function askHowLong(work: string, { recentMessages }: CoachRequest): CoachClarification {
+  const question = `How many hours do you expect to need for ${work}?`;
+  const isAskedAgain = recentMessages.at(-1)?.text.startsWith(question);
+  return { type: "clarification", message: isAskedAgain ? `${question} A number is enough, such as 2.5.` : question };
 }
 
 /** The question how long, when a change gives a task a length that the student has not named, or null. */
@@ -59,7 +66,7 @@ export function askForLength(
   const isKept = estimatedMinutes === null || estimatedMinutes === task.estimatedMinutes;
   return isKept || hasNamed(estimatedMinutes, task, request)
     ? null
-    : { type: "clarification", message: `How many hours do you expect to need for ${task.title} in all?` };
+    : askHowLong(`${task.title} in all`, request);
 }
 
 /** What the student hears in place of a proposal for a deadline that waits, or null when it can go ahead. */
@@ -90,6 +97,6 @@ export function answerAboutWaiting(
   }
   const { estimatedMinutes } = intent.changes;
   return estimatedMinutes === null || !hasNamed(estimatedMinutes, { title }, request)
-    ? { type: "clarification", message: `How many hours do you expect to need for ${title}?` }
+    ? askHowLong(title, request)
     : null;
 }
